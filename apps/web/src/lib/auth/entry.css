@@ -80,7 +80,7 @@
 .password-field input {
   flex: 1;
   min-width: 0;
-  padding-inline-end: 68px;
+  padding-inline-end: 52px;
 }
 
 .entry-form .password-toggle {
@@ -90,8 +90,10 @@
   transform: translateY(-50%);
   min-width: var(--min-tap-target);
   min-height: var(--min-tap-target);
+  display: inline-grid;
+  place-items: center;
   margin: 0;
-  padding: 0 10px;
+  padding: 0;
   border: 0;
   border-radius: var(--radius-control);
   background: transparent;
@@ -116,6 +118,11 @@
   min-height: var(--control-height);
   margin-top: var(--space-sm);
   border: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-sm);
+  padding: 0 18px;
   border-radius: var(--radius-control);
   background: var(--accent);
   color: var(--on-accent);

@@ -39,6 +39,10 @@ test('the sign-in form shows a pending state and a show/hide password toggle', a
   await expect(password).toHaveAttribute('type', 'password');
   const toggle = page.getByRole('button', { name: 'Show password' });
   await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  const submit = page.getByRole('button', { name: 'Sign in' });
+  await expect(submit).toContainText('Sign in');
+  await expect(submit.locator('svg')).toHaveCount(1);
+  await expect(toggle.locator('svg')).toHaveCount(1);
   const box = await toggle.boundingBox();
   expect(box, 'show-password button').not.toBeNull();
   expect(box!.width).toBeGreaterThanOrEqual(44);

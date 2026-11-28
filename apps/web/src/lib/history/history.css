@@ -41,6 +41,19 @@
   flex: 0 0 auto;
 }
 
+/* The Wordle launcher lives in the rail as a full-width row under New
+   conversation, not in the stage corner. */
+.chat-history .wordle-quick-entry {
+  justify-content: stretch;
+  padding: 0;
+}
+
+.chat-history .wordle-quick-entry .wordle-entry {
+  justify-content: flex-start;
+  width: 100%;
+  margin: 0;
+}
+
 .chat-history .search {
   position: relative;
   display: block;

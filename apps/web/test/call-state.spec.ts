@@ -23,13 +23,13 @@ test('a denied unmute returns to listening after a successful microphone retry',
   const notice = page.locator('.voice-stage [data-code="MICROPHONE_PERMISSION_DENIED"]');
   await expect(notice).toContainText('Microphone access is blocked');
   await expect(page.locator('.orb-button')).toHaveAttribute('data-phase', 'listening');
-  await expect(page.locator('.connected-pill')).toHaveCount(0);
+  await expect(page.getByText('Connected', { exact: true })).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Retry microphone', exact: true }).click();
   await expect(notice).toHaveCount(0);
   await expect(page.locator('.orb-button')).toHaveAttribute('data-phase', 'listening');
   await expect(page.locator('.status-line')).toHaveAttribute('data-phase', 'listening');
-  await expect(page.locator('.connected-pill')).toContainText('Connected');
+  await expect(page.locator('.status-line')).toContainText('Listening…');
   expect(ends).toHaveLength(0);
 });
 
@@ -57,7 +57,7 @@ test('a recoverable error on a live call keeps the normal actions and never reco
   await expect(page.locator('[data-code="CONNECTION_LOST"]')).toHaveCount(0);
 });
 
-test('a lost connection shows Offline and never the Connected pill', async ({ page }) => {
+test('a lost connection shows Offline and never a duplicate Connected chip', async ({ page }) => {
   await mockSessions(page);
   await allowMicrophone(page);
   await installFakeRuntime(page);
@@ -66,7 +66,7 @@ test('a lost connection shows Offline and never the Connected pill', async ({ pa
   await simulate(page, { type: 'status', source: 'transport', text: 'disconnected' });
   await expect(page.locator('.status-line')).toContainText('Offline');
   await expect(page.locator('.status-line')).toHaveAttribute('data-phase', 'disconnected');
-  await expect(page.locator('.connected-pill')).toHaveCount(0);
+  await expect(page.getByText('Connected', { exact: true })).toHaveCount(0);
   const lost = page.locator('.voice-stage [data-code="CONNECTION_LOST"]');
   await expect(lost).toContainText('Connection lost');
   await expect(lost).not.toHaveAttribute('role', 'status');
@@ -142,21 +142,21 @@ test('the page live region announces the voice phase', async ({ page }) => {
   await expect(liveRegion).toHaveText('Thinking…');
 });
 
-test('reconnecting shows Reconnecting and drops the Connected pill', async ({ page }) => {
+test('reconnecting shows Reconnecting and drops the duplicate Connected chip', async ({ page }) => {
   await mockSessions(page);
   await allowMicrophone(page);
   await installFakeRuntime(page);
   await startCall(page);
 
-  await expect(page.locator('.connected-pill')).toContainText('Connected');
+  await expect(page.locator('.status-line')).toContainText('Listening…');
   await simulate(page, { type: 'status', source: 'transport', text: 'reconnecting' });
   await expect(page.locator('.status-line')).toContainText('Reconnecting…');
-  await expect(page.locator('.connected-pill')).toHaveCount(0);
+  await expect(page.getByText('Connected', { exact: true })).toHaveCount(0);
   await expect(page.locator('p.sr-only[aria-live="polite"]')).toHaveText('Reconnecting…');
 
   await simulate(page, { type: 'status', source: 'transport', text: 'connected' });
   await expect(page.locator('.status-line')).toHaveAttribute('data-phase', 'listening');
-  await expect(page.locator('.connected-pill')).toContainText('Connected');
+  await expect(page.locator('.status-line')).toContainText('Listening…');
 });
 
 test('a generic microphone failure keeps the Retry microphone button', async ({ page }) => {

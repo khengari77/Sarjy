@@ -63,7 +63,8 @@ button:disabled {
   text-align: center;
   /* Size container: --orb-size is derived from the stage's own height. */
   container-type: size;
-  --below-height: 148px;
+  /* Orb + status gap + caption reserve. The orb never grows into this band. */
+  --below-height: 142px;
   --orb-max: var(--orb-desktop);
   /* Breathing margin between the orb block and the stage edge. */
   --orb-clearance: 24px;
@@ -144,58 +145,89 @@ button:disabled {
   z-index: 1;
 }
 
-.status-pill {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-height: 28px;
-  padding: 3px 14px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-pill);
-  background: var(--surface-elevated);
-  color: var(--text-primary);
-  font: inherit;
+.status-line {
+  display: block;
+  margin: var(--space-xl) 0 0;
   font-size: 13px;
   line-height: 20px;
-}
-
-.status-line {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0;
-  font-size: 13px;
   color: var(--text-muted);
   letter-spacing: 0.02em;
 }
 
-.live-phase {
-  font-size: 25px;
-  font-weight: 600;
-  line-height: 32px;
-  color: var(--text-primary);
-  letter-spacing: -0.01em;
+.status-line[data-phase='disconnected'],
+.status-line[data-phase='error'] {
+  color: var(--status-error-text);
 }
 
-.connected-pill {
-  margin-top: 0;
-}
-
-.status-dot {
-  width: 8px;
-  height: 8px;
+/* Compact icon-only call controls: 44px targets and a hover/focus label. */
+.icon-action {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: var(--min-tap-target);
+  height: var(--min-tap-target);
+  min-width: var(--min-tap-target);
+  min-height: var(--min-tap-target);
+  padding: 0;
+  border: 1px solid var(--border-subtle);
   border-radius: 50%;
-  background: var(--status-success);
-  box-shadow: 0 0 10px currentColor;
-  transition: background-color var(--transition-state);
+  background: transparent;
+  color: var(--text-primary);
+  cursor: pointer;
+  transition:
+    background var(--transition-quick),
+    border-color var(--transition-quick),
+    opacity var(--transition-quick);
 }
 
-.status-pill[data-phase='disconnected'] .status-dot,
-.status-pill[data-phase='error'] .status-dot,
-.status-line[data-phase='disconnected'] .status-dot {
-  background: var(--status-error);
+.icon-action svg {
+  display: block;
+  width: 20px;
+  height: 20px;
+}
+
+.icon-action:hover:enabled {
+  background: var(--surface-hover);
+}
+
+.icon-action.danger {
+  background: color-mix(in srgb, var(--status-error) 16%, transparent);
+  color: var(--status-error-text);
+  border-color: color-mix(in srgb, var(--status-error) 65%, var(--border-subtle));
+}
+
+.icon-action.danger:hover:enabled {
+  background: color-mix(in srgb, var(--status-error) 26%, transparent);
+}
+
+.icon-action[aria-pressed='true'] {
+  background: var(--surface-raised);
+  color: var(--accent-text);
+}
+
+.icon-action::after {
+  content: attr(title);
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  z-index: 2;
+  padding: 4px 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--surface-elevated);
+  color: var(--text-primary);
+  font-size: 12px;
+  line-height: 1.3;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(-50%);
+  transition: opacity var(--transition-quick);
+}
+
+.icon-action:hover::after,
+.icon-action:focus-visible::after {
+  opacity: 1;
 }
 
 .stage-notice {
@@ -224,47 +256,47 @@ button:disabled {
 
 .orb-zone {
   display: flex;
+  flex: 1;
   flex-direction: column;
   align-items: center;
   width: 100%;
+  min-height: 0;
 }
 
-/* A minimum-height block under the orb. Hero (idle) and live content both fit
-   it; when a notice needs more room, the block grows and the stage scrolls
-   instead of clipping it. */
-.below {
-  position: relative;
+/* Title (idle only), orb and the single quiet status line. */
+.orb-block {
   display: flex;
-  flex-direction: column;
-  align-items: center;
-  width: 100%;
-  min-height: var(--below-height);
   flex: 0 0 auto;
-  padding-top: 24px;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  margin-top: auto;
 }
 
-.below[data-hero='true'] {
-  padding-top: 30px;
+.voice-stage[data-idle='true'] .orb-zone {
+  justify-content: center;
 }
 
-.below[data-hero='true'] .intro {
-  margin-top: 11px;
+.voice-stage[data-idle='true'] .orb-block {
+  margin-top: 0;
 }
 
-.below[data-hero='true'] .idle-pill {
-  margin-top: 20px;
+.hero-title {
+  margin: 0 0 var(--space-xl);
 }
 
-/* The caption lives here. The bubble is positioned from this slot so a
-   three-line reply grows down without moving the orb or the composer. */
+/* The caption sits at the bottom of the stage, just above the composer. The
+   slot reserves three caption lines plus the 32px gap so text growth never
+   moves the orb or the controls. */
 .caption-slot {
-  position: relative;
   display: flex;
+  flex: 0 0 auto;
   align-items: flex-start;
   justify-content: center;
   width: 100%;
-  min-height: 48px;
-  margin-top: 14px;
+  min-height: 98px;
+  margin-top: auto;
+  padding-top: var(--space-2xl);
 }
 
 .stage-notices {
@@ -289,31 +321,7 @@ h1 {
   font-weight: 600;
 }
 
-/* Conversation title: floats in the free band above the orb when the stage
-   is tall enough, and stays available to assistive technology otherwise. */
-.stage-heading {
-  position: absolute;
-  inset-block-start: 41px;
-  inset-inline: 20px;
-  margin: 0 auto;
-  font-size: 25px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  line-height: 36px;
-  max-width: none;
-}
-
-@container (max-height: 553px) {
-  .stage-heading {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    margin: -1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-}
+/* Conversation title: available to assistive technology only. */
 
 .intro {
   margin: 0;
@@ -374,44 +382,36 @@ h1 {
 
 .controls {
   display: flex;
-  gap: 10px;
+  flex-wrap: nowrap;
+  gap: var(--space-sm);
   justify-content: center;
-  padding: 8px 20px;
-  flex-wrap: wrap;
+  padding: 0;
 }
 
-/* The quoted caption is a round-cornered control that opens the transcript. */
+/* The caption is plain quiet text that opens the transcript. It caps at
+   three lines and scrolls; there is no bubble, border or background. */
 .caption-bubble {
-  /* The bubble grows down from the slot without changing the orb/composer
-     geometry; a long reply is scrollable instead of truncated. */
-  position: absolute;
-  top: 0;
-  left: 50%;
   display: block;
   width: 100%;
   max-width: 556px;
-  min-height: 48px;
-  /* Three lines; the fourth scrolls inside the bubble. */
-  max-height: 92px;
-  padding: 12px 24px;
-  transform: translateX(-50%);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-pill);
-  background: var(--surface-elevated);
-  color: var(--text-primary);
+  /* Three 22px lines. */
+  max-height: 66px;
+  padding: 0 24px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--text-muted);
   font: inherit;
   font-size: 15px;
   line-height: 22px;
   text-align: center;
   overflow-y: auto;
   cursor: pointer;
-  transition:
-    background var(--transition-quick),
-    border-color var(--transition-quick);
+  transition: color var(--transition-quick);
 }
 
 .caption-bubble:hover {
-  background: var(--surface-hover);
+  color: var(--text-primary);
 }
 
 .caption-bubble .caption-text {
@@ -422,9 +422,9 @@ h1 {
 
 .caption-bubble.quiet {
   width: auto;
-  min-width: 140px;
+  min-width: 0;
   color: var(--text-muted);
-  font-size: 14px;
+  font-size: 13px;
 }
 
 .caption-bubble.provisional .caption-text {
@@ -438,11 +438,6 @@ h1 {
 
   .stage-notice .ghost-button {
     min-height: var(--min-tap-target);
-  }
-
-  .status-pill {
-    min-height: 32px;
-    padding: 5px 16px;
   }
 }
 
@@ -534,13 +529,59 @@ select {
   font-size: 13px;
 }
 
+/* The composer and its call controls are one dock. On phones the composer
+   comes first and the icon row sits under it; wider screens put the icons
+   beside the composer. */
+.composer-dock {
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: var(--space-sm) 0 calc(12px + env(safe-area-inset-bottom));
+}
+
+.composer-dock .composer {
+  max-width: 700px;
+  margin: 8px auto 0;
+}
+
+@media (min-width: 768px) {
+  .composer-dock {
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-sm);
+    max-width: var(--stage-max-width);
+    margin: 0 auto;
+    padding: 8px 20px calc(10px + env(safe-area-inset-bottom));
+  }
+
+  .composer-dock .composer {
+    flex: 1 1 auto;
+    min-width: 0;
+    order: 1;
+    margin: 0;
+  }
+
+  .composer-dock .controls {
+    flex: 0 0 auto;
+    order: 2;
+  }
+}
+
 @media (max-width: 767px) {
   .voice-stage {
     padding: 28px 14px 0;
   }
 
-  .composer {
+  .composer-dock {
     padding-inline: 14px;
+  }
+
+  .composer-dock .composer {
+    width: 100%;
+    margin: 0;
   }
 }
 
@@ -556,29 +597,21 @@ select {
     flex: 0 0 auto;
     min-height: 240px;
     justify-content: flex-start;
-    --below-height: 88px;
+    --below-height: 120px;
     padding-top: 8px;
   }
 
-  .below,
-  .below[data-hero='true'] {
-    padding-top: 4px;
+  .voice-stage[data-idle='true'] .orb-zone {
+    justify-content: flex-start;
+  }
+
+  .hero-title {
+    margin-bottom: var(--space-sm);
   }
 
   .caption-slot {
-    margin-top: 4px;
-  }
-
-  .connected-pill {
-    display: none;
-  }
-
-  .below[data-hero='true'] .intro {
-    margin-top: 4px;
-  }
-
-  .below[data-hero='true'] .idle-pill {
-    margin-top: 8px;
+    min-height: 90px;
+    padding-top: var(--space-xl);
   }
 }
 

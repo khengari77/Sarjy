@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import type { Conversation } from '../api';
   import ChatHistorySidebar from '../history/ChatHistorySidebar.svelte';
 
@@ -14,6 +15,7 @@
     oncreate,
     onretry,
     ondelete,
+    wordle,
   }: {
     conversations: Conversation[];
     current: string | null;
@@ -26,6 +28,7 @@
     oncreate: () => void;
     onretry: () => void;
     ondelete: (id: string) => Promise<string>;
+    wordle?: Snippet;
   } = $props();
 </script>
 
@@ -41,4 +44,5 @@
   {oncreate}
   {onretry}
   {ondelete}
+  {wordle}
 />
