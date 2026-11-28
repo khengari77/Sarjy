@@ -1,13 +1,29 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { getContext, onMount } from 'svelte';
   import type { VoiceEvent, VoiceRuntime } from '../audio/voice-runtime';
   import { createWordleGame, type WordleGame } from './wordleGame.svelte';
   import { createWordleVoice, speakWordleReply, type PendingKind, type WordleVoice } from './wordleVoice';
   import { applyWordleToolEvent, createActiveSync } from './wordleActive';
-  import WordleEntry from './WordleEntry.svelte';
+  import { wordleOpenRequests, setWordleDialogOpen } from './wordleOpen.svelte';
   import WordleStage from './WordleStage.svelte';
 
-  let { compact = false, runtime }: { compact?: boolean; runtime?: VoiceRuntime } = $props();
+  let { runtime }: { runtime?: VoiceRuntime } = $props();
+
+  // The shell owns the modal layer; the dialog is moved into its never-inert
+  // dialog region so a closed drawer (or an open rail on narrow viewports) can
+  // never make the game pointer-inert.
+  const dialogRegion = getContext<(() => HTMLElement | null) | undefined>('shell-dialog-region');
+
+  function portal(node: HTMLElement) {
+    const target = dialogRegion?.();
+    if (!target) return;
+    target.appendChild(node);
+    return {
+      destroy() {
+        node.remove();
+      },
+    };
+  }
 
   const scopeKey = 'sarjy-wordle-voice-scope';
 
@@ -69,11 +85,22 @@
 
   let wasOpen = false;
   $effect(() => {
-    const open = game.state.open;
+    const isOpen = game.state.open;
     // Closing the game ends any yes/no it asked for, so a later "yes" belongs to the conversation.
-    if (wasOpen && !open) voice.clearPending();
-    wasOpen = open;
+    if (wasOpen && !isOpen) voice.clearPending();
+    wasOpen = isOpen;
     activeSync.publish();
+    setWordleDialogOpen(isOpen);
+  });
+
+  // The rail entry is a plain button outside this component; it asks through
+  // the shared request counter so the game keeps one owner and one bridge.
+  let handledOpenRequest = 0;
+  $effect(() => {
+    const request = wordleOpenRequests();
+    if (request === handledOpenRequest) return;
+    handledOpenRequest = request;
+    game.open();
   });
 
   $effect(() => {
@@ -103,12 +130,6 @@
   });
 </script>
 
-{#if compact}
-  <div class="wordle-quick-entry"><WordleEntry onopen={game.open} /></div>
-{:else}
-  <WordleEntry onopen={game.open} />
-{/if}
-
 {#if game.state.open}
-  <WordleStage {game} />
+  <div class="wordle-portal" use:portal><WordleStage {game} /></div>
 {/if}

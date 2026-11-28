@@ -1,10 +1,12 @@
 <script lang="ts">
-  import { tick, type Snippet } from 'svelte';
+  import { tick } from 'svelte';
   import './history.css';
   import type { Conversation } from '../api';
   import { wordsFor } from '../chat/words';
   import DeleteConfirm from './DeleteConfirm.svelte';
   import DrawerCloseButton from '../ui/DrawerCloseButton.svelte';
+  import WordleEntry from '../wordle/WordleEntry.svelte';
+  import { requestWordleOpen } from '../wordle/wordleOpen.svelte';
   import { deleteFocusIndex, focusAfterDelete, focusConfirmAction } from './deleteFlow';
   import HistoryEmpty from './HistoryEmpty.svelte';
   import HistoryFooter from './HistoryFooter.svelte';
@@ -26,8 +28,6 @@
     onretry: () => void;
     /** Returns an empty string on success, or a delete failure code. */
     ondelete: (id: string) => Promise<string>;
-    /** Compact launcher rendered under New conversation. */
-    wordle?: Snippet;
   }
 
   let {
@@ -42,7 +42,6 @@
     oncreate,
     onretry,
     ondelete,
-    wordle,
   }: Props = $props();
 
   let query = $state(''),
@@ -187,7 +186,7 @@
     <span>{arabic ? 'محادثة جديدة' : 'New conversation'}</span>
   </button>
 
-  {#if wordle}{@render wordle()}{/if}
+  <div class="wordle-quick-entry"><WordleEntry onopen={requestWordleOpen} /></div>
 
   <HistorySearch {arabic} bind:query />
 

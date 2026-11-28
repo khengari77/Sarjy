@@ -183,7 +183,8 @@
       <div class="caption-slot" data-notice={hasNotice}>
         {#if hasNotice}
           {@render notices()}
-        {:else if showBubble}
+        {/if}
+        {#if showBubble}
           <CaptionBubble {turns} {provisional} {greeting} {arabic} {captionsVisible} onopen={ontranscript} />
         {/if}
       </div>

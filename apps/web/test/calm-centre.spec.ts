@@ -195,6 +195,78 @@ test('the live controls stay inside a 320px viewport', async ({ browser }) => {
   }
 });
 
+test('a connection notice and the caption stay visible together without overlap', async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 720 });
+  await installRuntime(page);
+  await boot(page, TURNS);
+  await startLive(page);
+
+  await page.evaluate(() =>
+    (window as unknown as { __layoutRuntime: { simulate: (event: unknown) => void } }).__layoutRuntime.simulate({
+      type: 'status',
+      source: 'transport',
+      text: 'disconnected',
+    }),
+  );
+
+  const notice = page.locator('.voice-stage [data-code="CONNECTION_LOST"]');
+  await expect(notice).toContainText('Connection lost');
+  const caption = page.locator('.caption-bubble');
+  await expect(caption).toBeVisible();
+  await expect(caption).toContainText('31°C');
+
+  const noticeBox = await boxOf(notice);
+  const captionBox = await boxOf(caption);
+  const composer = await boxOf(page.locator('.composer'));
+  expect(intersects(noticeBox, captionBox), 'notice must not cover the caption').toBe(false);
+  expect(noticeBox.y + noticeBox.height, 'notice above caption').toBeLessThanOrEqual(captionBox.y);
+  expect(intersects(noticeBox, composer), 'notice must clear the composer').toBe(false);
+  expect(intersects(captionBox, composer), 'caption must clear the composer').toBe(false);
+});
+
+test('the caption shows the user partial quietly and keeps the assistant quote', async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 720 });
+  await installRuntime(page);
+  await boot(page, TURNS);
+  await startLive(page);
+
+  const caption = page.locator('.caption-bubble');
+  await expect(caption).toContainText('31°C');
+
+  const simulate = (event: Record<string, unknown>) =>
+    page.evaluate(
+      (payload) =>
+        (window as unknown as { __layoutRuntime: { simulate: (value: unknown) => void } }).__layoutRuntime.simulate(
+          payload,
+        ),
+      event,
+    );
+
+  await simulate({
+    type: 'transcript',
+    text: 'what is the weather in',
+    final: false,
+    segmentId: 'user-1',
+    speaker: 'user',
+  });
+  await expect(caption).toContainText('what is the weather in');
+  await expect(caption.locator('.caption-speaker')).toHaveText('You:');
+  await expect(caption).toHaveClass(/provisional/);
+  await expect(caption).toHaveClass(/from-user/);
+
+  await simulate({
+    type: 'transcript',
+    text: 'It is thirty',
+    final: false,
+    segmentId: 'assistant-1',
+    speaker: 'assistant',
+  });
+  await expect(caption).toContainText('It is thirty');
+  await expect(caption.locator('.caption-speaker')).toHaveCount(0);
+  await expect(caption).toHaveClass(/provisional/);
+  await expect(caption).not.toHaveClass(/from-user/);
+});
+
 test('the caption stays quiet and caps at three lines', async ({ page }) => {
   const text = 'A long reply. '.repeat(80);
   await page.setViewportSize({ width: 360, height: 640 });

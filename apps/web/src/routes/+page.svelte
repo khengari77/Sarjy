@@ -185,14 +185,11 @@
       {busy}
       {selection}
       onreload={() => run(() => conversations!.reload())}
-    >
-      {#snippet wordle()}
-        <WordleLauncher compact {runtime} />
-      {/snippet}
-    </HistoryPanel>
+    />
   {/snippet}
 
   {#snippet stage()}
+    <WordleLauncher {runtime} />
     <VoiceStage
       {presentation}
       micLevel={voice.micLevel}

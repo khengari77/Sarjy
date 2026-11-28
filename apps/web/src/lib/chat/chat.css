@@ -285,14 +285,15 @@ button:disabled {
   margin: 0 0 var(--space-xl);
 }
 
-/* The caption sits at the bottom of the stage, just above the composer. The
-   slot reserves three caption lines plus the 32px gap so text growth never
-   moves the orb or the controls. */
+/* Notices sit above the caption inside the same bottom slot. Both stay
+   rendered: an error must never take away the route into the transcript. */
 .caption-slot {
   display: flex;
   flex: 0 0 auto;
-  align-items: flex-start;
-  justify-content: center;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--space-sm);
   width: 100%;
   min-height: 98px;
   margin-top: auto;
@@ -418,6 +419,14 @@ h1 {
   display: block;
   white-space: normal;
   overflow-wrap: anywhere;
+}
+
+/* The user's live partial: same quiet line, marked with a short prefix only. */
+.caption-speaker {
+  margin-inline-end: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-muted);
 }
 
 .caption-bubble.quiet {
