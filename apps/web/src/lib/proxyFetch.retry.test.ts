@@ -200,6 +200,21 @@ describe('total retry budget', () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps the upstream body when the retry wait overshoots and the retry is then declined', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(0);
+    const fetch = stubFetch(() => Promise.resolve(new Response('{"detail":"busy"}', { status: 503 })));
+    const pending = proxyFetch(request(), { statusRetryDelayMs: () => 300 });
+    await vi.advanceTimersByTimeAsync(0);
+    // The wall clock jumps while the retry wait is pending (timer overshoot).
+    vi.setSystemTime(14_900);
+    await vi.advanceTimersByTimeAsync(300);
+    const response = await pending;
+    expect(response.status).toBe(503);
+    await expect(response.text()).resolves.toBe('{"detail":"busy"}');
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
   it('stops after a connection-error wait that exhausts the budget and logs attempts: 2', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(0);

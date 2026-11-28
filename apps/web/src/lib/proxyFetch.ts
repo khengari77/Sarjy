@@ -198,9 +198,13 @@ export async function proxyFetch(request: ProxyFetchRequest, options: ProxyFetch
       // Keep the upstream response body if the wait would leave too little
       // budget to start another attempt; otherwise the caller sees an empty 502.
       if (remainingBudget() - delay >= RETRY_MIN_REMAINING_MS) {
-        await discard(response);
         await wait(delay);
-        if (canStartAnother(attempts)) continue;
+        // Discard only once the retry is certain: a timer overshoot during the
+        // wait must not leave the caller with a cancelled body.
+        if (canStartAnother(attempts)) {
+          await discard(response);
+          continue;
+        }
       }
     }
     warnFailed(request, { reason: 'status', status: response.status }, attempts, now() - startedAt);
