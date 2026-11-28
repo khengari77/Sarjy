@@ -206,7 +206,7 @@ button:disabled {
 }
 
 .icon-action::after {
-  content: attr(title);
+  content: attr(aria-label);
   position: absolute;
   bottom: calc(100% + 6px);
   left: 50%;
@@ -252,6 +252,15 @@ button:disabled {
   min-height: 34px;
   padding: 4px 12px;
   font-size: 13px;
+}
+
+/* Coarse pointers need the full 44px target at every width, not only in the
+   phone-width layout. */
+@media (pointer: coarse) {
+  .stage-notice .ghost-button,
+  .stage-notice .primary-button {
+    min-height: var(--min-tap-target);
+  }
 }
 
 .orb-zone {
@@ -437,7 +446,7 @@ h1 {
 }
 
 .caption-bubble.provisional .caption-text {
-  opacity: 0.85;
+  font-style: italic;
 }
 
 @media (max-width: 767px) {
@@ -543,7 +552,7 @@ select {
    beside the composer. */
 .composer-dock {
   display: flex;
-  flex-direction: column-reverse;
+  flex-direction: column;
   align-items: center;
   gap: 12px;
   width: 100%;
@@ -569,13 +578,11 @@ select {
   .composer-dock .composer {
     flex: 1 1 auto;
     min-width: 0;
-    order: 1;
     margin: 0;
   }
 
   .composer-dock .controls {
     flex: 0 0 auto;
-    order: 2;
   }
 }
 

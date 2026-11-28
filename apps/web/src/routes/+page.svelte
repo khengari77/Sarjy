@@ -223,6 +223,16 @@
        stay available, and the composer is useful beside them. -->
   {#snippet controls()}
     <div class="composer-dock">
+      <Composer
+        bind:draft
+        placeholder={words.placeholder}
+        sendLabel={words.send}
+        disabled={busy}
+        onsend={send}
+        micLabel={voice.live ? (voice.muted ? words.micOff : words.micOn) : words.talk}
+        micPressed={voice.live ? !voice.muted : null}
+        onmic={handleMic}
+      />
       <CallControls
         live={voice.live}
         connecting={voice.connecting}
@@ -237,16 +247,6 @@
         oncancel={() => run(() => connection!.cancelConnect(), onVoiceError)}
         ontoggle={toggleMute}
         oninterrupt={interrupt}
-      />
-      <Composer
-        bind:draft
-        placeholder={words.placeholder}
-        sendLabel={words.send}
-        disabled={busy}
-        onsend={send}
-        micLabel={voice.live ? (voice.muted ? words.micOff : words.micOn) : words.talk}
-        micPressed={voice.live ? !voice.muted : null}
-        onmic={handleMic}
       />
     </div>
   {/snippet}

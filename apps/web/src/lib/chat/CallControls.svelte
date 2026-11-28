@@ -46,9 +46,7 @@
     <button
       class="icon-action"
       type="button"
-      title={muteLabel}
       aria-label={muteLabel}
-      aria-pressed={muted}
       disabled={busy || connectionLost}
       onclick={ontoggle}
     >
@@ -57,21 +55,13 @@
     <button
       class="icon-action"
       type="button"
-      title={words.interrupt}
       aria-label={words.interrupt}
       disabled={busy || !canInterrupt}
       onclick={oninterrupt}
     >
       <Stop />
     </button>
-    <button
-      class="icon-action danger"
-      type="button"
-      title={words.end}
-      aria-label={words.end}
-      disabled={busy}
-      onclick={onend}
-    >
+    <button class="icon-action danger" type="button" aria-label={words.end} disabled={busy} onclick={onend}>
       <HangUp />
     </button>
   {:else}

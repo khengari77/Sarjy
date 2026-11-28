@@ -83,8 +83,7 @@
           type="button"
           class="password-toggle"
           aria-pressed={showPassword}
-          aria-label={showPassword ? 'Hide password' : 'Show password'}
-          title={showPassword ? 'Hide password' : 'Show password'}
+          aria-label="Show password"
           onclick={() => (showPassword = !showPassword)}
         >
           {#if showPassword}<EyeOff />{:else}<Eye />{/if}
