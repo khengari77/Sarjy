@@ -10,6 +10,7 @@ import type { ConversationState } from './conversations';
 import { createConversationStore } from './conversations';
 import { bindVoicePage } from './pageLifecycle';
 import { createMeterController } from './meters';
+import { prefetchGreetings } from './greeting';
 import { browserStorage } from '../storage';
 
 export type DevOverlay = 'none' | 'memory_work' | 'confirming' | 'muted' | 'error';
@@ -21,7 +22,9 @@ export interface StudioBoot {
   restoreLanguage: boolean;
   setArabic(value: boolean): void;
   hydrateSettings(settings: Partial<SettingsSnapshot>): void;
-  applyCommand(result: CommandResult): void;
+  applyCommand(result: CommandResult): boolean | void;
+  /** The sidebar's New conversation flow; false means creation failed. */
+  newConversation(): Promise<boolean>;
   setDevOverlay(value: DevOverlay): void;
   run(work: () => Promise<void>, onError?: (error: unknown) => void): Promise<void>;
   getLanguage(): 'ar' | 'en';
@@ -54,7 +57,11 @@ export function bootStudio(options: StudioBoot) {
     () => voice.muted,
   );
   const catalogStore = createCatalogStore(catalog, {
-    onSettings: (settings) => options.hydrateSettings(settings),
+    onSettings: (settings) => {
+      options.hydrateSettings(settings);
+      // The saved voice (or the server default) is the one this call will hear.
+      prefetchGreetings(settings.approved_voice_id);
+    },
     onVoiceSaved: (result) => options.applyCommand(result),
   });
   const connection = createVoiceConnection(voice, {
@@ -64,6 +71,7 @@ export function bootStudio(options: StudioBoot) {
     getRuntime: () => runtime,
     getLanguage: () => options.getLanguage(),
     applyCommand: (result) => options.applyCommand(result),
+    newConversation: () => options.newConversation(),
     resyncSettings: () => void catalogStore.loadSettings(),
     // The server fell back from a dead or unreachable saved voice: adopt its settings.
     onVoiceFallback: () => void catalogStore.loadSettings(),
@@ -90,6 +98,7 @@ export function bootStudio(options: StudioBoot) {
     getLive: () => voice.live,
     endExpired: () => void options.run(() => connection.end(), options.onVoiceError),
     refresh: () => conversations.refresh(),
+    stopGreeting: () => connection.stopGreeting(),
   });
 
   return {
@@ -98,6 +107,7 @@ export function bootStudio(options: StudioBoot) {
     conversations,
     catalogStore,
     cleanup: () => {
+      connection.dispose();
       meters.teardownMeters();
       dispose();
     },

@@ -148,6 +148,7 @@
       setArabic: (value) => (arabic = value),
       hydrateSettings: (settings) => commands.hydrate(settings),
       applyCommand: commands.apply,
+      newConversation: () => selection.create(),
       setDevOverlay: (value) => (devOverlay = value),
       getLanguage: () => (arabic ? 'ar' : 'en'),
       run: (work, onError) => run(work, onError),
@@ -203,6 +204,7 @@
       {pendingIntent}
       turns={conversation.turns}
       provisional={voice.provisional}
+      greeting={voice.greeting}
       captionsVisible={commands.state.settings.captions_visible}
       {busy}
       {words}
