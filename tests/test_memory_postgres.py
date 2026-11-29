@@ -144,11 +144,12 @@ def test_postgres_temporary_fact_is_written_and_erased_with_its_chat():
                 await db.commit()
                 db.add(Conversation(id=chat, owner_id=owner))
                 await db.commit()
+                turn_id = str(uuid4())
                 db.add(
                     Turn(
-                        id="turn",
+                        id=turn_id,
                         conversation_id=chat,
-                        request_id="turn",
+                        request_id=turn_id,
                         role="user",
                         text="hello",
                         status="completed",
@@ -160,7 +161,7 @@ def test_postgres_temporary_fact_is_written_and_erased_with_its_chat():
                 sessions,
                 owner_id=owner,
                 conversation_id=chat,
-                turn_id="turn",
+                turn_id=turn_id,
                 text="I live in Benghazi",
                 subject="location",
             )
@@ -332,10 +333,11 @@ def test_postgres_cap_eviction_leaves_another_chats_proposal():
         sessions = async_sessionmaker(engine, expire_on_commit=False)
         try:
             owner, (chat, other) = await _postgres_setup(sessions, chats=2)
+            evicted_id = str(uuid4())
             async with sessions() as db:
                 db.add(
                     Memory(
-                        id="evict-me",
+                        id=evicted_id,
                         owner_id=owner,
                         content="I prefer tea",
                         subject="preference:beverage",
@@ -364,7 +366,7 @@ def test_postgres_cap_eviction_leaves_another_chats_proposal():
                 for number in range(30):
                     db.add(
                         Memory(
-                            id=f"seed-{number}",
+                            id=str(uuid4()),
                             owner_id=owner,
                             content=f"Seed fact {number}",
                             subject=f"seed:{number}",
@@ -388,7 +390,7 @@ def test_postgres_cap_eviction_leaves_another_chats_proposal():
             )
             assert result.outcome is TemporaryFactOutcome.WRITTEN
             async with sessions() as db:
-                evicted = await db.get(Memory, "evict-me")
+                evicted = await db.get(Memory, evicted_id)
                 assert evicted.status == "deleted" and evicted.content == ""
                 proposal = await db.scalar(
                     select(MemoryWriteRequest).where(
@@ -413,10 +415,11 @@ def test_postgres_quiet_retirement_keeps_unbound_proposals():
         sessions = async_sessionmaker(engine, expire_on_commit=False)
         try:
             owner, (chat, other) = await _postgres_setup(sessions, chats=2)
+            duplicate_id = str(uuid4())
             async with sessions() as db:
                 db.add(
                     Memory(
-                        id="temp-duplicate",
+                        id=duplicate_id,
                         owner_id=owner,
                         content="My name is Sam",
                         subject="attribute:name",
@@ -438,7 +441,7 @@ def test_postgres_quiet_retirement_keeps_unbound_proposals():
                         fingerprint="bound",
                         scope="conversation",
                         state="completed",
-                        result={"response": {"memory": {"id": "temp-duplicate"}}},
+                        result={"response": {"memory": {"id": duplicate_id}}},
                         created_at=now(),
                         updated_at=now(),
                     )
@@ -460,10 +463,10 @@ def test_postgres_quiet_retirement_keeps_unbound_proposals():
                 await db.commit()
 
             async with sessions() as db:
-                await delete_memory(db, owner, "temp-duplicate", scrub_proposals=False)
+                await delete_memory(db, owner, duplicate_id, scrub_proposals=False)
                 await db.commit()
             async with sessions() as db:
-                row = await db.get(Memory, "temp-duplicate")
+                row = await db.get(Memory, duplicate_id)
                 assert row.status == "deleted" and row.content == ""
                 bound = await db.scalar(
                     select(MemoryWriteRequest).where(
