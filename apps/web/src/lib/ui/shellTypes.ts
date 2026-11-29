@@ -13,11 +13,18 @@ export interface ShellProps {
   /** Always-reachable control surface (call controls, composer). */
   controls?: Snippet;
   right?: Snippet;
+  /** Memory manager content, mounted in the popup only while it is open. */
+  memory?: Snippet;
   /** A dialog inside the stage has taken over modal ownership. */
   stageDialogOpen?: boolean;
   /** Panel state is shared with the command store so voice can open panels. */
   leftOpen?: boolean;
   rightOpen?: boolean;
+  /**
+   * The Memory manager popup. Independent of the call and of both drawers; the
+   * shell owns focus restore and the modal-layer/inert rules.
+   */
+  memoryOpen?: boolean;
   /**
    * Control outside the shell that opened the right panel (for example the
    * caption bubble). Closing the panel returns focus there instead of to the

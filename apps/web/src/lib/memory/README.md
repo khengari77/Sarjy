@@ -6,20 +6,19 @@ and each row distinguishes stored / retrieved / included / excluded states.
 It never invents records and never claims a save, exclusion or deletion the
 server did not confirm.
 
-## Mounting in the Memories tab
+## Mounting in the Memory popup
 
-The Living Cloud shell (`RightDrawer`, set up in #120) owns the right drawer.
-This panel does not create a duplicate shell: `RightDrawer` renders it through
-its optional `memoryPanel` snippet in the Memories tab, and
-`apps/web/src/routes/+page.svelte` supplies it once:
+The Living Cloud shell (`AppShell`) owns the header launcher and the right
+drawer. Memory management is a modal popup, `MemoryDialog.svelte`, which mounts
+the panel only while it is open. `apps/web/src/routes/+page.svelte` supplies the
+content once:
 
 ```svelte
-<RightDrawer {arabic}>
-  {#snippet memoryPanel()}
-    <MemoryPanel conversationId={conversation.current} />
+<AppShell bind:memoryOpen={panels.memory_explorer} ...>
+  {#snippet memory()}
+    <MemoryPanel conversationId={conversation.current} active={panels.memory_explorer} />
   {/snippet}
-  ...
-</RightDrawer>
+</AppShell>
 ```
 
 with:
@@ -28,8 +27,10 @@ with:
 import MemoryPanel from '$lib/memory/MemoryPanel.svelte';
 ```
 
-The drawer has three tabs (Memories, Controls, Transcript). `MemoryPanel`
-leads with a read-only “In Sarjy's context” strip built from
+The right drawer has two tabs (Settings, Transcript) and no longer hosts the
+memory explorer. Opening the `Memory` header button, or the voice command
+`OpenMemoryExplorer`, opens the popup instead. `MemoryPanel` leads with a
+read-only “In Sarjy's context” strip built from
 `GET /v1/conversations/{id}/context/blocks`, and assistant transcript rows open
 a “Why this answer” receipt lazily from the per-turn context endpoint. Neither
 view writes context state.
@@ -55,9 +56,9 @@ facts without candidates/exclusion annotations and disables exclusion actions.
 - `kind` is `budget` only when the classifier returns exactly `budget`; an
   ordinary fact is `memory`.
 - The panel reloads when the conversation changes, when a finalised turn
-  changes the memory revision, and when the Memories tab is (re)opened while
-  the list is stale — a voice save made while the tab was hidden shows up
-  without switching conversations.
+  changes the memory revision, and when the popup is (re)opened while the list is
+  stale — a voice save made while the popup was closed shows up without
+  switching conversations.
 - `MemoryPanel.svelte` is the view; `explorer.svelte.ts` owns the
   fetch/preview/confirm/undo lifecycle. Every request captures the conversation
   it was issued for, drops a result that resolves after a switch, and a switch
@@ -87,9 +88,8 @@ facts without candidates/exclusion annotations and disables exclusion actions.
 - **Fresh idempotency key per retry.** A retry after an unknown outcome gets a
   new key, so the server cannot replay the earlier receipt. The copy is honest
   (unknown, not "nothing changed"), but one intent should own one key.
-- **Eager list fetch.** `GET /v1/memories` runs on page load because the drawer
-  is always mounted, even though the Memories tab is closed. Load lazily on
-  first tab open.
+- **Eager list fetch.** Resolved by the popup: `GET /v1/memories` runs only
+  when the Memory popup opens, not at page load.
 - **"Money-related fact" is a label, not a badge.** It is derived server-side
   from `kind`, and there is no numeric budget badge to fix.
 

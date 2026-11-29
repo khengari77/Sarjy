@@ -3,7 +3,6 @@
   import TranscriptPanel from '../chat/TranscriptPanel.svelte';
   import type { ProvisionalTranscript } from '../voice/connection';
   import VoiceSettings from '../chat/VoiceSettings.svelte';
-  import MemoryPanel from '../memory/MemoryPanel.svelte';
   import type { CatalogState } from '../voice/catalog';
   import type { MemoryControl, MemoryMode } from '../commands/commandStore';
   import RightDrawer from './RightDrawer.svelte';
@@ -11,8 +10,6 @@
   interface Props {
     arabic: boolean;
     conversationId: string | null;
-    /** Changes when a turn finalises (memory capture) or the chat changes. */
-    memoryRevision: string;
     catalog: CatalogState;
     selectedVoice: VoiceOption | null;
     sessionVoice: VoiceOption | null;
@@ -23,7 +20,7 @@
     turns: Turn[];
     provisional?: ProvisionalTranscript | null;
     tools: { id: string; name: string; result: unknown }[];
-    activeTab?: 'memories' | 'controls' | 'transcript';
+    activeTab?: 'controls' | 'transcript';
     onsearch: () => void;
     onloadmore: () => void;
     onremember: () => void;
@@ -35,7 +32,6 @@
   let {
     arabic,
     conversationId,
-    memoryRevision,
     catalog,
     selectedVoice,
     sessionVoice,
@@ -57,9 +53,6 @@
 </script>
 
 <RightDrawer {arabic} bind:activeTab>
-  {#snippet memoryPanel(active)}
-    <MemoryPanel {conversationId} {active} revision={memoryRevision} />
-  {/snippet}
   {#snippet transcriptPanel()}
     <TranscriptPanel {conversationId} {turns} {provisional} {tools} {arabic} />
   {/snippet}

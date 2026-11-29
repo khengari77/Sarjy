@@ -12,7 +12,7 @@
 
   interface Props {
     conversationId: string | null;
-    /** The Memories tab is visible; opening it refreshes a stale list. */
+    /** The Memory popup is open; opening it refreshes a stale list. */
     active?: boolean;
     /** Changes when a turn finalises (memory capture) or the chat changes. */
     revision?: string;

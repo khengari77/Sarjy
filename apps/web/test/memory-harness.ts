@@ -105,6 +105,14 @@ export async function mockApi(page: Page, initialFacts: Fact[] = FACTS): Promise
   await page.route(/\/api\/v1\/memories\/[^/]+\/hide$/, (route) => visibility(route, 'hide'));
   await page.route(/\/api\/v1\/memories\/[^/]+\/unhide$/, (route) => visibility(route, 'unhide'));
   await page.route(/\/api\/v1\/memories\/[^/?]+$/, (route) => visibility(route, 'delete'));
+  // Registered after the delete rule so the more specific search path wins.
+  await page.route('**/api/v1/memories/search', (route) => {
+    const { query = '' } = route.request().postDataJSON() as { query?: string };
+    const needle = query.toLowerCase();
+    return route.fulfill({
+      json: facts.filter((f) => f.content.toLowerCase().includes(needle)).map((f) => ({ id: f.id, distance: 0.1 })),
+    });
+  });
 
   return calls;
 }
@@ -128,8 +136,11 @@ export async function waitForShell(page: Page) {
   throw new Error('shell never hydrated');
 }
 
-export async function openMemoryTab(page: Page) {
-  await page.getByRole('button', { name: 'Show memory and settings' }).click();
-  await page.locator('#shell-right').getByRole('tab', { name: 'Memory' }).click();
-  return page.locator('#shell-right').getByTestId('memory-panel');
+export async function openMemoryPopup(page: Page) {
+  await page.getByRole('button', { name: 'Memory', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Memory', exact: true });
+  await dialog.waitFor({ state: 'visible' });
+  // The dialog scales in: measure only once the opening animation has settled.
+  await dialog.evaluate((el) => Promise.all(el.getAnimations().map((animation) => animation.finished)));
+  return dialog.getByTestId('memory-panel');
 }

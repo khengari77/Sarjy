@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('../chat/session', () => mocks);
 
-import { createCommandSession } from './commandSession.svelte';
+import { createCommandSession, memoryRevisionKey } from './commandSession.svelte';
 import type { CommandResult } from './commandStore';
 
 const snapshot = (memory_mode: 'off' | 'ask' | 'auto', revision: number) => ({
@@ -233,5 +233,15 @@ describe('memory change undo', () => {
 
     expect(session.change).toMatchObject({ id: 'change-2', label: 'Remembered: drinks tea.' });
     expect(session.changeError).toBe('');
+  });
+});
+
+describe('memoryRevisionKey', () => {
+  it('combines the conversation, turn count and undo revision', () => {
+    expect(memoryRevisionKey({ current: 'c1', turns: [{}, {}] }, 3)).toBe('c1:2:3');
+  });
+
+  it('uses an empty conversation slot when none is selected', () => {
+    expect(memoryRevisionKey({ current: null, turns: [] }, 0)).toBe(':0:0');
   });
 });

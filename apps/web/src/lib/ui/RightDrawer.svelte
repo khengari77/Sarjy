@@ -3,16 +3,16 @@
   import DrawerCloseButton from './DrawerCloseButton.svelte';
 
   /**
-   * Three panels, one concern each:
+   * Two panels, one concern each:
    *  - Settings: every interactive setting (voice, speed, captions).
-   *  - Memory: the memory/context search and explorer.
    *  - Transcript: the full conversation, opened from the caption bubble.
-   * Appearance was removed: its theme control lives in the header and captions
-   * moved into Settings, so the panel would have been empty. The Context
-   * inspector was removed by owner decision (2026-11-15): the compiled-context
-   * blocks belong to the memory store, not to a fourth tab.
+   * Memory management moved to its own header-launched popup (MemoryDialog);
+   * Appearance was removed because its theme control lives in the header and
+   * captions moved into Settings, so the panel would have been empty. The
+   * Context inspector was removed by owner decision (2026-11-15): the
+   * compiled-context blocks belong to the memory store, not to a fourth tab.
    */
-  export type TabId = 'memories' | 'controls' | 'transcript';
+  export type TabId = 'controls' | 'transcript';
 
   interface Tab {
     id: TabId;
@@ -23,25 +23,15 @@
     arabic?: boolean;
     /** Functional settings stay reachable in the Settings tab. */
     voicePanel?: Snippet;
-    /** Transparent memory/context explorer (#43). Rendered in its own tab;
-     *  the argument is true while that tab is visible. */
-    memoryPanel?: Snippet<[boolean]>;
     /** Full conversation transcript. */
     transcriptPanel?: Snippet;
     /** Selected tab, bindable so command navigation can choose it. */
     activeTab?: TabId;
   }
 
-  let {
-    arabic = false,
-    voicePanel,
-    memoryPanel,
-    transcriptPanel,
-    activeTab = $bindable<TabId>('controls'),
-  }: Props = $props();
+  let { arabic = false, voicePanel, transcriptPanel, activeTab = $bindable<TabId>('controls') }: Props = $props();
 
   const tabs: Tab[] = [
-    { id: 'memories', label: 'Memory' },
     { id: 'controls', label: 'Settings' },
     { id: 'transcript', label: 'Transcript' },
   ];
@@ -79,7 +69,7 @@
     <div
       class="tabs"
       role="tablist"
-      aria-label={arabic ? 'ألواح الذاكرة والإعدادات' : 'Memory and settings panels'}
+      aria-label={arabic ? 'ألواح الإعدادات والنص' : 'Settings and transcript panels'}
       bind:this={tablist}
     >
       {#each tabs as tab, index (tab.id)}
@@ -101,8 +91,8 @@
   </div>
 
   {#each tabs as tab (tab.id)}
-    <!-- Every tab owns a real panel: all three ids exist in the DOM so each
-         tab's aria-controls resolves. Only the selected panel is shown. -->
+    <!-- Every tab owns a real panel: both ids exist in the DOM so each tab's
+         aria-controls resolves. Only the selected panel is shown. -->
     <div
       class="panel"
       role="tabpanel"
@@ -116,15 +106,6 @@
           {@render voicePanel()}
         {:else}
           <p class="placeholder">Voice controls are unavailable.</p>
-        {/if}
-      {:else if tab.id === 'memories'}
-        {#if memoryPanel}
-          {@render memoryPanel(activeTab === 'memories')}
-        {:else}
-          <section class="placeholder-block">
-            <h2>Memory</h2>
-            <p>No remembered items are shown yet.</p>
-          </section>
         {/if}
       {:else if tab.id === 'transcript'}
         {#if transcriptPanel}
@@ -208,13 +189,6 @@
     padding: 16px;
   }
 
-  .placeholder-block h2 {
-    margin: 0 0 6px;
-    font-size: 14px;
-    letter-spacing: 0.02em;
-  }
-
-  .placeholder-block p,
   .placeholder {
     margin: 0 0 8px;
     color: var(--text-muted);

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { FACTS, mockApi, openMemoryTab, waitForShell } from './memory-harness';
+import { FACTS, mockApi, openMemoryPopup, waitForShell } from './memory-harness';
 
 test.beforeEach(async ({ page }) => {
   test.setTimeout(90_000);
@@ -14,7 +14,7 @@ async function open(page: Page, width = 1280, height = 720) {
   await page.goto('/');
   await waitForShell(page);
   await page.locator('#shell-left').getByRole('button', { name: 'Trip to Paris', exact: true }).click();
-  return openMemoryTab(page);
+  return openMemoryPopup(page);
 }
 
 const row = (panel: ReturnType<Page['locator']>, text: string) => panel.locator('li.memory-row', { hasText: text });
@@ -54,7 +54,7 @@ test('hide toggles the row in place without a prompt and restore flips it back',
     .evaluateAll((rows) => rows.map((r) => r.getAttribute('data-memory-id')));
 
   await tea.getByRole('button', { name: 'Hide memory' }).click();
-  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: 'Delete this memory?' })).toHaveCount(0);
   await expect(tea).toHaveAttribute('data-hidden', 'true');
   await expect(tea).toContainText('Hidden');
   // Same button, flipped.
@@ -111,7 +111,8 @@ test('at overlay width the delete dialog keeps focus and swallows Escape and Tab
   await page.setViewportSize({ width: 900, height: 720 });
   await page.goto('/');
   await waitForShell(page);
-  const panel = await openMemoryTab(page);
+  const panel = await openMemoryPopup(page);
+  const popup = page.getByRole('dialog', { name: 'Memory', exact: true });
 
   const hold = calls.holdVisibility();
   const riyadh = row(panel, 'Lives in Riyadh');
@@ -127,11 +128,11 @@ test('at overlay width the delete dialog keeps focus and swallows Escape and Tab
   await expect(dialog.getByRole('button', { name: 'Cancel' })).toHaveAttribute('aria-disabled', 'true');
   await expect.poll(() => dialog.evaluate((el) => el.contains(document.activeElement))).toBe(true);
 
-  // The drawer behind the portalled dialog must not react to either key.
+  // The Memory popup behind the portalled dialog must not react to either key.
   await page.keyboard.press('Escape');
   await expect(dialog).toBeVisible();
-  await expect(page.locator('#shell-right')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Show memory and settings' })).toHaveAttribute('aria-expanded', 'true');
+  await expect(popup).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Memory', exact: true })).toHaveAttribute('aria-expanded', 'true');
   await expect.poll(() => dialog.evaluate((el) => el.contains(document.activeElement))).toBe(true);
 
   await page.keyboard.press('Tab');
@@ -139,7 +140,7 @@ test('at overlay width the delete dialog keeps focus and swallows Escape and Tab
   await expect.poll(() => dialog.evaluate((el) => el.contains(document.activeElement))).toBe(true);
 
   // The window capture must swallow both keys even when the target is outside
-  // the dialog, so neither the shell nor the drawer behind can act on them.
+  // the dialog, so neither the shell nor the popup behind can act on them.
   for (const key of ['Escape', 'Tab']) {
     const prevented = await page.evaluate((pressed) => {
       const event = new KeyboardEvent('keydown', { key: pressed, bubbles: true, cancelable: true });
@@ -186,22 +187,23 @@ test('buttons disable while in flight and a double-click sends one request', asy
   expect(calls.visibility).toHaveLength(1);
 });
 
-test('a memory hidden or restored by voice updates in place without a reload', async ({ page }) => {
+test('a memory hidden or restored by voice updates on the next open without a reload', async ({ page }) => {
   // A server-side change (voice "forget my tea" / "undo") lands while the
-  // Memories tab is not visible; reactivation refreshes row state in place.
-  // The finalised-turn revision uses the same refresh() (explorer.svelte.test.ts).
+  // Memory popup is closed; opening it again refreshes row state.
   const calls = await mockApi(page);
   const panel = await open(page);
   await expect(row(panel, 'Prefers tea over coffee')).toHaveAttribute('data-hidden', 'false');
 
-  await page.locator('#shell-right').getByRole('tab', { name: 'Settings' }).click();
+  const popup = page.getByRole('dialog', { name: 'Memory', exact: true });
+  await popup.getByRole('button', { name: 'Close memory' }).click();
+  await expect(popup).toHaveCount(0);
   calls.setFacts(FACTS.map((fact) => (fact.id === 'mem-tea' ? { ...fact, status: 'hidden' } : fact)));
-  await page.locator('#shell-right').getByRole('tab', { name: 'Memory' }).click();
-  await expect(row(panel, 'Prefers tea over coffee')).toHaveAttribute('data-hidden', 'true');
-  await expect(row(panel, 'Prefers tea over coffee').getByRole('button', { name: 'Restore memory' })).toBeVisible();
+  const reopened = await openMemoryPopup(page);
+  await expect(row(reopened, 'Prefers tea over coffee')).toHaveAttribute('data-hidden', 'true');
+  await expect(row(reopened, 'Prefers tea over coffee').getByRole('button', { name: 'Restore memory' })).toBeVisible();
 
-  await page.locator('#shell-right').getByRole('tab', { name: 'Settings' }).click();
+  await page.getByRole('dialog', { name: 'Memory', exact: true }).getByRole('button', { name: 'Close memory' }).click();
   calls.setFacts(FACTS);
-  await page.locator('#shell-right').getByRole('tab', { name: 'Memory' }).click();
-  await expect(row(panel, 'Prefers tea over coffee')).toHaveAttribute('data-hidden', 'false');
+  const again = await openMemoryPopup(page);
+  await expect(row(again, 'Prefers tea over coffee')).toHaveAttribute('data-hidden', 'false');
 });

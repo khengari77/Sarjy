@@ -15,7 +15,7 @@ test('English smoke selectors reach real controls without starting a call', asyn
   // no-op and the closed drawer stays inert (absent from the a11y tree), so wait for
   // hydration before driving it.
   await page.waitForFunction(() => document.querySelector('[data-hydrated="true"]') !== null);
-  const settings = page.getByRole('button', { name: 'Show memory and settings', exact: true });
+  const settings = page.getByRole('button', { name: 'Show settings and transcript', exact: true });
   await expect
     .poll(async () => {
       if ((await settings.getAttribute('aria-expanded')) !== 'true') await settings.click();
