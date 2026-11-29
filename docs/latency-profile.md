@@ -51,6 +51,28 @@ About 10-12 ms per turn for these steps. This is a lower bound: the worker also 
   memories as columns instead of ORM objects (-15-25 ms; see `read_context_inputs`).
 - Anything bigger needs fewer or parallel database round trips (#224 section C) or the design changes in #225-#227.
 
+## Before/after protocol
+
+Take p50/p95 from `scripts/turn_latency_report.py` over the N turns before a deploy and the N turns after it,
+then compare the same metrics (`ttfa_ms` is time to first audio; `eot_ms` and `stt_ms` show turn-taking cost).
+The script only runs SELECTs, skips null values per metric and uses linear interpolation between ranks.
+
+```sh
+# The N turns immediately before the deploy: run this first, then ship.
+DATABASE_URL=postgresql+asyncpg://... uv run python scripts/turn_latency_report.py --last 500
+
+# Once N new turns have landed after the deploy: run the identical command again.
+DATABASE_URL=postgresql+asyncpg://... uv run python scripts/turn_latency_report.py --last 500
+
+# Or bracket an explicit deploy window (inclusive, UTC ISO-8601); add --json to diff the output.
+DATABASE_URL=postgresql+asyncpg://... uv run python scripts/turn_latency_report.py \
+  --since 2026-11-29T09:00:00Z --until 2026-11-29T12:00:00Z
+```
+
+`command_ms` overlaps the model stream: the command phase and the first model chunk are not sequential, so the
+stacked worker-stage chart (`scripts/latency_charts.py`) adds time that is counted twice and overstates the turn
+total. Use `ttfa_ms` from the report for the headline before/after number, not the chart's bar total.
+
 ## Measuring call start
 
 These marks are measurement only: they do not change a request, response or user-visible behaviour.
@@ -89,5 +111,7 @@ values in the message as JSON, for example
 `call_start_stages {"bootstrap_done":12,"greeting_done":940,"participant_joined":820,"session_started":34}`.
 The keys are `bootstrap_done`, `session_started`, `participant_joined`, `greeting_say_called` and
 `greeting_done` (after `wait_for_playout`). `greeting_say_called` is recorded when `session.say` is scheduled,
-not when audio starts. The line is logged when the greeting path runs and is not logged if the job fails before
-the greeting starts. It appears in the LiveKit Cloud worker logs.
+not when audio starts. The record also carries `job_accepted_epoch_ms`, Unix epoch milliseconds for joining the
+worker timeline with browser timestamps (so it is an absolute instant, not an offset). The line is logged when
+the greeting path runs and is not logged if the job fails before the greeting starts. It appears in the LiveKit
+Cloud worker logs.

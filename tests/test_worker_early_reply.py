@@ -27,6 +27,8 @@ class Worker:
         self.model_started = asyncio.Event()
         self.model_gate = asyncio.Event()
         self.model_gate.set()
+        self.reserve_gate = asyncio.Event()
+        self.reserve_gate.set()
         self.choices, self.closed, self.codes, self.published = [], 0, [], []
         self.reservations = 0
         monkeypatch.setattr(SarjyAgent, "session", property(lambda _: SimpleNamespace(current_speech=None, llm=None)))
@@ -40,6 +42,7 @@ class Worker:
             return httpx.Response(200, json=self.answer)
         if path.endswith("/reserve"):
             self.reservations += 1
+            await self.reserve_gate.wait()
             return httpx.Response(429 if self.refuse else 200, json={})
         raise AssertionError(path)
 
@@ -138,24 +141,45 @@ def test_a_command_speaks_alone_even_when_the_model_already_answered(monkeypatch
 
 
 @pytest.mark.parametrize("command", [None, COMMAND])
-def test_a_refused_reservation_is_announced_only_if_its_reply_is_used(monkeypatch, command):
+def test_a_refused_background_reservation_is_reported_by_the_next_model_call(monkeypatch, command):
     async def main():
         worker = Worker(monkeypatch, {"command": command}, refuse=True)
 
         async def scenario(agent, context):
             reply = asyncio.create_task(heard(agent, context))
-            while not worker.reservations:
-                await asyncio.sleep(0)
+            await worker.model_started.wait()
             await asyncio.sleep(0.01)
-            assert worker.codes == []
+            # The refusal lands after the model has started, so it cannot block this reply.
+            assert worker.reservations == 1 and worker.codes == []
             worker.gate.set()
-            if command is None:
-                with pytest.raises(httpx.HTTPStatusError):
-                    await reply
-                assert worker.codes == ["DAILY_BUDGET_EXHAUSTED"]
-            else:
-                assert await reply == ["Captions hidden."]
-                assert worker.codes == []
+            assert await reply == (["hello", "world"] if command is None else ["Captions hidden."])
+            assert worker.codes == []
+            # The next call pays for itself: the stored refusal is reported instead.
+            with pytest.raises(httpx.HTTPStatusError):
+                await agent.reserve("openai")
+            assert worker.codes == ["DAILY_BUDGET_EXHAUSTED"]
+            assert worker.reservations == 1  # refused before a second POST was sent
+
+        await worker.run(scenario)
+
+    asyncio.run(main())
+
+
+def test_a_gated_reservation_does_not_delay_the_early_reply(monkeypatch):
+    async def main():
+        worker = Worker(monkeypatch, {"command": None})
+        worker.reserve_gate.clear()
+
+        async def scenario(agent, context):
+            reply = asyncio.create_task(heard(agent, context))
+            await asyncio.wait_for(worker.model_started.wait(), 1)
+            worker.gate.set()
+            assert await reply == ["hello", "world"]
+            assert worker.reservations == 1 and worker.codes == []
+            assert agent.turn_stages["turn"]["llm_reserve_ms"] < 5
+            worker.reserve_gate.set()
+            await asyncio.sleep(0)
+            assert worker.reservations == 1
 
         await worker.run(scenario)
 

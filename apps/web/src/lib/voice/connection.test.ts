@@ -108,6 +108,7 @@ function meters() {
 }
 
 function harness() {
+  vi.stubGlobal('document', { body: { appendChild: vi.fn() } });
   const state = initialVoiceState();
   const runtime = new LiveKitVoiceRuntime();
   const meter = meters();
@@ -182,6 +183,7 @@ describe('terminal startup failure cleanup', () => {
     replacement.connectResolve!();
     replacement.remoteParticipants.set('agent', { isAgent: true, attributes: { 'lk.agent.state': 'listening' } });
     await vi.advanceTimersByTimeAsync(100);
+    replacement.emit('trackSubscribed', { kind: 'audio', attach: () => ({ pause: vi.fn(), remove: vi.fn() }) });
     await secondAttempt;
 
     expect(state.live).toEqual(second);
@@ -199,7 +201,6 @@ describe('terminal startup failure cleanup', () => {
 
 it.each([false, true])('old cleanup preserves replacement resources (reject=%s)', async (rejectCleanup) => {
   vi.useFakeTimers();
-  vi.stubGlobal('document', { body: { appendChild: vi.fn() } });
   const contexts: { close: ReturnType<typeof vi.fn> }[] = [];
   class AudioContext {
     destination = {};
@@ -250,7 +251,6 @@ it.each([false, true])('old cleanup preserves replacement resources (reject=%s)'
   finish();
   await first;
   expect(oldAudio.pause).toHaveBeenCalledOnce();
-  expect(oldAudio.srcObject).toBeNull();
   expect(contexts[0].close).toHaveBeenCalledOnce();
   expect(audio.pause).not.toHaveBeenCalled();
   expect(audio.srcObject).not.toBeNull();

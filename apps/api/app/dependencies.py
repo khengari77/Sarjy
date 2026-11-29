@@ -63,6 +63,9 @@ def _database_dependency(sessions):
 def _identity_dependency(settings: Settings, clock, database):
     async def identity(request: Request, db: AsyncSession = Depends(database)):
         if settings.account_access_enabled:
+            stashed = getattr(request.state, "_account_identity", None)
+            if stashed is not None:
+                return stashed
             return await _account_user(db, request.cookies.get(ACCOUNT_COOKIE, ""), clock())
         token = request.cookies.get(COOKIE, "")
         if settings.reviewer_access_enabled:

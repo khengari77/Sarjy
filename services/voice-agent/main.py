@@ -25,6 +25,7 @@ from config import (
     read_worker_environment,
     reassurance_seconds,
     require_values,
+    vad_load_options,
 )
 from dotenv import load_dotenv
 from endpointing import endpointing_kwargs
@@ -76,7 +77,7 @@ from wordle_tools import (
 def prewarm(process) -> None:
     """Load the voice activity model before a call needs it."""
     try:
-        process.userdata["vad"] = silero.VAD.load()
+        process.userdata["vad"] = silero.VAD.load(**vad_load_options(read_worker_environment()))
     except Exception:
         # The call loads it then, and fails alone; a worker that cannot start serves nobody.
         logging.exception("Voice activity model could not be loaded ahead of calls")
@@ -88,6 +89,7 @@ server = AgentServer(setup_fnc=prewarm)
 # if a stale or tampered backend payload asks for it.
 MAX_TIER_OUTPUT_TOKENS = 1024
 MAX_CONTEXT_BYTES = 64000
+MODEL_RESERVATION_PROVIDERS = frozenset({"openai", "deepseek"})
 # The agent defines 9 tools (weather, three memory, five Wordle); raise this with the tool list.
 MAX_TOOLS = 9
 GENERATION_ATTEMPT_SECONDS = 30.0
@@ -351,6 +353,8 @@ class SarjyAgent(WordleTools, Agent):
         # The next model call's budget reservation, started with the turn rather than after it.
         self.prepaid_generation: tuple[str, str, asyncio.Task[None]] | None = None
         self.prepayments: set[asyncio.Task[None]] = set()
+        # A background model reservation refused since the last model call; reported by the next one.
+        self.reservation_refusal: httpx.HTTPStatusError | None = None
         self.reserving_message: str | None = None
         self.speech_budget = SpeechBudget(self._reserve_speech, self._report_reservation, self._spawn_refill)
         self.memory_proposal: dict | None = None
@@ -627,14 +631,23 @@ class SarjyAgent(WordleTools, Agent):
 
     async def _post_reservation(self, provider: str, characters: int) -> None:
         turn_id, started = self.current_turn, time.perf_counter()
-        paid = self._take_prepaid(provider)
         try:
-            if paid is not None:
-                await paid
+            if provider in MODEL_RESERVATION_PROVIDERS:
+                # The model call never waits for the ledger: a refusal is raised by the next call.
+                refusal = self.reservation_refusal
+                if refusal is not None:
+                    self.reservation_refusal = None
+                    raise refusal
+                if self._take_prepaid(provider) is None:
+                    self._start_background_reservation(provider, characters)
             else:
-                await self._send_reservation(provider, characters)
+                paid = self._take_prepaid(provider)
+                if paid is not None:
+                    await paid
+                else:
+                    await self._send_reservation(provider, characters)
         finally:
-            if provider in {"openai", "deepseek"}:
+            if provider in MODEL_RESERVATION_PROVIDERS:
                 self._record_stage(turn_id, "llm_reserve_ms", started, first_only=True)
 
     async def _send_reservation(self, provider: str, characters: int) -> None:
@@ -679,17 +692,31 @@ class SarjyAgent(WordleTools, Agent):
         self._start_prepayment(provider, self.reserving_message)
 
     def _start_prepayment(self, provider: str, message_id: str) -> None:
-        task = asyncio.create_task(self._send_reservation(provider, 0))
-        self.prepayments.add(task)
-
-        def settled(done: asyncio.Task[None]) -> None:
-            self.prepayments.discard(done)
-            # A refusal matters only if the model call takes this reservation.
-            if not done.cancelled():
-                done.exception()
-
-        task.add_done_callback(settled)
+        task = self._start_background_reservation(provider, 0)
         self.prepaid_generation = (provider, message_id, task)
+
+    def _start_background_reservation(self, provider: str, characters: int) -> asyncio.Task[None]:
+        task = asyncio.create_task(self._send_reservation(provider, characters))
+        self.prepayments.add(task)
+        task.add_done_callback(self._settle_reservation)
+        return task
+
+    def _settle_reservation(self, done: asyncio.Task[None]) -> None:
+        self.prepayments.discard(done)
+        if done.cancelled():
+            return
+        exc = done.exception()
+        if exc is None:
+            return
+        # A failed prepayment is no longer the next model call's reservation.
+        if self.prepaid_generation is not None and self.prepaid_generation[2] is done:
+            self.prepaid_generation = None
+        if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 429:
+            # The daily cap: the call this paid for has already gone out; the next one reports the refusal.
+            self.reservation_refusal = exc
+        else:
+            # Any other failure (transport error, an unavailable ledger) must never fail or delay a turn.
+            logging.warning("Background budget reservation failed", exc_info=exc)
 
     def _discard_prepaid(self, keep: str | None = None) -> None:
         """Drop a prepayment that belongs to another turn."""
@@ -727,6 +754,7 @@ class SarjyAgent(WordleTools, Agent):
         self.speech_stopped = True
         refills = list(self.speech_refills)
         self.prepaid_generation = None
+        self.reservation_refusal = None
         refills.extend(self.prepayments)
         for prepayment in self.prepayments:
             prepayment.cancel()
@@ -1883,12 +1911,33 @@ def backend_client(base_url: str, headers: dict[str, str]) -> httpx.AsyncClient:
     )
 
 
+async def bootstrap_with_connection(ctx, backend, stages, call_started):
+    """Send the API bootstrap and connect the room together: neither waits on the other."""
+
+    async def bootstrap_call():
+        response = await backend.post("/internal/agent/bootstrap")
+        response.raise_for_status()
+        _record_call_stage(stages, "bootstrap_done", call_started)
+        return response
+
+    bootstrap_task = asyncio.create_task(bootstrap_call())
+    try:
+        await ctx.connect()
+        return await bootstrap_task
+    except BaseException:
+        bootstrap_task.cancel()
+        await asyncio.gather(bootstrap_task, return_exceptions=True)
+        ctx.shutdown()
+        raise
+
+
 # A local test worker registers under its own name (LIVEKIT_AGENT_NAME) so hosted calls never reach it.
 @server.rtc_session(agent_name=os.environ.get("LIVEKIT_AGENT_NAME", "sarjy"))
 async def entrypoint(ctx: JobContext):
     global FIRST_EVENT_SECONDS
+    job_accepted_epoch_ms = int(time.time() * 1000)
     call_started = time.perf_counter()
-    stages: dict[str, int | None] = {}
+    stages: dict[str, int | None] = {"job_accepted_epoch_ms": job_accepted_epoch_ms}
     values = read_worker_environment()
     FIRST_EVENT_SECONDS = first_event_seconds(values)
     require_values(values, "API_INTERNAL_URL", "AGENT_SERVICE_SECRET")
@@ -1900,9 +1949,7 @@ async def entrypoint(ctx: JobContext):
     }
     reveal = RevealState()
     async with backend_client(values["API_INTERNAL_URL"], headers) as backend:
-        response = await backend.post("/internal/agent/bootstrap")
-        response.raise_for_status()
-        _record_call_stage(stages, "bootstrap_done", call_started)
+        response = await bootstrap_with_connection(ctx, backend, stages, call_started)
         bootstrap = response.json()
         config = bootstrap["pipeline"]
 
@@ -1914,6 +1961,9 @@ async def entrypoint(ctx: JobContext):
         providers = build_providers(config, provider_credentials(values, config["llm"]["provider"]))
         fallback_llm = providers.pop("fallback_llm", None)
         warmup = ConnectionWarmup(backend, providers.get("llm"))
+        # Warm before the first turn rather than racing it; shutdown cancels it with the rest.
+        ctx.add_shutdown_callback(warmup.aclose)
+        warmup.start()
         agent = SarjyAgent(
             backend,
             config,
@@ -1928,15 +1978,16 @@ async def entrypoint(ctx: JobContext):
             preemptive=preemptive_generation(values),
         )
         agent.loop_lag.start()
+        # Pay for the greeting's speech now, so its first words do not wait for a reserve round trip.
+        agent.speech_budget.prefill()
         session = AgentSession(
             **providers,
             **endpointing_kwargs(values),
-            vad=ctx.proc.userdata.get("vad") or silero.VAD.load(),
+            vad=ctx.proc.userdata.get("vad") or silero.VAD.load(**vad_load_options(values)),
             conn_options=SessionConnectOptions(
                 llm_conn_options=APIConnectOptions(max_retry=0), tts_conn_options=APIConnectOptions(max_retry=0)
             ),
         )
-        await ctx.connect()
 
         session.on("user_input_transcribed", agent.note_transcript)
         session.on("user_state_changed", warmup.user_state_changed)

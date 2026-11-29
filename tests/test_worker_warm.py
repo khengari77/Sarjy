@@ -28,27 +28,30 @@ def configured(tmp_path):
 @contextmanager
 def capture_statements():
     statements: list[str] = []
+    connections: list[int] = []
 
     def capture(connection, cursor, statement, parameters, context, executemany):
         statements.append(statement)
+        connections.append(id(connection))
 
     event.listen(Engine, "before_cursor_execute", capture)
     try:
-        yield statements
+        yield statements, connections
     finally:
         event.remove(Engine, "before_cursor_execute", capture)
 
 
-def test_warm_requires_the_worker_secret_and_issues_one_probe(tmp_path):
+def test_warm_requires_the_worker_secret_and_probes_separate_sessions(tmp_path):
     with TestClient(create_app(configured(tmp_path))) as client:
         assert client.post(WARM).status_code == 401
-        with capture_statements() as statements:
+        with capture_statements() as (statements, connections):
             response = client.post(WARM, headers=HEADERS)
         assert response.status_code == 200
         assert response.json() == {"ok": True}
-        # One statement: no turn, session or budget row touched.
-        assert len(statements) == 1
-        assert statements[0].strip().upper() == "SELECT 1"
+        # Three concurrent probes on separate sessions: no turn, session or budget row touched.
+        assert len(statements) == 3
+        assert all(statement.strip().upper() == "SELECT 1" for statement in statements)
+        assert len(set(connections)) > 1
 
 
 def test_warm_jev_failure_is_a_background_best_effort(tmp_path):
@@ -121,6 +124,23 @@ def test_speech_start_warms_at_most_once_per_twenty_seconds():
         await asyncio.gather(*list(warmup.tasks))
         assert backend.paths == [WARM, WARM]
         assert llm.calls == 2
+
+    asyncio.run(run())
+
+
+def test_startup_warm_does_not_suppress_the_speaking_warm():
+    backend = Backend()
+    llm = Llm()
+
+    async def run():
+        warmup = ConnectionWarmup(backend, llm, clock=lambda: 0.0)
+        warmup.start()
+        await asyncio.gather(*list(warmup.tasks))
+        assert backend.paths == [WARM] and llm.calls == 1
+
+        warmup.user_state_changed(speaking())
+        await asyncio.gather(*list(warmup.tasks))
+        assert backend.paths == [WARM, WARM] and llm.calls == 2
 
     asyncio.run(run())
 

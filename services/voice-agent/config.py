@@ -16,12 +16,16 @@ WORKER_KEYS = (
     "ENDPOINTING_MAX_DELAY_SECONDS",
     "GENERATION_FIRST_EVENT_SECONDS",
     "PREEMPTIVE_GENERATION",
+    "VAD_MIN_SILENCE_SECONDS",
     "REASSURANCE_AFTER_SECONDS",
 )
 
 FIRST_EVENT_SECONDS_DEFAULT = 2.5
 FIRST_EVENT_SECONDS_MIN = 0.5
 FIRST_EVENT_SECONDS_MAX = 30.0
+
+VAD_MIN_SILENCE_MIN = 0.15
+VAD_MIN_SILENCE_MAX = 1.0
 
 REASSURANCE_SECONDS_DEFAULT = 1.6
 REASSURANCE_SECONDS_MAX = 10.0
@@ -30,6 +34,25 @@ REASSURANCE_SECONDS_MAX = 10.0
 def preemptive_generation(values: Mapping[str, str]) -> bool:
     """Read the opt-in preemptive-generation flag; anything other than 1/true leaves it off."""
     return values.get("PREEMPTIVE_GENERATION", "").strip().casefold() in {"1", "true"}
+
+
+def vad_load_options(values: Mapping[str, str]) -> dict[str, float]:
+    """Silero options for the end-of-turn silence.
+
+    The silence the voice activity detector waits for (0.55 s in the plugin) is almost all of the measured
+    end-of-turn wait (issue #229). Unset keeps the plugin default; an unusable value is ignored rather than
+    failing a worker that must start, so a typo can never take calls down.
+    """
+    raw = values.get("VAD_MIN_SILENCE_SECONDS", "").strip()
+    if not raw:
+        return {}
+    try:
+        seconds = float(raw)
+    except ValueError:
+        return {}
+    if not VAD_MIN_SILENCE_MIN <= seconds <= VAD_MIN_SILENCE_MAX:
+        return {}
+    return {"min_silence_duration": seconds}
 
 
 def reassurance_seconds(values: Mapping[str, str]) -> float:

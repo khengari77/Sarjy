@@ -7,6 +7,7 @@ import {
   loadMemories,
   matchesOutsideLoaded,
   retrievedIds,
+  relevantHits,
   searchMemories,
   visibilityFailureText,
   type MemoryListItem,
@@ -178,7 +179,7 @@ export class MemoryExplorer {
     try {
       const results = await searchMemories(requested, value);
       if (requested !== this.#scope()) return;
-      this.searchResults = results;
+      this.searchResults = relevantHits(value, results);
       this.searchRan = true;
     } catch (error) {
       if (requested !== this.#scope()) return;

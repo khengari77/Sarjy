@@ -181,3 +181,17 @@ it('keeps an in-flight list reload when a refresh does not fetch the list', asyn
 
   expect(state.conversations.map((chat) => chat.id)).toEqual(['c1', 'c2']);
 });
+
+it('selects a new chat from the create response without refetching', async () => {
+  const state = initialConversationState();
+  const chat = { id: 'c2', title: 'New conversation', revision: 0 };
+  mocks.createConversation.mockResolvedValue(chat);
+
+  const store = storeFor(state);
+  await expect(store.ensureConversation()).resolves.toBe('c2');
+
+  expect(state.current).toBe('c2');
+  expect(state.conversations).toEqual([chat]);
+  expect(mocks.fetchConversation).not.toHaveBeenCalled();
+  expect(mocks.request).not.toHaveBeenCalled();
+});

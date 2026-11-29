@@ -47,6 +47,13 @@ class ConnectionWarmup:
         if self._last is not None and now - self._last < self._interval:
             return
         self._last = now
+        self._start()
+
+    def start(self) -> None:
+        """Warm now, before the first turn; the speaking trigger keeps its own rate limit."""
+        self._start()
+
+    def _start(self) -> None:
         task = asyncio.create_task(self._warm())
         self.tasks.add(task)
         task.add_done_callback(self.tasks.discard)
