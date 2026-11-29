@@ -110,10 +110,7 @@
   }
 
   /** The composer mic mirrors the orb: start the call, or mute/unmute a live one. */
-  function handleMic() {
-    if (voice.live) void toggleMute();
-    else if (!voice.connecting) startConnect();
-  }
+  const handleMic = () => (voice.live ? toggleMute() : voice.connecting ? undefined : startConnect());
 
   const reconnect = () => void run(() => connection!.reconnect(), onVoiceError);
   const startConnect = () => void connection!.connect(true).catch(onVoiceError);
@@ -133,12 +130,11 @@
     }, onVoiceError);
   }
 
-  async function enableAudio() {
-    await run(async () => {
+  const enableAudio = () =>
+    run(async () => {
       await runtime?.resumeAudio?.();
       voice.audioBlocked = false;
     }, onVoiceError);
-  }
 
   const toggleLanguage = () => void storeLanguage((arabic = !arabic));
 

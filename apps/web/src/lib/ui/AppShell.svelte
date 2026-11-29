@@ -123,10 +123,7 @@
     if (panel === 'left') leftOpen = true;
     else [rightOpen, rightOpener] = [true, null]; // the header toggle opens it now
     // Below the dock breakpoint only one overlay drawer can be open at a time.
-    if (!docked) {
-      if (panel === 'left') rightOpen = false;
-      else leftOpen = false;
-    }
+    if (!docked) [leftOpen, rightOpen] = panel === 'left' ? [true, false] : [false, true];
   }
 
   function toggle(panel: 'left' | 'right') {
