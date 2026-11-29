@@ -24,9 +24,11 @@ class FakeLiveKitAPI:
     """Records dispatch/room-deletion calls and can fail either boundary."""
 
     state: dict | None = None
+    constructions: list["FakeLiveKitAPI"] = []
 
     def __init__(self, *args, **kwargs):
         assert FakeLiveKitAPI.state is not None
+        FakeLiveKitAPI.constructions.append(self)
         self.state = FakeLiveKitAPI.state
         self.agent_dispatch = SimpleNamespace(create_dispatch=self.dispatch)
         self.room = SimpleNamespace(delete_room=self.delete)
@@ -42,6 +44,9 @@ class FakeLiveKitAPI:
         if self.state["dispatch_fails"]:
             raise RuntimeError("dispatch unavailable")
 
+    async def aclose(self):
+        self.closed = True
+
     async def delete(self, request):
         self.state["deleted"].append(request.room)
         if self.state["delete_fails"]:
@@ -51,6 +56,7 @@ class FakeLiveKitAPI:
 def build(tmp_path, monkeypatch, **overrides):
     state = {"dispatched": [], "deleted": [], "dispatch_fails": False, "delete_fails": False}
     FakeLiveKitAPI.state = state
+    FakeLiveKitAPI.constructions = []
     monkeypatch.setattr(livekit_api, "LiveKitAPI", FakeLiveKitAPI)
     settings = Settings(
         database_url=f"sqlite+aiosqlite:///{tmp_path}/lifecycle.db",
@@ -135,6 +141,18 @@ def expire(db_path, session_id):
             "UPDATE voice_sessions SET expires_at=? WHERE id=?",
             ((datetime.now(UTC) - timedelta(minutes=1)).isoformat(), session_id),
         )
+
+
+def test_two_session_starts_reuse_one_livekit_client(tmp_path, monkeypatch):
+    app, client, state, db_path = build(tmp_path, monkeypatch)
+    with client:
+        first = start(client, conversation(client))
+        assert first.status_code == 201
+        expire(db_path, first.json()["id"])
+        second = start(client, conversation(client))
+        assert second.status_code == 201
+    assert len(FakeLiveKitAPI.constructions) == 1
+    assert FakeLiveKitAPI.constructions[0].closed is True
 
 
 def test_failed_dispatch_releases_capacity_without_resetting_ledger(tmp_path, monkeypatch):

@@ -128,6 +128,8 @@ def test_engine_options_only_tune_non_sqlite():
     assert engine_options("sqlite+aiosqlite:///worker.db") == {}
     assert engine_options("postgresql+asyncpg://user:pass@pooler:6543/db") == {
         "pool_recycle": 240,
+        "pool_size": 5,
+        "pool_use_lifo": True,
     }
 
 
@@ -179,3 +181,31 @@ def test_pool_warm_up_is_bounded_and_never_raises(monkeypatch):
     asyncio.run(_warm_pool(Hung()))
     assert time.perf_counter() - started < 6
     asyncio.run(_warm_pool(Broken()))
+
+
+def test_pool_keepalive_tick_reuses_the_warm_routine(monkeypatch):
+    import logging
+
+    from app import main
+
+    calls = []
+    warmed = []
+
+    async def warm(engine, *, log_level=logging.WARNING):
+        calls.append(engine)
+        warmed.append(log_level)
+
+    monkeypatch.setattr(main, "_warm_pool", warm)
+    engine = object()
+    asyncio.run(main._pool_keepalive_tick(engine))
+    assert calls == [engine]
+    assert warmed == [logging.DEBUG]
+    assert main.POOL_KEEPALIVE_INTERVAL_SECONDS == 120
+
+
+def test_pool_keepalive_is_not_started_for_sqlite(monkeypatch):
+    from app import main
+    from app.config import Settings
+
+    config = Settings(database_url="sqlite+aiosqlite:///worker.db", _env_file=None)
+    assert main._pool_keepalive_task(config, object()) is None
