@@ -2307,6 +2307,9 @@
                     "$ref": "#/components/schemas/NewConversation"
                   },
                   {
+                    "$ref": "#/components/schemas/ShowHelp"
+                  },
+                  {
                     "$ref": "#/components/schemas/SetCaptionsVisible"
                   },
                   {
@@ -2341,7 +2344,8 @@
                     "SetMemoryMode": "#/components/schemas/SetMemoryMode",
                     "SetSpeakingSpeed": "#/components/schemas/SetSpeakingSpeed",
                     "SetTheme": "#/components/schemas/SetTheme",
-                    "ShowConversationHistory": "#/components/schemas/ShowConversationHistory"
+                    "ShowConversationHistory": "#/components/schemas/ShowConversationHistory",
+                    "ShowHelp": "#/components/schemas/ShowHelp"
                   }
                 }
               },
@@ -3868,6 +3872,39 @@
               }
             ],
             "title": "Idempotent"
+          },
+          "promoted": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Promoted"
+          },
+          "previous_content": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Content"
+          },
+          "previous_subject": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Subject"
           }
         },
         "additionalProperties": false,
@@ -4624,6 +4661,9 @@
                 "$ref": "#/components/schemas/NewConversation"
               },
               {
+                "$ref": "#/components/schemas/ShowHelp"
+              },
+              {
                 "$ref": "#/components/schemas/SetCaptionsVisible"
               },
               {
@@ -4659,7 +4699,8 @@
                 "SetMemoryMode": "#/components/schemas/SetMemoryMode",
                 "SetSpeakingSpeed": "#/components/schemas/SetSpeakingSpeed",
                 "SetTheme": "#/components/schemas/SetTheme",
-                "ShowConversationHistory": "#/components/schemas/ShowConversationHistory"
+                "ShowConversationHistory": "#/components/schemas/ShowConversationHistory",
+                "ShowHelp": "#/components/schemas/ShowHelp"
               }
             }
           }
@@ -4685,6 +4726,28 @@
           }
         },
         "title": "ShowConversationHistory",
+        "type": "object"
+      },
+      "ShowHelp": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "ShowHelp",
+            "default": "ShowHelp",
+            "title": "Kind",
+            "type": "string"
+          },
+          "topic": {
+            "default": "general",
+            "enum": [
+              "general",
+              "memory"
+            ],
+            "title": "Topic",
+            "type": "string"
+          }
+        },
+        "title": "ShowHelp",
         "type": "object"
       },
       "StartVoice": {
@@ -6294,6 +6357,9 @@
           },
           {
             "$ref": "#/components/schemas/NewConversation"
+          },
+          {
+            "$ref": "#/components/schemas/ShowHelp"
           },
           {
             "$ref": "#/components/schemas/SetCaptionsVisible"

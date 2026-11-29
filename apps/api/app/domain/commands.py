@@ -28,6 +28,7 @@ from app.domain.contracts import (
     SetSpeakingSpeed,
     SetTheme,
     ShowConversationHistory,
+    ShowHelp,
     ThemeName,
     UserSettings,
 )
@@ -91,6 +92,15 @@ _EXACT_COMMANDS: dict[str, Action] = {
     "open a new chat": NewConversation(),
     "start a fresh conversation": NewConversation(),
     "start a fresh chat": NewConversation(),
+    # Spoken help lists only commands that genuinely exist.  It changes no
+    # state; the same result path speaks it and shows the text as a notice.
+    "help": ShowHelp(),
+    "what can i say": ShowHelp(),
+    "what can you do": ShowHelp(),
+    "list commands": ShowHelp(),
+    "voice commands": ShowHelp(),
+    "help memory": ShowHelp(topic="memory"),
+    "memory commands": ShowHelp(topic="memory"),
     # Memory mode, whole utterances only. An unqualified request applies to this
     # chat; "by default", "always", "in my settings" and similar phrases change
     # the account default instead. "Don't remember anything" is deliberately
@@ -626,6 +636,18 @@ _NAVIGATION_OUTCOMES = {
     "NewConversation": "Starting a new conversation.",
 }
 
+_HELP_OUTCOMES = {
+    "general": (
+        "You can say: end the call, mute, start a new conversation, change the theme, speed, or captions, "
+        "show my conversations, or open the memory explorer. Say help memory for memory commands."
+    ),
+    "memory": (
+        "You can say: turn memory off, ask before remembering, remember automatically, go back to your "
+        "default memory setting, forget a topic, or restore memories. Memory mode changes apply to this chat "
+        "unless you say by default."
+    ),
+}
+
 
 def spoken_outcome(
     action: Action,
@@ -655,6 +677,8 @@ def spoken_outcome(
             "light": "Light mode on.",
             "system": "Following the system theme.",
         }[action.theme]
+    if isinstance(action, ShowHelp):
+        return _HELP_OUTCOMES[action.topic]
     navigation_outcome = _NAVIGATION_OUTCOMES.get(action.kind)
     if navigation_outcome is not None:
         return navigation_outcome
