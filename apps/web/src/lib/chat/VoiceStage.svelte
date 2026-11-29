@@ -171,6 +171,9 @@
         />
       </div>
       <p class="status-line" data-phase={presentation.effectivePhase}>{stageStatusText}</p>
+      {#if greeting}
+        <p class="sr-only" role="status">{words.greeting}</p>
+      {/if}
       {#if idleHero && !hasNotice}
         <p class="intro">{words.intro}</p>
       {/if}

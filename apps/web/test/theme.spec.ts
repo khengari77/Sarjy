@@ -86,21 +86,20 @@ test('the orb derives from the shell-resolved theme, not its own preference', as
   const html = page.locator('html');
   const orb = page.locator('.orb-button');
   const colour = () => orb.locator('canvas').getAttribute('data-color');
-  const dotColour = () =>
-    page.locator('.status-line .status-dot').evaluate((el) => getComputedStyle(el).backgroundColor);
+  const lineColour = () => page.locator('.status-line').evaluate((el) => getComputedStyle(el).color);
 
   await expect(html).toHaveAttribute('data-theme', 'dark');
   await expect(orb).toHaveAttribute('data-theme', 'dark');
   const darkColour = await colour();
-  const darkDot = await dotColour();
+  const darkLine = await lineColour();
 
-  // system → light: the presentation colour and the status dot both change,
-  // so the theme reaches the renderer state rather than only a prop.
+  // system → light: the presentation colour and the stage text colour both
+  // change, so the theme reaches the renderer state rather than only a prop.
   await themeButton(page, 'Light').click();
   await expect(html).toHaveAttribute('data-theme', 'light');
   await expect(orb).toHaveAttribute('data-theme', 'light');
   await expect.poll(colour).not.toBe(darkColour);
-  await expect.poll(dotColour).not.toBe(darkDot);
+  await expect.poll(lineColour).not.toBe(darkLine);
 
   // light → dark → system, then let the OS decide. A locally re-derived theme
   // could not follow this change.

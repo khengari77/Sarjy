@@ -4,7 +4,7 @@
   import { createWordleGame, type WordleGame } from './wordleGame.svelte';
   import { createWordleVoice, speakWordleReply, type PendingKind, type WordleVoice } from './wordleVoice';
   import { applyWordleToolEvent, createActiveSync } from './wordleActive';
-  import { wordleOpenRequests, setWordleDialogOpen } from './wordleOpen.svelte';
+  import { wordleOpenRequests, setWordleDialogOpen, clearWordleOpener } from './wordleOpen.svelte';
   import WordleStage from './WordleStage.svelte';
 
   let { runtime }: { runtime?: VoiceRuntime } = $props();
@@ -87,7 +87,10 @@
   $effect(() => {
     const isOpen = game.state.open;
     // Closing the game ends any yes/no it asked for, so a later "yes" belongs to the conversation.
-    if (wasOpen && !isOpen) voice.clearPending();
+    if (wasOpen && !isOpen) {
+      voice.clearPending();
+      clearWordleOpener();
+    }
     wasOpen = isOpen;
     activeSync.publish();
     setWordleDialogOpen(isOpen);

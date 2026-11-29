@@ -5,9 +5,20 @@
  */
 let openRequests = $state(0);
 let dialogOpen = $state(false);
+let opener: HTMLElement | null = null;
 
-export function requestWordleOpen() {
+export function requestWordleOpen(element?: HTMLElement) {
+  opener = element ?? null;
   openRequests += 1;
+}
+
+/** The control that asked for the dialog, so close can return focus to it. */
+export function wordleOpener() {
+  return opener;
+}
+
+export function clearWordleOpener() {
+  opener = null;
 }
 
 export function wordleOpenRequests() {
