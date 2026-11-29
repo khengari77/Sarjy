@@ -215,3 +215,6 @@ Claim: **close to, and stage by stage at or below, published numbers for cascade
 5. **Hours.** About 14 scenes x (write + render + review stills). I propose rendering in three waves (1-5, 6-10, 11-14) and reviewing stills after each.
 6. **Scene 2 content.** I know the problems from the repository record (latency numbers, silent cold start, per-fact memory questions, command false-trigger concern, token entry, UI that lied), not from the review itself. Please correct or add the ones the reviewers actually raised; each card must be true or it comes out.
 7. **Scene 6 counts.** PRs are grouped by title and shown by share only (no counts, by your direction). Say if you want a different grouping.
+
+## Owner addition: clickable link in scene 15
+Scene 15 ends on a card "Try it" showing the hosted web address (https://sarjy-web-dev-otbaod.cranl.net, from the repo README). The video cannot be clicked, so `make_html.py` places a transparent `<a target="_blank" rel="noopener">` over the card's rectangle on the last slide only (position from a `LINK_BOX` constant exported by scenes_s15.py, in frame units, converted to percent of the video box). It gets a visible hover/focus ring and keyboard access (Enter when focused; key `L` opens it). Note on screen: the site is a protected deployment, so visitors need an invited account.
