@@ -171,6 +171,8 @@ test('at 360x640 the popup is a full-screen sheet with no horizontal overflow an
   await launcher(page).click();
   const dialog = popup(page);
   await expect(dialog).toBeVisible();
+  // Measure the settled box, not a frame of the 160 ms entrance animation.
+  await dialog.evaluate((el) => Promise.all(el.getAnimations().map((animation) => animation.finished)));
 
   const geometry = await dialog.evaluate((el) => {
     const box = el.getBoundingClientRect();
