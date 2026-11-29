@@ -1,0 +1,6 @@
+deck/.venv/
+deck/out/
+deck/slides/
+deck/media/
+deck/fonts/*.ttf
+__pycache__/
