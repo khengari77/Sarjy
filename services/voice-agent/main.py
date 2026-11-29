@@ -51,7 +51,7 @@ from livekit.plugins import silero
 from loop_lag import LoopLagMonitor
 from preempt import EarlyTurn, RecentFinals, transcripts_equivalent
 from prefix_stability import canonical_prompt, predicted_prefix_hit_pct
-from provider_factory import build_providers, speed_controller_for, tts_budget_provider
+from provider_factory import build_providers, prewarm_providers, speed_controller_for, tts_budget_provider
 from reassurance import PHRASES, ReassuranceTimer, with_reassurance
 from snapshot_request import snapshot_request
 from speech_budget import SpeechBudget
@@ -1959,6 +1959,8 @@ async def entrypoint(ctx: JobContext):
             )
 
         providers = build_providers(config, provider_credentials(values, config["llm"]["provider"]))
+        # The SDK prewarms only the LLM: open the TTS connection now, not inside the first reply.
+        prewarm_providers(providers)
         fallback_llm = providers.pop("fallback_llm", None)
         warmup = ConnectionWarmup(backend, providers.get("llm"))
         # Warm before the first turn rather than racing it; shutdown cancels it with the rest.

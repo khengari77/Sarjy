@@ -14,8 +14,9 @@ from typing import Any, Final
 import httpx
 
 # One block covers most replies; a refill starts while this much is still unspent.
-BLOCK: Final = 160
-LOW_WATER: Final = 64
+BLOCK: Final = 400
+# Two fifths of a block: the refill starts with enough left to keep speaking meanwhile.
+LOW_WATER: Final = BLOCK * 2 // 5
 # Below this, the remaining allowance is asked for in exactly the size the text needs.
 SMALLEST_BLOCK: Final = 20
 

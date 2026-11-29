@@ -195,7 +195,10 @@ def _entrypoint_environment(monkeypatch, status, events, connected, warm_seen):
     monkeypatch.setattr(
         worker,
         "build_providers",
-        lambda config, credentials: {"llm": SimpleNamespace(warm_connection=warm_connection)},
+        lambda config, credentials: {
+            "llm": SimpleNamespace(warm_connection=warm_connection),
+            "tts": SimpleNamespace(prewarm=lambda: events.append("tts-prewarm")),
+        },
     )
     monkeypatch.setattr(
         worker,
@@ -220,7 +223,9 @@ def test_bootstrap_and_the_room_connection_run_together_and_the_model_is_warmed(
     with caplog.at_level(logging.INFO):
         asyncio.run(worker.entrypoint(ctx))
 
+    assert events.count("tts-prewarm") == 1
     assert events.index("connected") < events.index("warm") < events.index("session-start")
+    assert events.index("tts-prewarm") < events.index("session-start")
     assert events[-2:] == ["session-close", "shutdown"]
     records = [record for record in caplog.records if record.getMessage().startswith("call_start_stages ")]
     assert len(records) == 1

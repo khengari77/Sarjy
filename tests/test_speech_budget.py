@@ -105,6 +105,22 @@ def test_the_first_grant_is_paid_before_the_first_reply(monkeypatch):
     speak(monkeypatch, ledger, scenario)
 
 
+def test_a_300_character_reply_needs_a_single_grant(monkeypatch):
+    ledger = Ledger()
+
+    async def scenario(agent, say, sent, codes):
+        agent.speech_budget.prefill()
+        await asyncio.gather(*agent.speech_refills)
+        ledger.gate = asyncio.Event()
+        # The second grant is in flight and blocked; the whole reply still speaks.
+        assert await say("a" * 300) == ["audio"]
+        assert sent == ["a" * 300]
+        assert ledger.granted == BLOCK
+        ledger.gate.set()
+
+    speak(monkeypatch, ledger, scenario)
+
+
 def test_a_refused_prefill_is_silent_until_text_needs_it(monkeypatch):
     ledger = Ledger(allowance=0)
 
@@ -267,7 +283,7 @@ def test_tail_of_the_allowance_is_spoken_in_few_requests(monkeypatch):
 
     async def scenario(agent, say, sent, codes):
         with pytest.raises(httpx.HTTPStatusError):
-            await say(*["word "] * 60)
+            await say("word " * 100)
         assert codes == ["DAILY_BUDGET_EXHAUSTED"]
 
     speak(monkeypatch, ledger, scenario)
@@ -296,7 +312,7 @@ def test_exhausted_allowance_gives_up_after_a_bounded_number_of_requests(monkeyp
         assert sent == [] and codes == ["DAILY_BUDGET_EXHAUSTED"] * 3
 
     speak(monkeypatch, ledger, scenario)
-    assert len(ledger.requests) <= 8
+    assert len(ledger.requests) <= 9
 
 
 def test_shutdown_cancels_a_hung_refill_and_the_waiting_reply_fails_clearly(monkeypatch):

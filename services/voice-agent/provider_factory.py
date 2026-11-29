@@ -1,5 +1,6 @@
 """Native provider construction; only called after backend capability validation."""
 
+import logging
 from typing import Any
 
 import httpx
@@ -161,6 +162,24 @@ def build_fallback_llm(credentials: dict[str, str], *, client=None):
         credentials,
         client=client,
     )
+
+
+def prewarm_providers(providers: dict) -> None:
+    """Start the TTS connection before the first reply pays for its handshake.
+
+    ``AgentSession`` prewarms only the LLM, so the Deepgram TTS websocket would
+    otherwise be opened inside the first synthesis. Its ``prewarm`` is
+    synchronous and fire-and-forget (it schedules the pool connection), so a
+    failure is logged and never reaches the job. The Deepgram STT plugin keeps
+    the no-op base ``prewarm``, so only the TTS is warmed.
+    """
+    prewarm = getattr(providers.get("tts"), "prewarm", None)
+    if not callable(prewarm):
+        return
+    try:
+        prewarm()
+    except Exception:
+        logging.debug("TTS prewarm failed", exc_info=True)
 
 
 def build_providers(config: dict, credentials: dict[str, str]):

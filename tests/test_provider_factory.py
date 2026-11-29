@@ -77,3 +77,33 @@ def test_complexity_is_not_forwarded_to_either_adapter(providers):
     complex_ = providers(pipeline("openai_direct", "gpt-6-luna", 128, complexity="complex"), CREDENTIALS)["llm"].kwargs
     assert simple == complex_
     assert simple["reasoning"] == {"effort": "none"}
+
+
+class Prewarmed:
+    def __init__(self, error=None):
+        self.calls = 0
+        self.error = error
+
+    def prewarm(self):
+        self.calls += 1
+        if self.error is not None:
+            raise self.error
+
+
+def test_tts_is_prewarmed_once_per_job():
+    tts = Prewarmed()
+    provider_factory.prewarm_providers({"tts": tts, "stt": Prewarmed(), "llm": object()})
+    assert tts.calls == 1
+
+
+def test_a_failing_tts_prewarm_is_logged_and_never_raised(caplog):
+    tts = Prewarmed(RuntimeError("no handshake"))
+    with caplog.at_level("DEBUG"):
+        provider_factory.prewarm_providers({"tts": tts})
+    assert tts.calls == 1
+    assert any(record.getMessage() == "TTS prewarm failed" for record in caplog.records)
+
+
+def test_a_tts_without_prewarm_is_fine():
+    provider_factory.prewarm_providers({"tts": object(), "stt": object()})
+    provider_factory.prewarm_providers({})
