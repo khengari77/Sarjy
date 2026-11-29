@@ -10,7 +10,7 @@ What / why / bought / gave up (source)
 - Preemptive generation off: legacy setting split every utterance into two user turns in production on 2026-11-24 (tests/test_endpointing.py:23-25) | correct turn count | gave up the speculative win.
 - End-of-turn max delay cap | p95 that cannot run away; 19% of turns hit the 1.2 s cap and were not slower for the client | waiting for slow speakers. (The 1.2 s live value is not committed in config; it is a worker secret.)
 - Call limits: 10 minutes, 1 per identity, 2 global | predictable LiveKit spend (routes/voice.py:228,255; domain/sessions.py:11-13).
-- Reviewer-only protected deployment, accounts now | bounded blast radius | not an open public URL (README:141).
+- (Removed: reviewer-only protected deployment. Owner says that design is gone; README:141 was stale.)
 - Free plan, one EU region (CranL Free: Netherlands only; worker in LiveKit eu-central) | zero hosting bill | edge proximity; about 600 ms client-probe penalty from outside Europe.
 - Memory mode default auto: sensitive facts still ask; non-Latin facts go to the ask path | flow; act, show, undo as the control | per-fact consent for ordinary facts (memory_mode.py:29, worker.py:1169-1196).
 - Fixed 20-turn window | per-turn load scales with turns, not history | recall of older turns (context_assembly.py:25-29).

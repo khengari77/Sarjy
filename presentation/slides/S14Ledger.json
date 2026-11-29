@@ -1,0 +1,51 @@
+{
+  "slides": [
+    {
+      "loop": false,
+      "auto_next": true,
+      "playback_rate": 1.0,
+      "reversed_playback_rate": 1.0,
+      "notes": "Three sacrifices: Arabic waits, one provider is chosen, and preemption is off; each bought something worth keeping.",
+      "dedent_notes": true,
+      "skip_animations": false,
+      "src": null,
+      "type": "video",
+      "direction": "horizontal",
+      "file": "slides/files/S14Ledger/9266de7c3a8b7c9e.mp4",
+      "rev_file": "slides/files/S14Ledger/9266de7c3a8b7c9e_reversed.mp4"
+    },
+    {
+      "loop": false,
+      "auto_next": true,
+      "playback_rate": 1.0,
+      "reversed_playback_rate": 1.0,
+      "notes": "The free region and the reservation ledger buy predictability; if the budget is gone, the model call is stopped on the next call.",
+      "dedent_notes": true,
+      "skip_animations": false,
+      "src": null,
+      "type": "video",
+      "direction": "horizontal",
+      "file": "slides/files/S14Ledger/4bbf31d695d123f5.mp4",
+      "rev_file": "slides/files/S14Ledger/4bbf31d695d123f5_reversed.mp4"
+    },
+    {
+      "loop": false,
+      "auto_next": true,
+      "playback_rate": 1.0,
+      "reversed_playback_rate": 1.0,
+      "notes": "A capped wait and a spend ceiling are deliberate; none of these were free.",
+      "dedent_notes": true,
+      "skip_animations": false,
+      "src": null,
+      "type": "video",
+      "direction": "horizontal",
+      "file": "slides/files/S14Ledger/0f61d48ff2168f22.mp4",
+      "rev_file": "slides/files/S14Ledger/0f61d48ff2168f22_reversed.mp4"
+    }
+  ],
+  "resolution": [
+    960,
+    540
+  ],
+  "background_color": "#080f29"
+}

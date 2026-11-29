@@ -114,7 +114,7 @@ class S14Ledger(Deck):
         bought = chip("bought", GOOD, size=14).move_to([3.90, 2.03, 0])
 
         ticks = VGroup()
-        for _ in range(7):
+        for _ in range(6):
             left = Rectangle(width=0.20, height=0.08, fill_color=MUTED, fill_opacity=0.18, stroke_width=0)
             right = Rectangle(width=0.20, height=0.08, fill_color=GOOD, fill_opacity=0.18, stroke_width=0)
             right.next_to(left, RIGHT, buff=0.03)
@@ -227,13 +227,10 @@ class S14Ledger(Deck):
             badge="documented trade-off",
             note_color=TEXT,
         )
-        self.step(notes="A closed deployment and a capped wait are deliberate; none of these were free.")
-
-        # src: research/05-sacrifices-ledger.md (reviewer-only protected deployment)
-        weigh("reviewer-only\nprotected deployment", "not an open\npublic URL", ticks[5], 3.4)
+        self.step(notes="A capped wait and a spend ceiling are deliberate; none of these were free.")
 
         # src: research/05-sacrifices-ledger.md (end-of-turn cap; no numbers shown)
-        weigh("end-of-turn cap", "a slow tail\ncannot run away", ticks[6], 3.6)
+        weigh("end-of-turn cap", "a slow tail\ncannot run away", ticks[5], 3.6)
 
         self.sowhat("None of these were free; each was a trade on purpose.")
         self.wait(2.0)

@@ -158,13 +158,56 @@ class S15Close(Deck):
         self.wait(2.0)
         sw2 = self.sowhat("The next experiments are written down, cheapest first. We have not built them yet.")
         self.wait(3.0)
-        self.hold(notes="It works or it doesn't. Here is how to check.")
+        self.hold(notes="An honest ledger: what worked, what did not, what we do not know yet.")
+
+        # --- step 2b: an honest ledger of results ---------------------------------------
+        self.play(FadeOut(Group(*bars, aim, aim_tag, legend, warn, sw2)), run_time=0.6)
+        cols = [
+            (
+                "What worked",
+                GOOD,
+                ["Typical wait down 44%", "End-of-turn wait down 32%", "Call start about half as long"],
+            ),
+            (
+                "What did not, or cost us",
+                BAD,
+                [
+                    "Slow tail is still 3.4 s",
+                    "Preemptive generation split turns in two: off",
+                    "A quarter second per call, cause unproven",
+                ],
+            ),
+            (
+                "What we do not know yet",
+                REMEMBER,
+                [
+                    "Real users: the run is scripted, one account",
+                    "Whether the estimates hold once built",
+                    "First bucket was about 8 turns",
+                ],
+            ),
+        ]
+        cards = Group()
+        for i, (heading, color, items) in enumerate(cols):
+            x = -4.5 + i * 4.5
+            box = card(4.1, 3.3, fill=PANEL, stroke=color).move_to([x, 0.2, 0])
+            head = T(heading, 22, color, SEMIBOLD)
+            lines = VGroup(*[T(t, 17, TEXT) for t in items])
+            for ln in lines:
+                fit(ln, w=3.6)
+            lines.arrange(DOWN, aligned_edge=LEFT, buff=0.28)
+            block = VGroup(head, lines).arrange(DOWN, aligned_edge=LEFT, buff=0.35)
+            block.move_to(box).align_to(box, LEFT).shift(RIGHT * 0.3)
+            cards.add(VGroup(box, block))
+        for c in cards:
+            self.play(FadeIn(c, shift=UP * 0.15), run_time=0.55)
+            self.wait(2.4)
+        sw3 = self.sowhat("Results with their limits stated.")
+        self.wait(3.0)
+        self.hold(notes="Measured results, stated limits. The link opens the product.")
+        self.play(FadeOut(Group(cards, sw3)), run_time=0.6)
 
         # --- step 3: recap and the link ------------------------------------------------
-        self.play(
-            FadeOut(Group(*bars, aim, aim_tag, legend, warn, sw2)),
-            run_time=0.6,
-        )
         orb = self.make_orb(3.0).move_to([-4.4, 0.5, 0])
         pct = T(f"−{IMPR['p50_faster_pct']:.0f}%", 110, ACCENT_T, SEMIBOLD).move_to([2.2, 1.7, 0])
         cap = T(f"typical wait, {_secs(IMPR['baseline_p50'])} to {_secs(1769)}", 22, TEXT, MEDIUM).move_to(
@@ -187,11 +230,9 @@ class S15Close(Deck):
         label = VGroup(try_it, site).arrange(DOWN, aligned_edge=LEFT, buff=0.08)
         label.move_to([cx - w / 2 + 0.45 + label.width / 2, cy, 0])
         click = chip("click", ACCENT_T, size=14, padx=0.22, pady=0.08).move_to([cx + w / 2 - 0.85, cy, 0])
-        note = T("protected deployment: invited accounts only", 14, MUTED).move_to([cx, cy - h / 2 - 0.28, 0])
-        line = T("It works or it doesn't. Here is how to check.", 30, TEXT, SEMIBOLD)
+        line = T("Measured results, stated limits. Try it yourself.", 30, TEXT, SEMIBOLD)
         fit(line, w=8.2)
         line.move_to([cx, -0.4, 0])
         self.play(FadeIn(line, shift=UP * 0.15), run_time=0.6)
         self.play(FadeIn(VGroup(link, label, click)), run_time=0.6)
-        self.play(FadeIn(note), run_time=0.4)
         self.wait(6.0)

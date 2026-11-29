@@ -197,7 +197,7 @@ Claim: **close to, and stage by stage at or below, published numbers for cascade
 - Server-side context vs growth: per-turn load scales with turns, not history (fixed 20-turn window, reads exclude the snapshot column); locks are per conversation. Real ceilings in order: call minutes, database connections (60 on Supabase, 19 in use now), snapshot storage (4,480 turns = 22 MB).
 - Next experiments (cheapest first): worker trace marks, VAD 0.22, offline turn-detector test, database next to the API, lock redesign (70-115 ms), speculative start (<= 170 ms).
 - Recap tile before the close: **-44%** typical wait since the first 24 Nov bucket, with the same caveat chip.
-- Close: the orb returns to idle. One line: "It works or it doesn't. Here is how to check." + URL.
+- Close: the orb returns to idle. One line: "Measured results, stated limits. Try it yourself." + clickable URL card. Before it, an honest three-column ledger (what worked / what did not or cost us / what we do not know yet). Audience note from the owner: a reviewer in a job-interview process, so professional tone, strengths highlighted, weaknesses and failures stated plainly.
 - Say: "The design scales where it is cheap to scale and breaks where we already know. The next ten experiments are written down."
 
 ## 6. Build plan
@@ -211,10 +211,10 @@ Claim: **close to, and stage by stage at or below, published numbers for cascade
 1. **Speaker language.** Narration lines in English only? (assumed yes)
 2. **Arabic.** One Arabic moment in scene 3 (the fail-closed gate with `TTS_LANGUAGE_UNSUPPORTED`) uses the product's own message. OK?
 3. **Framing of the aims.** Aspiration lines, not a miss (your call, 29 Nov). The comparison in scene 9 is against published numbers only; say if you want a measured head-to-head with another voice app instead (costs call minutes).
-4. **Public URL / QR in the close.** Hosted dev URL is behind a reviewer token; I will not print it on a slide unless you say so.
+4. **Public URL in the close.** Resolved: the owner asked for a clickable site card in scene 15 (the old reviewer-token gating is gone; accounts replaced it).
 5. **Hours.** About 14 scenes x (write + render + review stills). I propose rendering in three waves (1-5, 6-10, 11-14) and reviewing stills after each.
 6. **Scene 2 content.** I know the problems from the repository record (latency numbers, silent cold start, per-fact memory questions, command false-trigger concern, token entry, UI that lied), not from the review itself. Please correct or add the ones the reviewers actually raised; each card must be true or it comes out.
 7. **Scene 6 counts.** PRs are grouped by title and shown by share only (no counts, by your direction). Say if you want a different grouping.
 
 ## Owner addition: clickable link in scene 15
-Scene 15 ends on a card "Try it" showing the hosted web address (https://sarjy-web-dev-otbaod.cranl.net, from the repo README). The video cannot be clicked, so `make_html.py` places a transparent `<a target="_blank" rel="noopener">` over the card's rectangle on the last slide only (position from a `LINK_BOX` constant exported by scenes_s15.py, in frame units, converted to percent of the video box). It gets a visible hover/focus ring and keyboard access (Enter when focused; key `L` opens it). Note on screen: the site is a protected deployment, so visitors need an invited account.
+Scene 15 ends on a card "Try it" showing the hosted web address (https://sarjy-web-dev-otbaod.cranl.net, from the repo README). The video cannot be clicked, so `make_html.py` places a transparent `<a target="_blank" rel="noopener">` over the card's rectangle on the last slide only (position from a `LINK_BOX` constant exported by scenes_s15.py, in frame units, converted to percent of the video box). It gets a visible hover/focus ring and keyboard access (Enter when focused; key `L` opens it).
