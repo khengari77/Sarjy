@@ -8,7 +8,8 @@ Status: nothing rendered yet. This file is the contract; the owner marks what to
 
 1. **Every number on screen has a source** in `deck/facts.py` (dataset file, PR or issue). `check_facts.py` fails if a number has none. Same policy as Bayan's `check_numbers.py`.
 2. **Evidence levels stay visible.** A = measured before/after in production, B = measured baseline + expected saving, C = counted reduction only (statements, bytes). Colour and a letter on every before/after mark. No "we saved X ms" for a B or C item.
-3. **We say what we missed.** Goal was p50 1.5 s / p95 2.5 s. Measured (6 calls x 20 turns, server clock, n = 118): p50 **1769 ms** (95% CI 1721-1824), p95 **3376** (2645-3687). Neither goal is met. Scene 8 says so in the first second.
+3. **Goals are aspirations, not requirements.** The owner set p50 1.5 s / p95 2.5 s as a personal target, not a deliverable. The deck shows them as a dotted "aim" line, never as a pass/fail test. What we do say plainly: measured (6 calls x 20 turns, server clock, n = 118) p50 **1769 ms** (95% CI 1721-1824), p95 **3376** (2645-3687), and we have not reached the aim. The claim we make is relative: **close to, and for several stages at or below, published numbers for voice pipelines built the same way** (scene 9). We do NOT claim parity with a specific named app: we have not measured any competitor.
+3b. **Third-party numbers are labelled.** Every published figure carries "published, not re-measured" and a source; they are re-checked against the source before the deck is rendered.
 4. **Do not present** (from the PR audit): per-PR ms as measured savings unless level A; #356 + #361 savings added together; the stacked stage chart total (it double-counts /command and model first chunk); the 3164 -> 1986 drop as the result of the 29 Nov sprint (it happened 24-25 Nov).
 5. **Two clocks, always labelled.** Server clock (worker-measured TTFA) p50 1769. Client-probe clock p50 2367 (adds the probe's own network path from outside Europe).
 6. **Text floor 14 pt at 1080p, max ~12 words per caption.** Meaning travels in motion and shape; words only name things.
@@ -46,7 +47,7 @@ Design cues kept: soft translucent cloud with a circular silhouette and a cloudy
 | Paper receipt | POS terminal | the per-turn "why this answer" context receipt |
 | Keynote minimalism | Apple | brief and close: one thing on screen |
 
-## 4. Run sheet (target 10:15, 14 scenes, 40 steps; click mode and `--auto` timed mode)
+## 4. Run sheet (target 10:30, 15 scenes, 42 steps; click mode and `--auto` timed mode)
 
 | # | Scene | What moves | Steps | Time |
 |---|---|---|---|---|
@@ -58,12 +59,13 @@ Design cues kept: soft translucent cloud with a circular silhouette and a cloudy
 | 6 | Surgery | same diagram morphs: arrows struck, arrows slid into parallel, evidence-level marks A/B/C | 4 | 0:50 |
 | 7 | The measured waterfall | DevTools-style bars for p50 by stage with CI whiskers; overlap shown, no sum | 3 | 0:45 |
 | 8 | 118 turns | dots fall into bins; goal band; history slopegraph; "goal not met" | 3 | 0:50 |
-| 9 | The tail | ridgeline by category; the slowest 10% are all tool turns | 2 | 0:40 |
-| 10 | The graveyard | tombstones with the number that killed each idea | 2 | 0:40 |
-| 11 | What is in Sarjy's mind | context compiler: blocks stack into the prompt, chip strip, receipt prints; act -> show -> undo | 3 | 0:50 |
-| 12 | Memory is a graph | permanent / temporary scope, cascade on hide, delete scrubs every copy | 2 | 0:40 |
-| 13 | The ledger | balance scales: each sacrifice vs what it bought | 3 | 0:45 |
-| 14 | Growth, next, close | server-side context vs scale (60 connections, 4 KB snapshots), next experiments, orb returns | 3 | 0:50 |
+| 9 | Against the field | two lanes: published stages vs Sarjy stages; number line of reference marks with Sarjy's dot and whisker | 2 | 0:40 |
+| 10 | The tail | ridgeline by category; the slowest 10% are all tool turns | 2 | 0:40 |
+| 11 | The graveyard | tombstones with the number that killed each idea | 2 | 0:40 |
+| 12 | What is in Sarjy's mind | context compiler: blocks stack into the prompt, chip strip, receipt prints; act -> show -> undo | 3 | 0:50 |
+| 13 | Memory is a graph | permanent / temporary scope, cascade on hide, delete scrubs every copy | 2 | 0:40 |
+| 14 | The ledger | balance scales: each sacrifice vs what it bought | 3 | 0:45 |
+| 15 | Growth, next, close | server-side context vs scale (60 connections, 4 KB snapshots), next experiments, orb returns | 3 | 0:50 |
 
 ## 5. Scenes in detail
 
@@ -112,30 +114,38 @@ Orb splits into four petals; each petal plays a 5-second demo.
 
 ### 8. 118 turns (0:50)
 - Quantile dot plot: each of the 118 turns is a dot that drops into 250 ms bins; the goal band (1.5 s median, 2.5 s p95) drops over it. Counters: <=2 s **75%**, <=2.5 s **88%**, <=3 s 91%, <=4 s 99%, <=1.5 s 14%.
-- First sentence on screen: **"Goal not met."** p50 1769 (1.5 s), p95 3376 (2.5 s).
+- Dotted "aim" lines at 1.5 s (median) and 2.5 s (tail); no red, no "fail". Caption: "aim: p50 1.5 s, p95 2.5 s; measured p50 1.77 s, p95 3.38 s".
 - Step 3: slopegraph of the history: 24 Nov first record 3164 / 5247 -> #264 baseline 2220 / 3110 -> 25 Nov 1986 / 2935 -> 29 Nov scripted 1769 / 3376 (compare medians only: the scripted mix is heavier on tool turns and the early rows are hourly buckets).
-- Say: "The median came down by more than a second since the first record. The tail did not. We are not at the goal, and I will say why."
+- Say: "The median came down by more than a second since the first record. The tail did not. We are not at our aim yet; the next scenes show where we stand against others, and why."
 
-### 9. The tail (0:40)
+### 9. Against the field (0:40)
+Claim: **close to, and stage by stage at or below, published numbers for cascaded voice pipelines** (speech-to-text -> LLM -> text-to-speech). Not a claim about any named product.
+- Step 1, stage by stage: two stacked lanes, "published playbook" above, Sarjy below, same colours as the orb phases. End-of-turn wait **391 vs 554** ms, LLM first token / first chunk **481 vs 566**, speech first byte **212 vs 243**. Sarjy's stages are each at or below. The extra block is Sarjy's own: **turn/start 584 ms**, the server-compiled context. That is the price of the design, drawn as a hatched bar labelled "context compiled on the server".
+- Step 2, whole turn on a number line: published reference marks (about 1.1 s mouth-to-ear budget for a tuned stack; about 1.4 s p50 / 3.4 s p95 in a published LiveKit-based playbook; "1.5-3 s typical in production" from vendors) with Sarjy's p50 1.77 s and p95 3.38 s as a dot with its confidence whisker. Separate shelf, labelled "different architecture": speech-to-speech models at about 0.3 s, which skip text entirely.
+- Sources to re-check before rendering (collected 29 Nov by a research pass, NOT re-measured by us): the LiveKit/Hugging Face voice-agent playbook (EOU 554, LLM TTFT 566, TTS 243, ~1.4 s p50 / 3.4 s p95), the Twilio latency budget (350 STT / 375 LLM / 100 TTS), vendor statements (about 1 s well built, 1.5-3 s typical production), OpenAI Realtime / Gemini Live end-of-speech defaults (500 ms / ~800 ms) for the end-of-turn context.
+- Clock caveat on slide: published numbers use each author's own clock; Sarjy's p50 1.77 s is the worker (server) clock, the client clock is 2.37 s from a probe outside Europe.
+- Say: "Built the way everyone builds these, a pipeline lands between one and three seconds. Our stages match the published ones. Our extra time is the context we compile on the server, and that is the feature."
+
+### 10. The tail (0:40)
 - Ridgeline: five categories (chat, ui_command, negative, memory, weather), p50 / p95: chat 1820 / 2460, ui_command 1643 / 1889, negative 1771 / 2119, memory 1822 / 3623, weather 1959 / 3687. The slowest 13 turns (at or above 2587 ms): 8 memory, 4 weather, 1 chat. Correlation of TTFA with model first chunk 0.67; with the edge gap 0.00.
 - Step 2: slowest-10% vs rest bars: only model first chunk moves (737 vs 445).
 - Say: "The slow turns are the ones where Sarjy has to think with a tool. That is the model, not the plumbing."
 
-### 10. The graveyard (0:40)
+### 11. The graveyard (0:40)
 - Tombstones that rise and sink: preemptive generation (no p50 gain, worse p95; 37 of 76 turns split into pairs in the accidental run), TTS pre-warm (reserve p50/p95 = 0 over 250 turns), prompt-cache work (hit rate does not move latency at our prompt size), "build the request once" (about 10 ms, reverted), classify-during-turn-start (p50 effect 0-4 ms, tail only), speech-budget prefill (closed, redone later).
 - Say: "A third of the ideas died. Each one died with a number, which is why the rest can be trusted."
 
-### 11. What is in Sarjy's mind (0:50)
+### 12. What is in Sarjy's mind (0:50)
 - The context compiler as a machine: blocks (system rules, preferences, memories, last 20 turns) slide into a prompt; a hash stamps it; a strip of "in mind" chips lights up; a paper receipt prints "why this answer".
 - Act -> show -> undo: "remember my sister is Amal" -> orb goes amber -> toast -> Undo reverses.
 - Facts to verify before use: window 20 turns, snapshot about 4.2 KB average; mode off / ask / auto with auto default.
 - Say: "The compiler is the strongest idea in the product because it can be shown. Whatever Sarjy answers from is on screen."
 
-### 12. Memory is a graph (0:40)
+### 13. Memory is a graph (0:40)
 - Two scopes (permanent, this chat only); derived facts connected by edges; hiding a derived memory hides its source; hiding the source asks first (no silent leak); delete follows the information both ways and scrubs every copy, including snapshots.
 - Say: "Forgetting is a graph problem. A fact can leak through the thing it was derived from."
 
-### 13. The ledger (0:45)
+### 14. The ledger (0:45)
 - Balance scales. Left pan sacrifice, right pan gain:
   - Arabic dormant, English first (Aura-2 has no Arabic) vs a voice that is never wrong-language.
   - Preemptive generation off vs a p95 that does not get worse and no unfinished-sentence memory proposals.
@@ -145,7 +155,7 @@ Orb splits into four petals; each petal plays a 5-second demo.
   - Daily ledgers that fail closed vs surprise bills.
 - Say: "None of these were free. Each one is a trade we made on purpose."
 
-### 14. Growth, next, close (0:50)
+### 15. Growth, next, close (0:50)
 - Server-side context vs growth: per-turn load scales with turns, not history (fixed 20-turn window, reads exclude the snapshot column); locks are per conversation. Real ceilings in order: call minutes, database connections (60 on Supabase, 19 in use now), snapshot storage (4,480 turns = 22 MB).
 - Next experiments (cheapest first): worker trace marks, VAD 0.22, offline turn-detector test, database next to the API, lock redesign (70-115 ms), speculative start (<= 170 ms).
 - Close: the orb returns to idle. One line: "It works or it doesn't. Here is how to check." + URL.
@@ -161,6 +171,6 @@ Orb splits into four petals; each petal plays a 5-second demo.
 
 1. **Speaker language.** Narration lines in English only? (assumed yes)
 2. **Arabic.** One Arabic moment in scene 3 (the fail-closed gate with `TTS_LANGUAGE_UNSUPPORTED`) uses the product's own message. OK?
-3. **Honest framing of the miss** in scene 8's first second ("Goal not met"). Recommended; say if you want it softer.
+3. **Framing of the aims.** Aspiration lines, not a miss (your call, 29 Nov). The comparison in scene 9 is against published numbers only; say if you want a measured head-to-head with another voice app instead (costs call minutes).
 4. **Public URL / QR in the close.** Hosted dev URL is behind a reviewer token; I will not print it on a slide unless you say so.
 5. **Hours.** About 14 scenes x (write + render + review stills). I propose rendering in three waves (1-5, 6-10, 11-14) and reviewing stills after each.
