@@ -91,6 +91,35 @@ def test_forwarded_text_is_an_in_order_prefix_within_the_grant(replies, allowanc
     assert ledger.granted <= allowance
 
 
+def test_the_first_grant_is_paid_before_the_first_reply(monkeypatch):
+    ledger = Ledger()
+
+    async def scenario(agent, say, sent, codes):
+        agent.speech_budget.prefill()
+        await asyncio.gather(*agent.speech_refills)
+        assert ledger.requests == [BLOCK]
+        await say("hi")
+        # The pre-grant covers the first reply: no round trip on its path.
+        assert ledger.requests == [BLOCK] and sent == ["hi"]
+
+    speak(monkeypatch, ledger, scenario)
+
+
+def test_a_refused_prefill_is_silent_until_text_needs_it(monkeypatch):
+    ledger = Ledger(allowance=0)
+
+    async def scenario(agent, say, sent, codes):
+        agent.speech_budget.prefill()
+        await asyncio.gather(*agent.speech_refills, return_exceptions=True)
+        assert codes == [] and sent == []
+        with pytest.raises(httpx.HTTPStatusError):
+            await say("hi")
+        assert codes == ["DAILY_BUDGET_EXHAUSTED"]
+
+    speak(monkeypatch, ledger, scenario)
+    assert ledger.requests[0] == BLOCK and ledger.requests[-1] <= SMALLEST_BLOCK
+
+
 def test_short_text_is_forwarded_before_the_reply_ends(monkeypatch):
     ledger = Ledger()
 

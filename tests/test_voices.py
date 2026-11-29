@@ -1,6 +1,7 @@
 import json
 import logging
 import sqlite3
+import time
 from contextlib import closing
 from types import SimpleNamespace
 
@@ -500,8 +501,9 @@ def test_call_start_logs_handler_and_substep_timing_once(tmp_path, livekit_contr
     message = records[0].getMessage()
     assert message.startswith("voice_session_created ")
     payload = json.loads(message.split(" ", 1)[1])
-    assert set(payload) == {"server_ms", "pre_commit_ms", "commit_ms", "dispatch_ms"}
+    assert set(payload) == {"server_ms", "pre_commit_ms", "commit_ms", "dispatch_ms", "dispatch_epoch_ms"}
     assert all(isinstance(value, int) and value >= 0 for value in payload.values())
+    assert abs(payload["dispatch_epoch_ms"] - int(time.time() * 1000)) < 60_000
 
 
 def test_logging_failure_does_not_fail_session_creation(tmp_path, monkeypatch, livekit_control_plane):

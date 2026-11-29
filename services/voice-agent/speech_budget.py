@@ -41,6 +41,12 @@ class SpeechBudget:
         # requests rather than one per streamed piece. It never grows within a call.
         self._block = BLOCK
 
+    def prefill(self) -> None:
+        """Start the first grant before a reply needs it; unused characters stay for this call."""
+        if self._available or self._block == 0 or (self._refill is not None and not self._refill.done()):
+            return
+        self._start_refill(self._block)
+
     async def take(self, wanted: int, *, report: bool = True) -> int:
         """Spend between one and ``wanted`` granted characters, waiting only when none are left."""
         if wanted < 1:

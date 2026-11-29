@@ -128,6 +128,23 @@ def test_speech_start_warms_at_most_once_per_twenty_seconds():
     asyncio.run(run())
 
 
+def test_startup_warm_does_not_suppress_the_speaking_warm():
+    backend = Backend()
+    llm = Llm()
+
+    async def run():
+        warmup = ConnectionWarmup(backend, llm, clock=lambda: 0.0)
+        warmup.start()
+        await asyncio.gather(*list(warmup.tasks))
+        assert backend.paths == [WARM] and llm.calls == 1
+
+        warmup.user_state_changed(speaking())
+        await asyncio.gather(*list(warmup.tasks))
+        assert backend.paths == [WARM, WARM] and llm.calls == 2
+
+    asyncio.run(run())
+
+
 def test_warm_failures_never_raise():
     backend = Backend(fail=True)
     llm = Llm(fail=True)

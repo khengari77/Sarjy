@@ -91,3 +91,54 @@ describe('call-start timer', () => {
     });
   });
 });
+
+describe('call-start report deadline', () => {
+  it('reports as soon as the first agent audio mark arrives', () => {
+    vi.stubEnv('DEV', true);
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {});
+    let now = 0;
+    const timer = createCallTimer(() => now);
+
+    timer.mark('press');
+    timer.reportOn('first_agent_audio', 30_000);
+    now = 1_200;
+    timer.mark('room_connected');
+    expect(info).not.toHaveBeenCalled();
+    now = 1_800;
+    timer.mark('first_agent_audio');
+
+    expect(info).toHaveBeenCalledOnce();
+    expect(info.mock.calls[0][1]).toMatchObject({ press: 0, room_connected: 1_200, first_agent_audio: 1_800 });
+    timer.cancel();
+  });
+
+  it('reports at the deadline when the audio mark never arrives, exactly once', () => {
+    vi.useFakeTimers();
+    vi.stubEnv('DEV', true);
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {});
+    const timer = createCallTimer(() => Date.now());
+
+    timer.mark('press');
+    timer.reportOn('first_agent_audio', 30_000);
+    vi.advanceTimersByTime(29_999);
+    expect(info).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(info).toHaveBeenCalledOnce();
+
+    timer.mark('first_agent_audio');
+    expect(info).toHaveBeenCalledOnce();
+  });
+
+  it('cancel drops a pending timed report', () => {
+    vi.useFakeTimers();
+    vi.stubEnv('DEV', true);
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {});
+    const timer = createCallTimer(() => Date.now());
+
+    timer.mark('press');
+    timer.reportOn('first_agent_audio', 30_000);
+    timer.cancel();
+    vi.advanceTimersByTime(30_000);
+    expect(info).not.toHaveBeenCalled();
+  });
+});
