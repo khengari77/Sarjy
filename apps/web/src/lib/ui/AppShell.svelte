@@ -7,8 +7,10 @@
   import { createDrawerSession } from './drawerSession.svelte';
   import { createThemeSession } from './themeSession.svelte';
   import { wrapTab } from './drawerFocus';
-  import { publishDockGeometry } from './dockGeometry';
+  import { observeDockGeometry } from './dockGeometry';
   import { DRAWER_CLOSE_CONTEXT, type ClosePanel } from './drawerCloseContext';
+  import MemoryDialog from '../memory/MemoryDialog.svelte';
+  import MemoryLauncher from '../memory/MemoryLauncher.svelte';
   import './shell.css';
 
   let {
@@ -16,14 +18,16 @@
     languageLabel = 'العربية',
     onLanguage,
     leftLabel = 'Conversations',
-    rightLabel = 'Memory and settings',
+    rightLabel = 'Settings and transcript',
     left,
     stage,
     controls,
     right,
+    memory,
     stageDialogOpen = false,
     leftOpen = $bindable(false),
     rightOpen = $bindable(false),
+    memoryOpen = $bindable(false),
     rightOpener = $bindable(null),
     onthemechange,
     onthemeready,
@@ -45,6 +49,7 @@
   let hydrated = $state(false);
   let leftButton = $state<HTMLButtonElement | null>(null);
   let rightButton = $state<HTMLButtonElement | null>(null);
+  let memoryButton = $state<HTMLButtonElement | null>(null);
   let leftPanel = $state<HTMLElement | null>(null);
   let rightPanel = $state<HTMLElement | null>(null);
   let controlsRegion = $state<HTMLElement | null>(null);
@@ -57,32 +62,13 @@
   // stage when the rail is docked. The toast stays hidden until the first valid
   // measurement, so it never appears at the stale 96px fallback.
   $effect(() => {
-    const dock = controlsRegion;
-    const column = mainColumn;
-    if (!dock || !column) return;
     // Read `dir` so a language flip re-measures the column even though its
     // width (and therefore the ResizeObserver) does not change.
     void dir;
-    const root = document.documentElement;
-    const update = () =>
-      publishDockGeometry(root, dock.getBoundingClientRect(), column.getBoundingClientRect(), topbar, innerHeight);
-    update();
-    const observer = new ResizeObserver(update);
-    observer.observe(dock);
-    observer.observe(column);
-    // At <=480px the main column itself scrolls; the dock's viewport top (and
-    // therefore the toast band) changes without a resize.
-    column.addEventListener('scroll', update, { passive: true });
-    window.addEventListener('resize', update);
-    return () => {
-      observer.disconnect();
-      column.removeEventListener('scroll', update);
-      window.removeEventListener('resize', update);
-      root.style.removeProperty('--main-column-center');
-      root.style.removeProperty('--toast-top');
-      root.style.removeProperty('--toast-bottom');
-      delete root.dataset.toastReady;
-    };
+    const dock = controlsRegion;
+    const column = mainColumn;
+    if (!dock || !column) return;
+    return observeDockGeometry(document.documentElement, dock, column, topbar);
   });
 
   // The stage dialog (end-call confirmation) is rendered by VoiceStage but
@@ -101,7 +87,10 @@
   // A stage dialog (e.g. the end-call confirmation) owns the modal layer: the
   // header, the stage body and the control strip go inert, and only the dialog
   // region stays interactive. The drawer has already handed off (see below).
-  const backgroundInert = $derived(overlayPanel !== null || stageDialogOpen);
+  // The Memory popup is a modal layer of the same kind: everything behind it
+  // (header, stage, controls, both drawers) leaves the tab order and the
+  // accessibility tree, so the live call keeps running but cannot be operated.
+  const backgroundInert = $derived(overlayPanel !== null || stageDialogOpen || memoryOpen);
 
   // Theme is cosmetic and owned by the shell; the orb subscribes to `resolved`.
   const theme = createThemeSession((value) => onthemechange?.(value));
@@ -121,10 +110,7 @@
       else rightOpen = open;
     },
     dialogOpen: () => stageDialogOpen,
-    closeOverlays: () => {
-      leftOpen = false;
-      rightOpen = false;
-    },
+    closeOverlays: () => ([leftOpen, rightOpen] = [false, false]),
   });
 
   // Invalidates a pending closePanel() focus restore when the panel is
@@ -167,10 +153,21 @@
     target?.focus({ preventScroll: true });
   }
 
-  function onViewportChange(event: MediaQueryListEvent) {
+  const onViewportChange = (event: MediaQueryListEvent) => {
     docked = event.matches;
     session.onBreakpoint(event.matches);
-  }
+  };
+
+  // Opening the Memory popup is a modal-layer change: an overlay drawer
+  // (<1200px) closes first and its pending focus restore is cancelled, because
+  // the dialog owns focus from this flush on. Docked drawers stay where they
+  // are and simply go inert behind the popup.
+  $effect(() => {
+    if (!memoryOpen) return;
+    focusRestoreToken += 1;
+    if (overlayPanel) [leftOpen, rightOpen] = [false, false];
+  });
+  const memoryReturn = $derived(memoryButton?.isConnected ? memoryButton : rightButton);
 
   onMount(() => {
     const wide = window.matchMedia('(min-width: 1200px)');
@@ -180,6 +177,10 @@
     hydrated = true;
 
     const onKeydown = (event: KeyboardEvent) => {
+      // The Memory dialog traps Tab and owns Escape from its own root, and the
+      // portalled delete confirmation gets the key first. The shell ignores
+      // keys entirely while that modal layer is up.
+      if (memoryOpen) return;
       if (event.key === 'Tab') {
         // One trap at a time: the stage dialog wins over the drawer.
         if (stageDialogOpen && dialogRegion) wrapTab(event, [dialogRegion]);
@@ -215,7 +216,7 @@
         role={overlayPanel === 'left' ? 'dialog' : undefined}
         aria-modal={overlayPanel === 'left' ? 'true' : undefined}
         aria-label={leftLabel}
-        inert={!leftOpen ? true : undefined}
+        inert={!leftOpen || memoryOpen ? true : undefined}
       >
         <div class="sidebar-brand">
           <span class="brand-orb" aria-hidden="true"></span>
@@ -257,11 +258,14 @@
               {languageLabel}
             </button>
           {/if}
+          {#if memory}
+            <MemoryLauncher bind:open={memoryOpen} bind:element={memoryButton} {dir} />
+          {/if}
           {#if right}
             <button
               bind:this={rightButton}
               class="icon-button"
-              aria-label={dir === 'rtl' ? 'إظهار الذاكرة والإعدادات' : 'Show memory and settings'}
+              aria-label={dir === 'rtl' ? 'إظهار الإعدادات والنص' : 'Show settings and transcript'}
               aria-expanded={rightOpen}
               aria-controls="shell-right"
               onclick={() => toggle('right')}
@@ -277,7 +281,11 @@
           {#if stage}{@render stage()}{/if}
         </div>
         {#if controls}
-          <div class="stage-controls" bind:this={controlsRegion} inert={stageDialogOpen ? true : undefined}>
+          <div
+            class="stage-controls"
+            bind:this={controlsRegion}
+            inert={stageDialogOpen || memoryOpen ? true : undefined}
+          >
             {@render controls()}
           </div>
         {/if}
@@ -296,12 +304,16 @@
         role={overlayPanel === 'right' ? 'dialog' : undefined}
         aria-modal={overlayPanel === 'right' ? 'true' : undefined}
         aria-label={rightLabel}
-        inert={!rightOpen ? true : undefined}
+        inert={!rightOpen || memoryOpen ? true : undefined}
       >
         {@render right()}
       </aside>
     {/if}
   </div>
+
+  <MemoryDialog open={memoryOpen} {dir} returnFocus={memoryReturn} onclose={() => (memoryOpen = false)}>
+    {@render memory?.()}
+  </MemoryDialog>
 
   {#if overlayPanel}
     <button

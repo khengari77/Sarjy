@@ -13,6 +13,7 @@
   import Composer from '../lib/chat/Composer.svelte';
   import { selectedVoiceOption } from '../lib/chat/voice-state';
   import AppRightDrawer from '../lib/ui/AppRightDrawer.svelte';
+  import MemoryPanel from '../lib/memory/MemoryPanel.svelte';
   import { createAnnouncement } from '../lib/chat/announcement.svelte';
   import { wordsFor } from '../lib/chat/words';
   import { initialVoiceState, type VoiceConnection } from '../lib/voice/connection';
@@ -23,7 +24,7 @@
   import { deriveStage } from '../lib/voice/stageView';
   import { bootStudio } from '../lib/voice/studio';
   import { createSelectionController } from '../lib/voice/selection';
-  import { createCommandSession } from '../lib/commands/commandSession.svelte';
+  import { createCommandSession, memoryRevisionKey } from '../lib/commands/commandSession.svelte';
   import CommandStatus from '../lib/commands/CommandStatus.svelte';
   import ChangeToast from '../lib/chat/ChangeToast.svelte';
   import WordleLauncher from '../lib/wordle/WordleLauncher.svelte';
@@ -63,15 +64,19 @@
   // Panel state is a top-level reactive object so the shell bindings and the
   // command store share one source of truth.
   const panels = $state({ history: false, memory_explorer: false });
+  // The right drawer (Settings/Transcript) has its own open state: the command
+  // store's memory flag now opens the Memory popup, not this drawer.
+  const drawer = $state({ rightOpen: false });
   // The control that opened the drawer on its Transcript tab; focus returns there.
   let drawerOpener = $state<HTMLElement | null>(null);
   const openTranscript = (opener: HTMLElement) =>
-    revealTranscript(opener, panels, commands.state, (control) => (drawerOpener = control));
+    revealTranscript(opener, drawer, commands.state, (control) => (drawerOpener = control));
 
   // The shell owns the theme session and hands back its setter; a voice theme
   // command applies through it once and persists in this browser only.
   let shellTheme: ThemeControl | null = null;
   const commands = createCommandSession(catalog, panels, { setTheme: (preference) => shellTheme?.set(preference) });
+  const memoryRevision = $derived(memoryRevisionKey(conversation, commands.memoryRevision));
 
   // One projection owns the phase, copy and orb presentation; the orb button
   // dispatches whatever action that presentation advertises.
@@ -166,14 +171,15 @@
 
 <AppShell
   bind:leftOpen={panels.history}
-  bind:rightOpen={panels.memory_explorer}
+  bind:rightOpen={drawer.rightOpen}
+  bind:memoryOpen={panels.memory_explorer}
   bind:rightOpener={drawerOpener}
   dir={arabic ? 'rtl' : 'ltr'}
   stageDialogOpen={pendingIntent !== null}
   languageLabel={arabic ? 'English' : 'العربية'}
   onLanguage={LANGUAGE_SWITCH_ENABLED ? toggleLanguage : undefined}
   leftLabel={arabic ? 'المحادثات' : 'Conversations'}
-  rightLabel={arabic ? 'الذاكرة والإعدادات' : 'Memory and settings'}
+  rightLabel={arabic ? 'الإعدادات والنص' : 'Settings and transcript'}
   onthemechange={(value) => (theme = value)}
   onthemeready={(control) => (shellTheme = control)}
 >
@@ -249,11 +255,14 @@
     />
   {/snippet}
 
+  {#snippet memory()}
+    <MemoryPanel conversationId={conversation.current} active={panels.memory_explorer} revision={memoryRevision} />
+  {/snippet}
+
   {#snippet right()}
     <AppRightDrawer
       {arabic}
       conversationId={conversation.current}
-      memoryRevision={`${conversation.current ?? ''}:${conversation.turns.length}:${commands.memoryRevision}`}
       bind:activeTab={commands.state.panelTab}
       turns={conversation.turns}
       provisional={voice.provisional}

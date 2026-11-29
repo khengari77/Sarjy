@@ -183,7 +183,7 @@ test('logout works from the icon-only sign-out button on a phone', async ({ brow
   expect(box && box.width >= 40 && box.height >= 40).toBe(true);
   // The header must not scroll sideways or squash the drawer button.
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  const drawer = await page.getByRole('button', { name: /Show memory and settings/ }).boundingBox();
+  const drawer = await page.getByRole('button', { name: /Show settings and transcript/ }).boundingBox();
   expect(drawer && drawer.width >= 36).toBe(true);
   await signOut.click();
   await expect(page).toHaveURL(`${BASE}/`);

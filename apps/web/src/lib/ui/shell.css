@@ -155,10 +155,36 @@
   line-height: 1;
 }
 
+/* The Memory launcher joins the theme control and the drawer toggle. It is
+   icon-only below 1024px (the accessible name carries "Memory") and shows its
+   visible label once the header has room. */
+.topbar .memory-button {
+  width: auto;
+  min-width: 44px;
+  min-height: 44px;
+  gap: 6px;
+  padding-inline: 10px;
+  border-radius: var(--radius-pill);
+}
+
+.memory-button-label {
+  display: none;
+}
+
+@media (min-width: 1024px) {
+  .memory-button-label {
+    display: inline;
+  }
+}
+
 @media (pointer: coarse) {
   .topbar .icon-button {
     width: var(--min-tap-target);
     min-height: var(--min-tap-target);
+  }
+
+  .topbar .memory-button {
+    min-width: var(--min-tap-target);
   }
 }
 
@@ -263,8 +289,18 @@
 
 .stage-controls {
   flex: 0 0 auto;
-  /* Above the drawer scrim (25) but below the drawers (30): Mute/End stay
-     clickable while a drawer is open (#37), without covering the drawer. */
+  /* Shell z-order (low to high):
+       20  .topbar
+       25  drawer scrim
+       26  .stage-controls (Mute/End stay clickable while a drawer is open)
+       29  change toast
+       30  overlay drawers
+       45  Memory popup (and its scrim)
+       50  end-call confirmation (stage dialog, portalled to .stage-dialog)
+       60  Wordle stage
+       80  Delete-memory confirmation (portalled to <body>)
+     The Memory popup therefore sits above the drawer and the toast but below
+     both confirmations. */
   position: relative;
   z-index: 26;
   padding-bottom: env(safe-area-inset-bottom);

@@ -25,6 +25,17 @@ export interface CommandSessionOptions {
 
 const REVISION_CONFLICT = 'SETTINGS_REVISION_CONFLICT';
 
+/**
+ * Invalidation key for the memory list: conversation, finalised-turn count and
+ * the undo revision. Kept pure so the popup and its tests agree on the shape.
+ */
+export function memoryRevisionKey(
+  conversation: { current: string | null; turns: readonly unknown[] },
+  undoRevision: number,
+): string {
+  return `${conversation.current ?? ''}:${conversation.turns.length}:${undoRevision}`;
+}
+
 /** Write the mode; on a revision conflict adopt the newest revision via `adopt`, then retry once. */
 async function saveMemoryModeWithRetry(mode: MemoryMode, revision: number, adopt: () => Promise<number>) {
   try {

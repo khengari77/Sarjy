@@ -8,7 +8,7 @@ import { expect, test, type Page } from '@playwright/test';
 // drawers, at or above it they are docked complementary regions.
 
 const LEFT_TRIGGER = 'Show conversations';
-const RIGHT_TRIGGER = 'Show memory and settings';
+const RIGHT_TRIGGER = 'Show settings and transcript';
 
 function leftTrigger(page: Page) {
   return page.getByRole('button', { name: LEFT_TRIGGER });
@@ -213,7 +213,7 @@ test('every drawer trigger exposes aria-controls that resolves to its own live r
     // closed one falls back to its native complementary aside semantics.
     await rightTrigger(page).click();
     const region = page.locator('#shell-right');
-    await expect(region).toHaveAttribute('aria-label', 'Memory and settings');
+    await expect(region).toHaveAttribute('aria-label', 'Settings and transcript');
     if (viewport.width < 1200) {
       await expect(region).toHaveAttribute('role', 'dialog');
       await expect(region).toHaveAttribute('aria-modal', 'true');

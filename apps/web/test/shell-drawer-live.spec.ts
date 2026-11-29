@@ -272,15 +272,15 @@ test('Escape leaves both docked rails open and focus in place', async ({ page })
   await page.goto('/');
   await waitForShell(page);
 
-  const right = page.getByRole('button', { name: 'Show memory and settings' });
+  const right = page.getByRole('button', { name: 'Show settings and transcript' });
   await expect(page.locator('#shell-left')).toHaveAttribute('data-open', 'true');
 
   await right.click();
   await expect(right).toHaveAttribute('aria-expanded', 'true');
-  const memoryTab = page.locator('#shell-right').getByRole('tab', { name: 'Memory' });
-  await memoryTab.focus();
+  const settingsTab = page.locator('#shell-right').getByRole('tab', { name: 'Settings' });
+  await settingsTab.focus();
   await page.keyboard.press('Escape');
   await expect(right).toHaveAttribute('aria-expanded', 'true');
   await expect(page.locator('#shell-left')).toHaveAttribute('data-open', 'true');
-  await expect(memoryTab).toBeFocused();
+  await expect(settingsTab).toBeFocused();
 });

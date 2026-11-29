@@ -138,7 +138,7 @@ test('desktop starts with left open, right closed and the orb and composer fit 1
 
   // The kit keeps the history rail permanently docked on wide screens, so its trigger is hidden.
   await expect(page.getByRole('button', { name: 'Show conversations' })).toBeHidden();
-  await expect(page.getByRole('button', { name: 'Show memory and settings' })).toHaveAttribute(
+  await expect(page.getByRole('button', { name: 'Show settings and transcript' })).toHaveAttribute(
     'aria-expanded',
     'false',
   );
@@ -160,7 +160,7 @@ test('tablet and mobile start with both drawers closed and keep the triggers rea
     await waitForOrb(page);
 
     const left = page.getByRole('button', { name: 'Show conversations' });
-    const right = page.getByRole('button', { name: 'Show memory and settings' });
+    const right = page.getByRole('button', { name: 'Show settings and transcript' });
     await expect(left).toBeVisible();
     await expect(right).toBeVisible();
     await expect(left).toHaveAttribute('aria-expanded', 'false');
@@ -273,7 +273,7 @@ test('the right dock toggles while the history rail stays docked', async ({ page
   await waitForOrb(page);
 
   const left = page.locator('#shell-left');
-  const right = page.getByRole('button', { name: 'Show memory and settings' });
+  const right = page.getByRole('button', { name: 'Show settings and transcript' });
   await expect(left).toHaveAttribute('data-open', 'true');
   await right.click();
   await expect(left).toHaveAttribute('data-open', 'true');
@@ -287,7 +287,7 @@ test('the right dock exposes tabs, ignores Escape and closes from its toggle', a
   await page.goto('/');
   await waitForOrb(page);
 
-  const trigger = page.getByRole('button', { name: 'Show memory and settings' });
+  const trigger = page.getByRole('button', { name: 'Show settings and transcript' });
   await trigger.click();
   await expect(trigger).toHaveAttribute('aria-expanded', 'true');
   await expect(page.locator('#shell-right')).toBeVisible();
@@ -295,10 +295,10 @@ test('the right dock exposes tabs, ignores Escape and closes from its toggle', a
   await expect(page.locator('#shell-left')).toHaveAttribute('data-open', 'true');
 
   const tabs = page.locator('#shell-right').getByRole('tab');
-  await expect(tabs).toHaveText(['Memory', 'Settings', 'Transcript']);
-  await page.locator('#shell-right').getByRole('tab', { name: 'Memory' }).click();
-  await expect(page.locator('#shell-right').getByTestId('memory-panel')).toBeVisible();
-  await expect(page.locator('#shell-right')).toContainText('Memory & context');
+  await expect(tabs).toHaveText(['Settings', 'Transcript']);
+  await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('#drawer-panel-controls')).toBeVisible();
+  await expect(page.locator('#drawer-tab-memories')).toHaveCount(0);
 
   // Docked panels ignore Escape: closing one would hide it behind a toggle
   // that is itself display:none at this breakpoint.

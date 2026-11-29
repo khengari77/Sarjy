@@ -97,7 +97,7 @@ describe('one shared store for GUI and voice', () => {
     expect(state.trace).toEqual(['ShowConversationHistory']);
   });
 
-  it('selects the Memories tab for a memory-explorer navigation result', () => {
+  it('opens the Memory popup for a memory-explorer navigation result without touching the drawer tab', () => {
     const { store, state } = harness();
     store.apply(
       voiceCaptions({
@@ -109,7 +109,7 @@ describe('one shared store for GUI and voice', () => {
       }),
     );
     expect(state.panels.memory_explorer).toBe(true);
-    expect(state.panelTab).toBe('memories');
+    expect(state.panelTab).toBe('controls');
   });
 
   it('an unsupported result changes nothing', () => {
