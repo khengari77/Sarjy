@@ -33,7 +33,7 @@ test('an overlay drawer has a 44px close control that restores focus to its togg
   await page.setViewportSize({ width: 900, height: 720 });
   await gotoHistory(page);
 
-  const toggle = page.getByRole('button', { name: 'Show memory and settings' });
+  const toggle = page.getByRole('button', { name: 'Show settings and transcript' });
   await toggle.click();
   const drawer = page.locator('#shell-right');
   await expect(drawer).toHaveAttribute('role', 'dialog');
@@ -73,11 +73,11 @@ test('the drawer tabs are renamed while their ARIA ids stay stable', async ({ pa
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/');
   await waitForShell(page);
-  await page.getByRole('button', { name: 'Show memory and settings' }).click();
+  await page.getByRole('button', { name: 'Show settings and transcript' }).click();
 
   const drawer = page.locator('#shell-right');
-  await expect(drawer.getByRole('tab')).toHaveText(['Memory', 'Settings', 'Transcript']);
-  await expect(page.locator('#drawer-tab-memories')).toHaveAttribute('aria-controls', 'drawer-panel-memories');
+  await expect(drawer.getByRole('tab')).toHaveText(['Settings', 'Transcript']);
+  await expect(page.locator('#drawer-tab-memories')).toHaveCount(0);
   await expect(page.locator('#drawer-tab-controls')).toHaveAttribute('aria-controls', 'drawer-panel-controls');
   await expect(page.locator('#drawer-tab-transcript')).toHaveAttribute('aria-controls', 'drawer-panel-transcript');
 });
@@ -195,18 +195,18 @@ test.describe('coarse pointer', () => {
       expect(box!.height).toBeGreaterThanOrEqual(44);
     }
 
-    for (const label of ['Show conversations', 'Show memory and settings']) {
+    for (const label of ['Show conversations', 'Show settings and transcript', 'Memory']) {
       const box = await page.getByRole('button', { name: label }).boundingBox();
       expect(box, `${label} header toggle`).not.toBeNull();
       expect(box!.width).toBeGreaterThanOrEqual(44);
       expect(box!.height).toBeGreaterThanOrEqual(44);
     }
 
-    await page.getByRole('button', { name: 'Show memory and settings' }).click();
+    await page.getByRole('button', { name: 'Show settings and transcript' }).click();
     const right = page.locator('#shell-right');
     await expect(right).toBeVisible();
     const tabs = right.getByRole('tab');
-    await expect(tabs).toHaveCount(3);
+    await expect(tabs).toHaveCount(2);
     for (const tab of await tabs.all()) {
       const box = await tab.boundingBox();
       expect(box, 'drawer tab').not.toBeNull();

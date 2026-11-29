@@ -1,8 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
 
-// The right drawer has three panels, one concern each. Settings holds every
-// interactive setting we actually have: voice, speed and captions. Memory
-// search lives only in Memory; Context is the compiled-context inspector.
+// The right drawer has two panels, one concern each. Settings holds every
+// interactive setting we actually have: voice, speed and captions. Transcript
+// is the full conversation. Memory search lives only in the Memory popup.
 // Appearance was removed because theme lives in the header and captions moved
 // to Settings, leaving the panel empty.
 
@@ -34,12 +34,12 @@ test('controls keeps voice, speed and captions together without memory search', 
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/');
   await waitForShell(page);
-  await page.getByRole('button', { name: 'Show memory and settings' }).click();
+  await page.getByRole('button', { name: 'Show settings and transcript' }).click();
 
   const drawer = page.locator('#shell-right');
   const tabs = drawer.getByRole('tab');
-  await expect(tabs).toHaveText(['Memory', 'Settings', 'Transcript']);
-  await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
+  await expect(tabs).toHaveText(['Settings', 'Transcript']);
+  await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'true');
 
   const controls = page.locator('#drawer-panel-controls');
   await expect(controls.getByLabel('Choose voice')).toBeVisible();
@@ -50,8 +50,8 @@ test('controls keeps voice, speed and captions together without memory search', 
   await expect(controls).not.toContainText('Memory & context');
   await expect(controls).not.toContainText('Search saved facts');
 
-  const memories = page.locator('#drawer-panel-memories');
-  await drawer.getByRole('tab', { name: 'Memory' }).click();
+  await page.getByRole('button', { name: 'Memory', exact: true }).click();
+  const memories = page.getByRole('dialog', { name: 'Memory', exact: true });
   await expect(memories).toContainText('Memory & context');
   await expect(memories.getByRole('search')).toBeVisible();
   await expect(memories).not.toContainText('Choose voice');
@@ -82,7 +82,7 @@ test('speed uses the real settings endpoint and applies to the next turn', async
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/');
   await waitForShell(page);
-  await page.getByRole('button', { name: 'Show memory and settings' }).click();
+  await page.getByRole('button', { name: 'Show settings and transcript' }).click();
 
   const select = page.getByLabel('Speaking speed');
   await expect(select).toHaveValue('1');
@@ -96,7 +96,7 @@ test('arrow, Home and End still move between the renamed tabs', async ({ page })
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/');
   await waitForShell(page);
-  await page.getByRole('button', { name: 'Show memory and settings' }).click();
+  await page.getByRole('button', { name: 'Show settings and transcript' }).click();
 
   const tabs = page.locator('#shell-right').getByRole('tab');
   await tabs.nth(0).focus();
@@ -105,13 +105,13 @@ test('arrow, Home and End still move between the renamed tabs', async ({ page })
   await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
 
   await page.keyboard.press('End');
-  await expect(tabs.nth(2)).toBeFocused();
-  await expect(tabs.nth(2)).toHaveAttribute('aria-selected', 'true');
+  await expect(tabs.nth(1)).toBeFocused();
+  await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
 
   await page.keyboard.press('Home');
   await expect(tabs.nth(0)).toBeFocused();
   await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'true');
 
   await page.keyboard.press('ArrowLeft');
-  await expect(tabs.nth(2)).toBeFocused();
+  await expect(tabs.nth(1)).toBeFocused();
 });

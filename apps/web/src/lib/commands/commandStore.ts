@@ -59,7 +59,7 @@ export interface PanelState {
   memory_explorer: boolean;
 }
 
-export type RightTab = 'memories' | 'controls' | 'transcript';
+export type RightTab = 'controls' | 'transcript';
 
 export interface CommandState {
   settings: SettingsSnapshot;
@@ -222,8 +222,8 @@ export function createCommandStore(state: CommandState, options: CommandStoreOpt
     }
     if (result.navigation === 'history') state.panels.history = true;
     if (result.navigation === 'memory_explorer') {
+      // Opens the Memory popup; the right drawer stays closed.
       state.panels.memory_explorer = true;
-      state.panelTab = 'memories';
     }
     // A new change replaces the old toast; the settings path is untouched.
     if (result.change) state.change = result.change;

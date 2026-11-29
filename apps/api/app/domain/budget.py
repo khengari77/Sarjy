@@ -8,6 +8,8 @@ OPENAI_REQUEST_MICRO_USD = 20_000
 DEEPGRAM_DAILY_CHARACTERS = 50_000
 DEEPSEEK_DAILY_MICRO_USD = 250_000
 JEV_DAILY_REQUESTS = 2000
+# One small-model pass per finalized reply, capped independently of every other provider.
+MEMORY_PRODUCER_DAILY_UNITS = 1000
 # Peak-price bound derived from 16,384 input tokens plus the tier-5 output cap.
 DEEPSEEK_MAX_INPUT_TOKENS = 16_384
 DEEPSEEK_MAX_OUTPUT_TOKENS = 1_024

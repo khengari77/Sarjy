@@ -39,6 +39,8 @@ export type Words = {
   deleteFailed: string;
   cancel: string;
   deleting: string;
+  listError: string;
+  listRetrying: string;
 };
 
 type BaseWords = Omit<Words, 'audioBlocked'>;
@@ -70,7 +72,8 @@ const EN: BaseWords = {
   memoryModeOff: 'Off',
   memoryModeAsk: 'Ask first',
   memoryModeAuto: 'Automatic',
-  memoryModeNote: 'Controls whether new facts are saved from this conversation.',
+  memoryModeNote:
+    'Controls whether new facts are saved in all chats. Each chat can follow this default or set its own mode.',
   undo: 'Undo',
   dismiss: 'Dismiss',
   delete: 'Delete',
@@ -81,6 +84,8 @@ const EN: BaseWords = {
   deleteFailed: 'Could not delete this chat. Try again.',
   cancel: 'Cancel',
   deleting: 'Deleting…',
+  listError: 'Could not load conversations.',
+  listRetrying: 'Having trouble loading conversations. Retrying...',
 };
 
 const AR: BaseWords = {
@@ -110,7 +115,7 @@ const AR: BaseWords = {
   memoryModeOff: 'إيقاف',
   memoryModeAsk: 'اسأل أولًا',
   memoryModeAuto: 'تلقائي',
-  memoryModeNote: 'يتحكم في حفظ المعلومات الجديدة من هذه المحادثة.',
+  memoryModeNote: 'يتحكم في حفظ المعلومات الجديدة في كل المحادثات. يمكن لكل محادثة اتباع هذا الافتراضي أو ضبط وضعها.',
   undo: 'تراجع',
   dismiss: 'تجاهل',
   delete: 'حذف',
@@ -121,6 +126,8 @@ const AR: BaseWords = {
   deleteFailed: 'تعذّر حذف هذه المحادثة. حاول مرة أخرى.',
   cancel: 'إلغاء',
   deleting: 'جارٍ الحذف…',
+  listError: 'تعذّر تحميل المحادثات.',
+  listRetrying: 'نواجه مشكلة في تحميل المحادثات. تجري إعادة المحاولة...',
 };
 
 export function wordsFor(arabic: boolean): Words {

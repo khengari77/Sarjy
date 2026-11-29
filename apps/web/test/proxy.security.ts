@@ -75,9 +75,18 @@ test.describe('built proxy DELETE', () => {
   });
 
   test('still refuses methods the UI never uses', async ({ request }) => {
-    for (const method of ['put', 'patch'] as const) {
-      const response = await request[method]('/api/v1/memories/m-1', { headers: { origin: ORIGIN }, data: {} });
-      expect(response.status()).toBe(405);
+    const response = await request.patch('/api/v1/memories/m-1', { headers: { origin: ORIGIN }, data: {} });
+    expect(response.status()).toBe(405);
+  });
+
+  test('refuses a cross-origin or origin-less PUT', async ({ request }) => {
+    // The per-chat memory mode is the only PUT; it takes the same origin check as POST.
+    for (const headers of [{ origin: 'https://untrusted.example' }, {}] as Record<string, string>[]) {
+      const response = await request.put('/api/v1/conversations/c1/memory-mode', {
+        headers,
+        data: { mode: 'off' },
+      });
+      expect(response.status()).toBe(403);
     }
   });
 });

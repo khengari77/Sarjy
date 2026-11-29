@@ -383,6 +383,11 @@ class NewConversation(Contract):
     kind: Literal["NewConversation"] = "NewConversation"
 
 
+class ShowHelp(Contract):
+    kind: Literal["ShowHelp"] = "ShowHelp"
+    topic: Literal["general", "memory"] = "general"
+
+
 class SetCaptionsVisible(Contract):
     kind: Literal["SetCaptionsVisible"] = "SetCaptionsVisible"
     visible: bool
@@ -443,6 +448,7 @@ ActionType = (
     | EndCall
     | MuteMicrophone
     | NewConversation
+    | ShowHelp
     | SetCaptionsVisible
     | SetMemoryMode
     | SetTheme
@@ -549,6 +555,7 @@ __all__ = [
     "SetSpeakingSpeed",
     "SetTheme",
     "ShowConversationHistory",
+    "ShowHelp",
     "TIER_CAPS",
     "ThemeName",
     "ToolSpec",

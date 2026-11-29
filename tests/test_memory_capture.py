@@ -63,6 +63,17 @@ def memory_rows(file):
         ).fetchall()
 
 
+def seed_memory(file, owner, chat, memory_id, content, subject, scope="conversation"):
+    stamp = "2026-11-27T00:00:00+00:00"
+    with closing(sqlite3.connect(file)) as db, db:
+        db.execute(
+            "INSERT INTO memories (id,owner_id,content,subject,scope,embedding_model,"
+            "source_conversation_id,version,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,1,'active',?,?)",
+            (memory_id, owner, content, subject, scope, "text-embedding-3-small", chat, stamp, stamp),
+        )
+        db.commit()
+
+
 def confirm_replace(client, headers, detail):
     assert detail["code"] == "MEMORY_CLARIFICATION_REQUIRED"
     return client.post(
@@ -1122,6 +1133,79 @@ def test_missing_confirmation_state_cannot_authorize_replacement(tmp_path):
         replaced = confirm_replace(client, headers, fresh_clarify.json()["detail"])
         assert replaced.status_code == 200 and replaced.json()["status"] == "corrected"
         assert [row[0] for row in memory_rows(file) if row[2] == "active"] == ["I prefer juice"]
+
+
+def test_spoken_replace_refuses_a_permanent_fact_saved_in_another_chat(tmp_path):
+    file, settings = configured(tmp_path)
+    with TestClient(create_app(settings, embedding_adapter=FakeEmbedder())) as client:
+        owner = client.post("/v1/demo-session").json()["id"]
+        chat_a = client.post("/v1/conversations").json()["id"]
+        chat_b = client.post("/v1/conversations").json()["id"]
+        set_mode(file, owner, "ask")
+        seed_memory(file, owner, chat_a, "temp-location", "I live in Benghazi", "location")
+        headers = add_turn_session(file, chat_a, owner)
+        proposal = turn(client, headers, "I live in Paris", "spoken-two-chat").json()["memory_proposal"]
+        assert proposal is not None
+
+        clarify = client.post(
+            "/internal/agent/memory/confirm", headers=headers, json={"token": proposal["token"], "decision": "save"}
+        )
+        assert clarify.status_code == 409, clarify.text
+        detail = clarify.json()["detail"]
+        assert detail["code"] == "MEMORY_CLARIFICATION_REQUIRED"
+
+        # Chat B saves a different permanent fact of the same subject while the question is open.
+        created = client.post(
+            f"/v1/conversations/{chat_b}/memories",
+            json={"content": "I live in Tripoli", "idempotency_key": "spoken-two-chat-tripoli"},
+        )
+        assert created.status_code == 201, created.text
+
+        refused = client.post(
+            "/internal/agent/memory/confirm", headers=headers, json={"token": detail["token"], "decision": "replace"}
+        )
+        assert refused.status_code == 409, refused.text
+        assert refused.json()["detail"]["code"] == "MEMORY_MULTIPLE_TARGETS"
+        active = [row[0] for row in memory_rows(file) if row[2] == "active"]
+        assert set(active) == {"I live in Benghazi", "I live in Tripoli"}
+        assert "I live in Paris" not in active
+
+
+def test_spoken_replace_refuses_a_superseded_target_with_a_different_permanent_value(tmp_path, monkeypatch):
+    from app.services import memory_capture
+
+    file, settings = configured(tmp_path)
+    with TestClient(create_app(settings, embedding_adapter=FakeEmbedder())) as client:
+        owner = client.post("/v1/demo-session").json()["id"]
+        chat = client.post("/v1/conversations").json()["id"]
+        set_mode(file, owner, "ask")
+        seed_memory(file, owner, chat, "temp-location", "I live in Benghazi", "location")
+        headers = add_turn_session(file, chat, owner)
+        proposal = turn(client, headers, "I live in Paris", "spoken-reconcile").json()["memory_proposal"]
+        clarify = client.post(
+            "/internal/agent/memory/confirm", headers=headers, json={"token": proposal["token"], "decision": "save"}
+        )
+        detail = clarify.json()["detail"]
+        assert detail["code"] == "MEMORY_CLARIFICATION_REQUIRED"
+
+        def supersede_and_replace_elsewhere():
+            with closing(sqlite3.connect(file)) as db, db:
+                db.execute("UPDATE memories SET status='superseded', version=version+1 WHERE id='temp-location'")
+            seed_memory(file, owner, chat, "global-tripoli", "I live in Tripoli", "location", scope="global")
+
+        async def conflict(*args, **kwargs):
+            supersede_and_replace_elsewhere()
+            raise memory_capture.PromotionConflict()
+
+        monkeypatch.setattr(memory_capture, "promote_temporary_memory", conflict)
+        refused = client.post(
+            "/internal/agent/memory/confirm", headers=headers, json={"token": detail["token"], "decision": "replace"}
+        )
+        assert refused.status_code == 409, refused.text
+        assert refused.json()["detail"]["code"] == "MEMORY_MULTIPLE_TARGETS"
+        active = [row[0] for row in memory_rows(file) if row[2] == "active"]
+        assert active == ["I live in Tripoli"]
+        assert "I live in Paris" not in [row[0] for row in memory_rows(file)]
 
 
 def test_clarification_question_names_the_existing_fact(tmp_path):

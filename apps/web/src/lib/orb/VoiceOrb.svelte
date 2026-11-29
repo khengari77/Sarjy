@@ -11,20 +11,11 @@
     micLevel?: number;
     outputLevel?: number;
     label: string;
-    statusLabel?: string;
     disabled?: boolean;
     onactivate?: () => void;
   }
 
-  let {
-    presentation,
-    micLevel = 0,
-    outputLevel = 0,
-    label,
-    statusLabel = '',
-    disabled = false,
-    onactivate,
-  }: Props = $props();
+  let { presentation, micLevel = 0, outputLevel = 0, label, disabled = false, onactivate }: Props = $props();
 
   let canvas: HTMLCanvasElement | undefined = $state();
   let tier: RendererTier = $state('static');
@@ -152,7 +143,6 @@
     ></span>
     <span class="orb-static-state" aria-hidden="true">
       <span class="orb-glyph">{staticGlyph(presentation.effectivePhase)}</span>
-      {#if statusLabel}<span class="orb-state-text">{statusLabel}</span>{/if}
     </span>
   {:else}
     {#key surfaceKey}
@@ -249,14 +239,6 @@
     font-size: clamp(22px, 5vw, 30px);
     line-height: 1;
     opacity: 0.9;
-  }
-
-  .orb-state-text {
-    font-size: 11px;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: var(--text-muted);
-    line-height: 1.3;
   }
 
   .mic-slash {
