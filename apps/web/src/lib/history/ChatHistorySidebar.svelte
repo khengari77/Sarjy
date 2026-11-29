@@ -5,7 +5,10 @@
   import { wordsFor } from '../chat/words';
   import DeleteConfirm from './DeleteConfirm.svelte';
   import DrawerCloseButton from '../ui/DrawerCloseButton.svelte';
+  import WordleEntry from '../wordle/WordleEntry.svelte';
+  import { requestWordleOpen } from '../wordle/wordleOpen.svelte';
   import { deleteFocusIndex, focusAfterDelete, focusConfirmAction } from './deleteFlow';
+  import HistoryEmpty from './HistoryEmpty.svelte';
   import HistoryFooter from './HistoryFooter.svelte';
   import HistorySearch from './HistorySearch.svelte';
   import { filterConversations } from './chatSearch';
@@ -43,18 +46,20 @@
     ondelete,
   }: Props = $props();
 
-  let query = $state('');
-  let menuOpenFor = $state<string | null>(null);
+  let query = $state(''),
+    menuOpenFor = $state<string | null>(null);
   let menuTrigger: HTMLButtonElement | null = null;
-  let listElement = $state<HTMLElement | null>(null);
-  let menuElement = $state<HTMLElement | null>(null);
-  let confirmingDelete = $state<string | null>(null);
-  let deletingId = $state<string | null>(null);
+  let listElement = $state<HTMLElement | null>(null),
+    menuElement = $state<HTMLElement | null>(null);
+  let confirmingDelete = $state<string | null>(null),
+    deletingId = $state<string | null>(null);
   let deleteError = $state('');
 
   const words = $derived(wordsFor(arabic));
 
   const filtered = $derived(filterConversations(conversations, query));
+  const hasConversations = $derived(conversations.length > 0);
+  const noMatches = $derived(hasConversations && filtered.length === 0);
 
   function select(id: string) {
     closeMenu();
@@ -183,6 +188,8 @@
     <span>{arabic ? 'محادثة جديدة' : 'New conversation'}</span>
   </button>
 
+  <div class="wordle-quick-entry"><WordleEntry onopen={requestWordleOpen} /></div>
+
   <HistorySearch {arabic} bind:query />
 
   <div class="history-head">
@@ -198,20 +205,10 @@
     <div class="skeleton" aria-busy="true" aria-label={arabic ? 'جارٍ تحميل المحادثات' : 'Loading conversations'}>
       <span></span><span></span><span></span>
     </div>
-  {:else if conversations.length === 0}
-    <div class="empty">
-      <p class="empty-title">{arabic ? 'لا توجد محادثات بعد' : 'No conversations yet'}</p>
-      <p class="empty-copy">{arabic ? 'ستظهر محادثاتك هنا.' : 'Your chats will appear here.'}</p>
-      <div class="empty-hint">
-        <p class="empty-hint-title">{arabic ? 'ابدأ بصوتك' : 'Start with your voice'}</p>
-        <p class="empty-hint-copy">{arabic ? 'أو استخدم مربّع الرسائل.' : 'Or use the message box.'}</p>
-      </div>
-    </div>
-  {:else if conversations.length > 0 && filtered.length === 0}
-    <div class="empty">
-      <p class="empty-title">{arabic ? 'لا توجد نتائج مطابقة.' : 'No matching conversations.'}</p>
-      <button class="ghost-button" onclick={() => (query = '')}>{arabic ? 'مسح البحث' : 'Clear search'}</button>
-    </div>
+  {:else if !hasConversations}
+    <HistoryEmpty {arabic} mode="empty" onclear={() => (query = '')} />
+  {:else if noMatches}
+    <HistoryEmpty {arabic} mode="noMatches" onclear={() => (query = '')} />
   {:else}
     <nav class="chat-list" aria-label={arabic ? 'قائمة المحادثات' : 'Conversation list'}>
       {#each filtered as chat (chat.id)}

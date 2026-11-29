@@ -17,17 +17,16 @@
 
   let button: HTMLButtonElement | undefined = $state();
 
-  // One quoted excerpt: the assistant's latest words (a provisional segment of
-  // the assistant takes the place of the final line while it is spoken). The
-  // bubble caps the visible lines and scrolls; the text is never truncated.
+  // One quoted excerpt: the latest live partial (either speaker) takes the place
+  // of the final line while it is spoken; otherwise the assistant's last turn.
   const lastAssistant = $derived([...turns].reverse().find((turn) => turn.role === 'assistant'));
   const quote = $derived(
     greeting
-      ? { text: greeting.text, provisional: false }
-      : provisional?.speaker === 'assistant'
-        ? { text: provisional.text, provisional: true }
+      ? { text: greeting.text, provisional: false, speaker: 'assistant' as const }
+      : provisional
+        ? { text: provisional.text, provisional: true, speaker: provisional.speaker }
         : lastAssistant
-          ? { text: lastAssistant.text.replace(/\s+/g, ' '), provisional: false }
+          ? { text: lastAssistant.text.replace(/\s+/g, ' '), provisional: false, speaker: 'assistant' as const }
           : null,
   );
   const label = $derived(arabic ? 'سجل المحادثة' : 'Transcript');
@@ -51,6 +50,7 @@
 <button
   class="caption-bubble"
   class:provisional={showQuote && quote?.provisional}
+  class:from-user={showQuote && quote?.speaker === 'user'}
   class:quiet={!showQuote}
   type="button"
   bind:this={button}
@@ -59,7 +59,14 @@
   onclick={() => button && onopen(button)}
 >
   {#if showQuote && quote}
-    <span class="caption-text" dir="auto">“{quote.text}{quote.provisional ? '…' : ''}”</span>
+    {#if quote.speaker === 'user'}
+      <span class="caption-text" dir="auto">
+        <span class="caption-speaker">You:</span>
+        {quote.text}{quote.provisional ? '…' : ''}
+      </span>
+    {:else}
+      <span class="caption-text" dir="auto">“{quote.text}{quote.provisional ? '…' : ''}”</span>
+    {/if}
   {:else}
     <span class="caption-text">{label}</span>
   {/if}

@@ -16,8 +16,14 @@ async function waitForHydratedPasswordToggle(page: Page): Promise<void> {
     await toggle.click();
     await expect(password).toHaveAttribute('type', 'text', { timeout: 1_000 });
   }).toPass({ timeout: 15_000 });
-  await page.getByRole('button', { name: 'Hide password' }).click();
+  // The name stays an action ("Show password") while the pressed state carries
+  // the current visibility, so assistive tech never hears "Hide password, pressed".
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  await expect(toggle).toHaveAccessibleName('Show password');
+  await toggle.click();
   await expect(password).toHaveAttribute('type', 'password');
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  await expect(toggle).toHaveAccessibleName('Show password');
 }
 
 test('account pages keep their own single title and no skip link', async ({ page }) => {
@@ -39,12 +45,28 @@ test('the sign-in form shows a pending state and a show/hide password toggle', a
   await expect(password).toHaveAttribute('type', 'password');
   const toggle = page.getByRole('button', { name: 'Show password' });
   await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  const submit = page.getByRole('button', { name: 'Sign in' });
+  await expect(submit).toContainText('Sign in');
+  await expect(submit.locator('svg')).toHaveCount(1);
+  await expect(toggle.locator('svg')).toHaveCount(1);
   const box = await toggle.boundingBox();
   expect(box, 'show-password button').not.toBeNull();
   expect(box!.width).toBeGreaterThanOrEqual(44);
   expect(box!.height).toBeGreaterThanOrEqual(44);
 
   await waitForHydratedPasswordToggle(page);
+
+  // One tooltip source: the stable accessible name; no native title bubble.
+  await expect(toggle).not.toHaveAttribute('title');
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Tab');
+  await expect(toggle).toBeFocused();
+  const tooltip = await toggle.evaluate((el) => {
+    const style = getComputedStyle(el, '::after');
+    return { content: style.content, opacity: style.opacity };
+  });
+  expect(tooltip.content).toContain('Show password');
+  await expect.poll(() => toggle.evaluate((el) => getComputedStyle(el, '::after').opacity)).toBe('1');
 
   // Hold the enhanced form submission open so the pending label is observable.
   await page.route('**/sign-in**', async (route) => {

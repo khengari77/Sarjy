@@ -142,13 +142,14 @@ test('two activations in the same tick create only one session', async ({ page }
   expect(sessionPosts).toBe(1);
 });
 
-test('reduced-motion orb shows a state glyph and label, not just colour', async ({ page }) => {
+test('reduced-motion orb shows a state glyph and one quiet status line', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/');
   const orb = page.getByRole('button', { name: 'Start voice conversation' });
   await expect(orb).toHaveAttribute('data-renderer', 'static');
   await expect(orb.locator('.orb-glyph')).toHaveText('●');
-  await expect(orb.locator('.orb-state-text')).toHaveText('Ready');
+  await expect(orb.locator('.orb-state-text')).toHaveCount(0);
+  await expect(page.locator('.status-line')).toHaveText('Ready');
 });
 
 test('a lost WebGL context falls back to Canvas2D without breaking the session', async ({ page }) => {
