@@ -27,3 +27,8 @@ Your worktree has a symlink `deck/.venv` to a shared virtualenv; do not run `uv 
 
 ## Final reply (max 12 lines)
 File path, class name, number of steps and approximate duration, the stills' paths, any number you left out and why, and anything you are unsure about.
+
+## Added rules (owner, 29 Nov) that override anything above
+- **Round every number on screen:** seconds to one decimal (1.8 s, 3.4 s), milliseconds to the nearest 10, percentages whole. No two decimals, no confidence-interval digits (say "1.7-1.8 s" at most), no raw sample sizes beyond "about 120 turns".
+- **Never show the number of pull requests** (no counts per theme either). PR/issue numbers only as small source tags.
+- The improvement baseline is the first production bucket (`deck/data/improvement.json`, use the `display` fields).

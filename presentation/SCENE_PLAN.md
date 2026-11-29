@@ -22,6 +22,9 @@ Status: nothing rendered yet. This file is the contract; the owner marks what to
    - A **recap strip** at scenes 5, 11 and 15 lists what was claimed so far in five icons.
    - The speaker notes carry the one-sentence takeaway of each step so a nervous presenter can read it.
 
+8. **Rounding and counts (owner, 29 Nov).** Every number on screen is rounded: seconds to one decimal (1.8 s, 3.4 s), milliseconds to the nearest 10 (390 ms), percentages whole (44%). Never show two decimals, confidence-interval digits or raw sample sizes beyond "about 120 turns". **Do not show the number of pull requests** anywhere (no "110", no per-theme counts); themes are sized by share without a count. Issue or PR numbers may appear only as small source tags.
+9. **The baseline is the first production bucket** (3.2 s typical / 5.2 s slow tail, before any latency work). The 56-turn baseline in #264 is kept for questions only (see `deck/data/improvement.json`, `if_asked`).
+
 ## 2. Visual identity (from `apps/web/src/lib/ui/tokens.css` and the Living Cloud kit)
 
 | Token | Value | Use |
@@ -62,11 +65,11 @@ Story arc: **I. Where we were** (last presentation and its problems) -> **II. Ho
 | # | Act | Scene | What moves | Steps | Time |
 |---|---|---|---|---|---|
 | 1 | I. Where we were | The pause | orb listens, silence bar grows, odometer stops at 1.77 s | 2 | 0:30 |
-| 2 | I | Last time | problem cards crack, stamped with numbers; "110 PRs since" | 3 | 0:40 |
+| 2 | I | Last time | problem cards crack, stamped with numbers; "a week of work since" | 3 | 0:40 |
 | 3 | II. How Sarjy works | One question, one minute | one sentence travels five hops with the orb; glossary chips | 2 | 0:50 |
 | 4 | II | The system map | responsibility map, minimap, constraints drop in | 3 | 0:50 |
 | 5 | II | Four laws | orb splits into four petals, a demo in each | 4 | 0:50 |
-| 6 | III. What changed | 110 changes in seven days | treemap of PRs by theme, then a calendar strip | 2 | 0:45 |
+| 6 | III. What changed | A week of changes, by theme | treemap of PRs by theme, then a calendar strip | 2 | 0:45 |
 | 7 | III (latency) | Anatomy of a turn: before | sequence diagram draws itself with a running clock | 3 | 0:50 |
 | 8 | III | Surgery | diagram morphs: arrows struck, slid into parallel, evidence marks | 4 | 0:50 |
 | 9 | III | The measured waterfall | DevTools-style bars with CI whiskers | 3 | 0:45 |
@@ -86,13 +89,13 @@ Story arc: **I. Where we were** (last presentation and its problems) -> **II. Ho
 
 ### 2. Last time (0:40), where the story starts
 - Split screen: "The previous presentation" (left, dim) and a list of things that went wrong, each as a card that cracks and is stamped with a number or a quote. Cards (each must be sourced before render; the owner confirms the list):
-  - **Latency:** first production record **3164 / 5247 ms** (p50 / p95, 24 Nov, hourly bucket); #264 baseline 2220 / 3110.
+  - **Latency:** first production bucket **3.2 s typical / 5.2 s slow tail** (24 Nov, before any latency work): the baseline of the whole deck.
   - **Silence at call start:** 10-20 s worker cold start with no sound (#328-#331).
   - **Too many questions:** asking permission for every remembered fact felt intrusive (reviewer feedback that led to act, show, undo).
   - **Unclear trust:** "You're pushing me to my dark mode" asked how commands avoid false triggers; the forget phrase was loose (#274, #275, #194).
   - **Hard to get in:** tokens and invitation links; replaced by accounts (#205, #211, #220).
   - **UI that lied:** errors that never cleared, toast over the call controls, no Enter to send (UX audit, #321).
-- Then a single line: "110 pull requests since. This is the story of those." Count tiles fly into scene 6's map.
+- Then a single line: "A week of work since. This is the story of it." Theme tiles fly into scene 6's map.
 - Say: "Last time latency hurt us, and so did a presentation that showed the app instead of explaining the machine. This time: the machine first."
 - Owner check needed: the exact list of problems raised last time. The cards above come from the repository record, not from the review itself.
 
@@ -118,8 +121,8 @@ Orb splits into four petals; each petal plays a 5-second demo.
 4. **Measure honestly.** A claim stamps "A / B / C" and a goal line stays on screen when it is missed.
 - Say: "Four rules explain most of what you will see: nothing fails quietly, the server holds the truth, every change is visible and reversible, and every claim says how it was measured."
 
-### 6. 110 changes in seven days (0:45)
-- Treemap of the 110 pull requests merged 23-29 Nov (classified by title; counts approximate and shown as such): latency **43** (of which about a third are measurement tools), memory and context **28**, cleanup and tests **11**, accounts and access **7**, interface **6**, voice commands **5**, reliability **4**, providers **3**, Wordle **3**. Each tile opens to show two or three headline PRs and what they replaced.
+### 6. A week of changes, by theme (0:45)
+- Treemap of the pull requests merged 23-29 Nov, sized by share (classified by title; NO counts shown): latency (largest, of which about a third are measurement tools), memory and context, cleanup and tests, accounts and access, interface, voice commands, reliability, providers, Wordle. Each tile opens to show two or three headline PRs and what they replaced.
 - Step 2: the tiles become a calendar strip (23 -> 29 Nov) so the order is visible: measure first, fix second, then memory, then interface, then latency again.
 - Say: "We did not guess. On the first day we built tools to measure, then spent the week removing the biggest waits, and put the rest of the time into the part users can see: what Sarjy remembers."
 - Data: `deck/data/prs_since_1119.json`.
@@ -147,11 +150,8 @@ Orb splits into four petals; each petal plays a 5-second demo.
 ### 10. 118 turns (0:50)
 - Quantile dot plot: each of the 118 turns is a dot that drops into 250 ms bins; the goal band (1.5 s median, 2.5 s p95) drops over it. Counters: <=2 s **75%**, <=2.5 s **88%**, <=3 s 91%, <=4 s 99%, <=1.5 s 14%.
 - Dotted "aim" lines at 1.5 s (median) and 2.5 s (tail); no red, no "fail". Caption: "aim: p50 1.5 s, p95 2.5 s; measured p50 1.77 s, p95 3.38 s".
-- Step 3: slopegraph of the history: 24 Nov first record 3164 / 5247 -> #264 baseline 2220 / 3110 -> 25 Nov 1986 / 2935 -> 29 Nov scripted 1769 / 3376 (compare medians only: the scripted mix is heavier on tool turns and the early rows are hourly buckets).
-- **Step 4, "how much faster" (owner request, 29 Nov).** One large percentage with the two 24 Nov baselines side by side, computed in `deck/data/improvement.json` (never typed):
-  - Typical (median) wait to first sound: **-44%** (3.16 s -> 1.77 s; 42-46% across the confidence range) against the first production record (24 Nov, one hour, 8 turns, before any latency work), and **-20%** (2.22 s -> 1.77 s; 18-23%) against the 56-turn baseline in #264.
-  - Slow tail (1 in 20): **-36%** against the first record (5.25 s -> 3.38 s), but **not better** against the #264 baseline (3.11 s -> 3.38 s, +9%, range -15% to +19%): the scripted run has more tool turns. Show both; headline the median.
-  - Chip on the figure: "29 Nov scripted run, 118 turns; first record = 8 turns". Evidence level B (different samples), never A.
+- Step 3: slopegraph of the history: 24 Nov first bucket 3.2 / 5.2 s -> 24 Nov 2.2 / 3.1 s -> 25 Nov 2.0 / 2.9 s -> 29 Nov scripted 1.8 / 3.4 s (typical / slow tail, rounded) (compare medians only: the scripted mix is heavier on tool turns and the early rows are hourly buckets).
+- **Step 4, "how much faster" (owner request, 29 Nov).** One large percentage from `deck/data/improvement.json` (`display` fields, never typed): typical wait to first sound **-44%** (3.2 s to 1.8 s), slow tail (1 in 20) **-36%** (5.2 s to 3.4 s), baseline = the first production bucket (24 Nov). Chip: "first bucket about 8 turns; now a scripted run of about 120 turns". Evidence level B (different samples). If asked: against the 2.2 s / 3.1 s baseline of #264 the typical wait is 20% lower but the slow tail is not lower (more tool turns in the scripted run).
 - Say: "The median came down by more than a second since the first record. The tail did not. We are not at our aim yet; the next scenes show where we stand against others, and why."
 
 ### 11. Against the field (0:40)
@@ -196,7 +196,7 @@ Claim: **close to, and stage by stage at or below, published numbers for cascade
 ### 15. Growth, next, close (0:50)
 - Server-side context vs growth: per-turn load scales with turns, not history (fixed 20-turn window, reads exclude the snapshot column); locks are per conversation. Real ceilings in order: call minutes, database connections (60 on Supabase, 19 in use now), snapshot storage (4,480 turns = 22 MB).
 - Next experiments (cheapest first): worker trace marks, VAD 0.22, offline turn-detector test, database next to the API, lock redesign (70-115 ms), speculative start (<= 170 ms).
-- Recap tile before the close: **-44%** typical wait since the first 24 Nov record (-20% against the #264 baseline), with the same caveat chip.
+- Recap tile before the close: **-44%** typical wait since the first 24 Nov bucket, with the same caveat chip.
 - Close: the orb returns to idle. One line: "It works or it doesn't. Here is how to check." + URL.
 - Say: "The design scales where it is cheap to scale and breaks where we already know. The next ten experiments are written down."
 
@@ -214,4 +214,4 @@ Claim: **close to, and stage by stage at or below, published numbers for cascade
 4. **Public URL / QR in the close.** Hosted dev URL is behind a reviewer token; I will not print it on a slide unless you say so.
 5. **Hours.** About 14 scenes x (write + render + review stills). I propose rendering in three waves (1-5, 6-10, 11-14) and reviewing stills after each.
 6. **Scene 2 content.** I know the problems from the repository record (latency numbers, silent cold start, per-fact memory questions, command false-trigger concern, token entry, UI that lied), not from the review itself. Please correct or add the ones the reviewers actually raised; each card must be true or it comes out.
-7. **Scene 6 counts.** PRs are classified by title (110 merged 23-29 Nov; nothing merged 19-22 Nov). Say if you want a different grouping.
+7. **Scene 6 counts.** PRs are grouped by title and shown by share only (no counts, by your direction). Say if you want a different grouping.

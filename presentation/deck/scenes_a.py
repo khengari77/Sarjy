@@ -27,7 +27,7 @@ class S01Pause(Deck):
 
         # the silence, in real time
         clock = ValueTracker(0.0)
-        number = ticker(clock, lambda v: f"{v:.2f} s", 66, pos=[0, -2.0, 0])
+        number = ticker(clock, lambda v: f"{v:.1f} s", 66, pos=[0, -2.0, 0])
         label = T("the silence you feel", 18, MUTED).move_to([0, -2.75, 0])
         bar_bg = RoundedRectangle(
             width=7.0, height=0.12, corner_radius=0.06, fill_color=ELEV, fill_opacity=1, stroke_width=0
@@ -59,7 +59,7 @@ class S01Pause(Deck):
             ],
             run_time=1.2,
         )
-        note = T("typical wait to first sound (median, server clock, 118 turns)", 18, MUTED).move_to([0, -2.75, 0])
+        note = T("typical wait to first sound (median, server clock)", 18, MUTED).move_to([0, -2.75, 0])
         self.play(Transform(label, note), run_time=0.4)
         self.wait(0.8)
         self.hold()

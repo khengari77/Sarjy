@@ -29,8 +29,82 @@
     49.6
    ],
    "seconds_saved_p50": 1.4
+  }
+ },
+ "stages": [
+  {
+   "label": "End-of-turn wait",
+   "before": 577,
+   "after": 392,
+   "evidence": "A",
+   "reduction_pct": 32.1,
+   "src": "research/07 #354: 577 (292 turns, PR body) -> 392 (n=60 this session; 391 at n=118)",
+   "display": {
+    "before": "580 ms",
+    "after": "390 ms",
+    "reduction_pct": 32
+   }
   },
-  "issue_264": {
+  {
+   "label": "Model waited for the budget ledger",
+   "before": 253,
+   "after": 0,
+   "evidence": "B",
+   "reduction_pct": 100.0,
+   "src": "research/07 #357: before p50 253 / p95 497; stage now about 0 (metric meaning changed)",
+   "display": {
+    "before": "250 ms",
+    "after": "about 0",
+    "reduction_pct": 100
+   }
+  },
+  {
+   "label": "turn/start seen by the worker",
+   "before": 803,
+   "after": 584,
+   "evidence": "B",
+   "reduction_pct": 27.3,
+   "src": "research/07 #233-#260: 803 (#222 live) -> 584 (n=118); definitions may differ",
+   "display": {
+    "before": "800 ms",
+    "after": "580 ms",
+    "reduction_pct": 27
+   }
+  },
+  {
+   "label": "Call start: click to agent in room",
+   "before": 4000,
+   "after": 2033,
+   "evidence": "A thin",
+   "reduction_pct": 49.2,
+   "src": "research/07 #358/#359: 4.0 s (n=2) -> 2.03 s (n=20)",
+   "display": {
+    "before": "4.0 s",
+    "after": "2.0 s",
+    "reduction_pct": 49
+   }
+  }
+ ],
+ "caveats": [
+  "The 29 Nov scripted mix has more tool turns (memory, weather) than real traffic, which inflates the slow tail; compare typical (median) values.",
+  "The first record is one hour, n>=8: use it as context, not as a precise baseline.",
+  "Against the #264 baseline the slow tail (p95) is not better: 3376 vs 3110."
+ ],
+ "baseline": "first_record",
+ "display": {
+  "typical_before": "3.2 s",
+  "typical_now": "1.8 s",
+  "typical_faster_pct": 44,
+  "typical_range": "42-46%",
+  "slow_before": "5.2 s",
+  "slow_now": "3.4 s",
+  "slow_lower_pct": 36,
+  "slow_range": "30-50%",
+  "seconds_saved_typical": "1.4 s",
+  "chip": "first production bucket (about 8 turns) vs a scripted run of about 120 turns"
+ },
+ "if_asked": {
+  "issue_264_baseline": {
    "baseline_p50": 2220,
    "baseline_p95": 3110,
    "src": "24 Nov, issue #264 body, n=56",
@@ -45,45 +119,8 @@
     15.0
    ],
    "seconds_saved_p50": 0.45
-  }
+  },
+  "note": "Against the 24 Nov baseline in issue #264 (2.2 s / 3.1 s) the typical wait is 20% lower but the slow tail is not lower (3.4 s vs 3.1 s); the scripted run has more tool turns. Keep for questions; not a headline."
  },
- "stages": [
-  {
-   "label": "End-of-turn wait",
-   "before": 577,
-   "after": 392,
-   "evidence": "A",
-   "reduction_pct": 32.1,
-   "src": "research/07 #354: 577 (292 turns, PR body) -> 392 (n=60 this session; 391 at n=118)"
-  },
-  {
-   "label": "Model waited for the budget ledger",
-   "before": 253,
-   "after": 0,
-   "evidence": "B",
-   "reduction_pct": 100.0,
-   "src": "research/07 #357: before p50 253 / p95 497; stage now about 0 (metric meaning changed)"
-  },
-  {
-   "label": "turn/start seen by the worker",
-   "before": 803,
-   "after": 584,
-   "evidence": "B",
-   "reduction_pct": 27.3,
-   "src": "research/07 #233-#260: 803 (#222 live) -> 584 (n=118); definitions may differ"
-  },
-  {
-   "label": "Call start: click to agent in room",
-   "before": 4000,
-   "after": 2033,
-   "evidence": "A thin",
-   "reduction_pct": 49.2,
-   "src": "research/07 #358/#359: 4.0 s (n=2) -> 2.03 s (n=20)"
-  }
- ],
- "caveats": [
-  "The 29 Nov scripted mix has more tool turns (memory, weather) than real traffic, which inflates the slow tail; compare typical (median) values.",
-  "The first record is one hour, n>=8: use it as context, not as a precise baseline.",
-  "Against the #264 baseline the slow tail (p95) is not better: 3376 vs 3110."
- ]
+ "rounding_rule": "Seconds to one decimal; milliseconds to the nearest 10; percentages whole; no PR counts on slides."
 }
