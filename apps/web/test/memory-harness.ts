@@ -140,5 +140,7 @@ export async function openMemoryPopup(page: Page) {
   await page.getByRole('button', { name: 'Memory', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Memory', exact: true });
   await dialog.waitFor({ state: 'visible' });
+  // The dialog scales in: measure only once the opening animation has settled.
+  await dialog.evaluate((el) => Promise.all(el.getAnimations().map((animation) => animation.finished)));
   return dialog.getByTestId('memory-panel');
 }
