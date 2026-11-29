@@ -16,6 +16,7 @@ vi.mock('../chat/session', () => ({
 interface FakeRoom {
   connectResolve: (() => void) | null;
   remoteParticipants: Map<string, { isAgent: boolean; attributes: Record<string, string> }>;
+  emit(event: string, ...args: unknown[]): void;
 }
 
 vi.mock('livekit-client', () => {
@@ -118,6 +119,7 @@ function enableTiming() {
     __sarjyCallStart: undefined as unknown,
   };
   vi.stubGlobal('window', windowStub);
+  vi.stubGlobal('document', { body: { appendChild: vi.fn() } });
   vi.stubGlobal('navigator', { mediaDevices: { getUserMedia: async () => ({ getTracks: () => [] }) } });
   return windowStub;
 }
@@ -152,6 +154,8 @@ describe('call-start mark wiring', () => {
     room.remoteParticipants.set('agent', { isAgent: true, attributes: { 'lk.agent.state': 'listening' } });
     room.connectResolve!();
     await vi.advanceTimersByTimeAsync(100);
+    // The report waits for the first agent audio rather than connect.
+    room.emit('trackSubscribed', { kind: 'audio', attach: () => ({ pause: vi.fn(), remove: vi.fn() }) });
     await connecting;
 
     expect(state.live).toEqual(config);
@@ -167,6 +171,7 @@ describe('call-start mark wiring', () => {
       'agent_state_first',
       'room_connected',
       'mic_started',
+      'first_agent_audio',
     ]);
     expect(windowStub.__sarjyCallStart).toBe(emitted[0][1]);
   });
@@ -222,6 +227,7 @@ describe('call-start mark wiring', () => {
     room.remoteParticipants.set('agent', { isAgent: true, attributes: { 'lk.agent.state': 'listening' } });
     room.connectResolve!();
     await vi.advanceTimersByTimeAsync(100);
+    room.emit('trackSubscribed', { kind: 'audio', attach: () => ({ pause: vi.fn(), remove: vi.fn() }) });
     await replacement;
 
     const emitted = reports(info);

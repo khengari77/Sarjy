@@ -184,9 +184,8 @@ describe('watchdog ownership and anchoring', () => {
     const gate = deferred();
     runtime.connectGate = gate.promise;
     const replacement = connection.connect(true);
-    for (let tick = 0; tick < 20 && player.play.mock.calls.length < 2; tick += 1) {
-      await vi.advanceTimersByTimeAsync(1);
-    }
+    // The replacement is held until the 1.5 s deadline because the room is not connected.
+    await vi.advanceTimersByTimeAsync(1500);
     expect(player.play).toHaveBeenCalledTimes(2);
     const newerAttempt = state.greeting?.attempt;
 
@@ -210,7 +209,8 @@ describe('watchdog ownership and anchoring', () => {
     runtime.connectGate = gate.promise;
 
     const connecting = connection.connect(true);
-    await vi.advanceTimersByTimeAsync(0);
+    // Not connected yet: the clip starts at the 1.5 s deadline.
+    await vi.advanceTimersByTimeAsync(1500);
     expect(player.play).toHaveBeenCalled();
 
     setTimeout(() => gate.resolve(), 40_000);

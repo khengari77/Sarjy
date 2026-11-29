@@ -32,7 +32,10 @@ describe('browser greeting start', () => {
     expect(player.play).not.toHaveBeenCalled();
 
     session.resolve(full);
-    await vi.waitFor(() => expect(player.play).toHaveBeenCalledWith('/greetings/voice-1/full.mp3'));
+    await vi.waitFor(
+      () => expect(player.play).toHaveBeenCalledWith('/greetings/voice-1/full.mp3', expect.any(Function)),
+      { timeout: 3000 },
+    );
     player.finish('ended');
     await connecting;
   });
@@ -52,7 +55,7 @@ describe('microphone waits for the greeting', () => {
 
     const connecting = connection.connect(true);
     await vi.waitFor(() => expect(state.live).toEqual(full));
-    expect(player.play).toHaveBeenCalledWith('/greetings/voice-1/full.mp3');
+    expect(player.play).toHaveBeenCalledWith('/greetings/voice-1/full.mp3', expect.any(Function));
     expect(runtime.micStarts).toBe(0);
     expect(state.muted).toBe(true);
     expect(state.greeting).toMatchObject({ text: 'The full introduction.', kind: 'full' });
@@ -102,6 +105,8 @@ describe('greeting watchdog', () => {
 
     const connecting = connection.connect(true);
     await vi.advanceTimersByTimeAsync(0);
+    // The room is not connected yet, so the clip starts at the 1.5 s deadline.
+    await vi.advanceTimersByTimeAsync(1500);
     expect(player.play).toHaveBeenCalled();
 
     setTimeout(() => gate.resolve(), 12_000);
@@ -126,7 +131,10 @@ describe('intro completion', () => {
     const { player, connection } = harness();
 
     const connecting = connection.connect(true);
-    await vi.waitFor(() => expect(player.play).toHaveBeenCalledWith('/greetings/voice-1/short.mp3'));
+    await vi.waitFor(
+      () => expect(player.play).toHaveBeenCalledWith('/greetings/voice-1/short.mp3', expect.any(Function)),
+      { timeout: 3000 },
+    );
     player.finish('ended');
     await connecting;
 
@@ -140,7 +148,7 @@ describe('intro completion', () => {
     runtime.connectGate = gate.promise;
 
     const connecting = connection.connect(true);
-    await vi.waitFor(() => expect(player.play).toHaveBeenCalled());
+    await vi.waitFor(() => expect(player.play).toHaveBeenCalled(), { timeout: 3000 });
     player.finish('ended');
     await vi.waitFor(() => expect(state.greeting).toBeNull());
     expect(mocks.mark).not.toHaveBeenCalled();
