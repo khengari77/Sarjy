@@ -242,12 +242,12 @@ def test_the_voice_activity_model_is_loaded_before_calls(monkeypatch):
     import main as worker
 
     process = SimpleNamespace(userdata={})
-    monkeypatch.setattr(worker.silero.VAD, "load", lambda: "model")
+    monkeypatch.setattr(worker.silero.VAD, "load", lambda **_: "model")
     worker.prewarm(process)
     assert process.userdata == {"vad": "model"}
     assert worker.server._setup_fnc is worker.prewarm
 
-    def broken():
+    def broken(**_):
         raise RuntimeError("no model")
 
     process = SimpleNamespace(userdata={})
