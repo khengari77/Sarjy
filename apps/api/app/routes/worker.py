@@ -1,5 +1,6 @@
 """Worker-only endpoints for bootstrap, turns, weather and budget reservations."""
 
+import asyncio
 import logging
 import unicodedata
 from datetime import UTC, datetime, timedelta
@@ -269,7 +270,7 @@ def register_worker_routes(
 ):
     guard = _session_guard(config)
     _register_budget_routes(app, config=config, database=database)
-    _register_warm_route(app, config=config, database=database)
+    _register_warm_route(app, config=config, database=database, sessions=sessions)
     _register_session_routes(app, database=database, guard=guard)
     _register_turn_routes(app, config=config, database=database, guard=guard, sessions=sessions)
     _register_command_routes(
@@ -457,12 +458,17 @@ def _register_auto_memory_route(app, *, config: Settings, database, guard, embed
             ) from exc
 
 
-def _register_warm_route(app, *, config: Settings, database):
+def _register_warm_route(app, *, config: Settings, database, sessions):
+    async def probe(factory) -> None:
+        async with factory() as probe_db:
+            await probe_db.execute(text("SELECT 1"))
+
     @app.post("/internal/agent/warm")
     async def warm(request: Request, background: BackgroundTasks, db: AsyncSession = Depends(database)):
         """Best-effort latency warm-up; no turn, budget reservation or session state is involved."""
         _require_agent_secret(request, config)
-        await db.execute(text("SELECT 1"))
+        # A turn later needs this connection and the Jev reservation's own session.
+        await asyncio.gather(db.execute(text("SELECT 1")), probe(sessions), probe(sessions))
         classifier = getattr(app.state, "ui_classifier", None)
         warm_jev = getattr(classifier, "warm", None)
         if callable(warm_jev):
@@ -914,7 +920,17 @@ def _register_command_routes(app, *, config, database, guard, catalog, approved_
         # The common case is one joined read instead of the guard, turn and conversation reads.
         row = (
             await db.execute(
-                select(VoiceSession, Turn, Conversation)
+                select(
+                    VoiceSession,
+                    Turn.id.label("turn_id"),
+                    Turn.role.label("role"),
+                    Turn.conversation_id.label("turn_conversation_id"),
+                    Turn.request_id.label("request_id"),
+                    Turn.text.label("text"),
+                    Turn.snapshot["revision"].as_integer().label("expected_revision"),
+                    Turn.snapshot["model_request"]["settings_revision"].as_integer().label("settings_revision"),
+                    Conversation,
+                )
                 .join(Turn, Turn.conversation_id == VoiceSession.conversation_id)
                 .join(Conversation, Conversation.id == Turn.conversation_id)
                 .where(
@@ -927,7 +943,7 @@ def _register_command_routes(app, *, config, database, guard, catalog, approved_
         if (
             row is None
             or not _session_is_active(row[0], request.headers.get("x-room-name"), allow_ended=False)
-            or row[1].role != "user"
+            or row.role != "user"
             or not secret_matches(request.headers.get("x-agent-secret", ""), config.agent_service_secret)
         ):
             # Fall back to the shared guard so 401/403/404 stay exactly as before.
@@ -936,31 +952,41 @@ def _register_command_routes(app, *, config, database, guard, catalog, approved_
             if not turn or turn.conversation_id != voice.conversation_id or turn.role != "user":
                 raise HTTPException(404)
             conversation = await _live_conversation(db, turn.conversation_id)
+            snapshot = turn.snapshot or {}
+            expected_revision = snapshot.get("revision")
+            model_request = snapshot.get("model_request")
+            settings_revision = model_request.get("settings_revision") if isinstance(model_request, dict) else None
+            turn_id = turn.id
+            turn_conversation_id = turn.conversation_id
+            request_id = turn.request_id
+            text = turn.text
         else:
-            _, turn, conversation = row
-        snapshot = turn.snapshot or {}
-        expected_revision = snapshot.get("revision")
+            conversation = row[-1]
+            expected_revision = row.expected_revision
+            settings_revision = row.settings_revision
+            turn_id = row.turn_id
+            turn_conversation_id = row.turn_conversation_id
+            request_id = row.request_id
+            text = row.text
         if not isinstance(expected_revision, int):
             expected_revision = conversation.revision
-        model_request = snapshot.get("model_request")
-        settings_revision = model_request.get("settings_revision") if isinstance(model_request, dict) else None
         if not isinstance(settings_revision, int):
             settings_row = await db.get(UserSetting, conversation.owner_id)
             settings_revision = settings_row.revision if settings_row is not None else 0
         inner = getattr(app.state, "ui_classifier", None)
         if inner is not None:
             inner = StoredClassifier(
-                inner, app.state.classification_store, classification_key(turn.conversation_id, turn.request_id)
+                inner, app.state.classification_store, classification_key(turn_conversation_id, request_id)
             )
         classifier = _RecordingClassifier(inner)
         result = await handle_finalized_utterance(
             db,
             owner_id=conversation.owner_id,
-            conversation_id=turn.conversation_id,
-            request_id=command_request_id(turn.id),
+            conversation_id=turn_conversation_id,
+            request_id=command_request_id(turn_id),
             expected_revision=expected_revision,
             settings_revision=settings_revision,
-            text=turn.text,
+            text=text,
             catalog=catalog,
             approved_voice_ids=approved_voice_ids,
             handlers=app.state.action_handlers,

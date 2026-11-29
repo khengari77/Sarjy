@@ -100,3 +100,25 @@ def test_the_production_session_call_passes_no_legacy_turn_keyword():
         names = {keyword.arg for keyword in call.keywords if keyword.arg}
         assert not names & LEGACY_SESSION_KEYWORDS, names & LEGACY_SESSION_KEYWORDS
         assert any(keyword.arg is None for keyword in call.keywords), "endpointing_kwargs(...) must be splatted in"
+
+
+def test_vad_silence_is_unset_by_default_and_read_from_the_environment():
+    from config import vad_load_options
+
+    assert vad_load_options({}) == {}
+    assert vad_load_options({"VAD_MIN_SILENCE_SECONDS": ""}) == {}
+    assert vad_load_options({"VAD_MIN_SILENCE_SECONDS": "0.30"}) == {"min_silence_duration": 0.30}
+
+
+@pytest.mark.parametrize("raw", ["abc", "0", "0.05", "1.5", "-1"])
+def test_an_unusable_vad_silence_keeps_the_plugin_default(raw):
+    from config import vad_load_options
+
+    assert vad_load_options({"VAD_MIN_SILENCE_SECONDS": raw}) == {}
+
+
+def test_the_worker_reads_the_vad_silence_from_its_secrets():
+    from config import WORKER_KEYS, read_worker_environment
+
+    assert "VAD_MIN_SILENCE_SECONDS" in WORKER_KEYS
+    assert read_worker_environment(environ={"VAD_MIN_SILENCE_SECONDS": "0.3"})["VAD_MIN_SILENCE_SECONDS"] == "0.3"

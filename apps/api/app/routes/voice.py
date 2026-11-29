@@ -52,8 +52,7 @@ class StartVoice(BaseModel):
 
 
 async def _admission_rejection(db: AsyncSession, user, now: datetime) -> str | None:
-    # Serialize reservations across API processes on both SQLite and PostgreSQL.
-    await db.execute(update(SessionGate).where(SessionGate.id == 1).values(marker=1))
+    # The caller writes the serialization marker in this same transaction before the scan.
     await db.execute(
         update(VoiceSession)
         .where(VoiceSession.expires_at <= now.isoformat(), VoiceSession.status.in_(["starting", "active"]))

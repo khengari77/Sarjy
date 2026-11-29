@@ -28,27 +28,30 @@ def configured(tmp_path):
 @contextmanager
 def capture_statements():
     statements: list[str] = []
+    connections: list[int] = []
 
     def capture(connection, cursor, statement, parameters, context, executemany):
         statements.append(statement)
+        connections.append(id(connection))
 
     event.listen(Engine, "before_cursor_execute", capture)
     try:
-        yield statements
+        yield statements, connections
     finally:
         event.remove(Engine, "before_cursor_execute", capture)
 
 
-def test_warm_requires_the_worker_secret_and_issues_one_probe(tmp_path):
+def test_warm_requires_the_worker_secret_and_probes_separate_sessions(tmp_path):
     with TestClient(create_app(configured(tmp_path))) as client:
         assert client.post(WARM).status_code == 401
-        with capture_statements() as statements:
+        with capture_statements() as (statements, connections):
             response = client.post(WARM, headers=HEADERS)
         assert response.status_code == 200
         assert response.json() == {"ok": True}
-        # One statement: no turn, session or budget row touched.
-        assert len(statements) == 1
-        assert statements[0].strip().upper() == "SELECT 1"
+        # Three concurrent probes on separate sessions: no turn, session or budget row touched.
+        assert len(statements) == 3
+        assert all(statement.strip().upper() == "SELECT 1" for statement in statements)
+        assert len(set(connections)) > 1
 
 
 def test_warm_jev_failure_is_a_background_best_effort(tmp_path):
