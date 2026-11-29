@@ -1,8 +1,10 @@
 """Voice-session admission, dispatch and cleanup endpoints."""
 
+import asyncio
 import contextlib
 import json
 import time
+import weakref
 from datetime import UTC, datetime, timedelta
 from typing import Literal
 from uuid import uuid4
@@ -34,6 +36,33 @@ from app.services.voices import (
 )
 
 logger = timing_logger("sarjy.voice")
+
+
+class LiveKitClients:
+    """One LiveKit control-plane client per event loop, reused across dispatches.
+
+    ``api.LiveKitAPI`` owns an ``aiohttp`` session, which is bound to the loop
+    that created it. Production serves every request on one loop, so a single
+    client keeps the TLS connection warm; test clients that run the app on a
+    fresh loop keep their own client instead of reusing one from a dead loop.
+    """
+
+    def __init__(self) -> None:
+        self._clients: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
+
+    def get(self, factory):
+        loop = asyncio.get_running_loop()
+        client = self._clients.get(loop)
+        if client is None:
+            client = factory()
+            self._clients[loop] = client
+        return client
+
+    async def aclose(self) -> None:
+        client = self._clients.pop(asyncio.get_running_loop(), None)
+        close = getattr(client, "aclose", None)
+        if close is not None:
+            await close()
 
 
 def _log_session_created(fields: dict[str, int]) -> None:
@@ -129,8 +158,10 @@ def _register_intro_complete_route(app, *, database, identity):
 
 
 def register_voice_routes(
-    app, *, config: Settings, catalog: VoiceProvider, database, identity, cleanup_identity, owned
+    app, *, config: Settings, catalog: VoiceProvider, database, identity, cleanup_identity, owned, livekit_clients=None
 ):
+    livekit_clients = livekit_clients or LiveKitClients()
+
     @app.post("/v1/voice/sessions", status_code=201)
     async def start_voice(body: StartVoice, user=Depends(identity), db: AsyncSession = Depends(database)):
         started = time.perf_counter()
@@ -206,14 +237,17 @@ def register_voice_routes(
 
         try:
             dispatch_started = time.perf_counter()
-            async with api.LiveKitAPI(config.livekit_url, config.livekit_api_key, config.livekit_api_secret) as lk:
-                await lk.agent_dispatch.create_dispatch(
-                    api.CreateAgentDispatchRequest(
-                        agent_name=config.livekit_agent_name,
-                        room=voice.room_name,
-                        metadata=json.dumps({"session_id": voice.id}),
-                    )
+            lk = livekit_clients.get(
+                lambda: api.LiveKitAPI(config.livekit_url, config.livekit_api_key, config.livekit_api_secret)
+            )
+            await lk.agent_dispatch.create_dispatch(
+                api.CreateAgentDispatchRequest(
+                    agent_name=config.livekit_agent_name,
+                    room=voice.room_name,
+                    metadata=json.dumps({"session_id": voice.id}),
                 )
+            )
+            dispatch_epoch_ms = int(time.time() * 1000)
             dispatch_ms = round((time.perf_counter() - dispatch_started) * 1000)
             token = (
                 api.AccessToken(config.livekit_api_key, config.livekit_api_secret)
@@ -244,6 +278,7 @@ def register_voice_routes(
                 **log_fields,
                 "server_ms": round((time.perf_counter() - started) * 1000),
                 "dispatch_ms": dispatch_ms,
+                "dispatch_epoch_ms": dispatch_epoch_ms,
             }
         )
         return {
