@@ -614,6 +614,10 @@ def _memory_mode_outcome(action: SetMemoryMode, kind: CommandKind) -> str:
     }[action.mode]
 
 
+TEMPORARY_MEMORY_OFF_COPY = (
+    "Memory off for this chat. I'll still keep facts from this conversation until you delete it."
+)
+
 _NAVIGATION_OUTCOMES = {
     "ShowConversationHistory": "Opening your previous conversations.",
     "OpenMemoryExplorer": "Opening the memory explorer.",
@@ -662,6 +666,7 @@ def spoken_outcome(
 __all__ = [
     "CommandKind",
     "CommandResult",
+    "TEMPORARY_MEMORY_OFF_COPY",
     "command_result",
     "failed_result",
     "memory_request_is_global",

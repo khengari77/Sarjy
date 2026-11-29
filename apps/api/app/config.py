@@ -5,7 +5,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from app.domain.budget import DEEPSEEK_MINIMUM_REQUEST_MICRO_USD
+from app.domain.budget import DEEPSEEK_MINIMUM_REQUEST_MICRO_USD, MEMORY_PRODUCER_DAILY_UNITS
 from app.domain.deepgram_voices import DEFAULT_DEEPGRAM_VOICE_ID, deepgram_voice
 from app.domain.voices import parse_voice_ids
 
@@ -31,6 +31,9 @@ class Settings(BaseSettings):
     jev_api_key: str = ""
     jev_commands_enabled: bool = True
     jev_daily_requests: int = Field(default=2000, ge=1)
+    # Automatic conversation-scoped facts after every reply (#302). Off by default; independent of memory mode.
+    temporary_memory_producer_enabled: bool = False
+    memory_producer_daily_units: int = Field(default=MEMORY_PRODUCER_DAILY_UNITS, ge=1)
     approved_voice_ids: str = ""
     default_voice_id: str = Field(default="", pattern=r"^$|^[A-Za-z0-9_-]{1,100}$")
     default_voice_language: Literal["ar", "en"] = "en"
