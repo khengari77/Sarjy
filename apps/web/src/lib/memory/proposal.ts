@@ -5,8 +5,8 @@ export type ProposalKind = 'save' | 'replace';
 export type ProposalDecision = 'confirm' | 'decline';
 
 /**
- * A pending Ask-mode proposal for one chat. The API contract is being built in
- * parallel, so this is a local type until `api.d.ts` is regenerated.
+ * A pending Ask-mode proposal for one chat. Mirrors `CurrentMemoryProposal` in the
+ * generated `api.d.ts`, with `kind` narrowed and unknown shapes normalised below.
  */
 export interface MemoryProposal {
   confirmation_id: string;

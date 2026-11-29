@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { FACTS, mockApi, openMemoryTab, waitForShell } from './memory-harness';
+import { FACTS, mockApi, openMemoryPopup, waitForShell } from './memory-harness';
 
 // Per-chat memory control: the mode segmented control (PUT), scope badges on
 // saved facts, and the Ask-mode proposal card. The API is mocked at the proxy
@@ -97,7 +97,7 @@ async function open(page: Page, state: MemoryApiState, facts = FACTS) {
   await page.goto('/');
   await waitForShell(page);
   await page.locator('#shell-left').getByRole('button', { name: 'Trip to Paris', exact: true }).click();
-  const panel = await openMemoryTab(page);
+  const panel = await openMemoryPopup(page);
   return { panel, calls, base };
 }
 
