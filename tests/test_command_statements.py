@@ -92,6 +92,25 @@ def test_command_with_nothing_pending_issues_no_update(tmp_path):
         assert not [statement for statement in statements if statement.lstrip().upper().startswith("UPDATE")]
 
 
+def test_the_joined_read_does_not_load_the_whole_turn_snapshot(tmp_path):
+    file, settings = configured(tmp_path)
+    with TestClient(create_app(settings)) as client:
+        client.post("/v1/demo-session")
+        chat = client.post("/v1/conversations").json()["id"]
+        headers = seed(file, chat)
+        turn_id = start_turn(client, headers)
+        with capture_statements() as statements:
+            assert client.post(COMMAND, headers=headers, json={"turn_id": turn_id}).status_code == 200
+    joined = next(
+        statement for statement in statements if "FROM voice_sessions" in statement and "JOIN turns" in statement
+    ).lower()
+    assert "json_extract(turns.snapshot" in joined
+    assert "turns.text" in joined
+    # A whole-entity select would also fetch these unused columns and the snapshot blob itself.
+    assert "turns.status" not in joined
+    assert "turns.created_at" not in joined
+
+
 def test_command_with_a_pending_proposal_supersedes_it(tmp_path):
     file, settings = configured(tmp_path)
     with TestClient(create_app(settings)) as client:
