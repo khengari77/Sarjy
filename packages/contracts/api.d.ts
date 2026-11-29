@@ -1578,6 +1578,12 @@ export interface components {
             memory?: components["schemas"]["MemoryResult"] | null;
             /** Idempotent */
             idempotent?: boolean | null;
+            /** Promoted */
+            promoted?: boolean | null;
+            /** Previous Content */
+            previous_content?: string | null;
+            /** Previous Subject */
+            previous_subject?: string | null;
         };
         /** MemoryProposalPending */
         MemoryProposalPending: {
