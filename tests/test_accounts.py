@@ -10,7 +10,7 @@ from datetime import UTC, datetime, timedelta
 import httpx
 import pytest
 from app.config import Settings
-from app.dependencies import ACCOUNT_COOKIE, COOKIE
+from app.dependencies import ACCOUNT_COOKIE, COOKIE, _identity_dependency
 from app.domain.accounts import (
     EMAIL_SOURCE_LIMIT,
     PASSWORD_MAX_BYTES,
@@ -23,6 +23,7 @@ from app.domain.accounts import (
     retry_after_seconds,
     window_start,
 )
+from app.infrastructure.database import Identity
 from app.main import create_app
 from app.services.account_auth import CredentialServiceUnavailable, CredentialsRejected, SupabaseCredentials
 from app.services.accounts import open_session
@@ -30,6 +31,7 @@ from fastapi.testclient import TestClient
 from hypothesis import given
 from hypothesis import strategies as st
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from starlette.requests import Request
 
 WEB = {"x-web-service-secret": "account-test-web-secret"}
 START = datetime(2031, 3, 4, 10, 15, tzinfo=UTC)
@@ -156,6 +158,45 @@ def test_signing_out_revokes_the_token_itself(world):
     client.post("/v1/auth/sign-out")
     replay = world.browser().get("/v1/conversations", headers={"cookie": f"{ACCOUNT_COOKIE}={stolen}"})
     assert replay.status_code == 401 and code(replay) == "ACCOUNT_SESSION_REQUIRED"
+
+
+def test_the_gate_identity_is_reused_without_a_second_account_query(world, monkeypatch):
+    client = world.browser()
+    post(client, "sign-up")
+
+    async def forbidden(*args, **kwargs):
+        raise AssertionError("the account was authorized twice for one request")
+
+    monkeypatch.setattr("app.dependencies.authorize_account", forbidden)
+    assert client.get("/v1/conversations").status_code == 200
+
+
+def test_identity_authorizes_when_the_gate_stashed_nothing(world, monkeypatch):
+    expected = Identity(id="account-identity", token_hash="x" * 64, expires_at="2999-01-01T00:00:00+00:00")
+    calls = []
+
+    async def fake(db, token, now):
+        calls.append(token)
+        return expected
+
+    monkeypatch.setattr("app.dependencies.authorize_account", fake)
+    request = Request({"type": "http", "headers": [(b"cookie", f"{ACCOUNT_COOKIE}=token".encode())], "state": {}})
+
+    async def run():
+        dependency = _identity_dependency(world.app.state.settings, world.clock, lambda: None)
+        return await dependency(request, db=None)
+
+    assert asyncio.run(run()) is expected
+    assert calls == ["token"]
+
+
+def test_an_unauthorized_request_is_rejected_before_the_dependency(world, monkeypatch):
+    async def forbidden(*args, **kwargs):
+        raise AssertionError("the dependency must not run for an unauthorized request")
+
+    monkeypatch.setattr("app.dependencies.authorize_account", forbidden)
+    response = world.browser().get("/v1/conversations")
+    assert response.status_code == 401 and code(response) == "ACCOUNT_SESSION_REQUIRED"
 
 
 def test_sign_in_replaces_the_presented_session(world):
