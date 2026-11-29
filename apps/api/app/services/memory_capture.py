@@ -250,14 +250,15 @@ async def record_proposal(
     )
 
 
-async def load_proposal(db: AsyncSession, *, owner_id: str, confirmation_id: str):
+async def load_proposal(db: AsyncSession, *, owner_id: str, confirmation_id: str, conversation_id: str | None = None):
     """Return ``(proposal, state)`` for a recorded proposal, or ``(None, None)``."""
-    row = await db.scalar(
-        select(MemoryWriteRequest).where(
-            MemoryWriteRequest.owner_id == owner_id,
-            MemoryWriteRequest.request_key == confirmation_id,
-        )
+    query = select(MemoryWriteRequest).where(
+        MemoryWriteRequest.owner_id == owner_id,
+        MemoryWriteRequest.request_key == confirmation_id,
     )
+    if conversation_id is not None:
+        query = query.where(MemoryWriteRequest.conversation_id == conversation_id)
+    row = await db.scalar(query)
     if row is None:
         return None, None
     proposal = (row.result or {}).get("proposal")
@@ -322,6 +323,8 @@ async def pending_proposal(db: AsyncSession, *, owner_id: str, conversation_id: 
             "id": confirmation_id,
             "fact": fact,
             "expires_at": datetime.fromtimestamp(int(payload["exp"]), UTC).isoformat(),
+            "created_at": row.created_at,
+            "kind": "replace" if replaces is not None else "save",
             "replaces": replaces,
         }
     return None
@@ -532,6 +535,79 @@ async def resolve_proposal(
         source_turn_id=None,
         secret=secret,
     )
+
+
+async def decide_pending_proposal(
+    db: AsyncSession,
+    memory_service: MemoryService,
+    *,
+    owner_id: str,
+    conversation_id: str,
+    confirmation_id: str,
+    decision: str,
+    secret: str,
+    mode: MemoryMode,
+) -> dict:
+    """Apply a browser Save / Not now decision to the proposal armed for this chat.
+
+    The armed proposal is the one the spoken path would ask about. Only its
+    confirmation id may be decided; an already-resolved id replays its own
+    terminal outcome, while anything else is stale and refused without writing.
+    """
+    if not secret:
+        raise MemoryCaptureError("MEMORY_CAPTURE_NOT_CONFIGURED", 503)
+    if decision not in {"confirm", "decline"}:
+        raise MemoryCaptureError("INVALID_DECISION", 422)
+    pending = await pending_proposal(db, owner_id=owner_id, conversation_id=conversation_id, secret=secret)
+    if pending is not None and pending["id"] == confirmation_id:
+        if decision == "decline":
+            await resolve_proposal(
+                db,
+                memory_service,
+                owner_id=owner_id,
+                conversation_id=conversation_id,
+                proposal_id=confirmation_id,
+                decision="decline",
+                secret=secret,
+                mode=mode,
+            )
+            return {"decided": "declined"}
+        replaces = pending.get("replaces")
+        if isinstance(replaces, dict):
+            return await resolve_proposal(
+                db,
+                memory_service,
+                owner_id=owner_id,
+                conversation_id=conversation_id,
+                proposal_id=confirmation_id,
+                decision="replace",
+                secret=secret,
+                mode=mode,
+                target_id=replaces["id"],
+                target_version=replaces["version"],
+            )
+        return await resolve_proposal(
+            db,
+            memory_service,
+            owner_id=owner_id,
+            conversation_id=conversation_id,
+            proposal_id=confirmation_id,
+            decision="save",
+            secret=secret,
+            mode=mode,
+        )
+    proposal, state = await load_proposal(
+        db, owner_id=owner_id, confirmation_id=confirmation_id, conversation_id=conversation_id
+    )
+    if proposal is not None and state == "saved" and decision == "confirm":
+        # Replay the stored outcome of this exact confirmation; never write again.
+        try:
+            return await _replayed_decision(db, owner_id=owner_id, confirmation_id=confirmation_id, decision="replace")
+        except MemoryCaptureError as exc:
+            raise MemoryCaptureError("MEMORY_PROPOSAL_NOT_FOUND", 409) from exc
+    if proposal is not None and state == "discarded" and decision == "decline":
+        return {"decided": "declined"}
+    raise MemoryCaptureError("MEMORY_PROPOSAL_NOT_FOUND", 409)
 
 
 async def _ensure_proposal(db: AsyncSession, *, owner_id: str, conversation_id: str, payload: dict, token: str) -> None:
@@ -1505,6 +1581,74 @@ async def _visible_temporary_duplicate(
     return await db.scalar(statement.where(condition).order_by(Memory.updated_at.desc(), Memory.id.desc()).limit(1))
 
 
+def _permanent_successor(
+    permanent: Memory, active: list[Memory], capture: MemoryCapture
+) -> tuple[dict | None, list[str]]:
+    """Report an active permanent fact only when it already carries the value the user confirmed.
+
+    A same-subject permanent fact with a different value is a second fact, not this replacement: reporting it as
+    ``already_saved`` would silently drop the user's value, and writing ours would leave two active facts of one
+    subject.
+    """
+    parsed = parse_capture(permanent.content)
+    if parsed is not None and parsed.value == capture.value and parsed.negated == capture.negated:
+        return {"status": "already_saved", "memory": asdict(memory_result(permanent))}, []
+    raise MemoryCaptureError(
+        "MEMORY_MULTIPLE_TARGETS",
+        409,
+        targets=[{"id": item.id, "version": item.version} for item in active if item.scope == SCOPE_GLOBAL],
+    )
+
+
+def _replace_write_guard(
+    *,
+    payload: dict,
+    lease_id: str | None,
+    owner_id: str,
+    conversation_id: str,
+    capture: MemoryCapture,
+    target_id: str,
+):
+    async def guard(session: AsyncSession) -> None:
+        await _require_lease(session, payload=payload, lease_id=lease_id, lock=True)
+        await _require_replace_conflict_free(
+            session,
+            owner_id=owner_id,
+            conversation_id=conversation_id,
+            capture=capture,
+            target_id=target_id,
+        )
+
+    return guard
+
+
+async def _require_replace_conflict_free(
+    session: AsyncSession,
+    *,
+    owner_id: str,
+    conversation_id: str,
+    capture: MemoryCapture,
+    target_id: str,
+) -> None:
+    """Refuse a replace that would leave a second active fact of the subject.
+
+    This runs inside the write transaction, after the conversation and owner locks, so a fact another chat saved
+    between the clarification and the confirmation is visible (or waits behind the lock). A temporary duplicate is
+    reconcilable (it is retired), but another active permanent fact of the subject makes the replace ambiguous.
+    """
+    conflicts = [
+        row
+        for row in await _contradictions(session, owner_id=owner_id, conversation_id=conversation_id, capture=capture)
+        if row.id != target_id and row.scope == SCOPE_GLOBAL
+    ]
+    if conflicts:
+        raise MemoryCaptureError(
+            "MEMORY_MULTIPLE_TARGETS",
+            409,
+            targets=[{"id": row.id, "version": row.version} for row in conflicts],
+        )
+
+
 async def _reconcile_promotion_conflict(
     service: MemoryService,
     *,
@@ -1549,13 +1693,13 @@ async def _reconcile_promotion_conflict(
             # the ordinary create path writes it and the active temporary copies are quietly retired.
             permanent = next((item for item in active if item.scope == SCOPE_GLOBAL), None)
             if permanent is not None:
-                return {"status": "already_saved", "memory": asdict(memory_result(permanent))}, []
+                return _permanent_successor(permanent, active, capture)
             return None, [item.id for item in active if item.scope == SCOPE_CONVERSATION]
         if row.scope != SCOPE_CONVERSATION or row.source_conversation_id != conversation_id:
             return {"status": "already_saved", "memory": asdict(memory_result(row))}, []
         permanent = next((item for item in active if item.scope == SCOPE_GLOBAL), None)
         if permanent is not None:
-            return {"status": "already_saved", "memory": asdict(memory_result(permanent))}, []
+            return _permanent_successor(permanent, active, capture)
         temporary_rows = [item.id for item in active if item.scope == SCOPE_CONVERSATION]
         if temporary_rows:
             return None, temporary_rows
@@ -2079,6 +2223,14 @@ async def _replace_target(
     if claim.replay is not None:
         return _replay_response(claim.replay, "replace", payload)
     await _require_lease(db, payload, claim.lease_id)
+    guard = _replace_write_guard(
+        payload=payload,
+        lease_id=claim.lease_id,
+        owner_id=owner_id,
+        conversation_id=conversation_id,
+        capture=capture,
+        target_id=target_id,
+    )
     try:
         if capture.negated:
             return await _retract_target(
@@ -2107,7 +2259,7 @@ async def _replace_target(
                 target_id=target_id,
                 target_version=target_version,
                 key=key,
-                guard=partial(_require_lease, payload=payload, lease_id=claim.lease_id, lock=True),
+                guard=guard,
             )
         except HTTPException as exc:
             if (

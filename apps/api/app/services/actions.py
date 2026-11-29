@@ -21,6 +21,7 @@ from app.domain.contracts import (
     SetMemoryMode,
     SetSpeakingSpeed,
     ShowConversationHistory,
+    ShowHelp,
     UserSettings,
     apply_settings_action,
 )
@@ -450,7 +451,9 @@ async def _dispatch_transaction(
         result = await _apply_setting(db, owner_id, expected_revision, action)
     elif isinstance(action, SetMemoryMode) and action.scope == "chat":
         result = await _apply_conversation_memory_mode(db, conversation, expected_revision, action)
-    elif isinstance(action, (ShowConversationHistory, OpenMemoryExplorer, EndCall, MuteMicrophone, NewConversation)):
+    elif isinstance(
+        action, (ShowConversationHistory, OpenMemoryExplorer, EndCall, MuteMicrophone, NewConversation, ShowHelp)
+    ):
         result = _navigation_result(action)
     else:
         result = await _run_handler(
@@ -542,6 +545,10 @@ def _navigation_result(action) -> dict:
         return {"kind": action.kind, "navigation": "history"}
     if isinstance(action, OpenMemoryExplorer):
         return {"kind": action.kind, "navigation": "memory_explorer"}
+    if isinstance(action, ShowHelp):
+        # Spoken help has no server or browser effect; the reply and the
+        # notice both come from the persisted command result.
+        return {"kind": action.kind}
     # Call controls are applied by the browser; the server persists the command
     # and returns the deterministic reply without touching conversation state.
     return {"kind": action.kind, "client_effect": True}

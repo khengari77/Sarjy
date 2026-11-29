@@ -101,6 +101,15 @@ export async function openWordle(page: Page, theme?: 'dark' | 'light') {
   }
   const entry = page.locator('.wordle-entry:visible');
   const dialog = page.getByRole('dialog', { name: 'Daily Wordle' });
+  // The launcher lives in the left rail. On narrow viewports that rail is an
+  // off-canvas drawer, so reveal it before looking for the entry.
+  await expect(async () => {
+    if ((await entry.count()) === 0) {
+      const show = page.getByRole('button', { name: 'Show conversations' });
+      if (await show.isVisible()) await show.click();
+    }
+    await expect(entry).toHaveCount(1, { timeout: 1000 });
+  }).toPass({ timeout: 20_000 });
   // Retry the click until hydration has attached the launcher handler; the
   // reduced-motion render tier does not expose the usual orb hydration flag.
   await expect(async () => {
