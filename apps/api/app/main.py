@@ -170,11 +170,13 @@ def _account_gate(config: Settings, sessions, now):
             return await call_next(request)
         try:
             async with sessions() as db:
-                await authorize_account(db, request.cookies.get(ACCOUNT_COOKIE, ""), now())
+                identity = await authorize_account(db, request.cookies.get(ACCOUNT_COOKIE, ""), now())
         except AccountSessionRequired:
             return JSONResponse({"detail": {"code": "ACCOUNT_SESSION_REQUIRED"}}, status_code=401)
         except Exception:
             return JSONResponse({"detail": {"code": "ACCOUNT_SERVICE_UNAVAILABLE"}}, status_code=503)
+        # The request dependency reuses this identity instead of authorizing the account again.
+        request.state._account_identity = identity
         return await call_next(request)
 
     return gate

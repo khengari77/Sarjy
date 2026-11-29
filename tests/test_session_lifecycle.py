@@ -1,5 +1,5 @@
 import sqlite3
-from contextlib import closing
+from contextlib import closing, contextmanager
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
@@ -9,6 +9,8 @@ from app.main import create_app
 from app.services.voices import VoiceOption
 from fastapi.testclient import TestClient
 from livekit import api as livekit_api
+from sqlalchemy import event
+from sqlalchemy.engine import Engine
 
 AGENT_SECRET = "test-agent-secret"
 
@@ -75,6 +77,34 @@ def conversation(client):
 
 def start(client, conversation_id):
     return client.post("/v1/voice/sessions", json={"conversation_id": conversation_id, "voice_id": "test-voice"})
+
+
+@contextmanager
+def capture_statements():
+    statements: list[str] = []
+
+    def capture(connection, cursor, statement, parameters, context, executemany):
+        statements.append(statement)
+
+    event.listen(Engine, "before_cursor_execute", capture)
+    try:
+        yield statements
+    finally:
+        event.remove(Engine, "before_cursor_execute", capture)
+
+
+def test_start_writes_the_serialization_marker_once_before_the_scan(tmp_path, monkeypatch):
+    _, client, _, _ = build(tmp_path, monkeypatch)
+    with client:
+        chat = conversation(client)
+        with capture_statements() as statements:
+            assert start(client, chat).status_code == 201
+    gate_writes = [
+        statement
+        for statement in statements
+        if statement.lstrip().upper().startswith("UPDATE") and "session_gate" in statement.lower()
+    ]
+    assert len(gate_writes) == 1
 
 
 def reserve_ledger(client):
