@@ -450,6 +450,24 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 16px 20px max(16px, env(safe-area-inset-bottom));
+  /* The app hides scrollbars everywhere; a long list here needs a visible one. */
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--text-muted) 60%, transparent) transparent;
+}
+
+.memory-popup-body::-webkit-scrollbar {
+  display: block;
+  width: 8px;
+}
+
+.memory-popup-body::-webkit-scrollbar-thumb {
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--text-muted) 60%, transparent);
+}
+
+.memory-popup-body:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
 }
 
 @keyframes memory-popup-scrim-in {

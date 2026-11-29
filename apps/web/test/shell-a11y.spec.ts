@@ -1,6 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
 import { gotoHistory, mockHistory } from './support/historyHarness';
 
+// Boxes of transformed or animating elements land on fractional pixels (43.99999 seen in CI).
+const MIN_TARGET = 43.9;
+
 // UX-2 shell accessibility: overlay close controls, touch targets, mobile
 // viewport metadata, a keyboard skip link and the renamed drawer tabs.
 
@@ -44,8 +47,8 @@ test('an overlay drawer has a 44px close control that restores focus to its togg
   await expect(close).toBeFocused();
   const box = await close.boundingBox();
   expect(box, 'close button has a layout box').not.toBeNull();
-  expect(box!.width).toBeGreaterThanOrEqual(44);
-  expect(box!.height).toBeGreaterThanOrEqual(44);
+  expect(box!.width).toBeGreaterThanOrEqual(MIN_TARGET);
+  expect(box!.height).toBeGreaterThanOrEqual(MIN_TARGET);
 
   await close.click();
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
@@ -191,15 +194,15 @@ test.describe('coarse pointer', () => {
     for (const mode of ['Light', 'Dark']) {
       const box = await page.getByRole('button', { name: `Theme: ${mode}`, exact: true }).boundingBox();
       expect(box, `${mode} theme button`).not.toBeNull();
-      expect(box!.width).toBeGreaterThanOrEqual(44);
-      expect(box!.height).toBeGreaterThanOrEqual(44);
+      expect(box!.width).toBeGreaterThanOrEqual(MIN_TARGET);
+      expect(box!.height).toBeGreaterThanOrEqual(MIN_TARGET);
     }
 
     for (const label of ['Show conversations', 'Show settings and transcript', 'Memory']) {
       const box = await page.getByRole('button', { name: label }).boundingBox();
       expect(box, `${label} header toggle`).not.toBeNull();
-      expect(box!.width).toBeGreaterThanOrEqual(44);
-      expect(box!.height).toBeGreaterThanOrEqual(44);
+      expect(box!.width).toBeGreaterThanOrEqual(MIN_TARGET);
+      expect(box!.height).toBeGreaterThanOrEqual(MIN_TARGET);
     }
 
     await page.getByRole('button', { name: 'Show settings and transcript' }).click();
@@ -210,7 +213,7 @@ test.describe('coarse pointer', () => {
     for (const tab of await tabs.all()) {
       const box = await tab.boundingBox();
       expect(box, 'drawer tab').not.toBeNull();
-      expect(box!.height).toBeGreaterThanOrEqual(44);
+      expect(box!.height).toBeGreaterThanOrEqual(MIN_TARGET);
     }
 
     // The header is inert while an overlay drawer is open.
@@ -222,17 +225,17 @@ test.describe('coarse pointer', () => {
 
     const rowBox = await drawer.getByRole('button', { name: 'Trip to Paris', exact: true }).boundingBox();
     expect(rowBox, 'conversation row').not.toBeNull();
-    expect(rowBox!.height).toBeGreaterThanOrEqual(44);
+    expect(rowBox!.height).toBeGreaterThanOrEqual(MIN_TARGET);
 
     const menuBox = await drawer.getByRole('button', { name: 'Conversation actions for Trip to Paris' }).boundingBox();
     expect(menuBox, 'row menu toggle').not.toBeNull();
-    expect(menuBox!.width).toBeGreaterThanOrEqual(44);
-    expect(menuBox!.height).toBeGreaterThanOrEqual(44);
+    expect(menuBox!.width).toBeGreaterThanOrEqual(MIN_TARGET);
+    expect(menuBox!.height).toBeGreaterThanOrEqual(MIN_TARGET);
 
     await page.getByRole('searchbox', { name: 'Search conversations' }).fill('paris');
     const clearBox = await drawer.getByRole('button', { name: 'Clear search' }).first().boundingBox();
     expect(clearBox, 'search clear').not.toBeNull();
-    expect(clearBox!.width).toBeGreaterThanOrEqual(44);
-    expect(clearBox!.height).toBeGreaterThanOrEqual(44);
+    expect(clearBox!.width).toBeGreaterThanOrEqual(MIN_TARGET);
+    expect(clearBox!.height).toBeGreaterThanOrEqual(MIN_TARGET);
   });
 });
