@@ -25,6 +25,7 @@ from config import (
     read_worker_environment,
     reassurance_seconds,
     require_values,
+    vad_load_options,
 )
 from dotenv import load_dotenv
 from endpointing import endpointing_kwargs
@@ -76,7 +77,7 @@ from wordle_tools import (
 def prewarm(process) -> None:
     """Load the voice activity model before a call needs it."""
     try:
-        process.userdata["vad"] = silero.VAD.load()
+        process.userdata["vad"] = silero.VAD.load(**vad_load_options(read_worker_environment()))
     except Exception:
         # The call loads it then, and fails alone; a worker that cannot start serves nobody.
         logging.exception("Voice activity model could not be loaded ahead of calls")
@@ -1931,7 +1932,7 @@ async def entrypoint(ctx: JobContext):
         session = AgentSession(
             **providers,
             **endpointing_kwargs(values),
-            vad=ctx.proc.userdata.get("vad") or silero.VAD.load(),
+            vad=ctx.proc.userdata.get("vad") or silero.VAD.load(**vad_load_options(values)),
             conn_options=SessionConnectOptions(
                 llm_conn_options=APIConnectOptions(max_retry=0), tts_conn_options=APIConnectOptions(max_retry=0)
             ),
