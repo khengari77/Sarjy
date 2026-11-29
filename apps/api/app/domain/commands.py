@@ -635,7 +635,7 @@ _NAVIGATION_OUTCOMES = {
 _HELP_OUTCOMES = {
     "general": (
         "You can say: end the call, mute, start a new conversation, change the theme, speed, or captions, "
-        "show previous conversations, or open the memory explorer. Say help memory for memory commands."
+        "show my conversations, or open the memory explorer. Say help memory for memory commands."
     ),
     "memory": (
         "You can say: turn memory off, ask before remembering, remember automatically, go back to your "
