@@ -636,4 +636,4 @@ class S08Surgery(Deck):
         bucket.move_to([4.35, -2.37, 0])
         self.play(FadeIn(tile), FadeIn(t1), FadeIn(t2, scale=0.9), FadeIn(t3), FadeIn(ev), run_time=0.8)
         self.play(FadeIn(bucket), run_time=0.5)
-        self.sowhat("We did not make anything faster. We stopped waiting for things that were not needed yet.")
+        self.sowhat("Most of the gain came from no longer waiting for things that were not needed yet.")
