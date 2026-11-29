@@ -1911,12 +1911,33 @@ def backend_client(base_url: str, headers: dict[str, str]) -> httpx.AsyncClient:
     )
 
 
+async def bootstrap_with_connection(ctx, backend, stages, call_started):
+    """Send the API bootstrap and connect the room together: neither waits on the other."""
+
+    async def bootstrap_call():
+        response = await backend.post("/internal/agent/bootstrap")
+        response.raise_for_status()
+        _record_call_stage(stages, "bootstrap_done", call_started)
+        return response
+
+    bootstrap_task = asyncio.create_task(bootstrap_call())
+    try:
+        await ctx.connect()
+        return await bootstrap_task
+    except BaseException:
+        bootstrap_task.cancel()
+        await asyncio.gather(bootstrap_task, return_exceptions=True)
+        ctx.shutdown()
+        raise
+
+
 # A local test worker registers under its own name (LIVEKIT_AGENT_NAME) so hosted calls never reach it.
 @server.rtc_session(agent_name=os.environ.get("LIVEKIT_AGENT_NAME", "sarjy"))
 async def entrypoint(ctx: JobContext):
     global FIRST_EVENT_SECONDS
+    job_accepted_epoch_ms = int(time.time() * 1000)
     call_started = time.perf_counter()
-    stages: dict[str, int | None] = {}
+    stages: dict[str, int | None] = {"job_accepted_epoch_ms": job_accepted_epoch_ms}
     values = read_worker_environment()
     FIRST_EVENT_SECONDS = first_event_seconds(values)
     require_values(values, "API_INTERNAL_URL", "AGENT_SERVICE_SECRET")
@@ -1928,9 +1949,7 @@ async def entrypoint(ctx: JobContext):
     }
     reveal = RevealState()
     async with backend_client(values["API_INTERNAL_URL"], headers) as backend:
-        response = await backend.post("/internal/agent/bootstrap")
-        response.raise_for_status()
-        _record_call_stage(stages, "bootstrap_done", call_started)
+        response = await bootstrap_with_connection(ctx, backend, stages, call_started)
         bootstrap = response.json()
         config = bootstrap["pipeline"]
 
@@ -1942,6 +1961,9 @@ async def entrypoint(ctx: JobContext):
         providers = build_providers(config, provider_credentials(values, config["llm"]["provider"]))
         fallback_llm = providers.pop("fallback_llm", None)
         warmup = ConnectionWarmup(backend, providers.get("llm"))
+        # Warm before the first turn rather than racing it; shutdown cancels it with the rest.
+        ctx.add_shutdown_callback(warmup.aclose)
+        warmup.start()
         agent = SarjyAgent(
             backend,
             config,
@@ -1956,6 +1978,8 @@ async def entrypoint(ctx: JobContext):
             preemptive=preemptive_generation(values),
         )
         agent.loop_lag.start()
+        # Pay for the greeting's speech now, so its first words do not wait for a reserve round trip.
+        agent.speech_budget.prefill()
         session = AgentSession(
             **providers,
             **endpointing_kwargs(values),
@@ -1964,7 +1988,6 @@ async def entrypoint(ctx: JobContext):
                 llm_conn_options=APIConnectOptions(max_retry=0), tts_conn_options=APIConnectOptions(max_retry=0)
             ),
         )
-        await ctx.connect()
 
         session.on("user_input_transcribed", agent.note_transcript)
         session.on("user_state_changed", warmup.user_state_changed)
