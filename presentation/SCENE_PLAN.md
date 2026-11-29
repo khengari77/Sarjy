@@ -13,6 +13,14 @@ Status: nothing rendered yet. This file is the contract; the owner marks what to
 4. **Do not present** (from the PR audit): per-PR ms as measured savings unless level A; #356 + #361 savings added together; the stacked stage chart total (it double-counts /command and model first chunk); the 3164 -> 1986 drop as the result of the 29 Nov sprint (it happened 24-25 Nov).
 5. **Two clocks, always labelled.** Server clock (worker-measured TTFA) p50 1769. Client-probe clock p50 2367 (adds the probe's own network path from outside Europe).
 6. **Text floor 14 pt at 1080p, max ~12 words per caption.** Meaning travels in motion and shape; words only name things.
+7. **Clarity rules (the previous presentation lost points on clarity; the deep dives are backend, so the app working is not enough).**
+   - Act II exists to explain the machine before anything is measured. No scene after it uses a word that scene 3 or 4 did not define.
+   - Every scene opens with a **plain-language title card** (one line: "what you are looking at") for 2 seconds, and closes with a **so-what line** (one sentence) that stays on screen.
+   - A **minimap** of the system sits in a corner of every scene after scene 4 with the part under discussion lit.
+   - **One idea per scene**; one colour per hop (the five hop colours of scene 3 never change meaning).
+   - The first mention of any abbreviation (TTFA, VAD, STT, TTS, p50, p95) is spelled out on screen; "p50" is always shown as "typical (median)" and "p95" as "slow 1 in 20".
+   - A **recap strip** at scenes 5, 11 and 15 lists what was claimed so far in five icons.
+   - The speaker notes carry the one-sentence takeaway of each step so a nervous presenter can read it.
 
 ## 2. Visual identity (from `apps/web/src/lib/ui/tokens.css` and the Living Cloud kit)
 
@@ -47,25 +55,27 @@ Design cues kept: soft translucent cloud with a circular silhouette and a cloudy
 | Paper receipt | POS terminal | the per-turn "why this answer" context receipt |
 | Keynote minimalism | Apple | brief and close: one thing on screen |
 
-## 4. Run sheet (target 10:30, 15 scenes, 42 steps; click mode and `--auto` timed mode)
+## 4. Run sheet (target 10:15, 15 scenes in four acts, 44 steps; click mode and `--auto` timed mode)
 
-| # | Scene | What moves | Steps | Time |
-|---|---|---|---|---|
-| 1 | The pause | orb listens, user waveform stops, a silence bar grows, odometer stops at 1.77 s | 2 | 0:30 |
-| 2 | The brief | six deep-dive cards, "Latency" lifts, constraint chips drop in (free host, one LLM, daily money caps, 1,000 call minutes) | 2 | 0:30 |
-| 3 | Four laws | orb splits into four petals; each runs a 5 s demo: fail closed, server owns state, act-show-undo, measure honestly | 4 | 0:50 |
-| 4 | The terrain | real coastline map, Browser / LiveKit / Worker / API / DB / providers with distances; light-in-fibre floor vs measured gap | 3 | 0:45 |
-| 5 | Anatomy of a turn: before | the sequence diagram draws itself with a running clock; waiting segments glow | 3 | 0:50 |
-| 6 | Surgery | same diagram morphs: arrows struck, arrows slid into parallel, evidence-level marks A/B/C | 4 | 0:50 |
-| 7 | The measured waterfall | DevTools-style bars for p50 by stage with CI whiskers; overlap shown, no sum | 3 | 0:45 |
-| 8 | 118 turns | dots fall into bins; goal band; history slopegraph; "goal not met" | 3 | 0:50 |
-| 9 | Against the field | two lanes: published stages vs Sarjy stages; number line of reference marks with Sarjy's dot and whisker | 2 | 0:40 |
-| 10 | The tail | ridgeline by category; the slowest 10% are all tool turns | 2 | 0:40 |
-| 11 | The graveyard | tombstones with the number that killed each idea | 2 | 0:40 |
-| 12 | What is in Sarjy's mind | context compiler: blocks stack into the prompt, chip strip, receipt prints; act -> show -> undo | 3 | 0:50 |
-| 13 | Memory is a graph | permanent / temporary scope, cascade on hide, delete scrubs every copy | 2 | 0:40 |
-| 14 | The ledger | balance scales: each sacrifice vs what it bought | 3 | 0:45 |
-| 15 | Growth, next, close | server-side context vs scale (60 connections, 4 KB snapshots), next experiments, orb returns | 3 | 0:50 |
+Story arc: **I. Where we were** (last presentation and its problems) -> **II. How Sarjy works** (plain-language backend primer, the purpose of this talk) -> **III. What changed since 19 Nov** (110 PRs, the latency deep dive with before/after) -> **IV. The design** (context, memory, sacrifices, growth).
+
+| # | Act | Scene | What moves | Steps | Time |
+|---|---|---|---|---|---|
+| 1 | I. Where we were | The pause | orb listens, silence bar grows, odometer stops at 1.77 s | 2 | 0:30 |
+| 2 | I | Last time | problem cards crack, stamped with numbers; "110 PRs since" | 3 | 0:40 |
+| 3 | II. How Sarjy works | One question, one minute | one sentence travels five hops with the orb; glossary chips | 2 | 0:50 |
+| 4 | II | The system map | responsibility map, minimap, constraints drop in | 3 | 0:50 |
+| 5 | II | Four laws | orb splits into four petals, a demo in each | 4 | 0:50 |
+| 6 | III. What changed | 110 changes in seven days | treemap of PRs by theme, then a calendar strip | 2 | 0:45 |
+| 7 | III (latency) | Anatomy of a turn: before | sequence diagram draws itself with a running clock | 3 | 0:50 |
+| 8 | III | Surgery | diagram morphs: arrows struck, slid into parallel, evidence marks | 4 | 0:50 |
+| 9 | III | The measured waterfall | DevTools-style bars with CI whiskers | 3 | 0:45 |
+| 10 | III | 118 turns | dots fall into bins; aim lines; history slopegraph | 3 | 0:45 |
+| 11 | III | Against the field | published stages vs Sarjy stages; number line | 2 | 0:40 |
+| 12 | III | The tail, and the graveyard | ridgeline by category; tombstones | 3 | 0:50 |
+| 13 | IV. The design | What is in Sarjy's mind | compiler, receipt, act-show-undo, memory graph | 4 | 0:60 |
+| 14 | IV | The ledger | balance scales of sacrifices | 3 | 0:45 |
+| 15 | IV | Growth, next, close | scale limits, next experiments, orb returns | 3 | 0:45 |
 
 ## 5. Scenes in detail
 
@@ -74,12 +84,33 @@ Design cues kept: soft translucent cloud with a circular silhouette and a cloudy
 - Step 2: title card "Sarjy: where the pause goes", small subtitle "a voice assistant you can see inside".
 - Say: "People do not feel milliseconds. They feel this silence. This talk is about that gap, and about what Sarjy is willing to give up to shrink it."
 
-### 2. The brief (0:30)
-- Six cards (Latency, UI/UX, Guardrails, Multistep, Multiplayer, Something else) from the assignment. Latency lifts and glows; a second thread appears under it: "and talk to its context". 
-- Constraint chips drop like weights: free hosting (one region), one LLM (DeepSeek), daily money caps, 1,000 call minutes a month, no silent fallbacks.
-- Say: "We picked latency because it can be measured. Then we added the part users can see: what Sarjy knows, and a way to change it."
+### 2. Last time (0:40), where the story starts
+- Split screen: "The previous presentation" (left, dim) and a list of things that went wrong, each as a card that cracks and is stamped with a number or a quote. Cards (each must be sourced before render; the owner confirms the list):
+  - **Latency:** first production record **3164 / 5247 ms** (p50 / p95, 24 Nov, hourly bucket); #264 baseline 2220 / 3110.
+  - **Silence at call start:** 10-20 s worker cold start with no sound (#328-#331).
+  - **Too many questions:** asking permission for every remembered fact felt intrusive (reviewer feedback that led to act, show, undo).
+  - **Unclear trust:** "You're pushing me to my dark mode" asked how commands avoid false triggers; the forget phrase was loose (#274, #275, #194).
+  - **Hard to get in:** tokens and invitation links; replaced by accounts (#205, #211, #220).
+  - **UI that lied:** errors that never cleared, toast over the call controls, no Enter to send (UX audit, #321).
+- Then a single line: "110 pull requests since. This is the story of those." Count tiles fly into scene 6's map.
+- Say: "Last time latency hurt us, and so did a presentation that showed the app instead of explaining the machine. This time: the machine first."
+- Owner check needed: the exact list of problems raised last time. The cards above come from the repository record, not from the review itself.
 
-### 3. Four laws (0:50), the philosophy scene
+### 3. One question, one minute (0:50), the plain-language intro
+- A single user sentence travels through Sarjy in five labelled hops with the orb as the passenger: **hear** (microphone to words), **remember** (the server builds what Sarjy knows), **think** (the model writes a reply), **speak** (words to voice), **learn** (note what mattered, off the critical path). Each hop is one icon, one verb, one sentence, and the same five colours return in every later scene.
+- Step 2: the glossary appears once, as chips that stay in the corner afterwards: *turn* (one question and its answer), *first audio* (silence ends), *worker* (the voice process), *API* (the brain's bookkeeper), *context* (what Sarjy knows this turn).
+- Say: "Five hops. Everything after this is about how long each hop takes, and who is in charge of what it knows."
+
+
+### 4. The system map (0:50): who does what, and where
+- Added purpose: this is the **responsibility map**. Each box gets one sentence on what it owns and what it must never do (browser: show, never decide; LiveKit: carry audio; worker: stream, stateless; API: own state and the rules; database: durable truth; providers: rented skills). A small version of this map stays in the corner of every later scene with the part under discussion lit (the "you are here" minimap).
+- Constraint chips drop in here, as the rules of the game: free hosting in one EU region, one LLM (DeepSeek), daily money caps that fail closed, 1,000 call minutes a month.
+- Real coastline (Natural Earth 110 m). Dots: browser (user), LiveKit, worker (Frankfurt), API (Netherlands, behind an edge in Aachen), database (London, Supabase), Deepgram and DeepSeek. Arcs with kilometres; packets travel and leave a trail.
+- Overlay: light in fibre (about 5 microseconds per km) gives a floor of a few milliseconds per hop. Measured: database round trip 28-67 ms through the pooler; every worker -> API call has about **247 ms** outside the handler. Label: "hypothesis: edge, not proven". The distance is not the cost; something between the dots is.
+- Say: "Physics would allow single-digit milliseconds on these hops. We measure a quarter of a second per call. I will show where we looked, and what we do not know yet."
+- Facts: pooler `select 1` p50 37.7 ms; edge resolves to Aachen; 247 (239-251) ms outside handler, p95 303.
+
+### 5. Four laws (0:50), the philosophy scene
 Orb splits into four petals; each petal plays a 5-second demo.
 1. **Fail closed.** A request reaches a gate; an Arabic call arrives at an English-only voice and is stopped with `TTS_LANGUAGE_UNSUPPORTED` instead of being read in the wrong voice. A ledger bar fills before text is sent for speech (reserve before spend).
 2. **The server owns the truth.** The worker is a thin pipe; the context is compiled on the server and stamped with a hash. Many workers fan in to one trunk.
@@ -87,18 +118,18 @@ Orb splits into four petals; each petal plays a 5-second demo.
 4. **Measure honestly.** A claim stamps "A / B / C" and a goal line stays on screen when it is missed.
 - Say: "Four rules explain most of what you will see: nothing fails quietly, the server holds the truth, every change is visible and reversible, and every claim says how it was measured."
 
-### 4. The terrain (0:45)
-- Real coastline (Natural Earth 110 m). Dots: browser (user), LiveKit, worker (Frankfurt), API (Netherlands, behind an edge in Aachen), database (London, Supabase), Deepgram and DeepSeek. Arcs with kilometres; packets travel and leave a trail.
-- Overlay: light in fibre (about 5 microseconds per km) gives a floor of a few milliseconds per hop. Measured: database round trip 28-67 ms through the pooler; every worker -> API call has about **247 ms** outside the handler. Label: "hypothesis: edge, not proven". The distance is not the cost; something between the dots is.
-- Say: "Physics would allow single-digit milliseconds on these hops. We measure a quarter of a second per call. I will show where we looked, and what we do not know yet."
-- Facts: pooler `select 1` p50 37.7 ms; edge resolves to Aachen; 247 (239-251) ms outside handler, p95 303.
+### 6. 110 changes in seven days (0:45)
+- Treemap of the 110 pull requests merged 23-29 Nov (classified by title; counts approximate and shown as such): latency **43** (of which about a third are measurement tools), memory and context **28**, cleanup and tests **11**, accounts and access **7**, interface **6**, voice commands **5**, reliability **4**, providers **3**, Wordle **3**. Each tile opens to show two or three headline PRs and what they replaced.
+- Step 2: the tiles become a calendar strip (23 -> 29 Nov) so the order is visible: measure first, fix second, then memory, then interface, then latency again.
+- Say: "We did not guess. On the first day we built tools to measure, then spent the week removing the biggest waits, and put the rest of the time into the part users can see: what Sarjy remembers."
+- Data: `deck/data/prs_since_1119.json`.
 
-### 5. Anatomy of a turn: before (0:50)
+### 7. Anatomy of a turn: before
 - The owner's sequence diagram (Browser, LiveKit, Worker, API, Providers) draws top to bottom with a running clock on the left margin. Waiting segments (lifeline bars) glow in the colour of the stage; the cumulative clock reaches about 2.2 s (production baseline, #264: p50 2220, p95 3110).
 - Annotated serial waits: VAD silence 0.55 s, turn/start with 12 statements, budget reservation awaited before the model, command classifier before the model.
 - Say: "Each arrow waited for the one before it. Nothing was wrong; everything was polite."
 
-### 6. Surgery (0:50)
+### 8. Surgery (0:50)
 - The same diagram morphs (3b1b-style): arrows struck through with the PR number and the evidence letter; arrows sliding sideways into parallel; lifeline bars shrink. Four edits with their numbers:
   - **A:** VAD min silence 0.55 -> 0.30 s: end-of-turn p50 577 -> 392 ms (292 turns before, n = 60 after, 391 at n = 118).
   - **B:** model call stops waiting for the budget reservation: before p50 253 / p95 497 ms, stage now about 0 (#357).
@@ -107,18 +138,18 @@ Orb splits into four petals; each petal plays a 5-second demo.
 - Final frame is the owner's diagram exactly (current flow) with the clock stopped.
 - Say: "We did not make anything faster. We stopped waiting for things that were not needed yet."
 
-### 7. The measured waterfall (0:45)
+### 9. The measured waterfall (0:45)
 - DevTools-style horizontal bars for one median turn: end-of-turn wait 391, STT 260, turn/start 584 (handler 328, of which DB 242; outside handler 247), model first chunk 481, TTS first byte 212, whole = 1769. CI whiskers on each. Overlaps drawn as overlaps, with the caption "stages overlap, so they do not add up to the total".
 - Step 3: highlight the two biggest unknowns: the 247 ms and the 481 ms first chunk. Dashed ghost = the next experiments (trace marks on the worker transport, count BEGIN/COMMIT).
 - Say: "This is the whole turn at the median. Three blocks are mostly ours to fix: the wait for the end of speech, the database work, and the gap around each call."
 
-### 8. 118 turns (0:50)
+### 10. 118 turns (0:50)
 - Quantile dot plot: each of the 118 turns is a dot that drops into 250 ms bins; the goal band (1.5 s median, 2.5 s p95) drops over it. Counters: <=2 s **75%**, <=2.5 s **88%**, <=3 s 91%, <=4 s 99%, <=1.5 s 14%.
 - Dotted "aim" lines at 1.5 s (median) and 2.5 s (tail); no red, no "fail". Caption: "aim: p50 1.5 s, p95 2.5 s; measured p50 1.77 s, p95 3.38 s".
 - Step 3: slopegraph of the history: 24 Nov first record 3164 / 5247 -> #264 baseline 2220 / 3110 -> 25 Nov 1986 / 2935 -> 29 Nov scripted 1769 / 3376 (compare medians only: the scripted mix is heavier on tool turns and the early rows are hourly buckets).
 - Say: "The median came down by more than a second since the first record. The tail did not. We are not at our aim yet; the next scenes show where we stand against others, and why."
 
-### 9. Against the field (0:40)
+### 11. Against the field (0:40)
 Claim: **close to, and stage by stage at or below, published numbers for cascaded voice pipelines** (speech-to-text -> LLM -> text-to-speech). Not a claim about any named product.
 - Step 1, stage by stage: two stacked lanes, "published playbook" above, Sarjy below, same colours as the orb phases. End-of-turn wait **391 vs 554** ms, LLM first token / first chunk **481 vs 566**, speech first byte **212 vs 243**. Sarjy's stages are each at or below. The extra block is Sarjy's own: **turn/start 584 ms**, the server-compiled context. That is the price of the design, drawn as a hatched bar labelled "context compiled on the server".
 - Step 2, whole turn on a number line: published reference marks (about 1.1 s mouth-to-ear budget for a tuned stack; about 1.4 s p50 / 3.4 s p95 in a published LiveKit-based playbook; "1.5-3 s typical in production" from vendors) with Sarjy's p50 1.77 s and p95 3.38 s as a dot with its confidence whisker. Separate shelf, labelled "different architecture": speech-to-speech models at about 0.3 s, which skip text entirely.
@@ -126,22 +157,24 @@ Claim: **close to, and stage by stage at or below, published numbers for cascade
 - Clock caveat on slide: published numbers use each author's own clock; Sarjy's p50 1.77 s is the worker (server) clock, the client clock is 2.37 s from a probe outside Europe.
 - Say: "Built the way everyone builds these, a pipeline lands between one and three seconds. Our stages match the published ones. Our extra time is the context we compile on the server, and that is the feature."
 
-### 10. The tail (0:40)
+### 12. The tail, and the graveyard (0:55)
+#### The tail
 - Ridgeline: five categories (chat, ui_command, negative, memory, weather), p50 / p95: chat 1820 / 2460, ui_command 1643 / 1889, negative 1771 / 2119, memory 1822 / 3623, weather 1959 / 3687. The slowest 13 turns (at or above 2587 ms): 8 memory, 4 weather, 1 chat. Correlation of TTFA with model first chunk 0.67; with the edge gap 0.00.
 - Step 2: slowest-10% vs rest bars: only model first chunk moves (737 vs 445).
 - Say: "The slow turns are the ones where Sarjy has to think with a tool. That is the model, not the plumbing."
 
-### 11. The graveyard (0:40)
+#### The graveyard
 - Tombstones that rise and sink: preemptive generation (no p50 gain, worse p95; 37 of 76 turns split into pairs in the accidental run), TTS pre-warm (reserve p50/p95 = 0 over 250 turns), prompt-cache work (hit rate does not move latency at our prompt size), "build the request once" (about 10 ms, reverted), classify-during-turn-start (p50 effect 0-4 ms, tail only), speech-budget prefill (closed, redone later).
 - Say: "A third of the ideas died. Each one died with a number, which is why the rest can be trusted."
 
-### 12. What is in Sarjy's mind (0:50)
+### 13. What is in Sarjy's mind, and how it forgets (0:60)
+#### The context compiler
 - The context compiler as a machine: blocks (system rules, preferences, memories, last 20 turns) slide into a prompt; a hash stamps it; a strip of "in mind" chips lights up; a paper receipt prints "why this answer".
 - Act -> show -> undo: "remember my sister is Amal" -> orb goes amber -> toast -> Undo reverses.
 - Facts to verify before use: window 20 turns, snapshot about 4.2 KB average; mode off / ask / auto with auto default.
 - Say: "The compiler is the strongest idea in the product because it can be shown. Whatever Sarjy answers from is on screen."
 
-### 13. Memory is a graph (0:40)
+#### Memory is a graph
 - Two scopes (permanent, this chat only); derived facts connected by edges; hiding a derived memory hides its source; hiding the source asks first (no silent leak); delete follows the information both ways and scrubs every copy, including snapshots.
 - Say: "Forgetting is a graph problem. A fact can leak through the thing it was derived from."
 
@@ -174,3 +207,5 @@ Claim: **close to, and stage by stage at or below, published numbers for cascade
 3. **Framing of the aims.** Aspiration lines, not a miss (your call, 29 Nov). The comparison in scene 9 is against published numbers only; say if you want a measured head-to-head with another voice app instead (costs call minutes).
 4. **Public URL / QR in the close.** Hosted dev URL is behind a reviewer token; I will not print it on a slide unless you say so.
 5. **Hours.** About 14 scenes x (write + render + review stills). I propose rendering in three waves (1-5, 6-10, 11-14) and reviewing stills after each.
+6. **Scene 2 content.** I know the problems from the repository record (latency numbers, silent cold start, per-fact memory questions, command false-trigger concern, token entry, UI that lied), not from the review itself. Please correct or add the ones the reviewers actually raised; each card must be true or it comes out.
+7. **Scene 6 counts.** PRs are classified by title (110 merged 23-29 Nov; nothing merged 19-22 Nov). Say if you want a different grouping.

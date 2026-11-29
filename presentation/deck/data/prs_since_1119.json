@@ -1,0 +1,662 @@
+[
+ {
+  "mergedAt": "2026-11-23T19:41:20Z",
+  "number": 195,
+  "title": "Copy the Wordle contract files into the worker build context",
+  "category": "Cleanup and tests"
+ },
+ {
+  "mergedAt": "2026-11-23T20:06:51Z",
+  "number": 202,
+  "title": "Record per-turn latency stages",
+  "category": "Latency"
+ },
+ {
+  "mergedAt": "2026-11-23T23:28:35Z",
+  "number": 209,
+  "title": "Wait for the settled selection colour in the history browser test",
+  "category": "Cleanup and tests"
+ },
+ {
+  "mergedAt": "2026-11-23T23:50:20Z",
+  "number": 198,
+  "title": "Render the token page when a submitted token is rejected",
+  "category": "Accounts and access"
+ },
+ {
+  "mergedAt": "2026-11-23T23:58:15Z",
+  "number": 210,
+  "title": "Remove call-count limits from admission and keep the provider spend guards",
+  "category": "Accounts and access"
+ },
+ {
+  "mergedAt": "2026-11-24T00:23:36Z",
+  "number": 203,
+  "title": "Forward reply text to TTS as it arrives from prepaid characters",
+  "category": "Latency"
+ },
+ {
+  "mergedAt": "2026-11-24T00:35:01Z",
+  "number": 211,
+  "title": "Add email and password accounts",
+  "category": "Accounts and access"
+ },
+ {
+  "mergedAt": "2026-11-24T00:56:35Z",
+  "number": 212,
+  "title": "Start the model reply while the command answer is pending",
+  "category": "Latency"
+ },
+ {
+  "mergedAt": "2026-11-24T01:06:09Z",
+  "number": 213,
+  "title": "Add a voice latency probe",
+  "category": "Latency"
+ },
+ {
+  "mergedAt": "2026-11-24T01:06:15Z",
+  "number": 215,
+  "title": "Remove three latency costs",
+  "category": "Latency"
+ },
+ {
+  "mergedAt": "2026-11-24T01:40:17Z",
+  "number": 217,
+  "title": "Run the tests a push affects before it leaves",
+  "category": "Cleanup and tests"
+ },
+ {
+  "mergedAt": "2026-11-24T06:43:04Z",
+  "number": 220,
+  "title": "Sign in with Google, Apple, GitHub, Microsoft and Facebook (#219)",
+  "category": "Accounts and access"
+ },
+ {
+  "mergedAt": "2026-11-24T07:21:11Z",
+  "number": 222,
+  "title": "Overlap the model budget reservation with turn start (#221)",
+  "category": "Latency"
+ },
+ {
+  "mergedAt": "2026-11-24T08:27:15Z",
+  "number": 230,
+  "title": "Let the OpenAI fallback run: the tool bound allowed 4, the agent offers 9 (#223)",
+  "category": "Providers"
+ },
+ {
+  "mergedAt": "2026-11-24T08:55:06Z",
+  "number": 231,
+  "title": "Keep connections alive between turns, retry a stale one (#224 B)",
+  "category": "Reliability"
+ },
+ {
+  "mergedAt": "2026-11-24T08:55:12Z",
+  "number": 233,
+  "title": "Turn start: load less and read less (#224 C)",
+  "category": "Latency"
+ },
+ {
+  "mergedAt": "2026-11-24T09:20:08Z",
+  "number": 234,
+  "title": "Measure where a turn's time goes: server timing and the missing stages (#224 A)",
+  "category": "Latency"
+ },
+ {
+  "mergedAt": "2026-11-24T10:04:21Z",
+  "number": 237,
+  "title": "Profile the per-turn Python (#235)",
+  "category": "Latency"
+ },
+ {
+  "mergedAt": "2026-11-24T10:44:10Z",
+  "number": 238,
+  "title": "Time provider call phases, event-loop lag and per-statement SQL (#235)",
+  "category": "Latency"
+ },
+ {
+  "mergedAt": "2026-11-24T10:44:16Z",
+  "number": 239,
+  "title": "Read blocked memories once at turn start (9 -> 8 statements)",
+  "category": "Memory and context"
+ },
+ {
+  "mergedAt": "2026-11-24T12:37:57Z",
+  "number": 241,
+  "title": "Trim /command: one joined read, supersede only when a proposal is pending",
+  "category": "Latency"
+ },
+ {
+  "mergedAt": "2026-11-24T12:38:02Z",
+  "number": 242,
+  "title": "Configurable endpointing delays (defaults unchanged)",
+  "category": "Latency"
+ },
+ {
+  "mergedAt": "2026-11-24T14:01:00Z",
+  "number": 247,
+  "title": "Append-only prompt order: memories and tool results oldest first",
+  "category": "Memory and context"
+ },
+ {
+  "mergedAt": "2026-11-24T14:02:10Z",
+  "number": 246,
+  "title": "Stable prompt prefix: Wordle tools follow game state, memory note goes last",
+  "category": "Wordle"
+ },
+ {
+  "mergedAt": "2026-11-24T14:03:22Z",
+  "number": 244,
+  "title": "Fall back after 2.5 s without a first chunk, not after 30 s",
+  "category": "Providers"
+ },
+ {
+  "mergedAt": "2026-11-24T14:03:53Z",
+  "number": 245,
+  "title": "Predict the prompt-cache hit per turn",
+  "category": "Latency"
+ },
+ {
+  "mergedAt": "2026-11-24T14:32:39Z",
+  "number": 248,
+  "title": "Turn start: 8 -> 6 statements (session guard folded into the locked read, retractions derived)",
+  "category": "Latency"
+ },
+ {
+  "mergedAt": "2026-11-24T14:59:33Z",
+  "number": 249,
+  "title": "Log slow database statements always; make SARJY_LOG_STATEMENTS print",
+  "category": "Latency"
+ },
+ {
+  "mergedAt": "2026-11-24T16:18:12Z",
+  "number": 252,
+  "title": "Fix preemptive generation re-enabled by the endpointing secrets",
+  "category": "Latency"
+ },
+ {
+  "mergedAt": "2026-11-24T16:46:46Z",
+  "number": 255,
+  "title": "Record where worker-to-API time goes: connect, headers, body",
+  "category": "Latency"
+ },
+ {
+  "mergedAt": "2026-11-24T16:47:17Z",
+  "number": 256,
+  "title": "Warm DB, Jev and DeepSeek connections when the user starts speaking",
+  "category": "Latency"
+ },
+ {
+  "mergedAt": "2026-11-24T16:57:40Z",
+  "number": 254,
+  "title": "Fix title generation: disable DeepSeek thinking, attempt once per conversation",
+  "category": "Latency"
+ },
+ {
+  "mergedAt": "2026-11-24T17:24:18Z",
+  "number": 260,
+  "title": "Read blocked rows, memories, tool results and the turn window in one statement",
+  "category": "Memory and context"
+ },
+ {
+  "mergedAt": "2026-11-24T17:27:03Z",
+  "number": 261,
+  "title": "Reserve budget in one statement (INSERT ON CONFLICT DO UPDATE RETURNING)",
+  "category": "Latency"
+ },
+ {
+  "mergedAt": "2026-11-24T17:41:48Z",
+  "number": 262,
+  "title": "Speed up tool turns: reuse weather client, cache geocoding, prepay continuation",
+  "category": "Latency"
+ },
+ {
+  "mergedAt": "2026-11-24T17:54:36Z",
+  "number": 263,
+  "title": "Speak one short reassurance when a reply is slow or a tool runs",
+  "category": "Latency"
+ },
+ {
+  "mergedAt": "2026-11-24T17:58:20Z",
+  "number": 257,
+  "title": "Remove ElevenLabs entirely; Deepgram Aura-2 is the only TTS",
+  "category": "Providers"
+ },
+ {
+  "mergedAt": "2026-11-24T20:48:02Z",
+  "number": 265,
+  "title": "Record per-turn event offsets so a turn can be drawn as a timeline",
+  "category": "Latency"
+ },
+ {
+  "mergedAt": "2026-11-24T20:48:07Z",
+  "number": 266,
+  "title": "Add a turn timeline viewer (text and HTML Gantt)",
+  "category": "Latency"
+ },
+ {
+  "mergedAt": "2026-11-24T21:44:13Z",
+  "number": 267,
+  "title": "Opt-in preemptive generation (PREEMPTIVE_GENERATION)",
+  "category": "Latency"
+ },
+ {
+  "mergedAt": "2026-11-24T21:44:24Z",
+  "number": 268,
+  "title": "Document the combined-read rows",
+  "category": "Latency"
+ },
+ {
+  "mergedAt": "2026-11-25T08:07:06Z",
+  "number": 269,
+  "title": "Preemption: keep one incomplete-response warning, trace at debug",
+  "category": "Latency"
+ },
+ {
+  "mergedAt": "2026-11-25T08:07:10Z",
+  "number": 270,
+  "title": "Probe: end the session on SIGTERM/SIGINT, abort after five consecutive timeouts",
+  "category": "Latency"
+ },
+ {
+  "mergedAt": "2026-11-25T08:18:42Z",
+  "number": 271,
+  "title": "Add latency history data and SVG charts",
+  "category": "Latency"
+ },
+ {
+  "mergedAt": "2026-11-25T08:36:45Z",
+  "number": 273,
+  "title": "Add worker-side TTFA over time chart",
+  "category": "Latency"
+ },
+ {
+  "mergedAt": "2026-11-25T11:52:18Z",
+  "number": 276,
+  "title": "Jev eval: adversarial negatives, fixture validity test, --out report (#274)",
+  "category": "Voice commands"
+ },
+ {
+  "mergedAt": "2026-11-25T13:09:47Z",
+  "number": 275,
+  "title": "Command trust: tighter forget parsing and a whole-utterance law (#274)",
+  "category": "Voice commands"
+ },
+ {
+  "mergedAt": "2026-11-25T13:45:09Z",
+  "number": 279,
+  "title": "Store the live Jev UI-command evaluation (#274)",
+  "category": "Voice commands"
+ },
+ {
+  "mergedAt": "2026-11-25T16:01:50Z",
+  "number": 281,
+  "title": "Memory mode: off / ask / auto setting, pure policy, voice phrases (#277 P1)",
+  "category": "Memory and context"
+ },
+ {
+  "mergedAt": "2026-11-25T19:22:31Z",
+  "number": 283,
+  "title": "Context lens (web): In Sarjy's context strip and Why this answer receipt (#277 P4b)",
+  "category": "Memory and context"
+ },
+ {
+  "mergedAt": "2026-11-25T19:23:03Z",
+  "number": 284,
+  "title": "Change toast (web): Remembered chip with Undo (#277 P2c)",
+  "category": "Memory and context"
+ },
+ {
+  "mergedAt": "2026-11-25T21:41:26Z",
+  "number": 282,
+  "title": "Auto-save server: plan on proposals, commit without a question, journal, undo by id (#277 P2a)",
+  "category": "Memory and context"
+ },
+ {
+  "mergedAt": "2026-11-25T21:41:56Z",
+  "number": 285,
+  "title": "Forget really forgets in this chat (#194, #277 P3)",
+  "category": "Memory and context"
+ },
+ {
+  "mergedAt": "2026-11-26T06:45:52Z",
+  "number": 288,
+  "title": "Remove duplicate CI jobs, orphan config/scripts; fix stale docs (#287)",
+  "category": "Cleanup and tests"
+ },
+ {
+  "mergedAt": "2026-11-26T06:52:57Z",
+  "number": 292,
+  "title": "Remove dead and test-only worker code (#287)",
+  "category": "Cleanup and tests"
+ },
+ {
+  "mergedAt": "2026-11-26T06:53:05Z",
+  "number": 289,
+  "title": "Run Alembic in-process in the migration tests (#287)",
+  "category": "Cleanup and tests"
+ },
+ {
+  "mergedAt": "2026-11-26T06:53:14Z",
+  "number": 290,
+  "title": "Cut real waits and repeated work from the test suite (#287)",
+  "category": "Cleanup and tests"
+ },
+ {
+  "mergedAt": "2026-11-26T07:03:09Z",
+  "number": 293,
+  "title": "Remove dead web code and unused CSS (#287)",
+  "category": "Cleanup and tests"
+ },
+ {
+  "mergedAt": "2026-11-26T07:11:29Z",
+  "number": 291,
+  "title": "Remove dead and test-only API code and unused parameters (#287)",
+  "category": "Cleanup and tests"
+ },
+ {
+  "mergedAt": "2026-11-26T07:36:46Z",
+  "number": 294,
+  "title": "Send Wordle tools and rules only while the Wordle popup is open (#287)",
+  "category": "Wordle"
+ },
+ {
+  "mergedAt": "2026-11-26T11:09:04Z",
+  "number": 295,
+  "title": "Wordle mode: game-only prompt, spoken-guess confirmation, real word list",
+  "category": "Wordle"
+ },
+ {
+  "mergedAt": "2026-11-26T14:36:14Z",
+  "number": 297,
+  "title": "Labelled memory-policy set and offline baseline (P6, #277)",
+  "category": "Memory and context"
+ },
+ {
+  "mergedAt": "2026-11-26T14:53:44Z",
+  "number": 299,
+  "title": "Add the pure background memory-observer decision core",
+  "category": "Memory and context"
+ },
+ {
+  "mergedAt": "2026-11-26T16:41:05Z",
+  "number": 296,
+  "title": "Per-turn context receipt API (P4a, #277)",
+  "category": "Memory and context"
+ },
+ {
+  "mergedAt": "2026-11-26T16:42:55Z",
+  "number": 298,
+  "title": "Erase proposal and compiled-prompt copies on permanent memory delete",
+  "category": "Memory and context"
+ },
+ {
+  "mergedAt": "2026-11-26T18:05:59Z",
+  "number": 304,
+  "title": "Web proxy: allow DELETE so permanent memory delete reaches the API",
+  "category": "Memory and context"
+ },
+ {
+  "mergedAt": "2026-11-26T19:04:28Z",
+  "number": 305,
+  "title": "Erasure follow-ups: idempotent auto-save journal insert, pin the snapshot scrub in the undo test",
+  "category": "Memory and context"
+ },
+ {
+  "mergedAt": "2026-11-26T19:08:57Z",
+  "number": 306,
+  "title": "Classify commands during turn start so the reply is not held (#227 slice 1, API)",
+  "category": "Latency"
+ },
+ {
+  "mergedAt": "2026-11-26T19:59:50Z",
+  "number": 307,
+  "title": "Early classification: run outside the starting request's statement timer (#227)",
+  "category": "Latency"
+ },
+ {
+  "mergedAt": "2026-11-26T21:18:07Z",
+  "number": 308,
+  "title": "Conversation delete: tombstone a chat, scrub its text, add memories.scope (#302 slice 0)",
+  "category": "Memory and context"
+ },
+ {
+  "mergedAt": "2026-11-26T23:28:19Z",
+  "number": 311,
+  "title": "Auto memory mode: the propose tool saves a fact the policy allows instead of asking (#309)",
+  "category": "Memory and context"
+ },
+ {
+  "mergedAt": "2026-11-27T05:18:08Z",
+  "number": 310,
+  "title": "Web: delete a chat from the history menu (#302)",
+  "category": "Memory and context"
+ },
+ {
+  "mergedAt": "2026-11-27T05:37:30Z",
+  "number": 313,
+  "title": "Memory scope: every reader respects it (#302 slice 1, readers)",
+  "category": "Memory and context"
+ },
+ {
+  "mergedAt": "2026-11-27T06:17:16Z",
+  "number": 315,
+  "title": "Memory scope: undo and voice unhide respect it (#302 slice 1, erasure)",
+  "category": "Memory and context"
+ },
+ {
+  "mergedAt": "2026-11-27T07:43:36Z",
+  "number": 319,
+  "title": "Memory mode per chat: a chat can override the account default (#318)",
+  "category": "Accounts and access"
+ },
+ {
+  "mergedAt": "2026-11-27T12:15:31Z",
+  "number": 320,
+  "title": "Memory search: uncapped lexical index; recall returns every match (#317, PR 1)",
+  "category": "Memory and context"
+ },
+ {
+  "mergedAt": "2026-11-27T17:47:49Z",
+  "number": 325,
+  "title": "Web: the call surface stops lying in failure states (UX-1, #321)",
+  "category": "Interface"
+ },
+ {
+  "mergedAt": "2026-11-27T18:52:38Z",
+  "number": 322,
+  "title": "Forget a topic: counted preview, one yes, one batch hide, one undo (#317, PR 2)",
+  "category": "Memory and context"
+ },
+ {
+  "mergedAt": "2026-11-27T18:53:32Z",
+  "number": 327,
+  "title": "Web: AA contrast tokens and light-theme orb colours (UX-6A2, #321)",
+  "category": "Interface"
+ },
+ {
+  "mergedAt": "2026-11-27T18:53:48Z",
+  "number": 326,
+  "title": "Memory API: scope on the list, read and decide the pending save proposal (UX-3, #321)",
+  "category": "Memory and context"
+ },
+ {
+  "mergedAt": "2026-11-27T19:19:57Z",
+  "number": 324,
+  "title": "Web: shell traps and accessibility (UX-2, #321)",
+  "category": "Interface"
+ },
+ {
+  "mergedAt": "2026-11-27T20:41:12Z",
+  "number": 323,
+  "title": "Web: toast clears the controls, stage scrolls instead of clipping (UX-6A, #321)",
+  "category": "Memory and context"
+ },
+ {
+  "mergedAt": "2026-11-27T21:08:26Z",
+  "number": 328,
+  "title": "Pre-rendered greeting audio for every Aura-2 voice, with a generator and a drift check (#264)",
+  "category": "Latency"
+ },
+ {
+  "mergedAt": "2026-11-28T06:01:25Z",
+  "number": 329,
+  "title": "The browser can deliver the greeting: opt-in intro_delivery and intro-complete (#264)",
+  "category": "Latency"
+ },
+ {
+  "mergedAt": "2026-11-28T06:51:43Z",
+  "number": 330,
+  "title": "Call-start timing marks in the browser, the session handler and the worker (#264)",
+  "category": "Latency"
+ },
+ {
+  "mergedAt": "2026-11-28T09:38:52Z",
+  "number": 331,
+  "title": "Web: the browser plays the pre-rendered greeting at call start; the microphone opens after it (#264)",
+  "category": "Latency"
+ },
+ {
+  "mergedAt": "2026-11-28T10:16:28Z",
+  "number": 332,
+  "title": "Web: retry the session check once so a stale connection no longer shows 'not available'",
+  "category": "Reliability"
+ },
+ {
+  "mergedAt": "2026-11-28T11:58:35Z",
+  "number": 333,
+  "title": "Web: log why the account session check was unavailable (rate-limited, no secrets)",
+  "category": "Accounts and access"
+ },
+ {
+  "mergedAt": "2026-11-28T13:37:55Z",
+  "number": 336,
+  "title": "Web: the API proxy retries once on a stale connection and logs why it failed",
+  "category": "Reliability"
+ },
+ {
+  "mergedAt": "2026-11-28T13:54:48Z",
+  "number": 335,
+  "title": "Voice commands: end the call, mute the microphone, start a new conversation (#264)",
+  "category": "Voice commands"
+ },
+ {
+  "mergedAt": "2026-11-28T17:36:04Z",
+  "number": 334,
+  "title": "Temporary memory: the write path, replay safety and the erasure-gap fix (#302)",
+  "category": "Memory and context"
+ },
+ {
+  "mergedAt": "2026-11-28T18:55:38Z",
+  "number": 342,
+  "title": "Test: wait for the drawer transition before hit-testing the toast (flaky in CI)",
+  "category": "Cleanup and tests"
+ },
+ {
+  "mergedAt": "2026-11-28T19:15:18Z",
+  "number": 341,
+  "title": "Web: three proxy attempts with backoff; the conversation list retries itself (#338)",
+  "category": "Reliability"
+ },
+ {
+  "mergedAt": "2026-11-29T06:47:15Z",
+  "number": 347,
+  "title": "Temporary memory: replace-path conflict recheck and reconcile value check (#343)",
+  "category": "Memory and context"
+ },
+ {
+  "mergedAt": "2026-11-29T06:59:06Z",
+  "number": 346,
+  "title": "Temporary memory producer: automatic key facts after every reply (flag off)",
+  "category": "Memory and context"
+ },
+ {
+  "mergedAt": "2026-11-29T07:27:03Z",
+  "number": 348,
+  "title": "Voice command: help and help memory (typed ShowHelp action)",
+  "category": "Voice commands"
+ },
+ {
+  "mergedAt": "2026-11-29T07:35:48Z",
+  "number": 344,
+  "title": "Calm centre: one quiet status line, plain caption, icon controls, Wordle in the rail",
+  "category": "Interface"
+ },
+ {
+  "mergedAt": "2026-11-29T07:43:39Z",
+  "number": 350,
+  "title": "UX-3 API: browser routes to read and answer the Ask-mode memory proposal",
+  "category": "Memory and context"
+ },
+ {
+  "mergedAt": "2026-11-29T08:03:57Z",
+  "number": 351,
+  "title": "Contracts: fail the test suite when the committed OpenAPI file drifts",
+  "category": "Cleanup and tests"
+ },
+ {
+  "mergedAt": "2026-11-29T08:33:25Z",
+  "number": 349,
+  "title": "Memory becomes a popup: header launcher, dialog, right drawer keeps Settings and Transcript",
+  "category": "Interface"
+ },
+ {
+  "mergedAt": "2026-11-29T09:07:52Z",
+  "number": 352,
+  "title": "UX-3 web: per-chat memory mode, scope badges and Ask-mode proposal card",
+  "category": "Memory and context"
+ },
+ {
+  "mergedAt": "2026-11-29T10:20:54Z",
+  "number": 355,
+  "title": "Latency: per-stage p50/p95 report over turn_metrics and a before/after protocol",
+  "category": "Latency"
+ },
+ {
+  "mergedAt": "2026-11-29T10:34:53Z",
+  "number": 356,
+  "title": "API: one account authorization per request, one gate write per session start, narrower /command row, wider warm",
+  "category": "Accounts and access"
+ },
+ {
+  "mergedAt": "2026-11-29T10:35:54Z",
+  "number": 357,
+  "title": "Worker: the model call no longer waits for the budget reservation",
+  "category": "Latency"
+ },
+ {
+  "mergedAt": "2026-11-29T10:45:23Z",
+  "number": 354,
+  "title": "Worker: end-of-turn VAD silence configurable (VAD_MIN_SILENCE_SECONDS), default unchanged",
+  "category": "Latency"
+ },
+ {
+  "mergedAt": "2026-11-29T10:52:00Z",
+  "number": 353,
+  "title": "Memory popup: list scrolls by keys and shows a scrollbar; search drops facts that do not match",
+  "category": "Interface"
+ },
+ {
+  "mergedAt": "2026-11-29T11:09:16Z",
+  "number": 359,
+  "title": "Worker call start: bootstrap in parallel with connect, early warm-up and budget prefill",
+  "category": "Latency"
+ },
+ {
+  "mergedAt": "2026-11-29T11:09:22Z",
+  "number": 358,
+  "title": "Web call start: greeting at the first of connected or 1.5 s, parallel setup, timing that reports first agent audio",
+  "category": "Latency"
+ },
+ {
+  "mergedAt": "2026-11-29T12:18:26Z",
+  "number": 361,
+  "title": "API: warm database pool (LIFO + keep-alive), reuse the LiveKit client, log the dispatch epoch",
+  "category": "Latency"
+ },
+ {
+  "mergedAt": "2026-11-29T12:53:13Z",
+  "number": 362,
+  "title": "API: optional one-off pooler-versus-direct database latency diagnostic",
+  "category": "Latency"
+ }
+]

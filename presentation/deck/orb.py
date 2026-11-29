@@ -88,47 +88,70 @@ class Orb(ImageMobject):
             self.state = self._target
 
     # --- rendering -----------------------------------------------------
+    def _fbm(self, px, py, t, octaves=5):
+        """Layered sinusoid noise with rotated axes, a cheap stand-in for simplex fbm. Returns 0..1."""
+        tot = np.zeros_like(px)
+        amp, freq, norm = 1.0, 1.6, 0.0
+        for k in range(octaves):
+            ca, sa = np.cos(0.9 * k + 0.3), np.sin(0.9 * k + 0.3)
+            qx, qy = ca * px - sa * py, sa * px + ca * py
+            tot += (
+                amp
+                * np.sin(freq * qx + 0.7 * t * (1 + 0.3 * k) + 1.7 * k + self.seed)
+                * np.cos(freq * 0.83 * qy - 0.5 * t * (1 + 0.2 * k) + 0.9 * k)
+            )
+            norm += amp
+            amp *= 0.55
+            freq *= 1.95
+        return 0.5 + 0.5 * tot / norm
+
     def _frame(self) -> np.ndarray:
         t = self.phase
         x, y, r, ang = self._x, self._y, self._r, self._ang
-        s = self.seed
         energy = float(np.clip(self._energy + 0.55 * self.level, 0, 1))
-        # domain warp: two low-frequency sinus fields displace the sampling position
-        wx = 0.35 * np.sin(2.1 * y + 1.3 * t + s) + 0.22 * np.sin(3.7 * x - 0.9 * t)
-        wy = 0.35 * np.sin(2.4 * x - 1.1 * t + 2 * s) + 0.22 * np.sin(3.3 * y + 0.8 * t)
-        px, py = x + wx, y + wy
+        # two-pass domain warp for wispy, folded billows
+        w1 = self._fbm(x * 0.9, y * 0.9, t * 0.8, 3)
+        w2 = self._fbm(y * 0.9 + 3.1, x * 0.9 - 1.7, t * 0.7, 3)
+        px, py = x + 0.55 * (w1 - 0.5), y + 0.55 * (w2 - 0.5)
         cols = np.array(PALETTE, np.float32) / 255.0
         w = self._weights.astype(np.float32)
         acc = np.zeros(x.shape + (3,), np.float32)
         wsum = np.zeros(x.shape, np.float32)
         for i in range(len(PALETTE)):
-            a = i * 1.047 + 0.37 * t * (1 + 0.1 * i) + s
-            cx, cy = 0.55 * np.cos(a) * (0.6 + 0.4 * np.sin(0.5 * t + i)), 0.55 * np.sin(a * 0.9 + i)
+            a = i * 1.047 + 0.37 * t * (1 + 0.1 * i) + self.seed
+            cx, cy = 0.5 * np.cos(a) * (0.6 + 0.4 * np.sin(0.5 * t + i)), 0.5 * np.sin(a * 0.9 + i)
             d2 = (px - cx) ** 2 + (py - cy) ** 2
-            wi = w[i] * np.exp(-d2 / (0.30 + 0.12 * np.sin(t * 0.7 + i)))
+            dens = self._fbm(px * 1.3 + i, py * 1.3 - i, t + i, 4)
+            wi = w[i] * np.exp(-d2 / (0.20 + 0.06 * np.sin(t * 0.7 + i))) * (0.25 + 1.1 * dens**1.5)
             acc += wi[..., None] * cols[i]
             wsum += wi
         base = acc / np.maximum(wsum[..., None], 1e-3)
         if self._tint_k > 0.01 and self._tint is not None:
             tint = np.array(self._tint, np.float32) / 255.0
-            k = self._tint_k * (0.45 + 0.4 * np.sin(2.0 * t + 3 * r)[..., None])
+            band = 0.5 + 0.5 * np.sin(3.0 * px - 2.0 * t) * np.cos(2.5 * py + 1.3 * t)
+            k = (self._tint_k * (0.25 + 0.75 * band))[..., None]
             base = base * (1 - k) + tint * k
-        # misty centre: brighter and whiter toward the middle, billows modulate density
-        core = np.exp(-(r**2) / 0.30)
-        billow = 0.5 + 0.5 * np.sin(5.0 * px + 2.0 * t) * np.sin(4.2 * py - 1.4 * t)
-        mist = 0.30 * core * (0.55 + 0.45 * billow) + 0.10 * energy
-        rgb = np.clip(base * (0.62 + 0.55 * billow[..., None] * 0.6) + mist[..., None], 0, 1)
-        # rim light from the upper left, soft inner darkening near the edge
-        rim = _smoothstep(0.55, 1.0, r) * (0.5 + 0.5 * np.cos(ang + 2.4))
-        rgb = np.clip(rgb + 0.22 * rim[..., None] * np.array([0.8, 0.85, 1.0], np.float32), 0, 1)
-        rgb *= (1.0 - 0.22 * _smoothstep(0.7, 1.0, r))[..., None]
-        # silhouette: near-circular with faint breathing, soft edge; halo outside
+        # structure: billow shading plus bright ridges (wisps) through the middle
+        billow = self._fbm(px * 2.0, py * 2.0, t * 1.2, 5)
+        ridge = (1.0 - np.abs(2.0 * billow - 1.0)) ** 3
+        core = np.exp(-(r**2) / 0.35)
+        shade = 0.45 + 0.85 * billow
+        rgb = base * shade[..., None]
+        rgb = rgb + (0.30 * ridge * (0.35 + 0.65 * core) + 0.22 * core * (0.4 + energy))[..., None] * np.array(
+            [0.92, 0.94, 1.0], np.float32
+        )
+        # pinprick highlights
+        spark = self._fbm(x * 9 + 5, y * 9, t * 2.2, 2)
+        rgb = rgb + (np.clip((spark - 0.80) * 9, 0, 1) * core * 0.9)[..., None]
+        rim = _smoothstep(0.6, 1.0, r) * (0.5 + 0.5 * np.cos(ang + 2.4))
+        rgb = rgb + 0.20 * rim[..., None] * np.array([0.8, 0.85, 1.0], np.float32)
+        rgb = np.clip(rgb, 0, 1) * (1.0 - 0.28 * _smoothstep(0.72, 1.0, r))[..., None]
         edge = 0.93 + 0.012 * np.sin(3 * ang + t) + 0.02 * energy * np.sin(5 * ang - 2 * t) + 0.015 * np.sin(0.8 * t)
-        body = _smoothstep(edge + 0.05, edge - 0.10, r)
-        halo = 0.18 * np.exp(-(((r - edge) / 0.12) ** 2)) * (1 - body)
-        alpha = np.clip(body * (0.80 + 0.20 * core) + halo, 0, 1)
+        body = _smoothstep(edge + 0.04, edge - 0.06, r)
+        halo = 0.20 * np.exp(-(((r - edge) / 0.11) ** 2)) * (1 - body)
+        alpha = np.clip(body * (0.86 + 0.14 * core) + halo, 0, 1)
         out = np.zeros((self.res, self.res, 4), np.uint8)
-        out[..., :3] = (rgb * 255).astype(np.uint8)
+        out[..., :3] = (np.clip(rgb, 0, 1) * 255).astype(np.uint8)
         out[..., 3] = (alpha * 255).astype(np.uint8)
         return out
 
@@ -156,6 +179,7 @@ def render_still(path: str, state: str = "idle", t: float = 3.0, res: int = 520)
     o._x, o._y = xx.astype(np.float32), yy.astype(np.float32)
     o._r = np.sqrt(o._x**2 + o._y**2)
     o._ang = np.arctan2(o._y, o._x)
+    o._fbm = Orb._fbm.__get__(o)
     arr = Orb._frame(o)
     bg = Image.new("RGBA", (res, res), (0x08, 0x0F, 0x29, 255))
     bg.alpha_composite(Image.fromarray(arr, "RGBA"))
