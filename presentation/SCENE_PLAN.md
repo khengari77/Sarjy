@@ -70,7 +70,7 @@ Story arc: **I. Where we were** (last presentation and its problems) -> **II. Ho
 | 7 | III (latency) | Anatomy of a turn: before | sequence diagram draws itself with a running clock | 3 | 0:50 |
 | 8 | III | Surgery | diagram morphs: arrows struck, slid into parallel, evidence marks | 4 | 0:50 |
 | 9 | III | The measured waterfall | DevTools-style bars with CI whiskers | 3 | 0:45 |
-| 10 | III | 118 turns | dots fall into bins; aim lines; history slopegraph | 3 | 0:45 |
+| 10 | III | 118 turns | dots fall into bins; aim lines; history slopegraph; percent faster since 24 Nov | 4 | 0:55 |
 | 11 | III | Against the field | published stages vs Sarjy stages; number line | 2 | 0:40 |
 | 12 | III | The tail, and the graveyard | ridgeline by category; tombstones | 3 | 0:50 |
 | 13 | IV. The design | What is in Sarjy's mind | compiler, receipt, act-show-undo, memory graph | 4 | 0:60 |
@@ -135,6 +135,7 @@ Orb splits into four petals; each petal plays a 5-second demo.
   - **B:** model call stops waiting for the budget reservation: before p50 253 / p95 497 ms, stage now about 0 (#357).
   - **C/B:** turn/start statements 12 -> 9 -> 8 -> 6 -> 3, worker-observed 803 -> 584 ms (definitions differ, flagged).
   - **A (thin):** call start, click to agent in the room 4.0 s (n = 2) -> 2.03 s (n = 20) (#358, #359).
+- Each edit carries its measured reduction from `deck/data/improvement.json`: end-of-turn wait **-32%** (577 -> 392 ms, A), turn start seen by the worker **-27%** (803 -> 584 ms, B, definitions differ), call start **-49%** (4.0 -> 2.03 s, A but thin: 2 calls before), model waiting on the ledger **-100%** (253 ms -> about 0, B). Do not add the stage percentages together.
 - Final frame is the owner's diagram exactly (current flow) with the clock stopped.
 - Say: "We did not make anything faster. We stopped waiting for things that were not needed yet."
 
@@ -147,6 +148,10 @@ Orb splits into four petals; each petal plays a 5-second demo.
 - Quantile dot plot: each of the 118 turns is a dot that drops into 250 ms bins; the goal band (1.5 s median, 2.5 s p95) drops over it. Counters: <=2 s **75%**, <=2.5 s **88%**, <=3 s 91%, <=4 s 99%, <=1.5 s 14%.
 - Dotted "aim" lines at 1.5 s (median) and 2.5 s (tail); no red, no "fail". Caption: "aim: p50 1.5 s, p95 2.5 s; measured p50 1.77 s, p95 3.38 s".
 - Step 3: slopegraph of the history: 24 Nov first record 3164 / 5247 -> #264 baseline 2220 / 3110 -> 25 Nov 1986 / 2935 -> 29 Nov scripted 1769 / 3376 (compare medians only: the scripted mix is heavier on tool turns and the early rows are hourly buckets).
+- **Step 4, "how much faster" (owner request, 29 Nov).** One large percentage with the two 24 Nov baselines side by side, computed in `deck/data/improvement.json` (never typed):
+  - Typical (median) wait to first sound: **-44%** (3.16 s -> 1.77 s; 42-46% across the confidence range) against the first production record (24 Nov, one hour, 8 turns, before any latency work), and **-20%** (2.22 s -> 1.77 s; 18-23%) against the 56-turn baseline in #264.
+  - Slow tail (1 in 20): **-36%** against the first record (5.25 s -> 3.38 s), but **not better** against the #264 baseline (3.11 s -> 3.38 s, +9%, range -15% to +19%): the scripted run has more tool turns. Show both; headline the median.
+  - Chip on the figure: "29 Nov scripted run, 118 turns; first record = 8 turns". Evidence level B (different samples), never A.
 - Say: "The median came down by more than a second since the first record. The tail did not. We are not at our aim yet; the next scenes show where we stand against others, and why."
 
 ### 11. Against the field (0:40)
@@ -191,6 +196,7 @@ Claim: **close to, and stage by stage at or below, published numbers for cascade
 ### 15. Growth, next, close (0:50)
 - Server-side context vs growth: per-turn load scales with turns, not history (fixed 20-turn window, reads exclude the snapshot column); locks are per conversation. Real ceilings in order: call minutes, database connections (60 on Supabase, 19 in use now), snapshot storage (4,480 turns = 22 MB).
 - Next experiments (cheapest first): worker trace marks, VAD 0.22, offline turn-detector test, database next to the API, lock redesign (70-115 ms), speculative start (<= 170 ms).
+- Recap tile before the close: **-44%** typical wait since the first 24 Nov record (-20% against the #264 baseline), with the same caveat chip.
 - Close: the orb returns to idle. One line: "It works or it doesn't. Here is how to check." + URL.
 - Say: "The design scales where it is cheap to scale and breaks where we already know. The next ten experiments are written down."
 

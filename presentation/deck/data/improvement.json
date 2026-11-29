@@ -1,0 +1,89 @@
+{
+ "now": {
+  "p50": 1769.0,
+  "p50_ci": [
+   1721.0,
+   1824.0
+  ],
+  "p95": 3376.0,
+  "p95_ci": [
+   2645.0,
+   3687.0
+  ],
+  "n": 118,
+  "src": "deck/data/phases.json ttfa (29 Nov scripted, 6 calls x 20 turns, server clock)"
+ },
+ "vs": {
+  "first_record": {
+   "baseline_p50": 3164,
+   "baseline_p95": 5247,
+   "src": "24 Nov 06:00 hourly bucket, n>=8, before any latency PR (docs/data/latency-history.json)",
+   "p50_faster_pct": 44.1,
+   "p50_faster_pct_range": [
+    42.4,
+    45.6
+   ],
+   "p95_lower_pct": 35.7,
+   "p95_lower_pct_range": [
+    29.7,
+    49.6
+   ],
+   "seconds_saved_p50": 1.4
+  },
+  "issue_264": {
+   "baseline_p50": 2220,
+   "baseline_p95": 3110,
+   "src": "24 Nov, issue #264 body, n=56",
+   "p50_faster_pct": 20.3,
+   "p50_faster_pct_range": [
+    17.8,
+    22.5
+   ],
+   "p95_lower_pct": -8.6,
+   "p95_lower_pct_range": [
+    -18.6,
+    15.0
+   ],
+   "seconds_saved_p50": 0.45
+  }
+ },
+ "stages": [
+  {
+   "label": "End-of-turn wait",
+   "before": 577,
+   "after": 392,
+   "evidence": "A",
+   "reduction_pct": 32.1,
+   "src": "research/07 #354: 577 (292 turns, PR body) -> 392 (n=60 this session; 391 at n=118)"
+  },
+  {
+   "label": "Model waited for the budget ledger",
+   "before": 253,
+   "after": 0,
+   "evidence": "B",
+   "reduction_pct": 100.0,
+   "src": "research/07 #357: before p50 253 / p95 497; stage now about 0 (metric meaning changed)"
+  },
+  {
+   "label": "turn/start seen by the worker",
+   "before": 803,
+   "after": 584,
+   "evidence": "B",
+   "reduction_pct": 27.3,
+   "src": "research/07 #233-#260: 803 (#222 live) -> 584 (n=118); definitions may differ"
+  },
+  {
+   "label": "Call start: click to agent in room",
+   "before": 4000,
+   "after": 2033,
+   "evidence": "A thin",
+   "reduction_pct": 49.2,
+   "src": "research/07 #358/#359: 4.0 s (n=2) -> 2.03 s (n=20)"
+  }
+ ],
+ "caveats": [
+  "The 29 Nov scripted mix has more tool turns (memory, weather) than real traffic, which inflates the slow tail; compare typical (median) values.",
+  "The first record is one hour, n>=8: use it as context, not as a precise baseline.",
+  "Against the #264 baseline the slow tail (p95) is not better: 3376 vs 3110."
+ ]
+}
