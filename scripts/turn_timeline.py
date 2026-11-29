@@ -103,6 +103,9 @@ def parse_turn(record: Mapping[str, object]) -> list[Segment]:
     segments: list[Segment] = []
     if eot_ms is not None:
         segments.append(Segment("end of turn", 0, eot_ms))
+    stt_ms = _as_int(record.get("stt_ms"))
+    if stt_ms is not None and stt_ms > 0:
+        segments.append(Segment("stt", 0, stt_ms))
     _add_pair(segments, "turn start", stage_map, base, "t_turn_start_begin_ms", "t_turn_start_end_ms")
     _add_pair(segments, "command", stage_map, base, "t_command_begin_ms", "t_command_end_ms")
     _add_pair(segments, "model first chunk", stage_map, base, "t_model_request_ms", "t_model_first_chunk_ms")
@@ -116,6 +119,11 @@ def parse_turn(record: Mapping[str, object]) -> list[Segment]:
     ttfa = _as_int(record.get("ttfa_ms"))
     if tts is not None and ttfa is not None and base + tts < ttfa:
         segments.append(Segment("tts to audio", base + tts, ttfa))
+    ttfb = _as_int(record.get("tts_ttfb_ms"))
+    if ttfb is not None and ttfb > 0:
+        tts_start = base + tts if tts is not None else (ttfa - ttfb if ttfa is not None else None)
+        if tts_start is not None:
+            segments.append(Segment("tts ttfb", tts_start, tts_start + ttfb))
 
     candidates = [segment for segment in segments if segment.name in CRITICAL_CANDIDATES]
     if not candidates:

@@ -140,3 +140,34 @@ def test_tts_gap_segments_follow_the_model_first_chunk():
     by_name = {segment.name: segment for segment in parse_turn(record)}
     assert (by_name["to tts"].start_ms, by_name["to tts"].end_ms) == (300, 400)
     assert (by_name["tts to audio"].start_ms, by_name["tts to audio"].end_ms) == (400, 900)
+
+
+def test_stt_and_tts_ttfb_segments_are_drawn_when_present():
+    record = {
+        "turn_id": "t",
+        "eot_ms": 100,
+        "stt_ms": 80,
+        "tts_ttfb_ms": 60,
+        "ttfa_ms": 900,
+        "stages": {"t_tts_first_ms": 300},
+    }
+
+    named = by_name(timeline.parse_turn(record))
+
+    assert named["stt"] == timeline.Segment("stt", 0, 80)
+    assert named["tts ttfb"] == timeline.Segment("tts ttfb", 400, 460)
+
+
+def test_tts_ttfb_falls_back_to_the_first_audio_without_a_tts_offset():
+    record = {"turn_id": "t", "eot_ms": 100, "tts_ttfb_ms": 50, "ttfa_ms": 500, "stages": {}}
+
+    named = by_name(timeline.parse_turn(record))
+
+    assert named["tts ttfb"] == timeline.Segment("tts ttfb", 450, 500)
+
+
+def test_missing_stt_and_ttfb_values_add_no_segments():
+    names = [segment.name for segment in timeline.parse_turn(record(t_tts_first_ms=300))]
+
+    assert "stt" not in names
+    assert "tts ttfb" not in names
