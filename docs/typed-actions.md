@@ -17,7 +17,8 @@ No arbitrary JavaScript or model-generated frontend operation is executed.
 
 The exact English fast path recognizes only these whole utterances (case/whitespace normalization and
 one trailing period are accepted): speak slower, speak faster, hide captions, show captions, show my
-previous conversations, open the memory explorer. Negated, quoted, compound, unsupported or nonexact
+previous conversations, open the memory explorer. "Open the memory explorer" opens the Memory popup in
+the web shell (it no longer opens the right drawer). Negated, quoted, compound, unsupported or nonexact
 utterances return `handled: false` and make no changes. Full voice-controlled UI wiring remains Day 3.
 
 Idempotency binds the owner and request ID to the conversation, expected revision and normalized action.

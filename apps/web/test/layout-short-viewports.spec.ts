@@ -208,7 +208,7 @@ test('the toast sits below an open drawer', async ({ page }) => {
   await boot(page);
   await showChangeToast(page);
 
-  await page.getByRole('button', { name: 'Show memory and settings' }).click();
+  await page.getByRole('button', { name: 'Show settings and transcript' }).click();
   await expect(page.locator('#shell-right')).toHaveAttribute('data-open', 'true');
   // data-open flips at once but the drawer slides in: hit-testing before the
   // transition ends sees the toast still on top (a flake on slow CI runners).
