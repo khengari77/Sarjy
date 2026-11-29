@@ -180,7 +180,7 @@ test('logout works from the icon-only sign-out button on a phone', async ({ brow
   await expect(page.locator('#voice-stage')).toBeVisible();
   const signOut = page.getByRole('button', { name: 'Sign out' });
   const box = await signOut.boundingBox();
-  expect(box && box.width >= 40 && box.height >= 40).toBe(true);
+  expect(box && box.width >= 44 && box.height >= 44).toBe(true);
   // The header must not scroll sideways or squash the drawer button.
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   const drawer = await page.getByRole('button', { name: /Show settings and transcript/ }).boundingBox();

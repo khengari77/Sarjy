@@ -71,13 +71,6 @@
   const showBubble = $derived(live || connecting || turns.length > 0 || provisional !== null || greeting !== null);
   const hasNotice = $derived(Boolean(voiceErrorText) || (connectionLost && live) || audioBlocked);
   const statusText = $derived(arabic ? presentation.statusLabel.ar : presentation.statusLabel.en);
-  const healthyPhase = $derived(
-    !connectionLost &&
-      voiceErrorCode === '' &&
-      (presentation.effectivePhase === 'listening' ||
-        presentation.effectivePhase === 'thinking' ||
-        presentation.effectivePhase === 'speaking'),
-  );
   const stageStatusText = $derived(
     connectionLost
       ? words.offline
@@ -120,7 +113,7 @@
 
 <svelte:window onkeydown={pendingIntent ? onDialogEscape : undefined} />
 
-<section class="voice-stage" data-live={live} dir={arabic ? 'rtl' : 'ltr'}>
+<section class="voice-stage" data-live={live} data-idle={idleHero} dir={arabic ? 'rtl' : 'ltr'}>
   <svg class="stage-waves" viewBox="0 0 1440 900" preserveAspectRatio="none" aria-hidden="true" focusable="false">
     <path class="wave wave-primary" d="M-40 560 C 220 470 420 650 720 610 S 1180 470 1480 545" />
     <path class="wave wave-accent" d="M-40 615 C 240 530 460 735 760 670 S 1200 525 1480 600" />
@@ -158,70 +151,47 @@
   {/if}
 
   {#if live}
-    <h1 class="stage-heading">{words.conversationTitle}</h1>
+    <h1 class="sr-only">{words.conversationTitle}</h1>
   {/if}
 
   <div class="orb-zone">
-    <div class="orb-wrap" style:--orb-glow-color={presentation.primaryColor}>
-      <span class="orb-glow" aria-hidden="true"></span>
-      <VoiceOrb
-        {presentation}
-        {micLevel}
-        {outputLevel}
-        label={arabic ? presentation.ariaLabel.ar : presentation.ariaLabel.en}
-        statusLabel={arabic ? presentation.statusLabel.ar : presentation.statusLabel.en}
-        disabled={busy}
-        onactivate={onorb}
-      />
-    </div>
-
-    <!-- Everything under the orb lives in one fixed-height block, so a long
-         reply, a notice or a state change can never move the orb or the
-         composer. -->
-    <div class="below" data-hero={idleHero}>
+    <div class="orb-block">
       {#if idleHero}
         <h1 class="hero-title">{returning ? words.welcomeBack : words.title}</h1>
-        {#if hasNotice}
-          {@render notices()}
-        {:else}
-          <p class="intro">{words.intro}</p>
-        {/if}
-        <p class="status-pill idle-pill status-line" data-phase={presentation.effectivePhase}>
-          <span class="status-dot" aria-hidden="true"></span>
-          {statusText}
-        </p>
-      {:else}
-        {#if live}
-          <p class="status-line live-phase" data-phase={presentation.effectivePhase}>{stageStatusText}</p>
-          {#if healthyPhase}
-            <span class="status-pill connected-pill">
-              <span class="status-dot" aria-hidden="true"></span>
-              {words.connected}
-            </span>
-          {/if}
-        {:else if connecting}
-          <p class="status-line" data-phase={presentation.effectivePhase}>
-            <span class="status-dot" aria-hidden="true"></span>
-            {statusText}
-          </p>
-        {:else}
-          <p class="status-pill idle-pill status-line" data-phase={presentation.effectivePhase}>
-            <span class="status-dot" aria-hidden="true"></span>
-            {statusText}
-          </p>
-        {/if}
-        {#if greeting}
-          <p class="sr-only" role="status">{words.greeting}</p>
-        {/if}
-        <div class="caption-slot">
-          {#if hasNotice}
-            {@render notices()}
-          {:else if showBubble}
-            <CaptionBubble {turns} {provisional} {greeting} {arabic} {captionsVisible} onopen={ontranscript} />
-          {/if}
-        </div>
+      {/if}
+      <div class="orb-wrap" style:--orb-glow-color={presentation.primaryColor}>
+        <span class="orb-glow" aria-hidden="true"></span>
+        <VoiceOrb
+          {presentation}
+          {micLevel}
+          {outputLevel}
+          label={arabic ? presentation.ariaLabel.ar : presentation.ariaLabel.en}
+          disabled={busy}
+          onactivate={onorb}
+        />
+      </div>
+      <p class="status-line" data-phase={presentation.effectivePhase}>{stageStatusText}</p>
+      {#if greeting}
+        <p class="sr-only" role="status">{words.greeting}</p>
+      {/if}
+      {#if idleHero && !hasNotice}
+        <p class="intro">{words.intro}</p>
       {/if}
     </div>
+
+    <!-- Caption and notices share one reserved area at the bottom of the
+         stage, directly above the composer, so growing text never moves the
+         orb or the controls. -->
+    {#if hasNotice || !idleHero}
+      <div class="caption-slot" data-notice={hasNotice}>
+        {#if hasNotice}
+          {@render notices()}
+        {/if}
+        {#if showBubble}
+          <CaptionBubble {turns} {provisional} {greeting} {arabic} {captionsVisible} onopen={ontranscript} />
+        {/if}
+      </div>
+    {/if}
   </div>
 </section>
 
@@ -258,15 +228,3 @@
     {/if}
   </div>
 {/snippet}
-
-<style>
-  /* Idle and connecting are not healthy live states: a green dot would claim a
-     connection that is not there. The live phases keep chat.css's green. */
-  .status-line[data-phase='idle'] .status-dot,
-  .status-line[data-phase='connecting'] .status-dot,
-  .status-pill[data-phase='idle'] .status-dot,
-  .status-pill[data-phase='connecting'] .status-dot {
-    background: var(--text-muted);
-    box-shadow: none;
-  }
-</style>

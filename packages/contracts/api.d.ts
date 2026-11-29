@@ -1071,7 +1071,7 @@ export interface components {
              */
             source: "ui" | "transcript";
             /** Action */
-            action?: (components["schemas"]["AdjustSpeakingSpeed"] | components["schemas"]["SetSpeakingSpeed"] | components["schemas"]["SelectApprovedVoice"] | components["schemas"]["ShowConversationHistory"] | components["schemas"]["OpenMemoryExplorer"] | components["schemas"]["EndCall"] | components["schemas"]["MuteMicrophone"] | components["schemas"]["NewConversation"] | components["schemas"]["SetCaptionsVisible"] | components["schemas"]["SetMemoryMode"] | components["schemas"]["SetTheme"] | components["schemas"]["SearchMemory"] | components["schemas"]["ProposeContextExclusion"] | components["schemas"]["RestoreContextOperation"]) | null;
+            action?: (components["schemas"]["AdjustSpeakingSpeed"] | components["schemas"]["SetSpeakingSpeed"] | components["schemas"]["SelectApprovedVoice"] | components["schemas"]["ShowConversationHistory"] | components["schemas"]["OpenMemoryExplorer"] | components["schemas"]["EndCall"] | components["schemas"]["MuteMicrophone"] | components["schemas"]["NewConversation"] | components["schemas"]["ShowHelp"] | components["schemas"]["SetCaptionsVisible"] | components["schemas"]["SetMemoryMode"] | components["schemas"]["SetTheme"] | components["schemas"]["SearchMemory"] | components["schemas"]["ProposeContextExclusion"] | components["schemas"]["RestoreContextOperation"]) | null;
             /** Transcript */
             transcript?: string | null;
             /**
@@ -1578,6 +1578,12 @@ export interface components {
             memory?: components["schemas"]["MemoryResult"] | null;
             /** Idempotent */
             idempotent?: boolean | null;
+            /** Promoted */
+            promoted?: boolean | null;
+            /** Previous Content */
+            previous_content?: string | null;
+            /** Previous Subject */
+            previous_subject?: string | null;
         };
         /** MemoryProposalPending */
         MemoryProposalPending: {
@@ -1897,7 +1903,7 @@ export interface components {
             /** Expected Revision */
             expected_revision: number;
             /** Action */
-            action: components["schemas"]["AdjustSpeakingSpeed"] | components["schemas"]["SetSpeakingSpeed"] | components["schemas"]["SelectApprovedVoice"] | components["schemas"]["ShowConversationHistory"] | components["schemas"]["OpenMemoryExplorer"] | components["schemas"]["EndCall"] | components["schemas"]["MuteMicrophone"] | components["schemas"]["NewConversation"] | components["schemas"]["SetCaptionsVisible"] | components["schemas"]["SetMemoryMode"] | components["schemas"]["SetTheme"] | components["schemas"]["SearchMemory"] | components["schemas"]["ProposeContextExclusion"] | components["schemas"]["RestoreContextOperation"];
+            action: components["schemas"]["AdjustSpeakingSpeed"] | components["schemas"]["SetSpeakingSpeed"] | components["schemas"]["SelectApprovedVoice"] | components["schemas"]["ShowConversationHistory"] | components["schemas"]["OpenMemoryExplorer"] | components["schemas"]["EndCall"] | components["schemas"]["MuteMicrophone"] | components["schemas"]["NewConversation"] | components["schemas"]["ShowHelp"] | components["schemas"]["SetCaptionsVisible"] | components["schemas"]["SetMemoryMode"] | components["schemas"]["SetTheme"] | components["schemas"]["SearchMemory"] | components["schemas"]["ProposeContextExclusion"] | components["schemas"]["RestoreContextOperation"];
         };
         /** ShowConversationHistory */
         ShowConversationHistory: {
@@ -1906,6 +1912,20 @@ export interface components {
              * @enum {string}
              */
             kind: "ShowConversationHistory";
+        };
+        /** ShowHelp */
+        ShowHelp: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "ShowHelp";
+            /**
+             * Topic
+             * @default general
+             * @enum {string}
+             */
+            topic: "general" | "memory";
         };
         /** StartVoice */
         StartVoice: {
@@ -2411,7 +2431,7 @@ export interface components {
              */
             language: "ar" | "en";
         };
-        Action: components["schemas"]["AdjustSpeakingSpeed"] | components["schemas"]["SetSpeakingSpeed"] | components["schemas"]["SelectApprovedVoice"] | components["schemas"]["ShowConversationHistory"] | components["schemas"]["OpenMemoryExplorer"] | components["schemas"]["EndCall"] | components["schemas"]["MuteMicrophone"] | components["schemas"]["NewConversation"] | components["schemas"]["SetCaptionsVisible"] | components["schemas"]["SetMemoryMode"] | components["schemas"]["SetTheme"] | components["schemas"]["SearchMemory"] | components["schemas"]["ProposeContextExclusion"] | components["schemas"]["RestoreContextOperation"];
+        Action: components["schemas"]["AdjustSpeakingSpeed"] | components["schemas"]["SetSpeakingSpeed"] | components["schemas"]["SelectApprovedVoice"] | components["schemas"]["ShowConversationHistory"] | components["schemas"]["OpenMemoryExplorer"] | components["schemas"]["EndCall"] | components["schemas"]["MuteMicrophone"] | components["schemas"]["NewConversation"] | components["schemas"]["ShowHelp"] | components["schemas"]["SetCaptionsVisible"] | components["schemas"]["SetMemoryMode"] | components["schemas"]["SetTheme"] | components["schemas"]["SearchMemory"] | components["schemas"]["ProposeContextExclusion"] | components["schemas"]["RestoreContextOperation"];
     };
     responses: never;
     parameters: never;

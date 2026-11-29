@@ -4,6 +4,7 @@
   import type { ShellProps } from './shellTypes';
   import ThemeSwitch from './ThemeSwitch.svelte';
   import SignOut from '../auth/SignOut.svelte';
+  import { wordleDialogOpen } from '../wordle/wordleOpen.svelte';
   import { createDrawerSession } from './drawerSession.svelte';
   import { createThemeSession } from './themeSession.svelte';
   import { wrapTab } from './drawerFocus';
@@ -188,8 +189,9 @@
         return;
       }
       // The dialog owns Escape while it is open, wherever focus currently is;
-      // VoiceStage dismisses it on the same key event.
-      if (event.key !== 'Escape' || stageDialogOpen) return;
+      // VoiceStage dismisses it on the same key event. The Wordle dialog does
+      // the same, so the shell must leave the rail behind it untouched.
+      if (event.key !== 'Escape' || stageDialogOpen || wordleDialogOpen()) return;
       const panel = session.escapeTarget();
       if (panel) void closePanel(panel);
     };

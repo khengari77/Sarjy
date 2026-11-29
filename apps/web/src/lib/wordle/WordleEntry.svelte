@@ -1,8 +1,13 @@
 <script lang="ts">
-  let { onopen }: { onopen: () => void } = $props();
+  let { onopen }: { onopen: (opener?: HTMLElement) => void } = $props();
 </script>
 
-<button class="wordle-entry" type="button" aria-haspopup="dialog" onclick={onopen}>
+<button
+  class="wordle-entry"
+  type="button"
+  aria-haspopup="dialog"
+  onclick={(event) => onopen(event.currentTarget as HTMLElement)}
+>
   <span aria-hidden="true">▦</span>
   Daily Wordle
 </button>

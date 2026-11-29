@@ -289,7 +289,7 @@ test('reduced-motion static fallback stays filled and labelled', async ({ page }
   await expect(orb).toHaveAttribute('data-renderer', 'static');
   await expect(orb).toBeEnabled();
   await expect(orb.locator('.orb-static')).toHaveCount(1);
-  await expect(orb.locator('.orb-state-text')).toHaveText('Ready');
+  await expect(page.locator('.status-line')).toHaveText('Ready');
   await page.evaluate(async () => {
     await document.fonts.ready;
     await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));

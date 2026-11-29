@@ -195,7 +195,7 @@
   {/snippet}
 
   {#snippet stage()}
-    <WordleLauncher compact {runtime} />
+    <WordleLauncher {runtime} />
     <VoiceStage
       {presentation}
       micLevel={voice.micLevel}
@@ -228,31 +228,33 @@
   <!-- Reachable while an overlay drawer is modal: #37 requires Mute and End to
        stay available, and the composer is useful beside them. -->
   {#snippet controls()}
-    <CallControls
-      live={voice.live}
-      connecting={voice.connecting}
-      {busy}
-      muted={voice.muted}
-      connectionLost={voice.connectionLost}
-      canInterrupt={view.canInterrupt}
-      cleanupRequired={voice.pendingCleanup !== null}
-      {words}
-      onretrycleanup={() => run(() => connection!.retryCleanup(), onVoiceError)}
-      onend={() => run(() => connection!.end(), onVoiceError)}
-      oncancel={() => run(() => connection!.cancelConnect(), onVoiceError)}
-      ontoggle={toggleMute}
-      oninterrupt={interrupt}
-    />
-    <Composer
-      bind:draft
-      placeholder={words.placeholder}
-      sendLabel={words.send}
-      disabled={busy}
-      onsend={send}
-      micLabel={voice.live ? (voice.muted ? words.micOff : words.micOn) : words.talk}
-      micPressed={voice.live ? !voice.muted : null}
-      onmic={handleMic}
-    />
+    <div class="composer-dock">
+      <Composer
+        bind:draft
+        placeholder={words.placeholder}
+        sendLabel={words.send}
+        disabled={busy}
+        onsend={send}
+        micLabel={voice.live ? (voice.muted ? words.micOff : words.micOn) : words.talk}
+        micPressed={voice.live ? !voice.muted : null}
+        onmic={handleMic}
+      />
+      <CallControls
+        live={voice.live}
+        connecting={voice.connecting}
+        {busy}
+        muted={voice.muted}
+        connectionLost={voice.connectionLost}
+        canInterrupt={view.canInterrupt}
+        cleanupRequired={voice.pendingCleanup !== null}
+        {words}
+        onretrycleanup={() => run(() => connection!.retryCleanup(), onVoiceError)}
+        onend={() => run(() => connection!.end(), onVoiceError)}
+        oncancel={() => run(() => connection!.cancelConnect(), onVoiceError)}
+        ontoggle={toggleMute}
+        oninterrupt={interrupt}
+      />
+    </div>
   {/snippet}
 
   {#snippet memory()}

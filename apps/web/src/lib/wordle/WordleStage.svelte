@@ -16,6 +16,7 @@
   import WordlePanel from './WordlePanel.svelte';
   import WordleStats from './WordleStats.svelte';
   import WordleStatus from './WordleStatus.svelte';
+  import { wordleOpener } from './wordleOpen.svelte';
   import './wordle.css';
 
   let { game }: { game: WordleGame } = $props();
@@ -35,11 +36,21 @@
   const remaining = $derived(gameState.attemptsRemaining ?? Math.max(0, 6 - gameState.guesses.length));
 
   onMount(() => {
-    previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    stageEl?.focus({ preventScroll: true });
+    const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    // The rail entry names itself so closing returns focus to it even though
+    // the dialog is hosted at stage level. A voice-opened game has no opener
+    // and keeps the previous active-element behaviour.
+    const opener = wordleOpener();
+    previouslyFocused = opener?.isConnected ? opener : active;
+    // The shell portal moves the dialog after mount; focusing in the next frame
+    // keeps focus on the dialog instead of letting the move drop it to <body>.
+    const frame = requestAnimationFrame(() => stageEl?.focus({ preventScroll: true }));
     void game.ensureLoaded();
     const timer = setInterval(() => (now = new Date()), 1000);
-    return () => clearInterval(timer);
+    return () => {
+      cancelAnimationFrame(frame);
+      clearInterval(timer);
+    };
   });
 
   async function confirmReset() {
