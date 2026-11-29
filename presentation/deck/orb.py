@@ -42,8 +42,10 @@ def _smoothstep(a, b, x):
 class Orb(ImageMobject):
     """A living cloud. `size` is the on-screen diameter in Manim units; `res` the bitmap resolution."""
 
-    def __init__(self, size: float = 3.0, res: int = 300, state: str = "idle", seed: int = 7, **kw):
+    def __init__(self, size: float = 3.0, res: int = 132, out_res: int = 320, state: str = "idle", seed: int = 7, **kw):
         self.res = res
+        self.out_res = out_res
+        self._acc = 0.0
         self.phase = 0.0
         self.level = 0.0  # extra audio-like energy, 0..1, set by scenes
         self.seed = seed
@@ -54,12 +56,12 @@ class Orb(ImageMobject):
         self._target = state
         self._ease = 0.0
         yy, xx = np.mgrid[-1 : 1 : complex(res), -1 : 1 : complex(res)]
-        self._x, self._y = xx.astype(np.float32), yy.astype(np.float32)
+        self._x, self._y = (xx * 1.3).astype(np.float32), (yy * 1.3).astype(np.float32)
         self._r = np.sqrt(self._x**2 + self._y**2)
         self._ang = np.arctan2(self._y, self._x)
         arr = self._frame()
         super().__init__(arr, **kw)
-        self.scale_to_fit_width(size)
+        self.scale_to_fit_width(size * 1.3)  # bitmap spans 1.3x the body so the halo fades inside it
         self._size_target = size
         self.add_updater(self._tick)
 
@@ -142,7 +144,7 @@ class Orb(ImageMobject):
         )
         # pinprick highlights
         spark = self._fbm(x * 9 + 5, y * 9, t * 2.2, 2)
-        rgb = rgb + (np.clip((spark - 0.80) * 9, 0, 1) * core * 0.9)[..., None]
+        rgb = rgb + (np.clip((spark - 0.86) * 8, 0, 1) * core * 0.9)[..., None]
         rim = _smoothstep(0.6, 1.0, r) * (0.5 + 0.5 * np.cos(ang + 2.4))
         rgb = rgb + 0.20 * rim[..., None] * np.array([0.8, 0.85, 1.0], np.float32)
         rgb = np.clip(rgb, 0, 1) * (1.0 - 0.28 * _smoothstep(0.72, 1.0, r))[..., None]
@@ -153,12 +155,20 @@ class Orb(ImageMobject):
         out = np.zeros((self.res, self.res, 4), np.uint8)
         out[..., :3] = (np.clip(rgb, 0, 1) * 255).astype(np.uint8)
         out[..., 3] = (alpha * 255).astype(np.uint8)
+        if getattr(self, "out_res", self.res) != self.res:
+            from PIL import Image
+
+            img = Image.fromarray(out, "RGBA").resize((self.out_res, self.out_res), Image.BICUBIC)
+            out = np.asarray(img)
         return out
 
     def _tick(self, mob, dt):
         self._blend_state(dt)
         self.phase += dt * (0.6 + 1.6 * self._speed)
-        mob.pixel_array = self._frame()
+        self._acc += dt
+        if self._acc >= 1 / 16:
+            self._acc = 0.0
+            mob.pixel_array = self._frame()
         return mob
 
 
@@ -176,7 +186,7 @@ def render_still(path: str, state: str = "idle", t: float = 3.0, res: int = 520)
     o._weights, o._speed, o._energy = np.array(w, float), sp, en
     o._tint, o._tint_k = tint or (None, 0.0)
     yy, xx = np.mgrid[-1 : 1 : complex(res), -1 : 1 : complex(res)]
-    o._x, o._y = xx.astype(np.float32), yy.astype(np.float32)
+    o._x, o._y = (xx * 1.3).astype(np.float32), (yy * 1.3).astype(np.float32)
     o._r = np.sqrt(o._x**2 + o._y**2)
     o._ang = np.arctan2(o._y, o._x)
     o._fbm = Orb._fbm.__get__(o)
