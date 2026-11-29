@@ -165,6 +165,7 @@ def test_every_shared_action_round_trips_through_the_discriminator():
         {"kind": "EndCall"},
         {"kind": "MuteMicrophone"},
         {"kind": "NewConversation"},
+        {"kind": "ShowHelp"},
         {"kind": "SetCaptionsVisible", "visible": False},
         {"kind": "SetMemoryMode", "mode": "ask"},
         {"kind": "SetTheme", "theme": "dark"},
@@ -173,6 +174,8 @@ def test_every_shared_action_round_trips_through_the_discriminator():
         {"kind": "RestoreContextOperation", "operation_id": "operation-1"},
     ]
     assert {type(parse_action(payload)) for payload in payloads} == set(ACTION_TYPES)
+    assert parse_action({"kind": "ShowHelp"}).topic == "general"
+    assert parse_action({"kind": "ShowHelp", "topic": "memory"}).topic == "memory"
 
 
 def test_vendor_confidence_is_independent_of_selected_probability():

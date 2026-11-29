@@ -13,6 +13,7 @@ from app.domain.contracts import (
     NewConversation,
     SelectApprovedVoice,
     SetTheme,
+    ShowHelp,
     UserSettings,
     parse_action,
 )
@@ -170,7 +171,7 @@ def register_action_routes(app, database, identity, owned, catalog, approved_voi
                 action=action,
                 handlers=app.state.action_handlers,
             )
-            if isinstance(action, (EndCall, MuteMicrophone, NewConversation)):
+            if isinstance(action, (EndCall, MuteMicrophone, NewConversation, ShowHelp)):
                 result = command_result(request_id=body.request_id, action=action)
         except (VoiceCatalogError, ContextOperationError) as exc:
             raise HTTPException(exc.status, detail={"code": exc.code}) from exc
