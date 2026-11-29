@@ -430,7 +430,7 @@ class S05FourLaws(Deck):
         heading = T("the four rules", 18, MUTED).move_to([0, 1.15, 0])
         self.play(FadeIn(heading), run_time=0.4)
         rules = (
-            "nothing fails quietly",
+            "speech and language fail closed",
             "the server holds the truth",
             "every change is visible and reversible",
             "every claim says how it was measured",
