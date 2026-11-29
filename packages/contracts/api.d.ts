@@ -208,6 +208,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/conversations/{conversation_id}/memory/proposal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Current Memory Proposal */
+        get: operations["get_current_memory_proposal_v1_conversations__conversation_id__memory_proposal_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/conversations/{conversation_id}/memory/proposal/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Decide Current Memory Proposal */
+        post: operations["decide_current_memory_proposal_v1_conversations__conversation_id__memory_proposal_decision_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/changes/{change_id}/undo": {
         parameters: {
             query?: never;
@@ -1415,6 +1449,10 @@ export interface components {
             revision_after: number;
             diff: components["schemas"]["ContextDiff"];
         };
+        /** CurrentMemoryProposal */
+        CurrentMemoryProposal: {
+            proposal: components["schemas"]["MemoryProposalArm"] | null;
+        };
         /** EndCall */
         EndCall: {
             /**
@@ -1557,6 +1595,33 @@ export interface components {
             /** Probability */
             probability: number;
         };
+        /**
+         * MemoryProposalArm
+         * @description The armed proposal as the browser card shows it: no token, no request key.
+         */
+        MemoryProposalArm: {
+            /** Confirmation Id */
+            confirmation_id: string;
+            /** Text */
+            text: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "save" | "replace";
+            /** Created At */
+            created_at: string;
+        };
+        /** MemoryProposalChoice */
+        MemoryProposalChoice: {
+            /** Confirmation Id */
+            confirmation_id: string;
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "confirm" | "decline";
+        };
         /** MemoryProposalDecision */
         MemoryProposalDecision: {
             /** Proposal Id */
@@ -1575,6 +1640,22 @@ export interface components {
         MemoryProposalDecisionResult: {
             /** Status */
             status: string;
+            memory?: components["schemas"]["MemoryResult"] | null;
+            /** Idempotent */
+            idempotent?: boolean | null;
+            /** Promoted */
+            promoted?: boolean | null;
+            /** Previous Content */
+            previous_content?: string | null;
+            /** Previous Subject */
+            previous_subject?: string | null;
+        };
+        /** MemoryProposalOutcome */
+        MemoryProposalOutcome: {
+            /** Decided */
+            decided?: "declined" | null;
+            /** Status */
+            status?: string | null;
             memory?: components["schemas"]["MemoryResult"] | null;
             /** Idempotent */
             idempotent?: boolean | null;
@@ -2811,6 +2892,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MemoryProposalDecisionResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_current_memory_proposal_v1_conversations__conversation_id__memory_proposal_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CurrentMemoryProposal"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    decide_current_memory_proposal_v1_conversations__conversation_id__memory_proposal_decision_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MemoryProposalChoice"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemoryProposalOutcome"];
                 };
             };
             /** @description Validation Error */

@@ -250,14 +250,15 @@ async def record_proposal(
     )
 
 
-async def load_proposal(db: AsyncSession, *, owner_id: str, confirmation_id: str):
+async def load_proposal(db: AsyncSession, *, owner_id: str, confirmation_id: str, conversation_id: str | None = None):
     """Return ``(proposal, state)`` for a recorded proposal, or ``(None, None)``."""
-    row = await db.scalar(
-        select(MemoryWriteRequest).where(
-            MemoryWriteRequest.owner_id == owner_id,
-            MemoryWriteRequest.request_key == confirmation_id,
-        )
+    query = select(MemoryWriteRequest).where(
+        MemoryWriteRequest.owner_id == owner_id,
+        MemoryWriteRequest.request_key == confirmation_id,
     )
+    if conversation_id is not None:
+        query = query.where(MemoryWriteRequest.conversation_id == conversation_id)
+    row = await db.scalar(query)
     if row is None:
         return None, None
     proposal = (row.result or {}).get("proposal")
@@ -322,6 +323,8 @@ async def pending_proposal(db: AsyncSession, *, owner_id: str, conversation_id: 
             "id": confirmation_id,
             "fact": fact,
             "expires_at": datetime.fromtimestamp(int(payload["exp"]), UTC).isoformat(),
+            "created_at": row.created_at,
+            "kind": "replace" if replaces is not None else "save",
             "replaces": replaces,
         }
     return None
@@ -532,6 +535,79 @@ async def resolve_proposal(
         source_turn_id=None,
         secret=secret,
     )
+
+
+async def decide_pending_proposal(
+    db: AsyncSession,
+    memory_service: MemoryService,
+    *,
+    owner_id: str,
+    conversation_id: str,
+    confirmation_id: str,
+    decision: str,
+    secret: str,
+    mode: MemoryMode,
+) -> dict:
+    """Apply a browser Save / Not now decision to the proposal armed for this chat.
+
+    The armed proposal is the one the spoken path would ask about. Only its
+    confirmation id may be decided; an already-resolved id replays its own
+    terminal outcome, while anything else is stale and refused without writing.
+    """
+    if not secret:
+        raise MemoryCaptureError("MEMORY_CAPTURE_NOT_CONFIGURED", 503)
+    if decision not in {"confirm", "decline"}:
+        raise MemoryCaptureError("INVALID_DECISION", 422)
+    pending = await pending_proposal(db, owner_id=owner_id, conversation_id=conversation_id, secret=secret)
+    if pending is not None and pending["id"] == confirmation_id:
+        if decision == "decline":
+            await resolve_proposal(
+                db,
+                memory_service,
+                owner_id=owner_id,
+                conversation_id=conversation_id,
+                proposal_id=confirmation_id,
+                decision="decline",
+                secret=secret,
+                mode=mode,
+            )
+            return {"decided": "declined"}
+        replaces = pending.get("replaces")
+        if isinstance(replaces, dict):
+            return await resolve_proposal(
+                db,
+                memory_service,
+                owner_id=owner_id,
+                conversation_id=conversation_id,
+                proposal_id=confirmation_id,
+                decision="replace",
+                secret=secret,
+                mode=mode,
+                target_id=replaces["id"],
+                target_version=replaces["version"],
+            )
+        return await resolve_proposal(
+            db,
+            memory_service,
+            owner_id=owner_id,
+            conversation_id=conversation_id,
+            proposal_id=confirmation_id,
+            decision="save",
+            secret=secret,
+            mode=mode,
+        )
+    proposal, state = await load_proposal(
+        db, owner_id=owner_id, confirmation_id=confirmation_id, conversation_id=conversation_id
+    )
+    if proposal is not None and state == "saved" and decision == "confirm":
+        # Replay the stored outcome of this exact confirmation; never write again.
+        try:
+            return await _replayed_decision(db, owner_id=owner_id, confirmation_id=confirmation_id, decision="replace")
+        except MemoryCaptureError as exc:
+            raise MemoryCaptureError("MEMORY_PROPOSAL_NOT_FOUND", 409) from exc
+    if proposal is not None and state == "discarded" and decision == "decline":
+        return {"decided": "declined"}
+    raise MemoryCaptureError("MEMORY_PROPOSAL_NOT_FOUND", 409)
 
 
 async def _ensure_proposal(db: AsyncSession, *, owner_id: str, conversation_id: str, payload: dict, token: str) -> None:
