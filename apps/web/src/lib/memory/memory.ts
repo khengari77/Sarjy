@@ -182,6 +182,30 @@ export async function loadMemories(conversationId: string | null, offset = 0, li
   return request<MemoryList>(`memories?${params.toString()}`);
 }
 
+/** Cosine distance under which a hit with no shared word still counts as about the same thing. */
+export const SEARCH_MAX_DISTANCE = 0.5;
+
+const wordsOf = (text: string) => (text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((word) => word.length >= 3);
+
+/** Same word, or one is the start of the other ("live" and "lives"). */
+const sameWord = (a: string, b: string) => a.startsWith(b) || b.startsWith(a);
+
+/**
+ * The semantic search returns the nearest few facts however far away they are, so with a short list every
+ * fact "matches" every query. Keep a hit only if it shares a word with the query or is clearly near.
+ */
+export function relevantHits<T extends { content: string; distance?: number | null }>(
+  query: string,
+  hits: readonly T[],
+): T[] {
+  const wanted = wordsOf(query);
+  return hits.filter((hit) => {
+    if (typeof hit.distance === 'number' && hit.distance <= SEARCH_MAX_DISTANCE) return true;
+    const have = wordsOf(hit.content);
+    return wanted.some((word) => have.some((other) => sameWord(word, other)));
+  });
+}
+
 export async function searchMemories(conversationId: string, query: string, limit = 10): Promise<MemorySearchHit[]> {
   return request<MemorySearchHit[]>('memories/search', {
     conversation_id: conversationId,

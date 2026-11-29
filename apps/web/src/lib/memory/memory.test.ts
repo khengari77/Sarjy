@@ -1,4 +1,4 @@
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   friendlyListError,
   friendlyMemoryError,
@@ -11,6 +11,7 @@ import {
   newIdempotencyKey,
   previewExclusion,
   provenance,
+  relevantHits,
   retrievedIds,
   type MemoryListItem,
 } from './memory';
@@ -197,4 +198,22 @@ it('words a failed visibility change without alarm and without claiming a change
 it('counts search matches that are not in the loaded list', () => {
   const results = [{ id: 'a' }, { id: 'b' }] as never[];
   expect(matchesOutsideLoaded(results, [item({ id: 'a' })])).toBe(1);
+});
+
+describe('relevantHits', () => {
+  const hit = (content: string, distance: number | null) => ({ content, distance });
+
+  it('drops far facts that share no word with the query', () => {
+    const hits = [hit('My name is Sam', 0.7), hit('Lives in Riyadh', 0.8)];
+    expect(relevantHits('name', hits)).toEqual([hits[0]]);
+  });
+
+  it('matches word forms by prefix', () => {
+    expect(relevantHits('where do I live', [hit('Lives in Riyadh', 0.9)])).toHaveLength(1);
+  });
+
+  it('keeps a close semantic hit with no shared word and ignores a missing distance', () => {
+    const hits = [hit('Lives in Riyadh', 0.3), hit('Likes tea', null)];
+    expect(relevantHits('home city', hits)).toEqual([hits[0]]);
+  });
 });
