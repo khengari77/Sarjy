@@ -1,7 +1,6 @@
 """Worker-only endpoints for bootstrap, turns, weather and budget reservations."""
 
 import logging
-import re
 import unicodedata
 from datetime import UTC, datetime, timedelta
 from typing import Literal
@@ -14,7 +13,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings
-from app.domain.commands import CommandResult, parse_exact_command
+from app.domain.commands import CommandResult, parse_exact_command, unsupported_command
 from app.domain.context import ContextCandidate, compile_turn_context, validate_assembly
 from app.domain.contracts import (
     MemoryRecord,
@@ -25,7 +24,15 @@ from app.domain.contracts import (
     resolve_response_policy,
 )
 from app.domain.intro import intro_for
-from app.domain.memory_policy import Decision, Sensitivity, classify_sensitivity, plan_for_proposal
+from app.domain.memory_policy import (
+    Decision,
+    Sensitivity,
+    classify_sensitivity,
+    plan_for_proposal,
+)
+from app.domain.memory_policy import (
+    has_long_number as _has_long_number,
+)
 from app.domain.policy import normalize_pipeline, pipeline_instructions
 from app.domain.secrets import secret_matches
 from app.domain.sessions import call_is_live
@@ -51,6 +58,7 @@ from app.services.memory_capture import (
     record_proposal,
 )
 from app.services.memory_mode import effective_memory_mode, load_effective_memory_mode
+from app.services.memory_producer import run_temporary_memory_producer
 from app.services.memory_scope import visible_in
 from app.services.memory_tools import (
     hidden_fact_exists,
@@ -469,6 +477,25 @@ async def _warm_jev(warm) -> None:
         logging.getLogger(__name__).debug("jev warm-up failed", exc_info=True)
 
 
+def _schedule_temporary_memory_producer(config, background, sessions, voice, user_turn, turn, body) -> None:
+    """Queue the automatic temporary-fact pass only for a normal completed conversational reply."""
+    if not config.temporary_memory_producer_enabled or body.status != "completed" or user_turn.role != "user":
+        return
+    if parse_exact_command(user_turn.text) is not None or unsupported_command(user_turn.text) is not None:
+        return
+    background.add_task(
+        run_temporary_memory_producer,
+        sessions,
+        conversation_id=turn.conversation_id,
+        owner_id=voice.owner_id,
+        turn_id=turn.id,
+        user_text=user_turn.text,
+        assistant_text=body.text,
+        api_key=config.deepseek_api_key,
+        budget_limit=config.memory_producer_daily_units,
+    )
+
+
 def _register_budget_routes(app, *, config: Settings, database):
     @app.post("/internal/development/reserve")
     async def development_reservation(body: BudgetReservation, request: Request, db: AsyncSession = Depends(database)):
@@ -866,6 +893,7 @@ def _register_turn_routes(app, *, config: Settings, database, guard, sessions):
             budget_units=config.deepseek_request_micro_usd,
             budget_limit=config.deepseek_daily_micro_usd,
         )
+        _schedule_temporary_memory_producer(config, background, sessions, voice, user_turn, turn, body)
         return {"id": turn.id}
 
     @app.post("/internal/agent/turn/metrics")
@@ -939,6 +967,7 @@ def _register_command_routes(app, *, config, database, guard, catalog, approved_
             secret=secret,
             ui_classifier=classifier if classifier.inner is not None else None,
             wordle_enabled=config.wordle_enabled,
+            temporary_memory_producer=config.temporary_memory_producer_enabled,
         )
         return {
             "command": result.model_dump(mode="json") if result is not None else None,
@@ -1109,14 +1138,6 @@ AUTO_SAVE_FAILED_NOTE = (
     "The save could not be confirmed. Tell the user you could not confirm it was saved; do not claim it was saved "
     "and do not ask them to confirm."
 )
-
-
-_LONG_NUMBER = re.compile(r"\d(?:[\s.-]?\d){8,}")
-
-
-def _has_long_number(text: str) -> bool:
-    """Nine or more digits in a row (a card, phone or ID number): never saved without asking, whatever the words say."""
-    return _LONG_NUMBER.search(text) is not None
 
 
 def _latin_only(text: str) -> bool:

@@ -21,6 +21,7 @@
     busy: boolean;
     loading: boolean;
     error: string;
+    retrying: boolean;
     /** The conversation whose call is live, if any. */
     callConversation: string | null;
     onselect: (id: string) => void;
@@ -37,6 +38,7 @@
     busy,
     loading,
     error,
+    retrying,
     callConversation,
     onselect,
     oncreate,
@@ -196,7 +198,7 @@
 
   {#if error}
     <div class="panel-error" role="alert" data-code={error}>
-      <p>{arabic ? 'تعذّر تحميل المحادثات.' : 'Could not load conversations.'}</p>
+      <p>{retrying ? words.listRetrying : words.listError}</p>
       <button class="ghost-button" onclick={onretry}>{arabic ? 'إعادة المحاولة' : 'Retry'}</button>
     </div>
   {:else if loading}
