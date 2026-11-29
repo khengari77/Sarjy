@@ -18,14 +18,18 @@ class Backend:
         self.calls = []
         self.gates = {}
         self.refuse = False
+        self.status = 429
+        self.error = None
 
     async def post(self, path, json=None):
         self.calls.append((path, dict(json or {})))
         if gate := self.gates.get(path):
             await gate.wait()
         request = httpx.Request("POST", "http://api" + path)
+        if path == RESERVE and self.error is not None:
+            raise self.error
         if path == RESERVE and self.refuse:
-            return httpx.Response(429, request=request)
+            return httpx.Response(self.status, request=request)
         if path == TURN_START:
             return httpx.Response(200, request=request, json={"turn_id": "turn-1", "context": {}})
         return httpx.Response(200, request=request, json={})
@@ -42,6 +46,11 @@ def agent_for(backend, provider="deepseek_direct"):
 
 def message(identifier="m1"):
     return SimpleNamespace(id=identifier, text_content="hello there")
+
+
+@pytest.fixture(autouse=True)
+def fake_session(monkeypatch):
+    monkeypatch.setattr(SarjyAgent, "session", property(lambda _: SimpleNamespace(llm=None)))
 
 
 async def settle():
@@ -74,10 +83,12 @@ def test_the_model_call_takes_the_prepaid_reservation_once():
         agent = agent_for(backend)
         await agent.on_user_turn_completed(None, message())
         await agent.reserve("deepseek")
+        await settle()
         assert len(backend.reservations()) == 1
         assert "llm_reserve_ms" in agent.turn_stages["turn-1"]
         # Single use: a tool round or a fallback pays for itself.
         await agent.reserve("deepseek")
+        await settle()
         assert len(backend.reservations()) == 2
 
     run(scenario)
@@ -111,6 +122,93 @@ def test_a_refused_prepayment_blocks_the_model_call_and_is_reported_once():
         assert sent == []  # the provider was never called
         assert notices == ["DAILY_BUDGET_EXHAUSTED"]
         assert len(backend.reservations()) == 1  # no second request was made to retry it
+
+    run(scenario)
+
+
+def test_a_stored_refusal_is_raised_once_and_a_later_call_still_reserves():
+    async def scenario():
+        backend = Backend()
+        backend.refuse = True
+        notices = []
+
+        async def notify(code):
+            notices.append(code)
+
+        agent = agent_for(backend)
+        agent.notify = notify
+        await agent.on_user_turn_completed(None, message())
+        await settle()
+        with pytest.raises(httpx.HTTPStatusError):
+            await agent.reserve("deepseek")
+        assert notices == ["DAILY_BUDGET_EXHAUSTED"]
+        # Reported once: a later turn is reserved normally instead of raising again.
+        backend.refuse = False
+        await agent.on_user_turn_completed(None, message("m2"))
+        await agent.reserve("deepseek")
+        await settle()
+        assert notices == ["DAILY_BUDGET_EXHAUSTED"]
+        assert len(backend.reservations("deepseek")) == 2
+
+    run(scenario)
+
+
+@pytest.mark.parametrize("hook", [True, False])
+def test_a_gated_reservation_does_not_delay_the_first_chunk(monkeypatch, hook):
+    monkeypatch.setattr("main.livekit_chunk", lambda event: event)
+
+    async def scenario():
+        backend = Backend()
+        backend.gates[RESERVE] = asyncio.Event()
+        agent = agent_for(backend)
+        agent._require_deepseek_bounds = lambda request: None
+        sent = []
+
+        async def attempt(*args, **kwargs):
+            sent.append(True)
+            yield SimpleNamespace(kind="text", text="hello")
+
+        agent._stream_attempt = attempt
+        if hook:  # the normal path starts the turn's prepayment in the hook
+            await agent.on_user_turn_completed(None, message())
+        else:  # typed input never ran the hook
+            await agent.compile(message())
+        chunks = [chunk.text async for chunk in agent._stream_with_fallback(SimpleNamespace(attempt_id="a"), [], None)]
+        assert chunks == ["hello"] and sent == [True]
+        assert agent.turn_stages["turn-1"]["llm_reserve_ms"] < 5
+        backend.gates[RESERVE].set()
+        await settle()
+        # Exactly one reservation POST for this model call, whether prepaid or started here.
+        assert len(backend.reservations("deepseek")) == 1
+
+    run(scenario)
+
+
+def test_a_background_transport_error_is_ignored(monkeypatch):
+    monkeypatch.setattr("main.livekit_chunk", lambda event: event)
+
+    async def scenario():
+        backend = Backend()
+        backend.error = httpx.ConnectError("boom", request=httpx.Request("POST", RESERVE))
+        notices = []
+
+        async def notify(code):
+            notices.append(code)
+
+        agent = agent_for(backend)
+        agent.notify = notify
+        agent._require_deepseek_bounds = lambda request: None
+
+        async def attempt(*args, **kwargs):
+            yield SimpleNamespace(kind="text", text="hello")
+
+        agent._stream_attempt = attempt
+        await agent.on_user_turn_completed(None, message())
+        await settle()
+        chunks = [chunk.text async for chunk in agent._stream_with_fallback(SimpleNamespace(attempt_id="a"), [], None)]
+        assert chunks == ["hello"]
+        assert notices == [] and agent.reservation_refusal is None
+        await settle()
 
     run(scenario)
 
@@ -201,5 +299,29 @@ def test_a_newer_turn_does_not_hand_its_prepayment_to_an_older_model_call():
         # m1 paid for itself; its own prepayment was replaced before it was sent; m2's is untouched.
         assert len(backend.reservations("deepseek")) == 2
         assert agent.prepaid_generation is not None and agent.prepaid_generation[1] == "m2"
+
+    run(scenario)
+
+
+def test_a_background_ledger_outage_is_logged_not_raised_on_a_later_call():
+    """Only the daily cap (429) is remembered; a 5xx from the ledger must not fail an unrelated turn."""
+
+    async def scenario():
+        backend = Backend()
+        backend.refuse = True
+        backend.status = 503
+        notices = []
+
+        async def notify(code):
+            notices.append(code)
+
+        agent = agent_for(backend)
+        agent.notify = notify
+        await agent.on_user_turn_completed(None, message())
+        await settle()
+        assert agent.reservation_refusal is None
+        await agent.reserve("deepseek")  # does not raise
+        await settle()
+        assert notices == []
 
     run(scenario)

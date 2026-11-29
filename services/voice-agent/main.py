@@ -88,6 +88,7 @@ server = AgentServer(setup_fnc=prewarm)
 # if a stale or tampered backend payload asks for it.
 MAX_TIER_OUTPUT_TOKENS = 1024
 MAX_CONTEXT_BYTES = 64000
+MODEL_RESERVATION_PROVIDERS = frozenset({"openai", "deepseek"})
 # The agent defines 9 tools (weather, three memory, five Wordle); raise this with the tool list.
 MAX_TOOLS = 9
 GENERATION_ATTEMPT_SECONDS = 30.0
@@ -351,6 +352,8 @@ class SarjyAgent(WordleTools, Agent):
         # The next model call's budget reservation, started with the turn rather than after it.
         self.prepaid_generation: tuple[str, str, asyncio.Task[None]] | None = None
         self.prepayments: set[asyncio.Task[None]] = set()
+        # A background model reservation refused since the last model call; reported by the next one.
+        self.reservation_refusal: httpx.HTTPStatusError | None = None
         self.reserving_message: str | None = None
         self.speech_budget = SpeechBudget(self._reserve_speech, self._report_reservation, self._spawn_refill)
         self.memory_proposal: dict | None = None
@@ -627,14 +630,23 @@ class SarjyAgent(WordleTools, Agent):
 
     async def _post_reservation(self, provider: str, characters: int) -> None:
         turn_id, started = self.current_turn, time.perf_counter()
-        paid = self._take_prepaid(provider)
         try:
-            if paid is not None:
-                await paid
+            if provider in MODEL_RESERVATION_PROVIDERS:
+                # The model call never waits for the ledger: a refusal is raised by the next call.
+                refusal = self.reservation_refusal
+                if refusal is not None:
+                    self.reservation_refusal = None
+                    raise refusal
+                if self._take_prepaid(provider) is None:
+                    self._start_background_reservation(provider, characters)
             else:
-                await self._send_reservation(provider, characters)
+                paid = self._take_prepaid(provider)
+                if paid is not None:
+                    await paid
+                else:
+                    await self._send_reservation(provider, characters)
         finally:
-            if provider in {"openai", "deepseek"}:
+            if provider in MODEL_RESERVATION_PROVIDERS:
                 self._record_stage(turn_id, "llm_reserve_ms", started, first_only=True)
 
     async def _send_reservation(self, provider: str, characters: int) -> None:
@@ -679,17 +691,31 @@ class SarjyAgent(WordleTools, Agent):
         self._start_prepayment(provider, self.reserving_message)
 
     def _start_prepayment(self, provider: str, message_id: str) -> None:
-        task = asyncio.create_task(self._send_reservation(provider, 0))
-        self.prepayments.add(task)
-
-        def settled(done: asyncio.Task[None]) -> None:
-            self.prepayments.discard(done)
-            # A refusal matters only if the model call takes this reservation.
-            if not done.cancelled():
-                done.exception()
-
-        task.add_done_callback(settled)
+        task = self._start_background_reservation(provider, 0)
         self.prepaid_generation = (provider, message_id, task)
+
+    def _start_background_reservation(self, provider: str, characters: int) -> asyncio.Task[None]:
+        task = asyncio.create_task(self._send_reservation(provider, characters))
+        self.prepayments.add(task)
+        task.add_done_callback(self._settle_reservation)
+        return task
+
+    def _settle_reservation(self, done: asyncio.Task[None]) -> None:
+        self.prepayments.discard(done)
+        if done.cancelled():
+            return
+        exc = done.exception()
+        if exc is None:
+            return
+        # A failed prepayment is no longer the next model call's reservation.
+        if self.prepaid_generation is not None and self.prepaid_generation[2] is done:
+            self.prepaid_generation = None
+        if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 429:
+            # The daily cap: the call this paid for has already gone out; the next one reports the refusal.
+            self.reservation_refusal = exc
+        else:
+            # Any other failure (transport error, an unavailable ledger) must never fail or delay a turn.
+            logging.warning("Background budget reservation failed", exc_info=exc)
 
     def _discard_prepaid(self, keep: str | None = None) -> None:
         """Drop a prepayment that belongs to another turn."""
@@ -727,6 +753,7 @@ class SarjyAgent(WordleTools, Agent):
         self.speech_stopped = True
         refills = list(self.speech_refills)
         self.prepaid_generation = None
+        self.reservation_refusal = None
         refills.extend(self.prepayments)
         for prepayment in self.prepayments:
             prepayment.cancel()
