@@ -17,6 +17,7 @@ from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.config import Settings
+from app.db_diagnostic import diagnostic_task
 from app.dependencies import ACCOUNT_COOKIE, COOKIE, build_dependencies
 from app.domain.context_operations import MemoryCandidate, classify
 from app.domain.secrets import secret_matches
@@ -307,6 +308,7 @@ def create_app(
         # exception raised while the application is serving requests.
         refresh_task = _wordle_refresh_task(config, sessions, source)
         keepalive_task = None
+        diagnostic = None
         try:
             # Local bootstrap only. Production uses Alembic before application startup.
             if config.database_url.startswith("sqlite"):
@@ -319,9 +321,13 @@ def create_app(
             else:
                 await _warm_pool(engine)
                 keepalive_task = _pool_keepalive_task(config, engine)
+                diagnostic = diagnostic_task(engine)
             yield
         finally:
-            await _shutdown(refresh_task, engine, classifier, keepalive_task, livekit_clients)
+            try:
+                await _stop_refresh_task(diagnostic)
+            finally:
+                await _shutdown(refresh_task, engine, classifier, keepalive_task, livekit_clients)
 
     app = FastAPI(
         title="Sarjy API",
