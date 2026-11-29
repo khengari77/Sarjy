@@ -3,6 +3,9 @@
  * the clip is the only thing masking its cold start.
  */
 
+import type { SessionIntro } from '../api';
+import { browserStorage } from '../storage';
+
 export interface VoiceGreeting {
   text: string;
   kind: 'full' | 'short';
@@ -17,13 +20,50 @@ export interface GreetingPlayer {
   /** Unlock audio inside the click's call stack, before any await. */
   prepare(): void;
   /** Resolve on the ended event, or 'failed' on error, rejection, 404, stop or a stalled clip. Never rejects. */
-  play(url: string): Promise<'ended' | 'failed'>;
+  play(url: string, onPlaying?: () => void): Promise<'ended' | 'failed'>;
   stop(): void;
   readonly playing: boolean;
 }
 
 /** Well over twice the longest clip (~20 s), so only a genuinely stalled clip hits it. */
 export const GREETING_MAX_PLAY_MS = 45_000;
+
+/**
+ * How long the greeting may wait after the press for the room to connect. The
+ * clip plays at the first of this deadline and a connected room, so a slow
+ * connect never leaves silence after a short returning-user clip.
+ */
+export const GREETING_MAX_HOLD_MS = 1500;
+
+/** The last intro the server sent; the deadline fallback when a call is slow. */
+export type GreetingIntro = Pick<SessionIntro, 'asset' | 'kind' | 'text'>;
+
+const LAST_INTRO_KEY = 'sarjy-last-intro';
+
+export function rememberLastIntro(intro: GreetingIntro | null | undefined): void {
+  if (!intro) return;
+  try {
+    browserStorage().setItem(
+      LAST_INTRO_KEY,
+      JSON.stringify({ asset: intro.asset, kind: intro.kind, text: intro.text }),
+    );
+  } catch {
+    /* remembering the clip is best effort */
+  }
+}
+
+export function readLastIntro(): GreetingIntro | null {
+  try {
+    const raw = browserStorage().getItem(LAST_INTRO_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<GreetingIntro> | null;
+    if (!parsed || typeof parsed.asset !== 'string' || typeof parsed.text !== 'string') return null;
+    if (parsed.kind !== 'full' && parsed.kind !== 'short') return null;
+    return { asset: parsed.asset, kind: parsed.kind, text: parsed.text };
+  } catch {
+    return null;
+  }
+}
 
 export interface GreetingPlayerOptions {
   maxPlayMs?: number;
@@ -46,6 +86,7 @@ interface ActivePlayback {
   resolve(outcome: 'ended' | 'failed'): void;
   onEnded(): void;
   onError(): void;
+  onPlaying(): void;
   timeout: ReturnType<typeof setTimeout> | null;
 }
 
@@ -74,6 +115,7 @@ export function createBrowserGreetingPlayer(options: GreetingPlayerOptions = {})
     if (current.timeout !== null) clearTimeout(current.timeout);
     current.audio.removeEventListener('ended', current.onEnded);
     current.audio.removeEventListener('error', current.onError);
+    current.audio.removeEventListener('playing', current.onPlaying);
     current.resolve(outcome);
   }
 
@@ -92,7 +134,7 @@ export function createBrowserGreetingPlayer(options: GreetingPlayerOptions = {})
       }
     },
 
-    play(url) {
+    play(url, onPlaying) {
       const audio = ensureElement();
       if (!audio) return Promise.resolve('failed');
       finish('failed');
@@ -112,13 +154,19 @@ export function createBrowserGreetingPlayer(options: GreetingPlayerOptions = {})
         const onError = () => {
           if (token === playToken) finish('failed');
         };
+        let playingMarked = false;
+        const handlePlaying = () => {
+          if (token !== playToken || playingMarked) return;
+          playingMarked = true;
+          onPlaying?.();
+        };
         const timeout =
           maxPlayMs > 0
             ? setTimeout(() => {
                 if (token === playToken) finish('failed');
               }, maxPlayMs)
             : null;
-        active = { audio, resolve, onEnded, onError, timeout };
+        active = { audio, resolve, onEnded, onError, onPlaying: handlePlaying, timeout };
         try {
           audio.muted = false;
           audio.src = url;
@@ -128,6 +176,7 @@ export function createBrowserGreetingPlayer(options: GreetingPlayerOptions = {})
         }
         audio.addEventListener('ended', onEnded);
         audio.addEventListener('error', onError);
+        audio.addEventListener('playing', handlePlaying);
         try {
           const started = audio.play();
           if (started && typeof started.catch === 'function') {

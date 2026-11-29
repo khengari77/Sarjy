@@ -27,7 +27,7 @@ describe('greeting failure', () => {
     const { state, runtime, player, connection } = harness();
 
     const connecting = connection.connect(true);
-    await vi.waitFor(() => expect(player.play).toHaveBeenCalled());
+    await vi.waitFor(() => expect(player.play).toHaveBeenCalled(), { timeout: 3000 });
     player.finish('failed');
     await vi.waitFor(() => expect(runtime.micStarts).toBe(1));
     await connecting;
@@ -98,7 +98,7 @@ describe('startup failure after the greeting', () => {
     runtime.connectGate = gate.promise;
 
     const connecting = connection.connect(true);
-    await vi.waitFor(() => expect(player.play).toHaveBeenCalled());
+    await vi.waitFor(() => expect(player.play).toHaveBeenCalled(), { timeout: 3000 });
     gate.reject(new Error('AGENT_START_TIMEOUT'));
     await connecting;
 
@@ -114,7 +114,7 @@ describe('startup failure after the greeting', () => {
     runtime.connectGate = gate.promise;
 
     const connecting = connection.connect(true);
-    await vi.waitFor(() => expect(player.play).toHaveBeenCalled());
+    await vi.waitFor(() => expect(player.play).toHaveBeenCalled(), { timeout: 3000 });
     player.finish('ended');
     await vi.waitFor(() => expect(state.greeting).toBeNull());
     gate.reject(new Error('AGENT_START_TIMEOUT'));
@@ -135,7 +135,7 @@ describe('startup failure after the greeting', () => {
     runtime.connectGate = gate.promise;
 
     const connecting = connection.connect(true);
-    await vi.waitFor(() => expect(player.play).toHaveBeenCalled());
+    await vi.waitFor(() => expect(player.play).toHaveBeenCalled(), { timeout: 3000 });
     player.finish('failed');
     gate.reject(new Error('AGENT_START_TIMEOUT'));
     await connecting;

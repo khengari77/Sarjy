@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createBrowserGreetingPlayer, GREETING_MAX_PLAY_MS } from './greeting';
+import { createBrowserGreetingPlayer, GREETING_MAX_PLAY_MS, readLastIntro, rememberLastIntro } from './greeting';
 
 const audios: FakeAudio[] = [];
 
@@ -102,5 +102,45 @@ describe('browser greeting playback cap', () => {
     void second.then((value) => (outcome = value));
     await vi.advanceTimersByTimeAsync(1_000);
     expect(outcome).toBe('failed');
+  });
+});
+
+describe('greeting playing mark', () => {
+  it('reports the first playing event of the clip once', async () => {
+    installAudio();
+    const player = createBrowserGreetingPlayer();
+    const onPlaying = vi.fn();
+    const playback = player.play('/greetings/full.mp3', onPlaying);
+    const audio = audios[0];
+
+    audio.emit('playing');
+    audio.emit('playing');
+    expect(onPlaying).toHaveBeenCalledOnce();
+
+    audio.emit('ended');
+    await expect(playback).resolves.toBe('ended');
+  });
+});
+
+describe('remembered intro', () => {
+  it('round-trips the last intro and ignores malformed storage', () => {
+    const stored = new Map<string, string>();
+    vi.stubGlobal('window', {
+      localStorage: {
+        getItem: (key: string) => stored.get(key) ?? null,
+        setItem: (key: string, value: string) => stored.set(key, value),
+      },
+    });
+
+    rememberLastIntro({ asset: 'voice-1/full.mp3', kind: 'full', text: 'Hello' });
+    expect(readLastIntro()).toEqual({ asset: 'voice-1/full.mp3', kind: 'full', text: 'Hello' });
+
+    stored.set('sarjy-last-intro', '{not json');
+    expect(readLastIntro()).toBeNull();
+    stored.set('sarjy-last-intro', JSON.stringify({ asset: 1 }));
+    expect(readLastIntro()).toBeNull();
+
+    rememberLastIntro(null);
+    expect(readLastIntro()).toBeNull();
   });
 });

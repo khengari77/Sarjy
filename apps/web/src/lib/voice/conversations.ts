@@ -139,7 +139,10 @@ export function createConversationStore(
   async function ensureConversation(): Promise<string> {
     const chat = await createChat();
     state.current = chat.id;
-    await refresh();
+    // A brand-new chat has no turns: the create response is already the whole
+    // state, so skip the history and title GETs a refresh() would spend.
+    state.turns = [];
+    state.toolCalls = [];
     return chat.id;
   }
 

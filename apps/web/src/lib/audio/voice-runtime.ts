@@ -5,6 +5,7 @@ import { interruptAgent, publishControlFlag, sendChatText, speakExact } from './
 import { controlEvent } from './controlPayload';
 import { waitForAgent, type StartupSignal } from './agentStartup';
 import { disposeAudioResources } from './disposeAudio';
+import { createOutputAnalyser } from './outputAnalyser';
 import { bindRoomEvents, disconnectRoomInBackground } from './roomLifecycle';
 import { transcriptMetadata } from './transcriptSpeaker';
 import type { CallTimer } from '../voice/callTiming';
@@ -42,11 +43,7 @@ export interface VoiceRuntime {
 export class LiveKitVoiceRuntime implements VoiceRuntime {
   private room: Room | null = null;
   private audio = new Set<HTMLMediaElement>();
-  private audioContext: AudioContext | null = null;
-  private analysers = new Map<
-    HTMLMediaElement,
-    { source: MediaElementAudioSourceNode; analyser: AnalyserNode; data: Float32Array }
-  >();
+  private output = createOutputAnalyser();
   private handlers = new Set<(event: VoiceEvent) => void>();
   private sessionEpoch = 0;
   private sawTranscriptionSegments = false;
@@ -91,12 +88,17 @@ export class LiveKitVoiceRuntime implements VoiceRuntime {
       const element = track.attach();
       this.audio.add(element);
       document.body.appendChild(element);
-      this.attachAnalyser(element);
+      this.output.attach(element);
+    });
+    bindings.on(RoomEvent.ActiveSpeakersChanged, (speakers) => {
+      if (this.active(room, epoch) && speakers.some((participant) => participant.isAgent)) {
+        timing?.mark('agent_speaking');
+      }
     });
     bindings.on(RoomEvent.TrackUnsubscribed, (track) => {
       if (!this.active(room, epoch)) return;
       for (const element of track.detach()) {
-        this.detachAnalyser(element);
+        this.output.detach(element);
         element.remove();
         this.audio.delete(element);
       }
@@ -187,44 +189,7 @@ export class LiveKitVoiceRuntime implements VoiceRuntime {
 
   /** Smoothed agent-output level for the orb; 0 when audio analysis is unavailable. */
   remoteAudioLevel(): number {
-    if (!this.analysers.size) return 0;
-    let total = 0;
-    for (const { analyser, data } of this.analysers.values()) {
-      analyser.getFloatTimeDomainData(data as Float32Array<ArrayBuffer>);
-      let sum = 0;
-      for (const sample of data) sum += sample * sample;
-      total += Math.sqrt(sum / data.length);
-    }
-    return Math.min(1, (total / this.analysers.size) * 4);
-  }
-
-  private attachAnalyser(element: HTMLMediaElement) {
-    try {
-      const AudioCtor =
-        window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-      if (!AudioCtor) return;
-      this.audioContext ??= new AudioCtor();
-      const source = this.audioContext.createMediaElementSource(element);
-      const analyser = this.audioContext.createAnalyser();
-      analyser.fftSize = 256;
-      source.connect(analyser);
-      analyser.connect(this.audioContext.destination);
-      this.analysers.set(element, { source, analyser, data: new Float32Array(analyser.fftSize) });
-    } catch {
-      // Analysis is cosmetic: never let it stop remote audio playback.
-    }
-  }
-
-  private detachAnalyser(element: HTMLMediaElement) {
-    const entry = this.analysers.get(element);
-    if (!entry) return;
-    try {
-      entry.source.disconnect();
-      entry.analyser.disconnect();
-    } catch {
-      /* already disconnected */
-    }
-    this.analysers.delete(element);
+    return this.output.level();
   }
 
   microphoneStream(): MediaStream | null {
@@ -275,12 +240,9 @@ export class LiveKitVoiceRuntime implements VoiceRuntime {
     // connection may start while disconnect is pending or rejecting, so the
     // outgoing microphone and playback stop synchronously here first.
     const audio = this.audio;
-    const analysers = this.analysers;
-    const audioContext = this.audioContext;
+    const { analysers, context } = this.output.take();
     this.audio = new Set();
-    this.analysers = new Map();
-    this.audioContext = null;
-    disposeAudioResources(audio, analysers, audioContext);
+    disposeAudioResources(audio, analysers, context);
     this.releaseBindings?.();
     this.releaseBindings = null;
     disconnectRoomInBackground(room);

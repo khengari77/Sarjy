@@ -3,7 +3,8 @@ import { markIntroComplete, startVoiceSession } from '../chat/session';
 import type { ConnectionDeps, VoiceState } from './connection';
 import type { CallTimer } from './callTiming';
 import { errorCode } from './errors';
-import type { ActiveGreeting, GreetingPlayer } from './greeting';
+import { readLastIntro, rememberLastIntro, type ActiveGreeting, type GreetingPlayer } from './greeting';
+import { createGreetingHold } from './greetingStart';
 
 /** Measured from the room becoming live, not from when the clip started. */
 export const GREETING_MAX_WAIT_MS = 25_000;
@@ -43,34 +44,6 @@ function stopOwnedGreeting(state: VoiceState, greeting: ActiveGreeting | null, p
   state.greeting = null;
 }
 
-function startBrowserGreeting(
-  state: VoiceState,
-  intro: NonNullable<SessionConfig['intro']>,
-  attempt: number,
-  player: GreetingPlayer,
-  timer: CallTimer | undefined,
-  warn: () => void,
-  onOutcome: (outcome: 'ended' | 'failed') => void,
-) {
-  const greeting: ActiveGreeting = { text: intro.text, kind: intro.kind, attempt };
-  state.greeting = greeting;
-  timer?.mark('greeting_started');
-  // Runs while room.connect() and agent startup proceed; never awaited here.
-  const promise = player.play('/greetings/' + intro.asset);
-  void promise.then((outcome) => {
-    onOutcome(outcome);
-    // A deliberate stop clears the caption first; only a real failure warns.
-    const owned = state.greeting?.attempt === greeting.attempt;
-    if (owned) state.greeting = null;
-    timer?.mark('greeting_ended');
-    if (outcome === 'failed') {
-      timer?.mark('greeting_failed');
-      if (owned) warn();
-    }
-  });
-  return { greeting, promise };
-}
-
 /** Wait for play(), but stop a stalled clip and treat it as failed. */
 async function waitForGreetingOutcome(
   state: VoiceState,
@@ -98,28 +71,66 @@ async function waitForGreetingOutcome(
  * browser greeting; while it plays, Cancel ends the call and the orb action
  * skips the greeting.
  */
-export async function startSessionAttempt(
+export interface SessionAttemptContext {
+  microphone: boolean;
+  conversationId: string;
+  attempt: number;
+  timer?: CallTimer;
+  isCurrent(): boolean;
+  releaseSession(session: SessionConfig | null): Promise<boolean>;
+  clearOwnedLive(sessionId: string): void;
+  onSessionCreated?(session: SessionConfig, attempt: number): void;
+  greetingPlayer: GreetingPlayer;
+  greetingMaxWaitMs?: number;
+  /** `Date.now()` at the press; the greeting hold deadline is measured from it. */
+  pressedAt?: number;
+  /** Register the hold timer so cancel/end can clear it on every exit path. */
+  registerHold?(clear: () => void): void;
+}
+
+function startHold(
   state: VoiceState,
-  deps: ConnectionDeps,
-  context: {
-    microphone: boolean;
-    conversationId: string;
-    attempt: number;
-    timer?: CallTimer;
-    isCurrent(): boolean;
-    releaseSession(session: SessionConfig | null): Promise<boolean>;
-    clearOwnedLive(sessionId: string): void;
-    onSessionCreated?(session: SessionConfig, attempt: number): void;
-    greetingPlayer: GreetingPlayer;
-    greetingMaxWaitMs?: number;
-  },
+  context: SessionAttemptContext,
+  warn: () => void,
+  onOutcome: (outcome: 'ended' | 'failed') => void,
 ) {
+  if (!context.microphone) return null;
+  // Only a microphone call has the browser player standing by to mask the cold
+  // start; text-only keeps the worker greeting. The hold starts at the press,
+  // before the session request, so a slow response still replays the
+  // remembered clip at the deadline.
+  const hold = createGreetingHold({
+    state,
+    player: context.greetingPlayer,
+    timer: context.timer,
+    attempt: context.attempt,
+    pressedAt: context.pressedAt ?? Date.now(),
+    warn,
+    onOutcome,
+    remembered: readLastIntro,
+  });
+  context.registerHold?.(() => hold.cancel());
+  return hold;
+}
+
+export async function startSessionAttempt(state: VoiceState, deps: ConnectionDeps, context: SessionAttemptContext) {
   const voice = deps.getVoice();
+  let greetingOutcome: 'ended' | 'failed' | null = null;
+  const warnGreetingFailure = greetingWarner();
+  const hold = startHold(state, context, warnGreetingFailure, (outcome) => (greetingOutcome = outcome));
+  const stopMine = () => stopOwnedGreeting(state, hold?.greeting ?? null, context.greetingPlayer);
   context.timer?.mark('session_request_start');
   // The text-only path keeps the worker greeting; only a microphone call has
   // the browser player standing by to mask the cold start.
-  const config = await startVoiceSession(context.conversationId, deps.getLanguage(), context.microphone);
+  let config: SessionConfig;
+  try {
+    config = await startVoiceSession(context.conversationId, deps.getLanguage(), context.microphone);
+  } catch (error) {
+    hold?.cancel();
+    throw error;
+  }
   context.timer?.mark('session_response');
+  rememberLastIntro(config.intro);
   if (config.saved_voice_unavailable) deps.onVoiceFallback?.(config.saved_voice_unavailable);
   // Register the server session before awaiting the transport so cancel/end
   // can release it even while runtime.connect() is still pending.
@@ -135,29 +146,12 @@ export async function startSessionAttempt(
     return false;
   };
 
+  hold?.responded(config.intro ?? null);
+
   if (!context.isCurrent()) {
+    hold?.cancel();
     await release('superseded-before-connect');
     return;
-  }
-
-  let greeting: ActiveGreeting | null = null;
-  let greetingOutcome: 'ended' | 'failed' | null = null;
-  let greetingPromise: Promise<'ended' | 'failed'> | null = null;
-  const warnGreetingFailure = greetingWarner();
-  const stopMine = () => stopOwnedGreeting(state, greeting, context.greetingPlayer);
-
-  if (context.microphone && config.intro) {
-    const started = startBrowserGreeting(
-      state,
-      config.intro,
-      context.attempt,
-      context.greetingPlayer,
-      context.timer,
-      warnGreetingFailure,
-      (outcome) => (greetingOutcome = outcome),
-    );
-    greeting = started.greeting;
-    greetingPromise = started.promise;
   }
 
   try {
@@ -167,16 +161,20 @@ export async function startSessionAttempt(
     await runtime.connect(config, context.timer);
     context.timer?.mark('room_connected');
     if (!context.isCurrent()) {
+      hold?.cancel();
       stopMine();
       await release('superseded-during-connect');
       return;
     }
+    hold?.connected();
     state.live = config;
     state.activeVoiceName = voice.name;
     // Keep the microphone marked muted while the greeting plays, even live.
-    state.muted = !context.microphone || greeting !== null;
+    state.muted = !context.microphone || hold?.greeting != null;
     // A live room does not open the microphone while the greeting still plays.
     // A stalled clip must not stall the call: cap the wait from this moment.
+    const greeting = hold?.greeting ?? null;
+    const greetingPromise = hold?.promise ?? null;
     if (greetingPromise && greeting) {
       greetingOutcome = await waitForGreetingOutcome(
         state,
@@ -189,6 +187,7 @@ export async function startSessionAttempt(
       );
     }
     if (!context.isCurrent()) {
+      hold?.cancel();
       stopMine();
       context.clearOwnedLive(config.id);
       await release('superseded-after-greeting');
@@ -199,6 +198,7 @@ export async function startSessionAttempt(
     const callLive = context.isCurrent() && !state.connectionLost && state.live?.id === config.id;
     if (context.microphone && callLive) await runtime.startMicrophone();
     if (!context.isCurrent()) {
+      hold?.cancel();
       stopMine();
       context.clearOwnedLive(config.id);
       await release('superseded-during-microphone');
@@ -212,7 +212,7 @@ export async function startSessionAttempt(
     }
     // The intro is seen only once it ended and the call is live. If the clip
     // ended before the room did, this waits for the room above first.
-    if (stillLive && greeting?.kind === 'full' && greetingEnded(greetingOutcome)) {
+    if (stillLive && hold?.greeting?.kind === 'full' && greetingEnded(greetingOutcome)) {
       void markIntroComplete(config.id).catch(() => {
         console.warn('[Sarjy] Intro completion could not be recorded; it will replay next call.');
       });
@@ -223,6 +223,7 @@ export async function startSessionAttempt(
     // "did not connect"; a live-call failure (such as the microphone) keeps
     // its own code, and a clip cut off mid-way is an ordinary startup error.
     const greetingPlayed = state.live?.id !== config.id && greetingOutcome === 'ended';
+    hold?.cancel();
     stopMine();
     if (context.isCurrent()) {
       context.clearOwnedLive(config.id);
