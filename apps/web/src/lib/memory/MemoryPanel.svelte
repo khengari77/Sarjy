@@ -1,9 +1,11 @@
 <script lang="ts">
   import ContextStrip from '../context/ContextStrip.svelte';
+  import ChatMemoryMode from './ChatMemoryMode.svelte';
   import DeleteMemoryDialog from './DeleteMemoryDialog.svelte';
   import MemoryCandidateList from './MemoryCandidateList.svelte';
   import MemoryIntro from './MemoryIntro.svelte';
   import MemorySearch from './MemorySearch.svelte';
+  import ProposalCard from './ProposalCard.svelte';
   import { createMemoryExplorer } from './explorer.svelte';
   import type { MemoryRow } from './memory';
   import './memory.css';
@@ -51,6 +53,9 @@
   data-testid="memory-panel"
 >
   <MemoryIntro {conversationId} />
+
+  <ChatMemoryMode {conversationId} {revision} />
+  <ProposalCard {conversationId} {revision} />
 
   <ContextStrip {conversationId} {revision} />
 

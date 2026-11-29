@@ -1,5 +1,6 @@
 <script lang="ts">
   import MemoryIconButton from './MemoryIconButton.svelte';
+  import ScopeBadge from './ScopeBadge.svelte';
   import type { MemoryRow } from './memory';
   import { formatTimestamp, provenance, shortId, statusLabel } from './memory';
 
@@ -32,6 +33,7 @@
   <div class="memory-row-main">
     <div class="memory-row-text">
       <p class="memory-content">{row.item.content}</p>
+      <ScopeBadge scope={row.item.scope} />
       {#if !hidden}
         <p class="memory-summary">{row.labels.summary}</p>
         <ul class="memory-chips" aria-label="States for this fact">

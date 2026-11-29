@@ -13,11 +13,12 @@ function event(path = 'v1/memories', init: RequestInit = {}) {
 }
 
 let GET: (typeof import('./+server'))['GET'];
+let PUT: (typeof import('./+server'))['PUT'];
 
 beforeEach(async () => {
   vi.resetModules();
   vi.spyOn(console, 'warn').mockImplementation(() => {});
-  ({ GET } = await import('./+server'));
+  ({ GET, PUT } = await import('./+server'));
 });
 
 afterEach(() => {
@@ -61,5 +62,46 @@ describe('api proxy route', () => {
     expect(response.headers.get('content-type')).toBe('application/problem+json');
     expect(response.headers.getSetCookie()).toEqual(['s=1; Path=/; HttpOnly']);
     expect(response.headers.get('cache-control')).toBe('no-store');
+  });
+});
+
+describe('PUT proxy route', () => {
+  const putEvent = (init: RequestInit = {}) =>
+    event('v1/conversations/c1/memory-mode', {
+      method: 'PUT',
+      headers: { origin: 'http://web.test', 'content-type': 'application/json' },
+      body: JSON.stringify({ mode: 'off' }),
+      ...init,
+    });
+
+  it('forwards the body, secret and same-origin request', async () => {
+    const fetch = vi.fn(() => Promise.resolve(Response.json({ memory_mode: 'off' })));
+    vi.stubGlobal('fetch', fetch);
+    const response = await PUT(putEvent());
+    const [url, init] = fetch.mock.calls[0] as unknown as [URL, RequestInit];
+    expect(url.toString()).toBe('http://api.test/v1/conversations/c1/memory-mode');
+    expect(init.method).toBe('PUT');
+    const headers = init.headers as Headers;
+    expect(headers.get('x-web-service-secret')).toBe('web-secret');
+    expect(headers.get('content-type')).toBe('application/json');
+    expect(new TextDecoder().decode(init.body as ArrayBuffer)).toBe('{"mode":"off"}');
+    await expect(response.json()).resolves.toEqual({ memory_mode: 'off' });
+  });
+
+  it('refuses a cross-origin PUT without calling the API', async () => {
+    const fetch = vi.fn(() => Promise.resolve(Response.json({ ok: true })));
+    vi.stubGlobal('fetch', fetch);
+    const response = await PUT(putEvent({ headers: { origin: 'http://evil.test' } }));
+    expect(response.status).toBe(403);
+    await expect(response.json()).resolves.toEqual({ detail: { code: 'INVALID_ORIGIN' } });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('never retries a 503 from the API for a PUT', async () => {
+    const fetch = vi.fn(() => Promise.resolve(new Response('unavailable', { status: 503 })));
+    vi.stubGlobal('fetch', fetch);
+    const response = await PUT(putEvent());
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(response.status).toBe(503);
   });
 });

@@ -4,8 +4,10 @@ import { proxyTimeoutMs } from '../../../lib/proxy-deadline';
 import { proxyFetch } from '../../../lib/proxyFetch';
 import { resolveProxyTarget } from '../../../lib/proxy-path';
 
+const BODY_METHODS = new Set(['POST', 'PUT']);
+
 const proxy: RequestHandler = async ({ request, params, url, getClientAddress }) => {
-  if (!['GET', 'POST', 'DELETE'].includes(request.method)) return new Response(null, { status: 405 });
+  if (!['GET', 'POST', 'PUT', 'DELETE'].includes(request.method)) return new Response(null, { status: 405 });
   // Every method that changes state must come from this origin; DELETE carries no body.
   if (request.method !== 'GET' && request.headers.get('origin') !== url.origin) {
     return Response.json({ detail: { code: 'INVALID_ORIGIN' } }, { status: 403 });
@@ -30,7 +32,7 @@ const proxy: RequestHandler = async ({ request, params, url, getClientAddress })
       url: target,
       method: request.method,
       headers,
-      body: request.method === 'POST' ? await request.arrayBuffer() : undefined,
+      body: BODY_METHODS.has(request.method) ? await request.arrayBuffer() : undefined,
       timeoutMs: proxyTimeoutMs(target.pathname.slice(1), request.method),
     });
     const outgoing = new Headers({ 'cache-control': 'no-store' });
@@ -43,4 +45,5 @@ const proxy: RequestHandler = async ({ request, params, url, getClientAddress })
 };
 export const GET = proxy;
 export const POST = proxy;
+export const PUT = proxy;
 export const DELETE = proxy;
