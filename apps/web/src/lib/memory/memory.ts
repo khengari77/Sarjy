@@ -185,7 +185,8 @@ export async function loadMemories(conversationId: string | null, offset = 0, li
 /** Cosine distance under which a hit with no shared word still counts as about the same thing. */
 export const SEARCH_MAX_DISTANCE = 0.5;
 
-const wordsOf = (text: string) => (text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((word) => word.length >= 3);
+const wordsOf = (text: string) =>
+  (text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((word) => word.length >= 3);
 
 /** Same word, or one is the start of the other ("live" and "lives"). */
 const sameWord = (a: string, b: string) => a.startsWith(b) || b.startsWith(a);
