@@ -14,6 +14,7 @@ from typing import Any
 from fastapi import HTTPException
 
 from app.domain.commands import (
+    TEMPORARY_MEMORY_OFF_COPY,
     CommandKind,
     CommandResult,
     command_result,
@@ -85,6 +86,7 @@ async def handle_finalized_utterance(
     search: MemorySearcher | None = None,
     ui_classifier: UiClassifier | None = None,
     wordle_enabled: bool = False,
+    temporary_memory_producer: bool = False,
 ) -> CommandResult | None:
     """Interpret and, when deterministic, execute exactly one action.
 
@@ -175,6 +177,7 @@ async def handle_finalized_utterance(
                 expected_revision=expected_revision,
                 action=action,
                 handlers=handlers,
+                temporary_memory_producer=temporary_memory_producer,
             )
         return await _run_setting(
             db,
@@ -370,6 +373,7 @@ async def _run_conversation_memory_mode(
     expected_revision: int,
     action: Action,
     handlers,
+    temporary_memory_producer: bool = False,
 ) -> CommandResult:
     try:
         raw = await dispatch_action(
@@ -387,7 +391,15 @@ async def _run_conversation_memory_mode(
         return _http_failure(request_id=request_id, action=action, exc=exc)
     except Exception:
         return unknown_result(request_id=request_id, detail="SETTING_DELIVERY_UNKNOWN", action=action)
-    return _describe(request_id=request_id, action=action, raw=raw, spoken=None)
+    spoken = (
+        TEMPORARY_MEMORY_OFF_COPY
+        if temporary_memory_producer
+        and isinstance(action, SetMemoryMode)
+        and action.scope == "chat"
+        and action.mode == "off"
+        else None
+    )
+    return _describe(request_id=request_id, action=action, raw=raw, spoken=spoken)
 
 
 async def _run_navigation(

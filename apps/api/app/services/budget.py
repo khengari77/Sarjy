@@ -7,6 +7,7 @@ from app.domain.budget import (
     DEEPSEEK_DAILY_MICRO_USD,
     DEEPSEEK_REQUEST_MICRO_USD,
     JEV_DAILY_REQUESTS,
+    MEMORY_PRODUCER_DAILY_UNITS,
     OPENAI_DAILY_MICRO_USD,
     OPENAI_REQUEST_MICRO_USD,
     budget_day,
@@ -14,15 +15,21 @@ from app.domain.budget import (
 from app.infrastructure.database import DevelopmentBudget
 from app.infrastructure.upsert import insert_or_increment
 
-REQUEST_UNITS = {"openai": OPENAI_REQUEST_MICRO_USD, "deepseek": DEEPSEEK_REQUEST_MICRO_USD, "jev": 1}
+REQUEST_UNITS = {
+    "openai": OPENAI_REQUEST_MICRO_USD,
+    "deepseek": DEEPSEEK_REQUEST_MICRO_USD,
+    "jev": 1,
+    "memory_producer": 1,
+}
 DAILY_LIMITS = {
     "openai": OPENAI_DAILY_MICRO_USD,
     "deepseek": DEEPSEEK_DAILY_MICRO_USD,
     "deepgram_tts": DEEPGRAM_DAILY_CHARACTERS,
     "jev": JEV_DAILY_REQUESTS,
+    "memory_producer": MEMORY_PRODUCER_DAILY_UNITS,
 }
 CHARACTER_PROVIDERS = frozenset({"deepgram_tts"})
-UNIT_LABELS = {"deepgram_tts": "characters", "jev": "requests"}
+UNIT_LABELS = {"deepgram_tts": "characters", "jev": "requests", "memory_producer": "requests"}
 
 
 async def reserve_in_transaction(

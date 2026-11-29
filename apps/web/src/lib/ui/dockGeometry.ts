@@ -1,4 +1,37 @@
 /**
+ * Keeps the published geometry current for as long as the caller's reactive
+ * scope lives: the dock/column resize, the main column scrolls, and the
+ * viewport resizes all re-measure. Returns the cleanup that also removes the
+ * published properties, so a destroyed shell never leaves stale toast bands.
+ */
+export function observeDockGeometry(
+  root: HTMLElement,
+  dock: HTMLElement,
+  column: HTMLElement,
+  topbar: HTMLElement | null,
+): () => void {
+  const update = () =>
+    publishDockGeometry(root, dock.getBoundingClientRect(), column.getBoundingClientRect(), topbar, innerHeight);
+  update();
+  const observer = new ResizeObserver(update);
+  observer.observe(dock);
+  observer.observe(column);
+  // At <=480px the main column itself scrolls; the dock's viewport top (and
+  // therefore the toast band) changes without a resize.
+  column.addEventListener('scroll', update, { passive: true });
+  window.addEventListener('resize', update);
+  return () => {
+    observer.disconnect();
+    column.removeEventListener('scroll', update);
+    window.removeEventListener('resize', update);
+    root.style.removeProperty('--main-column-center');
+    root.style.removeProperty('--toast-top');
+    root.style.removeProperty('--toast-bottom');
+    delete root.dataset.toastReady;
+  };
+}
+
+/**
  * Publishes the measured dock/main-column geometry consumed by the floating
  * change toast (`ChangeToast.svelte`).
  *

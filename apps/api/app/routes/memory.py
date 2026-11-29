@@ -8,7 +8,12 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.services.authorization import owned_conversation
 from app.services.memory import MemoryResult, MemoryService
 from app.services.memory_auto import ChangeConflict, ChangeNotFound, undo_change
-from app.services.memory_capture import MemoryCaptureError, pending_proposal, resolve_proposal
+from app.services.memory_capture import (
+    MemoryCaptureError,
+    decide_pending_proposal,
+    pending_proposal,
+    resolve_proposal,
+)
 from app.services.memory_mode import load_effective_memory_mode
 from app.services.memory_visibility import delete_memory, hide_memory, unhide_memory
 
@@ -125,6 +130,38 @@ class MemoryProposalDecisionResult(BaseModel):
     previous_subject: str | None = None
 
 
+class MemoryProposalArm(BaseModel):
+    """The armed proposal as the browser card shows it: no token, no request key."""
+
+    model_config = ConfigDict(extra="forbid")
+    confirmation_id: str
+    text: str
+    kind: Literal["save", "replace"]
+    created_at: str
+
+
+class CurrentMemoryProposal(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    proposal: MemoryProposalArm | None
+
+
+class MemoryProposalChoice(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    confirmation_id: str = Field(min_length=1, max_length=100)
+    decision: Literal["confirm", "decline"]
+
+
+class MemoryProposalOutcome(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    decided: Literal["declined"] | None = None
+    status: str | None = None
+    memory: MemoryResult | None = None
+    idempotent: bool | None = None
+    promoted: bool | None = None
+    previous_content: str | None = None
+    previous_subject: str | None = None
+
+
 def memory_router(database, identity, embedder):
     router = APIRouter()
 
@@ -215,7 +252,16 @@ def memory_proposal_router(database, identity, embedder, *, secret: str = ""):
             pending = await pending_proposal(db, owner_id=user.id, conversation_id=conversation_id, secret=secret)
         except MemoryCaptureError as exc:
             raise HTTPException(exc.status, detail={"code": exc.code, **exc.details}) from exc
-        return MemoryProposalPending(pending=pending)
+        if pending is None:
+            return MemoryProposalPending(pending=None)
+        return MemoryProposalPending(
+            pending=PendingMemoryProposal(
+                id=pending["id"],
+                fact=pending["fact"],
+                expires_at=pending["expires_at"],
+                replaces=pending["replaces"],
+            )
+        )
 
     @router.post(
         "/v1/conversations/{conversation_id}/memory-proposal/decision",
@@ -238,6 +284,59 @@ def memory_proposal_router(database, identity, embedder, *, secret: str = ""):
                 mode=mode,
                 target_id=body.target_id,
                 target_version=body.target_version,
+            )
+        except MemoryCaptureError as exc:
+            raise HTTPException(exc.status, detail={"code": exc.code, **exc.details}) from exc
+        except ValueError as exc:
+            raise HTTPException(
+                429 if str(exc) == "DAILY_BUDGET_EXHAUSTED" else 422, detail={"code": str(exc)}
+            ) from exc
+
+    return router
+
+
+def memory_proposal_card_router(database, identity, embedder, *, secret: str = ""):
+    """Browser Save / Not now card for the armed proposal (no signed token crosses this boundary)."""
+    router = APIRouter()
+
+    @router.get("/v1/conversations/{conversation_id}/memory/proposal", response_model=CurrentMemoryProposal)
+    async def get_current_memory_proposal(conversation_id: str, user=Depends(identity), db=Depends(database)):
+        await owned_conversation(db, user.id, conversation_id)
+        try:
+            pending = await pending_proposal(db, owner_id=user.id, conversation_id=conversation_id, secret=secret)
+        except MemoryCaptureError as exc:
+            raise HTTPException(exc.status, detail={"code": exc.code, **exc.details}) from exc
+        if pending is None:
+            return CurrentMemoryProposal(proposal=None)
+        return CurrentMemoryProposal(
+            proposal=MemoryProposalArm(
+                confirmation_id=pending["id"],
+                text=pending["fact"],
+                kind=pending["kind"],
+                created_at=pending["created_at"],
+            )
+        )
+
+    @router.post(
+        "/v1/conversations/{conversation_id}/memory/proposal/decision",
+        response_model=MemoryProposalOutcome,
+        response_model_exclude_none=True,
+    )
+    async def decide_current_memory_proposal(
+        conversation_id: str, body: MemoryProposalChoice, user=Depends(identity), db=Depends(database)
+    ):
+        await owned_conversation(db, user.id, conversation_id)
+        mode = await load_effective_memory_mode(db, conversation_id)
+        try:
+            return await decide_pending_proposal(
+                db,
+                MemoryService(db, embedder),
+                owner_id=user.id,
+                conversation_id=conversation_id,
+                confirmation_id=body.confirmation_id,
+                decision=body.decision,
+                secret=secret,
+                mode=mode,
             )
         except MemoryCaptureError as exc:
             raise HTTPException(exc.status, detail={"code": exc.code, **exc.details}) from exc

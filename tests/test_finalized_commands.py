@@ -614,3 +614,108 @@ def test_ui_call_commands_return_the_action_and_message(tmp_path, kind, spoken):
         assert result["spoken"] == spoken
         assert result["changed"] is True
         assert handler_trace(path) == [kind]
+
+
+HELP_GENERAL = (
+    "You can say: end the call, mute, start a new conversation, change the theme, speed, or captions, "
+    "show my conversations, or open the memory explorer. Say help memory for memory commands."
+)
+HELP_MEMORY = (
+    "You can say: turn memory off, ask before remembering, remember automatically, go back to your "
+    "default memory setting, forget a topic, or restore memories. Memory mode changes apply to this chat "
+    "unless you say by default."
+)
+
+HELP_COMMANDS = [
+    ("help", "general", HELP_GENERAL),
+    ("What can I say?", "general", HELP_GENERAL),
+    ("what can you do", "general", HELP_GENERAL),
+    ("list commands", "general", HELP_GENERAL),
+    ("voice commands", "general", HELP_GENERAL),
+    ("Please help.", "general", HELP_GENERAL),
+    ("help memory", "memory", HELP_MEMORY),
+    ("memory commands", "memory", HELP_MEMORY),
+]
+
+HELP_COMMAND_NEAR_MISSES = [
+    "I need help with my homework",
+    "help me write an email",
+    "what can you do about the weather",
+    "helper",
+    "list command",
+]
+
+
+@pytest.mark.parametrize(("text", "topic", "spoken"), HELP_COMMANDS)
+def test_help_phrases_are_whole_utterance_commands(text, topic, spoken):
+    from app.domain.commands import CommandKind, ShowHelp, parse_exact_command, spoken_outcome
+
+    action = parse_exact_command(text)
+    assert isinstance(action, ShowHelp)
+    assert action.topic == topic
+    assert spoken_outcome(action, kind=CommandKind.EXECUTED) == spoken
+
+
+@pytest.mark.parametrize("text", HELP_COMMAND_NEAR_MISSES)
+def test_help_near_misses_are_not_commands(text):
+    from app.domain.commands import parse_exact_command
+
+    assert parse_exact_command(text) is None
+
+
+@pytest.mark.parametrize(("text", "topic", "spoken"), HELP_COMMANDS)
+def test_help_commands_persist_and_speak_through_the_transcript_adapter(tmp_path, text, topic, spoken):
+    app, path = app_for(tmp_path)
+    with TestClient(app) as client:
+        conversation = chat(client)
+        response = voice(client, conversation, text)
+        assert response.status_code == 200
+        result = response.json()["result"]
+        assert result["kind"] == "executed"
+        assert result["action"] == "ShowHelp"
+        assert result["spoken"] == spoken
+        assert result["changed"] is False
+        assert result["navigation"] is None
+        assert result["settings"] is None
+        # Never invent the topic: the persisted action is the one the grammar parsed.
+        with closing(sqlite3.connect(path)) as db, db:
+            (payload,) = db.execute("SELECT payload FROM context_operations").fetchone()
+        assert json.loads(payload)["result"] == {"kind": "ShowHelp"}
+        assert handler_trace(path) == ["ShowHelp"]
+        assert counts(path) == (0, 1, 0)
+
+
+def test_help_near_misses_are_not_persisted_or_applied(tmp_path):
+    app, path = app_for(tmp_path)
+    with TestClient(app) as client:
+        conversation = chat(client)
+        for index, text in enumerate(HELP_COMMAND_NEAR_MISSES):
+            response = voice(client, conversation, text, request=f"help-near-{index}")
+            assert response.json() == {"handled": False}
+        assert counts(path) == (0, 0, 0)
+
+
+@pytest.mark.parametrize(("text", "topic", "spoken"), HELP_COMMANDS)
+def test_worker_returns_help_commands_even_with_wordle_enabled(tmp_path, text, topic, spoken):
+    file = tmp_path / "worker-help-commands.db"
+    settings = Settings(
+        database_url=f"sqlite+aiosqlite:///{file}",
+        agent_service_secret="test-service-secret",
+        wordle_enabled=True,
+        _env_file=None,
+    )
+    with TestClient(create_app(settings, voice_catalog=Catalog())) as client:
+        client.post("/v1/demo-session")
+        conversation = client.post("/v1/conversations").json()["id"]
+        headers = _voice_session(client, file, conversation)
+        turn_id = client.post(
+            "/internal/agent/turn/start", headers=headers, json={"request_id": "source-1", "text": text}
+        ).json()["turn_id"]
+
+        command = client.post("/internal/agent/command", headers=headers, json={"turn_id": turn_id}).json()["command"]
+        assert command["kind"] == "executed"
+        assert command["action"] == "ShowHelp"
+        assert command["spoken"] == spoken
+        assert command["changed"] is False
+        assert command["navigation"] is None
+        assert handler_trace(file) == ["ShowHelp"]

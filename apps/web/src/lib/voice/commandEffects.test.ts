@@ -180,6 +180,25 @@ describe('NewConversation', () => {
   });
 });
 
+describe('ShowHelp', () => {
+  it('applies the spoken help result without running any client effect', async () => {
+    vi.useFakeTimers();
+    const state = liveState({ agentState: 'speaking' });
+    const { effects, apply, end, connect, mute, newConversation } = harness(state);
+    const spoken = 'You can say: end the call, mute, or start a new conversation.';
+
+    effects.apply({ ...result('ShowHelp', spoken), changed: false });
+
+    expect(apply).toHaveBeenCalledTimes(1);
+    expect(apply).toHaveBeenCalledWith(expect.objectContaining({ action: 'ShowHelp', spoken, changed: false }));
+    await vi.advanceTimersByTimeAsync(END_AFTER_SPEECH_CAP_MS);
+    expect(end).not.toHaveBeenCalled();
+    expect(connect).not.toHaveBeenCalled();
+    expect(mute).not.toHaveBeenCalled();
+    expect(newConversation).not.toHaveBeenCalled();
+  });
+});
+
 describe('non-executed results', () => {
   it.each([
     ['EndCall', 'failed'],

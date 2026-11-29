@@ -18,7 +18,7 @@ import {
 export interface MemoryExplorerOptions {
   /** The conversation the panel is scoped to; `null` lists owner facts only. */
   conversationId: () => string | null;
-  /** True while the Memories tab is visible. */
+  /** True while the Memory popup is visible. */
   active: () => boolean;
   /** Changes when a turn finalises (memory capture, voice hide/undo) or the chat changes. */
   revision: () => string;

@@ -33,6 +33,8 @@ Read the Version 5 architecture and docs/execution_checklist_v5.md. Follow expli
 
 Preserve functional-core/imperative-shell design, immutable domain models and meaningful Hypothesis properties. Mock external boundaries in normal CI. Preserve the $1/day OpenAI ceiling, the configurable TTS daily character allowance (`DEEPGRAM_DAILY_CHARACTERS`, default 50000, #151, #175), shared durable reservations and DeepSeek funding gate. English is the baseline; Arabic remains experimental until qualification. Development stays protected. Day 4 permits revision only.
 
+When you change a route or schema, regenerate the checked-in contracts in the same PR with `uv run python scripts/export_contracts.py` and `pnpm dlx openapi-typescript@7.13.0 packages/contracts/openapi.json -o packages/contracts/api.d.ts`. CI fails on drift; resolve conflicts in the generated files by regenerating, never by hand-editing.
+
 Relevant checks (run from your own worktree):
 
 ```sh

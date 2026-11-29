@@ -572,6 +572,94 @@
         }
       }
     },
+    "/v1/conversations/{conversation_id}/memory/proposal": {
+      "get": {
+        "summary": "Get Current Memory Proposal",
+        "operationId": "get_current_memory_proposal_v1_conversations__conversation_id__memory_proposal_get",
+        "parameters": [
+          {
+            "name": "conversation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Conversation Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CurrentMemoryProposal"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/conversations/{conversation_id}/memory/proposal/decision": {
+      "post": {
+        "summary": "Decide Current Memory Proposal",
+        "operationId": "decide_current_memory_proposal_v1_conversations__conversation_id__memory_proposal_decision_post",
+        "parameters": [
+          {
+            "name": "conversation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Conversation Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemoryProposalChoice"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryProposalOutcome"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/changes/{change_id}/undo": {
       "post": {
         "summary": "Undo",
@@ -2307,6 +2395,9 @@
                     "$ref": "#/components/schemas/NewConversation"
                   },
                   {
+                    "$ref": "#/components/schemas/ShowHelp"
+                  },
+                  {
                     "$ref": "#/components/schemas/SetCaptionsVisible"
                   },
                   {
@@ -2341,7 +2432,8 @@
                     "SetMemoryMode": "#/components/schemas/SetMemoryMode",
                     "SetSpeakingSpeed": "#/components/schemas/SetSpeakingSpeed",
                     "SetTheme": "#/components/schemas/SetTheme",
-                    "ShowConversationHistory": "#/components/schemas/ShowConversationHistory"
+                    "ShowConversationHistory": "#/components/schemas/ShowConversationHistory",
+                    "ShowHelp": "#/components/schemas/ShowHelp"
                   }
                 }
               },
@@ -3371,6 +3463,26 @@
         ],
         "title": "ContextUndoResult"
       },
+      "CurrentMemoryProposal": {
+        "properties": {
+          "proposal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MemoryProposalArm"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "proposal"
+        ],
+        "title": "CurrentMemoryProposal"
+      },
       "EndCall": {
         "additionalProperties": false,
         "properties": {
@@ -3791,6 +3903,65 @@
         ],
         "title": "MemoryOpAnswer"
       },
+      "MemoryProposalArm": {
+        "properties": {
+          "confirmation_id": {
+            "type": "string",
+            "title": "Confirmation Id"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "save",
+              "replace"
+            ],
+            "title": "Kind"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "confirmation_id",
+          "text",
+          "kind",
+          "created_at"
+        ],
+        "title": "MemoryProposalArm",
+        "description": "The armed proposal as the browser card shows it: no token, no request key."
+      },
+      "MemoryProposalChoice": {
+        "properties": {
+          "confirmation_id": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Confirmation Id"
+          },
+          "decision": {
+            "type": "string",
+            "enum": [
+              "confirm",
+              "decline"
+            ],
+            "title": "Decision"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "confirmation_id",
+          "decision"
+        ],
+        "title": "MemoryProposalChoice"
+      },
       "MemoryProposalDecision": {
         "properties": {
           "proposal_id": {
@@ -3868,6 +4039,39 @@
               }
             ],
             "title": "Idempotent"
+          },
+          "promoted": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Promoted"
+          },
+          "previous_content": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Content"
+          },
+          "previous_subject": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Subject"
           }
         },
         "additionalProperties": false,
@@ -3876,6 +4080,90 @@
           "status"
         ],
         "title": "MemoryProposalDecisionResult"
+      },
+      "MemoryProposalOutcome": {
+        "properties": {
+          "decided": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "declined"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "memory": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MemoryResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "idempotent": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Idempotent"
+          },
+          "promoted": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Promoted"
+          },
+          "previous_content": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Content"
+          },
+          "previous_subject": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Subject"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "MemoryProposalOutcome"
       },
       "MemoryProposalPending": {
         "properties": {
@@ -4624,6 +4912,9 @@
                 "$ref": "#/components/schemas/NewConversation"
               },
               {
+                "$ref": "#/components/schemas/ShowHelp"
+              },
+              {
                 "$ref": "#/components/schemas/SetCaptionsVisible"
               },
               {
@@ -4659,7 +4950,8 @@
                 "SetMemoryMode": "#/components/schemas/SetMemoryMode",
                 "SetSpeakingSpeed": "#/components/schemas/SetSpeakingSpeed",
                 "SetTheme": "#/components/schemas/SetTheme",
-                "ShowConversationHistory": "#/components/schemas/ShowConversationHistory"
+                "ShowConversationHistory": "#/components/schemas/ShowConversationHistory",
+                "ShowHelp": "#/components/schemas/ShowHelp"
               }
             }
           }
@@ -4685,6 +4977,28 @@
           }
         },
         "title": "ShowConversationHistory",
+        "type": "object"
+      },
+      "ShowHelp": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "ShowHelp",
+            "default": "ShowHelp",
+            "title": "Kind",
+            "type": "string"
+          },
+          "topic": {
+            "default": "general",
+            "enum": [
+              "general",
+              "memory"
+            ],
+            "title": "Topic",
+            "type": "string"
+          }
+        },
+        "title": "ShowHelp",
         "type": "object"
       },
       "StartVoice": {
@@ -6294,6 +6608,9 @@
           },
           {
             "$ref": "#/components/schemas/NewConversation"
+          },
+          {
+            "$ref": "#/components/schemas/ShowHelp"
           },
           {
             "$ref": "#/components/schemas/SetCaptionsVisible"

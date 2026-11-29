@@ -45,7 +45,7 @@ export interface RequestOptions {
 export async function request<T>(
   path: string,
   body?: unknown,
-  method?: 'DELETE',
+  method?: 'DELETE' | 'PUT',
   options: RequestOptions = {},
 ): Promise<T> {
   const response = await fetch('/api/v1/' + path, {

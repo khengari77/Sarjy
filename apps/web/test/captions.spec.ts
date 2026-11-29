@@ -166,7 +166,7 @@ test('closing the transcript after its opener unmounts focuses a live control', 
   await page.keyboard.press('Escape');
 
   await expect(drawer).toBeHidden();
-  const trigger = page.getByRole('button', { name: 'Show memory and settings' });
+  const trigger = page.getByRole('button', { name: 'Show settings and transcript' });
   await expect(trigger).toBeVisible();
   await expect(trigger).toBeFocused();
   expect(await page.evaluate(() => document.activeElement === document.body)).toBe(false);
@@ -224,7 +224,7 @@ test('turning captions off keeps the session and the transcript reachable', asyn
   await page.goto('/');
   await startCall(page);
 
-  await page.getByRole('button', { name: 'Show memory and settings', exact: true }).click();
+  await page.getByRole('button', { name: 'Show settings and transcript', exact: true }).click();
   await page.locator('#shell-right').getByRole('tab', { name: 'Settings' }).click();
   await page.getByRole('checkbox', { name: 'Show captions' }).uncheck();
   // The quote goes away but the bubble stays as the way into the transcript.
@@ -266,7 +266,7 @@ test('a voice-catalog failure stays in the settings panel and leaves the orb liv
   await page.goto('/');
   await startCall(page);
 
-  await page.getByRole('button', { name: 'Show memory and settings', exact: true }).click();
+  await page.getByRole('button', { name: 'Show settings and transcript', exact: true }).click();
   await page.getByRole('button', { name: 'Load voices / Search', exact: true }).click();
   await expect(page.locator('.voice-error')).toBeVisible();
   await expect(page.locator('.status-line')).toHaveAttribute('data-phase', 'listening');

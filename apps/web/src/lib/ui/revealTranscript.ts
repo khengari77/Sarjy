@@ -8,13 +8,13 @@ import { tick } from 'svelte';
  */
 export async function revealTranscript(
   opener: HTMLElement,
-  panels: { memory_explorer: boolean },
+  panels: { rightOpen: boolean },
   drawer: { panelTab: string },
   setOpener: (opener: HTMLElement) => void,
 ): Promise<void> {
   setOpener(opener);
   drawer.panelTab = 'transcript';
-  panels.memory_explorer = true;
+  panels.rightOpen = true;
   await tick();
   document.getElementById('drawer-tab-transcript')?.focus({ preventScroll: true });
 }

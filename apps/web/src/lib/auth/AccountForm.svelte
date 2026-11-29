@@ -3,6 +3,10 @@
   import { resolve } from '$app/paths';
   import type { AccountAction } from './account';
   import { OAUTH_PROVIDER_LABELS, type OAuthProvider } from './oauth';
+  import Eye from '../ui/icons/Eye.svelte';
+  import EyeOff from '../ui/icons/EyeOff.svelte';
+  import LogIn from '../ui/icons/LogIn.svelte';
+  import ProviderMark from '../ui/icons/ProviderMark.svelte';
   import './entry.css';
   import './account.css';
 
@@ -79,15 +83,18 @@
           type="button"
           class="password-toggle"
           aria-pressed={showPassword}
-          aria-label={showPassword ? 'Hide password' : 'Show password'}
+          aria-label="Show password"
           onclick={() => (showPassword = !showPassword)}
         >
-          {showPassword ? 'Hide' : 'Show'}
+          {#if showPassword}<EyeOff />{:else}<Eye />{/if}
         </button>
       </div>
       {#if signUp}<p id="account-hint" class="account-hint">At least 8 characters.</p>{/if}
       <p id="account-error" class="entry-error" role="alert">{message}</p>
-      <button type="submit" disabled={submitting}>{submitting ? pendingLabel : title}</button>
+      <button type="submit" class="account-submit" disabled={submitting}>
+        <LogIn />
+        <span>{submitting ? pendingLabel : title}</span>
+      </button>
     </form>
     {#if providers.length > 0}
       <div class="account-providers">
@@ -96,7 +103,8 @@
           {#each providers as provider (provider)}
             <li>
               <a class="account-provider" href={resolve(`/auth/[provider]?${query}`, { provider })}>
-                Continue with {OAUTH_PROVIDER_LABELS[provider]}
+                <ProviderMark {provider} />
+                <span>Continue with {OAUTH_PROVIDER_LABELS[provider]}</span>
               </a>
             </li>
           {/each}
