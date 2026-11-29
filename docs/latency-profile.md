@@ -89,5 +89,7 @@ values in the message as JSON, for example
 `call_start_stages {"bootstrap_done":12,"greeting_done":940,"participant_joined":820,"session_started":34}`.
 The keys are `bootstrap_done`, `session_started`, `participant_joined`, `greeting_say_called` and
 `greeting_done` (after `wait_for_playout`). `greeting_say_called` is recorded when `session.say` is scheduled,
-not when audio starts. The line is logged when the greeting path runs and is not logged if the job fails before
-the greeting starts. It appears in the LiveKit Cloud worker logs.
+not when audio starts. The record also carries `job_accepted_epoch_ms`, Unix epoch milliseconds for joining the
+worker timeline with browser timestamps (so it is an absolute instant, not an offset). The line is logged when
+the greeting path runs and is not logged if the job fails before the greeting starts. It appears in the LiveKit
+Cloud worker logs.

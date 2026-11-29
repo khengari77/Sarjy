@@ -187,6 +187,7 @@ def test_entrypoint_starts_the_greeting_after_the_session_runs(monkeypatch):
     ctx = SimpleNamespace(
         job=SimpleNamespace(metadata=json.dumps({"session_id": "s"}), room=SimpleNamespace(name="r")),
         room=room,
+        add_shutdown_callback=lambda callback: None,
         shutdown=lambda: events.append("shutdown"),
     )
 
