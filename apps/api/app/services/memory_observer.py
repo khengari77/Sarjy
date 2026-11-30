@@ -120,6 +120,15 @@ def observer_key(turn_id: str) -> str:
     return f"{KEY_PREFIX}{turn_id}"[:100]
 
 
+def turn_armed_memory_proposal(turn: Turn) -> bool:
+    """Whether turn start already armed a spoken "should I remember?" proposal for this turn.
+
+    That question is the user's to answer; the observer must never save the fact behind it.
+    """
+    snapshot = turn.snapshot if isinstance(turn.snapshot, dict) else {}
+    return isinstance(snapshot.get("memory_proposal"), dict)
+
+
 async def turn_has_memory_tool_call(db: AsyncSession, turn_id: str) -> bool:
     """Whether the reply path already recorded a memory tool call for this user turn."""
     return (
@@ -158,6 +167,8 @@ async def _eligible(
             return False
         turn = await db.get(Turn, turn_id)
         if turn is None or turn.conversation_id != conversation_id or turn.role != "user":
+            return False
+        if turn_armed_memory_proposal(turn):
             return False
         if await _already_observed(db, owner_id, key):
             return False
@@ -342,5 +353,6 @@ __all__ = [
     "fetch_observer_fact",
     "parse_observer_fact_content",
     "run_memory_observer",
+    "turn_armed_memory_proposal",
     "turn_has_memory_tool_call",
 ]

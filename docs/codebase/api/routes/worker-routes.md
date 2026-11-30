@@ -450,7 +450,8 @@ requires `temporary_memory_producer_enabled`, `status == "completed"`, a user
 turn, and neither an exact command nor an unsupported command — then queues
 `run_temporary_memory_producer` with the DeepSeek key and budget limit.
 `_schedule_memory_observer` applies the same status, role and command checks
-plus `memory_observer_enabled`, a live `app.state.ui_classifier`, and
+plus `memory_observer_enabled`, a live `app.state.ui_classifier`,
+`turn_armed_memory_proposal` false (no spoken proposal armed at turn start) and
 `turn_has_memory_tool_call` false, then queues `run_memory_observer` with the
 memory-producer budget limit and `_memory_secret`; see
 [../memory/observer.md](../memory/observer.md).

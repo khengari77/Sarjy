@@ -24,8 +24,11 @@ does nothing. It never edits the reply and never blocks the turn.
   `run_memory_observer` on `BackgroundTasks`. It runs only when
   `config.memory_observer_enabled` is true, `body.status == "completed"`, the
   triggering turn is a `user` turn, the text is neither an exact nor an
-  unsupported command, `app.state.ui_classifier` is the live `JevUiClient`, and
-  `turn_has_memory_tool_call` is false.
+  unsupported command, `app.state.ui_classifier` is the live `JevUiClient`,
+  `turn_armed_memory_proposal` is false (turn start did not arm a spoken
+  "should I remember?" question, which only the user may answer) and
+  `turn_has_memory_tool_call` is false. `_eligible` re-checks
+  `turn_armed_memory_proposal` on the reloaded turn.
 - `services/memory_observer.py` imports `build_observer_request`,
   `parse_observer_response`, `observer_plan`, `MAX_OBSERVER_CHARS` and
   `ObserverAnswers` from `domain/memory_observer.py`; `classify_sensitivity`,
@@ -152,6 +155,7 @@ reply path, behind a default-off flag.
 | `build_observer_fact_messages` | Builds `[{system: _SYSTEM_PROMPT}, {user: "User: …"}]`, truncating the user text to `MAX_OBSERVER_CHARS`. | user text → `list[dict[str, str]]` |
 | `fetch_observer_fact` | `fetch_observer_fact(user_text, *, api_key, transport=None, timeout=8.0) -> str \| None`. Blank key or text → `None`; POSTs `DEEPSEEK_TITLE_URL` with `DEEPSEEK_TITLE_MODEL`, `temperature=0`, `max_tokens=200`, `thinking={"type": "disabled"}` and `stream=False`; `TimeoutError`, `httpx.HTTPError` and `ValueError` → `None`; parses `_message_content(data)`. | user text, key → `str \| None` |
 | `observer_key` | `f"{KEY_PREFIX}{turn_id}"[:100]`. | turn id → `str` |
+| `turn_armed_memory_proposal` | True when the turn snapshot holds a `memory_proposal` dict, i.e. turn start armed a spoken proposal; the observer then never writes, so a spoken "no" always wins. | turn → `bool` |
 | `turn_has_memory_tool_call` | True when any `tool_calls` row for this turn has a name in `MEMORY_TOOL_NAMES`. | db, turn id → `bool` |
 | `_already_observed` | True when a `context_operations` row has this `idempotency_key` or a `memory_write_requests` row has this `request_key` for the owner. | db, owner, key → `bool` |
 | `_eligible` | Re-reads the conversation and user turn, requires the owner, no deletion, `_already_observed` false and effective mode `auto`. | sessions, conversation/owner/turn ids, key → `bool` |

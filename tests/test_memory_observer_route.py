@@ -126,6 +126,37 @@ def test_credential_or_long_number_never_calls_jev(tmp_path, monkeypatch, text):
     assert memory_rows(file) == []
 
 
+def test_a_declined_spoken_proposal_is_never_saved_by_the_observer(tmp_path, monkeypatch):
+    """Turn start armed "should I remember?"; the user's "no" must win over the background observer."""
+    _fake_fact(monkeypatch, "My name is Sam.")
+    file, base = configured(tmp_path)
+    jev = FakeJev(answers())
+    with TestClient(
+        app_for(base.model_copy(update={"memory_observer_enabled": True, "deepseek_api_key": "k"}), jev)
+    ) as client:
+        owner = client.post("/v1/demo-session").json()["id"]
+        chat = client.post("/v1/conversations").json()["id"]
+        headers = add_turn_session(file, chat, owner)
+        set_mode(file, owner, "auto")
+        started = client.post(
+            "/internal/agent/turn/start",
+            headers=headers,
+            json={"request_id": "r1", "text": "Remember that my name is Sam."},
+        ).json()
+        proposal = started["memory_proposal"]
+        assert proposal is not None
+        assert finalize(client, headers, started["turn_id"]).status_code == 200
+        declined = client.post(
+            "/internal/agent/memory/confirm",
+            headers=headers,
+            json={"token": proposal["token"], "decision": "discard"},
+        )
+        assert declined.status_code == 200, declined.text
+
+    assert jev.calls == []
+    assert memory_rows(file) == []
+
+
 @pytest.mark.parametrize("mode", ["ask", "off"])
 def test_ask_and_off_modes_never_call_jev(tmp_path, monkeypatch, mode):
     _fake_fact(monkeypatch, "My name is Sam.")

@@ -54,7 +54,11 @@ from app.services.memory_capture import (
     record_proposal,
 )
 from app.services.memory_mode import effective_memory_mode, load_effective_memory_mode
-from app.services.memory_observer import run_memory_observer, turn_has_memory_tool_call
+from app.services.memory_observer import (
+    run_memory_observer,
+    turn_armed_memory_proposal,
+    turn_has_memory_tool_call,
+)
 from app.services.memory_producer import run_temporary_memory_producer
 from app.services.memory_save import MEMORY_OFF_NOTE, save_without_asking
 from app.services.memory_scope import visible_in
@@ -501,7 +505,7 @@ def _schedule_temporary_memory_producer(config, background, sessions, voice, use
 async def _schedule_memory_observer(
     config, background, app, sessions, db, voice, user_turn, turn, body, *, embedder
 ) -> None:
-    """Queue the Jev observer only for a normal completed reply that did not already use a memory tool."""
+    """Queue the Jev observer only for a normal completed reply with no memory tool call and no spoken proposal."""
     if not config.memory_observer_enabled or body.status != "completed" or user_turn.role != "user":
         return
     if parse_exact_command(user_turn.text) is not None or unsupported_command(user_turn.text) is not None:
@@ -509,7 +513,7 @@ async def _schedule_memory_observer(
     jev = getattr(app.state, "ui_classifier", None)
     if jev is None:
         return
-    if await turn_has_memory_tool_call(db, user_turn.id):
+    if turn_armed_memory_proposal(user_turn) or await turn_has_memory_tool_call(db, user_turn.id):
         return
     background.add_task(
         run_memory_observer,
