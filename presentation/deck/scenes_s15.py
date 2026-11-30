@@ -1,4 +1,4 @@
-"""Scene 15: growth, next experiments, close (with the clickable site card). See ../SCENE_PLAN.md."""
+"""Scene 15: next experiments, the honest ledger, and the close (with the clickable site card). See ../SCENE_PLAN.md."""
 
 # ruff: noqa: F403, F405
 
@@ -19,88 +19,20 @@ def _secs(ms):
     return f"{ms / 1000:.1f} s"
 
 
-def _num_chip(n, color=ACCENT_T):
-    dot = Circle(radius=0.17, fill_color=color, fill_opacity=1, stroke_width=0)
-    return VGroup(dot, T(str(n), 15, BG, SEMIBOLD).move_to(dot))
-
-
-def _ceiling(n, big, small, x):
-    box = card(3.9, 1.5, fill=PANEL).move_to([x, -0.9, 0])
-    chip_n = _num_chip(n).move_to([x - 1.65, -0.38, 0])
-    head = T(big, 28, TEXT, SEMIBOLD)
-    sub = T(small, 16, MUTED)
-    fit(sub, w=3.4)
-    block = VGroup(head, sub).arrange(DOWN, aligned_edge=LEFT, buff=0.1)
-    block.move_to([x + 0.1, -0.95, 0])
-    block.align_to(box, LEFT).shift(RIGHT * 0.4)
-    return VGroup(box, chip_n, block)
-
-
 class S15Close(Deck):
     NUM = 15
-    ACT = "IV · The design"
-    TITLE = "Growth, what is next, and how to check"
+    ACT = "III · 23 Nov to today"
+    TITLE = "Results, limits, and how to try it"
     LIT = ()
 
     def build(self):
         self.begin_beat()
         self._base_slide_config.notes = (
-            "Per-turn work is flat: a fixed window of recent turns. What runs out first is call minutes, "
-            "then database connections, then snapshot storage."
+            "Five experiments, cheapest first. Every saving is an estimate subtracted from the measured turn; "
+            "only today's number was measured."
         )
 
-        # --- step 1: the work per turn stays flat; what runs out first -----------------
-        rows = []
-        for label, total, y in (("a short chat", 8, 2.0), ("a long chat", 36, 1.35)):
-            name = T(label, 16, MUTED).move_to([-6.5, y, 0], aligned_edge=LEFT)
-            blocks = VGroup(
-                *[
-                    Rectangle(width=0.17, height=0.3, fill_color=LINE, fill_opacity=1, stroke_width=0)
-                    for _ in range(total)
-                ]
-            ).arrange(RIGHT, buff=0.05)
-            blocks.move_to([-3.0, y, 0], aligned_edge=LEFT)
-            reads = min(20, total)
-            lit = VGroup(*blocks[total - reads :])
-            tag = T(f"reads {reads} turns", 16, ACCENT_T, MEDIUM).next_to(blocks, RIGHT, buff=0.3)
-            rows.append((name, blocks, lit, tag))
-        for name, blocks, lit, tag in rows:
-            self.play(FadeIn(name), FadeIn(blocks), run_time=0.5)
-            self.play(lit.animate.set_fill(ACCENT_T, 1), FadeIn(tag, shift=LEFT * 0.1), run_time=0.6)
-        self.wait(2.6)
-
-        head = T("what runs out first, in order", 18, MUTED, MEDIUM).move_to([-6.5, 0.38, 0], aligned_edge=LEFT)
-        c1 = _ceiling(1, "1,000 minutes", "of calls a month", -4.3)
-        c2 = _ceiling(2, "about 20 of 60", "database connections in use", 0.0)
-        c3 = _ceiling(3, "22 MB", "for about 4,500 turns of snapshots", 4.3)
-        third = Rectangle(width=3.4, height=0.07, fill_color=LINE, fill_opacity=1, stroke_width=0)
-        third.move_to([0.0 + 0.1, -1.5, 0])
-        used = Rectangle(width=3.4 / 3, height=0.07, fill_color=ACCENT_T, fill_opacity=1, stroke_width=0)
-        used.align_to(third, LEFT).align_to(third, DOWN)
-        self.play(FadeIn(head), run_time=0.4)
-        for c in (c1, c2, c3):
-            self.play(FadeIn(c, shift=UP * 0.15), run_time=0.5)
-            self.wait(0.8)
-        self.play(FadeIn(third), FadeIn(used), run_time=0.4)
-        self.wait(2.0)
-        self.sowhat("Work per turn stays flat as chats grow; the limits are minutes, connections, storage.")
-        self.wait(3.0)
-        self.hold(notes="Next: what we would try, with the honest status of each number.")
-
-        # --- step 2: next experiments, as estimates ------------------------------------
-        everything = Group(
-            *[m for r in rows for m in r[:2]],
-            *[r[3] for r in rows],
-            head,
-            c1,
-            c2,
-            c3,
-            third,
-            used,
-            self.sw,
-        )
-        self.play(FadeOut(everything), run_time=0.6)
-
+        # --- step 1: the next experiments, as estimates --------------------------------
         plan = [
             ("Today, measured", SCEN[0], "measured"),
             ("Shorter end-of-turn silence", SCEN[1], "estimate"),
@@ -108,25 +40,26 @@ class S15Close(Deck):
             ("Both, and start the reply earlier", SCEN[4], "estimate"),
             ("Edge and database next to the API", SCEN[6], "hypothetical"),
         ]
-        x0, per_s = -1.0, 3.6
-        ys = [1.85, 1.1, 0.35, -0.4, -1.15]
-        warn = chip("estimates: none of this is built yet", REMEMBER, size=14).move_to([-0.6, 2.62, 0])
-        self.play(FadeIn(warn, shift=LEFT * 0.1), run_time=0.4)
-        aim_x = x0 + 1.5 * per_s
-        aim = DashedLine([aim_x, 2.25, 0], [aim_x, -1.55, 0], stroke_color=MUTED, stroke_width=2, dash_length=0.12)
-        aim_tag = T("our aim", 14, MUTED).move_to([aim_x, 2.45, 0])
+        label_x, bar_x0, per_s = -6.6, -2.85, 2.3
+        ys = [1.7, 1.06, 0.42, -0.22, -0.86]
+
+        warn = chip("estimates: none of this is built yet", REMEMBER, size=14).move_to([4.2, 2.3, 0])
+        aim_x = bar_x0 + 1.5 * per_s
+        aim = VGroup(
+            DashedLine([aim_x, 1.9, 0], [aim_x, -1.15, 0], stroke_color=MUTED, stroke_width=2, dash_length=0.12),
+            T("our aim, 1.5 s", 14, MUTED).move_to([aim_x, 2.3, 0]),
+        )
         bars = []
         for (label, row, kind), y in zip(plan, ys, strict=True):
             width = row["p50"] / 1000 * per_s
-            lab = T(label, 16, TEXT if kind == "measured" else MUTED, MEDIUM)
-            fit(lab, w=5.2)
-            lab.move_to([x0 - 0.2 - lab.width / 2, y, 0])
+            lab = fit_text_in(label, 3.5, 0.5, size=16, color=TEXT if kind == "measured" else MUTED, weight=MEDIUM)
+            lab.move_to([label_x, y, 0], aligned_edge=LEFT)
             if kind == "measured":
-                bar = Rectangle(width=width, height=0.42, fill_color=ACCENT_T, fill_opacity=0.95, stroke_width=0)
+                bar = Rectangle(width=width, height=0.4, fill_color=ACCENT_T, fill_opacity=0.95, stroke_width=0)
             elif kind == "estimate":
                 bar = Rectangle(
                     width=width,
-                    height=0.42,
+                    height=0.4,
                     fill_color=ACCENT_T,
                     fill_opacity=0.4,
                     stroke_color=ACCENT_T,
@@ -134,12 +67,11 @@ class S15Close(Deck):
                 )
             else:
                 bar = DashedVMobject(
-                    Rectangle(width=width, height=0.42, stroke_color=MUTED, stroke_width=2, fill_opacity=0),
+                    Rectangle(width=width, height=0.4, stroke_color=MUTED, stroke_width=2, fill_opacity=0),
                     num_dashes=60,
                 )
-            bar.move_to([x0 + width / 2, y, 0])
-            val = T(_secs(row["p50"]), 18, TEXT, SEMIBOLD).next_to(bar, RIGHT, buff=0.18)
-            val = VGroup(BackgroundRectangle(val, color=BG, fill_opacity=1, buff=0.06), val)
+            bar.move_to([bar_x0 + width / 2, y, 0])
+            val = T(_secs(row["p50"]), 18, TEXT, SEMIBOLD).move_to([1.45, y, 0], aligned_edge=LEFT)
             bars.append(VGroup(lab, bar, val))
         legend = VGroup(
             *[
@@ -150,18 +82,22 @@ class S15Close(Deck):
                 for o, t in ((0.95, "measured"), (0.4, "estimate"), (0.0, "hypothetical"))
             ]
         ).arrange(RIGHT, buff=0.5)
-        legend.move_to([0, -1.85, 0])
-        self.play(FadeIn(aim), FadeIn(aim_tag), FadeIn(legend), run_time=0.5)
+        legend.move_to([-0.4, -1.55, 0])
+
+        self.solid(warn, legend, *bars)
+        self.layer(aim)
+        self.play(FadeIn(warn, shift=LEFT * 0.1), run_time=0.4)
+        self.play(FadeIn(aim), FadeIn(legend), run_time=0.5)
         for b in bars:
             self.play(FadeIn(b, shift=RIGHT * 0.15), run_time=0.55)
             self.wait(1.6)
-        self.wait(2.0)
-        sw2 = self.sowhat("The next experiments are written down, cheapest first. We have not built them yet.")
+        self.sowhat("The next experiments are written down, cheapest first. We have not built them yet.")
+        self.solid(self.sw)
         self.wait(3.0)
         self.hold(notes="An honest ledger: what worked, what did not, what we do not know yet.")
 
-        # --- step 2b: an honest ledger of results ---------------------------------------
-        self.play(FadeOut(Group(*bars, aim, aim_tag, legend, warn, sw2)), run_time=0.6)
+        # --- step 2: an honest ledger of results ---------------------------------------
+        self.play(FadeOut(Group(*bars, aim, legend, warn, self.sw)), run_time=0.6)
         cols = [
             (
                 "What worked",
@@ -187,35 +123,38 @@ class S15Close(Deck):
                 ],
             ),
         ]
-        cards = Group()
+        cards = VGroup()
         for i, (heading, color, items) in enumerate(cols):
-            x = -4.5 + i * 4.5
-            box = card(4.1, 3.3, fill=PANEL, stroke=color).move_to([x, 0.2, 0])
-            head = T(heading, 22, color, SEMIBOLD)
-            lines = VGroup(*[T(t, 17, TEXT) for t in items])
-            for ln in lines:
-                fit(ln, w=3.6)
-            lines.arrange(DOWN, aligned_edge=LEFT, buff=0.28)
-            block = VGroup(head, lines).arrange(DOWN, aligned_edge=LEFT, buff=0.35)
-            block.move_to(box).align_to(box, LEFT).shift(RIGHT * 0.3)
-            cards.add(VGroup(box, block))
+            x = -4.6 + i * 4.6
+            box = card(4.0, 4.4, fill=PANEL, stroke=color).move_to([x, -0.1, 0])
+            head = T(heading, 20, color, SEMIBOLD)
+            fit(head, w=2.75)
+            head = VGroup(badge(i + 1, color), head).arrange(RIGHT, buff=0.18)
+            head.move_to([x - 2.0 + 0.3 + head.width / 2, 2.1 - 0.35, 0])
+            lines = VGroup(*[fit_text_in(t, 3.2, 1.2, size=20, max_lines=3) for t in items])
+            lines.arrange(DOWN, aligned_edge=LEFT, buff=0.55)
+            lines.next_to(head, DOWN, buff=0.3, aligned_edge=LEFT)
+            cards.add(VGroup(box, head, lines))
+        self.solid(*cards)
         for c in cards:
             self.play(FadeIn(c, shift=UP * 0.15), run_time=0.55)
-            self.wait(2.4)
-        sw3 = self.sowhat("Results with their limits stated.")
+            self.wait(2.2)
+        self.sowhat("Results with their limits stated.")
+        self.solid(self.sw)
         self.wait(3.0)
         self.hold(notes="Measured results, stated limits. The link opens the product.")
-        self.play(FadeOut(Group(cards, sw3)), run_time=0.6)
+        self.play(FadeOut(Group(cards, self.sw)), run_time=0.6)
 
         # --- step 3: recap and the link ------------------------------------------------
-        orb = self.make_orb(3.0).move_to([-4.4, 0.5, 0])
-        pct = T(f"−{IMPR['p50_faster_pct']:.0f}%", 110, ACCENT_T, SEMIBOLD).move_to([2.2, 1.7, 0])
+        orb = self.make_orb(3.0).move_to([-4.4, 0.6, 0])
+        pct = T(f"−{IMPR['p50_faster_pct']:.0f}%", 110, ACCENT_T, SEMIBOLD).move_to([2.4, 1.65, 0])
         cap = T(f"typical wait, {_secs(IMPR['baseline_p50'])} to {_secs(1769)}", 22, TEXT, MEDIUM).move_to(
-            [2.2, 0.75, 0]
+            [2.4, 0.9, 0]
         )
         caveat = chip("first bucket: about 8 turns · now: about 120 scripted turns", MUTED, size=14).move_to(
-            [2.2, 0.15, 0]
+            [2.4, 0.35, 0]
         )
+        self.solid(pct, cap, caveat)
         self.play(FadeIn(orb, scale=0.9), run_time=0.6)
         orb.to("idle")
         self.play(FadeIn(pct, shift=UP * 0.2), run_time=0.7)
@@ -230,9 +169,11 @@ class S15Close(Deck):
         label = VGroup(try_it, site).arrange(DOWN, aligned_edge=LEFT, buff=0.08)
         label.move_to([cx - w / 2 + 0.45 + label.width / 2, cy, 0])
         click = chip("click", ACCENT_T, size=14, padx=0.22, pady=0.08).move_to([cx + w / 2 - 0.85, cy, 0])
+        link_group = VGroup(link, label, click)
         line = T("Measured results, stated limits. Try it yourself.", 30, TEXT, SEMIBOLD)
         fit(line, w=8.2)
         line.move_to([cx, -0.4, 0])
+        self.solid(line, link_group)
         self.play(FadeIn(line, shift=UP * 0.15), run_time=0.6)
-        self.play(FadeIn(VGroup(link, label, click)), run_time=0.6)
+        self.play(FadeIn(link_group), run_time=0.6)
         self.wait(6.0)

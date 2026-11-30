@@ -6,7 +6,7 @@ from common import *  # noqa: F403
 
 
 class S01Pause(Deck):
-    NUM = 1
+    NUM = None  # retired in the v2 flow (see SCENE_PLAN.md)
     ACT = "I · Where we were"
     TITLE = "The silence after you speak"
 

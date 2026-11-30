@@ -1,4 +1,4 @@
-"""Scene 6: a week of changes, by theme, then by day. See ../SCENE_PLAN.md."""
+"""Scene 9: the week on a timeline, then by theme. See ../SCENE_PLAN.md."""
 
 # ruff: noqa: F403, F405
 
@@ -6,8 +6,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections import Counter, defaultdict
-from datetime import date, datetime
+from collections import Counter
 from pathlib import Path
 
 from common import *  # noqa: F403
@@ -19,14 +18,14 @@ AUDIT = (HERE / "../research/07-latency-pr-audit.md").read_text()
 
 # Theme names are kept plain; the data file's categories only pick the colour and the size.
 NAMES = {
-    "Latency": "speed",
-    "Memory and context": "memory and context",
-    "Interface": "interface",
+    "Latency": "faster replies",
+    "Memory and context": "memory",
+    "Interface": "screens",
     "Voice commands": "voice commands",
     "Reliability": "reliability",
-    "Accounts and access": "accounts and access",
-    "Cleanup and tests": "cleanup and tests",
-    "Providers": "providers",
+    "Accounts and access": "accounts",
+    "Cleanup and tests": "cleanup",
+    "Providers": "voices and models",
     "Wordle": "Wordle",
 }
 # (colour, fill opacity): the five hop colours keep their meaning; the rest are muted line tones.
@@ -66,11 +65,18 @@ TOTAL = len(PRS)
 COUNTS = Counter(p["category"] for p in PRS)
 CATS = [c for c, _ in COUNTS.most_common()]
 SHARES = {c: COUNTS[c] / TOTAL for c in CATS}
-DAYS = [date(2026, 11, d) for d in range(23, 30)]  # src: data/prs_since_1119.json / mergedAt
-BY_DAY = defaultdict(Counter)
-for p in PRS:
-    BY_DAY[datetime.fromisoformat(p["mergedAt"].replace("Z", "+00:00")).date()][p["category"]] += 1
-DAY_MAX = max(sum(BY_DAY[d].values()) for d in DAYS)
+
+# One plain-word chip per day, from the largest themes of that day in data/prs_since_1119.json.
+DAY_CHIPS = (
+    (23, "accounts, cleanup", "Accounts and access"),
+    (24, "faster replies", "Latency"),
+    (25, "memory", "Memory and context"),
+    (26, "memory", "Memory and context"),
+    (27, "memory, screens", "Memory and context"),
+    (28, "reliability, speed", "Reliability"),
+    (29, "faster replies", "Latency"),
+)
+TODAY = 30
 
 # Count the audit's measurement tools inside the latency theme, to confirm the "about a third" note.
 _measure = set()
@@ -113,13 +119,13 @@ def _split(items, x0, y0, x1, y1, out):
 
 
 def _label(name, w, h):
-    """The category name only, as large as the tile allows and never below 14."""
-    for size in (34, 26, 20, 17, 14):
-        t = T(name, size)
-        if t.width <= w - 0.3 and t.height <= h - 0.24:
-            return t
-    first, _, rest = name.partition(" ")
-    return T(first + "\n" + rest, 14)
+    """The plain name, wrapped at word boundaries and fitted inside the tile; never clipped."""
+    for size in (34, 30, 26, 22, 20, 18, 17, 16, 15, 14):
+        try:
+            return fit_text_in(name, w - 0.24, h - 0.24, size=size, max_lines=3)
+        except ValueError:
+            continue
+    raise ValueError(f"no label fits {name!r} in {w:.2f} x {h:.2f}")
 
 
 def _headline(number, head):
@@ -130,20 +136,92 @@ def _headline(number, head):
 
 
 class S06Changes(Deck):
-    NUM = 6
-    ACT = "III · What changed since 19 Nov"
-    TITLE = "A week of changes, by theme"
+    NUM = 9
+    ACT = "III · 23 Nov to today"
+    TITLE = "What changed since 23 November"
     LIT = ()
 
     def build(self):
         self.begin_beat()
 
-        # --- step 1: one rectangle per theme, sized by its share -----------------
-        area = (-5.95, -1.72, 5.95, 1.9)
+        # --- step 1: the week as a calendar strip --------------------------------
+        self._week_strip()
+        self.hold(
+            notes="The week has an order: accounts first, then the waits, then memory, then reliability and speed again."
+        )
+
+        # --- step 2: the same weeks' themes, sized by share ----------------------
+        self._theme_map()
+        self.sowhat("Accounts, then faster replies, then memory, then reliability and speed again.")
+
+    def _week_strip(self):
+        x0, step = -5.53, 1.58
+        cards = VGroup()
+        for i, (day, words, cat) in enumerate(DAY_CHIPS):
+            x = x0 + i * step
+            colour = COLOURS[cat][0]
+            box = card(1.42, 2.6, fill=PANEL, stroke=colour, r=R_PANEL, opacity=0.92).move_to([x, 0, 0])
+            num = T(str(day), 30, TEXT, SEMIBOLD).move_to([x, 0.82, 0])
+            month = T("Nov", 14, MUTED).move_to([x, 0.5, 0])
+            chip_box = RoundedRectangle(
+                width=1.14,
+                height=0.68,
+                corner_radius=0.16,
+                fill_color=ELEV,
+                fill_opacity=1,
+                stroke_color=colour,
+                stroke_width=1.2,
+            ).move_to([x, -0.18, 0])
+            chip = fit_text_in(words, 0.98, 0.46, size=16, color=TEXT, weight=MEDIUM, max_lines=2)
+            chip.move_to(chip_box)
+            cards.add(VGroup(box, num, month, chip_box, chip))
+
+        # The last column is today, not a data day: the week continues beyond 29 Nov.
+        x = x0 + len(DAY_CHIPS) * step
+        box = card(1.42, 2.6, fill=PANEL, stroke=MUTED, r=R_PANEL, opacity=0.3).move_to([x, 0, 0])
+        today = T("today", 20, TEXT, SEMIBOLD).move_to([x, 0.82, 0])
+        date = T(f"{TODAY} Nov", 14, MUTED).move_to([x, 0.5, 0])
+        chip_box = RoundedRectangle(
+            width=1.14,
+            height=0.68,
+            corner_radius=0.16,
+            fill_color=BG,
+            fill_opacity=0.8,
+            stroke_color=MUTED,
+            stroke_width=1.2,
+        ).move_to([x, -0.18, 0])
+        chip = fit_text_in("and on", 0.98, 0.46, size=16, color=MUTED, weight=MEDIUM, max_lines=1).move_to(chip_box)
+        cards.add(VGroup(box, today, date, chip_box, chip))
+
+        arrow = Arrow(
+            [x0, -1.55, 0],
+            [x, -1.55, 0],
+            buff=0,
+            color=MUTED,
+            stroke_width=1.5,
+            tip_length=0.12,
+            max_tip_length_to_length_ratio=0.08,
+        )
+        caption = T("the day's biggest theme, from the merged changes", 16, MUTED).move_to([0, -1.95, 0])
+
+        for g in cards:
+            self.solid(g)
+        self.solid(arrow, caption)
+        self.play(Create(arrow), FadeIn(caption), run_time=0.7)
+        self.play(LaggedStart(*[FadeIn(g, shift=UP * 0.12) for g in cards], lag_ratio=0.08), run_time=1.4)
+        self.wait(3.0)
+        self.strip = VGroup(cards, arrow, caption)
+
+    def _theme_map(self):
+        self.play(FadeOut(self.strip), run_time=0.8)
+        self.remove(self.strip)
+
+        area = (-6.2, -1.9, 6.2, 1.95)
         rects = []
         _split(sorted(SHARES.items(), key=lambda kv: -kv[1]), *area, rects)
 
-        tiles, labels, origins = VGroup(), VGroup(), {}
+        groups, origins = VGroup(), {}
+        by_cat = {}
         for cat, (x0, y0, x1, y1) in rects:
             w, h = x1 - x0, y1 - y0
             colour, fill_op = COLOURS[cat]
@@ -158,24 +236,23 @@ class S06Changes(Deck):
             ).move_to([(x0 + x1) / 2, (y0 + y1) / 2, 0])
             text = _label(NAMES[cat], w, h).move_to(box)
             text.set_color(BG if cat in HOP else TEXT)
-            tiles.add(box)
-            labels.add(text)
+            group = VGroup(box, text)
+            self.solid(group)
+            groups.add(group)
+            by_cat[cat] = group
             origins[cat] = box.copy()
 
-        self.play(
-            LaggedStart(*[FadeIn(t, scale=0.94) for t in tiles], lag_ratio=0.06),
-            LaggedStart(*[FadeIn(l) for l in labels], lag_ratio=0.06),
-            run_time=1.6,
-        )
+        self.play(LaggedStart(*[FadeIn(g, scale=0.94) for g in groups], lag_ratio=0.06), run_time=1.6)
         caption = T("each tile is its share of the week's changes", 16, MUTED).move_to([0, -2.15, 0])
+        self.solid(caption)
         self.play(FadeIn(caption), run_time=0.5)
         self.wait(1.4)
 
         # --- two or three themes open, with headline changes --------------------
         for cat in ("Latency", "Memory and context", "Interface"):
-            tile = tiles[CATS.index(cat)]
-            label = labels[CATS.index(cat)]
-            others = VGroup(*[l for l in labels if l is not label])
+            group = by_cat[cat]
+            tile, label = group[0], group[1]
+            others = VGroup(*[g[1] for g in by_cat.values() if g[1] is not label])
             orig = origins[cat]
             colour, _ = COLOURS[cat]
             panel = RoundedRectangle(
@@ -207,68 +284,15 @@ class S06Changes(Deck):
             self.play(FadeIn(veil), others.animate.set_opacity(0), run_time=0.25)
             self.play(Transform(tile, panel), FadeOut(label), run_time=0.8)
             self.play(FadeIn(content, shift=RIGHT * 0.12), run_time=0.45)
-            self.wait(4.4)
+            self.wait(3.4)
             self.play(FadeOut(content), Transform(tile, orig), run_time=0.65)
             self.play(FadeIn(label), FadeOut(veil), others.animate.set_opacity(1), run_time=0.3)
             tile.set_z_index(0)
 
-        self.wait(3.4)
-        self.hold()
-
-        # --- step 2: the same week as a calendar strip ---------------------------
-        # The tiles fold down into the strip, then one column per day grows.
-        self.play(
-            *[
-                t.animate.stretch_to_fit_height(0.02).move_to([t.get_center()[0], -0.6, 0]).set_opacity(0)
-                for t in tiles
-            ],
-            labels.animate.set_opacity(0),
-            FadeOut(caption),
-            run_time=0.9,
-        )
-        self.remove(tiles, labels, caption)
-
-        base, col_w, gap = -0.6, 1.3, 0.18
-        scale = 2.7 / DAY_MAX
-        columns, day_labels = VGroup(), VGroup()
-        for i, day in enumerate(DAYS):
-            x = -3 * (col_w + gap) + i * (col_w + gap)
-            col = VGroup()
-            y = base
-            for cat in CATS:
-                n = BY_DAY[day].get(cat, 0)
-                if not n:
-                    continue
-                colour, _ = COLOURS[cat]
-                seg = Rectangle(
-                    width=col_w,
-                    height=max(n * scale - 0.02, 0.02),
-                    fill_color=colour,
-                    fill_opacity=0.95 if cat in HOP else 0.7,
-                    stroke_width=0,
-                )
-                seg.move_to([x, y + n * scale / 2, 0])
-                col.add(seg)
-                y += n * scale
-            columns.add(col)
-            lab = T(f"{day.day} Nov", 16, MUTED).move_to([x, base - 0.35, 0])
-            day_labels.add(lab)
-
-        entries = VGroup()
-        for cat in CATS:
-            colour, op = COLOURS[cat]
-            dot = Square(0.16, fill_color=colour, fill_opacity=max(op, 0.7), stroke_width=0)
-            entries.add(VGroup(dot, T(NAMES[cat], 14, MUTED)).arrange(RIGHT, buff=0.1))
-        entries.arrange_in_grid(rows=2, buff=(0.4, 0.12), col_alignments="l" * 5).move_to([0, -2.0, 0])
-        self.play(FadeIn(day_labels, shift=UP * 0.1), FadeIn(entries), run_time=0.4)
-        for col in columns:
-            self.play(FadeIn(col, shift=UP * 0.12), run_time=0.26)
-        self.wait(2.4)
+        self.wait(1.0)
 
         if SHOW_NOTE:  # src: research/07-latency-pr-audit.md / Measurement/diagnostic PRs
-            note = T("about a third of the speed changes are measurement tools", 18, MUTED)
-            note.move_to([0, -1.4, 0])
-            self.play(FadeIn(note), run_time=0.7)
-            self.wait(6.6)
-
-        self.sowhat("We measured first, then fixed what users feel.")
+            note = T("about a third of the faster-reply work is measurement tools", 18, MUTED).move_to([0, -2.15, 0])
+            self.solid(note)
+            self.play(FadeOut(caption), FadeIn(note), run_time=0.7)
+            self.wait(3.0)

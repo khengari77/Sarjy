@@ -374,7 +374,7 @@ def _banner(pct=None, level=None, note="", colour=TEXT):
 
 
 class S07Before(Deck):
-    NUM = 7
+    NUM = None  # retired in the v2 flow (see SCENE_PLAN.md)
     ACT = "III · What changed since 19 Nov"
     TITLE = "One turn, before: every step waited for the one before"
     LIT = ("Browser", "LiveKit", "Worker", "API", "Providers")
@@ -451,7 +451,7 @@ class S07Before(Deck):
 
 
 class S08Surgery(Deck):
-    NUM = 8
+    NUM = None  # retired in the v2 flow (see SCENE_PLAN.md)
     ACT = "III · What changed since 19 Nov"
     TITLE = "One turn, after: we stopped waiting for what was not needed yet"
     LIT = ("Browser", "LiveKit", "Worker", "API", "Providers")

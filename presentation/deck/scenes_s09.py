@@ -17,7 +17,7 @@ def _ms(v):
 
 
 class S09Waterfall(Deck):
-    NUM = 9
+    NUM = None  # retired in the v2 flow (see SCENE_PLAN.md)
     ACT = "III · What changed since 19 Nov"
     TITLE = "Where one typical turn spends its time"
     LIT = ("Worker", "API", "Database", "Providers")

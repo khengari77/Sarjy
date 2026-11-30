@@ -24,5 +24,7 @@ if [ "$mode" = lint ]; then
   printf '%s\n' "$out" | grep -q '^FAIL ' && exit 1
   exit 0
 fi
-list_scenes |
+list_scenes | while read -r file cls; do
+  grep -qE '^    NUM = [0-9]+' "$file" && printf '%s %s\n' "$file" "$cls" || true
+done |
   xargs -P "$jobs" -L1 bash -c '.venv/bin/manim render '"$q"' --disable_caching --media_dir media/"$1" "$0" "$1" >/tmp/render_$1.log 2>&1 && echo "ok $1" || echo "FAILED $1"'
