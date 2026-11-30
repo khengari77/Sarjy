@@ -70,7 +70,6 @@ def test_config_changes_select_every_non_excluded_test(tmp_path, path):
         "tests/test_test_configuration.py",
         "tests/test_alpha.py",
         "tests/test_memory_postgres.py",
-        "tests/test_web_access.py",
         "tests/test_web_accounts.py",
     ):
         _write(tmp_path, test)
@@ -171,11 +170,9 @@ def test_external_service_tests_are_never_selected(tmp_path):
     _write(tmp_path, "tests/test_architecture.py")
     _write(tmp_path, "tests/test_test_configuration.py")
     _write(tmp_path, "tests/test_memory_postgres.py")
-    _write(tmp_path, "tests/test_web_access.py")
     _write(tmp_path, "tests/test_web_accounts.py")
     expected = ("tests/test_architecture.py", "tests/test_test_configuration.py")
     assert _tests(tmp_path, "tests/test_memory_postgres.py") == expected
-    assert _tests(tmp_path, "tests/test_web_access.py") == expected
     assert _tests(tmp_path, "tests/test_web_accounts.py") == expected
 
 
@@ -364,16 +361,11 @@ def test_real_selection_never_contains_external_service_tests():
         "apps/api/app/routes/worker.py",
         "apps/api/app/domain/contracts.py",
         "services/voice-agent/main.py",
-        "scripts/check_openai.py",
+        "scripts/check_contracts_drift.py",
         "tests/test_memory_postgres.py",
-        "tests/test_web_access.py",
         "tests/test_web_accounts.py",
     )
-    assert not [
-        path
-        for path in selected
-        if path.endswith("_postgres.py") or path in ("tests/test_web_access.py", "tests/test_web_accounts.py")
-    ]
+    assert not [path for path in selected if path.endswith("_postgres.py") or path == "tests/test_web_accounts.py"]
 
 
 MODULE_PATHS = tuple(

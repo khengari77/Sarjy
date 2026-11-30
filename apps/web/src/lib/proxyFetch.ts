@@ -31,7 +31,7 @@ export const STATUS_RETRY_BOUNDS_MS = {
  * allow-list of API pathnames the server implements idempotently; a client
  * header or body field can never widen it. Everything else stays
  * non-repeatable, in particular `/v1/conversations`, `/v1/voice/sessions`,
- * auth, reviewer, context confirm/undo, memory write/correct and wordle.
+ * auth, context confirm/undo, memory write/correct and wordle.
  */
 const REPEATABLE_POST_PATHS = [
   // routes/memory.py hide/unhide -> memory_visibility._transition answers changed:false on a repeat.

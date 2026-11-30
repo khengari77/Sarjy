@@ -1,12 +1,10 @@
 import type { RequestHandler } from './$types';
 import { leaveAccount } from '../../lib/auth/account.server';
-import { accountMode, clearReviewerIdentity, clearSession } from '../../lib/auth/guard.server';
+import { accountMode } from '../../lib/auth/guard.server';
 
-/** Clear the session. Both methods are safe to repeat. */
+/** End the account session. Safe to repeat; without accounts there is nothing to end. */
 const logout: RequestHandler = async ({ cookies }) => {
   if (accountMode) await leaveAccount(cookies);
-  clearSession(cookies);
-  clearReviewerIdentity(cookies);
   return new Response(null, {
     status: 303,
     headers: {

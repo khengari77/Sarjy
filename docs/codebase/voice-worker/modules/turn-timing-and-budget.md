@@ -272,8 +272,8 @@ task and gathers them with `return_exceptions=True`.
   is never a reason to fail or delay a turn.
 - The rate limit is per `ConnectionWarmup` instance, i.e. per call; `start` deliberately bypasses
   it without setting `_last`.
-- Provider warm-up runs only when the LLM exposes `warm_connection`; the OpenAI Responses client
-  used by `provider_factory` does not.
+- Provider warm-up runs only when the LLM exposes `warm_connection`; `provider_factory` sets it only
+  on a DeepSeek LLM that owns its HTTP client.
 - The backend warm call is a bare `POST` with no body; it does not create a turn or spend provider
   tokens.
 - `aclose` does not re-raise task errors (`return_exceptions=True`), so shutdown is not blocked by a

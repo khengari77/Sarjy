@@ -9,7 +9,7 @@ from main import SarjyAgent, backend_client
 
 
 def _agent(client):
-    return SarjyAgent(client, {"llm": {"provider": "openai_direct"}, "max_output_tokens": 128}, "Rules")
+    return SarjyAgent(client, {"llm": {"provider": "deepseek_direct"}, "max_output_tokens": 128}, "Rules")
 
 
 def _message(identifier="turn-1"):
@@ -125,10 +125,11 @@ def test_provider_transport_keeps_idle_connections(monkeypatch):
 
 
 def test_engine_options_only_tune_non_sqlite():
+    assert engine_options("postgresql+asyncpg://user:pass@pooler:6543/db", pool_size=7)["pool_size"] == 7
     assert engine_options("sqlite+aiosqlite:///worker.db") == {}
     assert engine_options("postgresql+asyncpg://user:pass@pooler:6543/db") == {
         "pool_recycle": 240,
-        "pool_size": 5,
+        "pool_size": 15,
         "pool_use_lifo": True,
     }
 

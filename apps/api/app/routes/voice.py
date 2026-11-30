@@ -80,7 +80,7 @@ class StartVoice(BaseModel):
     intro_delivery: Literal["worker", "browser"] = "worker"
 
 
-async def _admission_rejection(db: AsyncSession, user, now: datetime) -> str | None:
+async def _admission_rejection(db: AsyncSession, user, now: datetime, *, max_calls: int) -> str | None:
     # The caller writes the serialization marker in this same transaction before the scan.
     await db.execute(
         update(VoiceSession)
@@ -88,7 +88,7 @@ async def _admission_rejection(db: AsyncSession, user, now: datetime) -> str | N
         .values(status="ended")
     )
     active = (await db.scalars(select(VoiceSession).where(VoiceSession.status.in_(["starting", "active"])))).all()
-    return admission_error(tuple(v.owner_id for v in active), user.id)
+    return admission_error(tuple(v.owner_id for v in active), user.id, max_calls=max_calls)
 
 
 def _voice_error(exc: VoiceCatalogError, source: str | None) -> HTTPException:
@@ -207,7 +207,7 @@ def register_voice_routes(
         if saved_voice_unavailable == "removed":
             await clear_saved_voice(db, user.id)
         now = datetime.now(UTC)
-        rejection = await _admission_rejection(db, user, now)
+        rejection = await _admission_rejection(db, user, now, max_calls=config.max_concurrent_calls)
         pre_commit_ms = round((time.perf_counter() - started) * 1000)
         if rejection:
             raise HTTPException(429, detail={"code": rejection})
@@ -225,7 +225,7 @@ def register_voice_routes(
             conversation_id=body.conversation_id,
             room_name="sarjy-" + str(uuid4()),
             status="starting",
-            expires_at=(now + timedelta(minutes=10)).isoformat(),
+            expires_at=(now + timedelta(minutes=config.call_max_minutes)).isoformat(),
             pipeline=stored_pipeline,
         )
         db.add(voice)
@@ -252,7 +252,7 @@ def register_voice_routes(
             token = (
                 api.AccessToken(config.livekit_api_key, config.livekit_api_secret)
                 .with_identity(user.id)
-                .with_ttl(timedelta(minutes=10))
+                .with_ttl(timedelta(minutes=config.call_max_minutes))
                 .with_grants(
                     api.VideoGrants(
                         room_join=True,

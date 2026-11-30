@@ -20,7 +20,7 @@ Because `env.py` reads the URL through `Settings()`, the environment variable
 `DATABASE_URL` takes precedence over `.env`. That is how
 `tests/alembic_runner.py` points the chain at a temporary SQLite file.
 
-## The twenty-three revisions
+## The twenty-four revisions
 
 | File | Revision | Down revision | What it changes | Tables, columns, indexes touched | Downgrade |
 |---|---|---|---|---|---|
@@ -37,7 +37,7 @@ Because `env.py` reads the URL through `Settings()`, the environment variable
 | `migrations/versions/0011_wordle.py` | `0011_wordle` | `0010_context_retrieval_indexes` | Daily Wordle storage | Creates `wordle_puzzles` (PK `puzzle_date`, nullable answer and claim columns), `wordle_games`, `wordle_guesses`; unique `uq_wordle_games_owner_date`, `ix_wordle_games_owner_status`, `ix_wordle_games_puzzle_date`, unique `uq_wordle_guesses_game_attempt`, unique `uq_wordle_guesses_owner_request`, `ix_wordle_guesses_game_id`, `ix_wordle_guesses_owner_id`; RLS and revokes | Drops `wordle_guesses`, `wordle_games`, `wordle_puzzles` |
 | `migrations/versions/0012_memory_subject.py` | `0012_memory_subject` | `0011_wordle` | Memory subjects and capture decisions, no memory rewrite | Batch-adds `memories.subject`; index `ix_memories_owner_subject_status`; creates `memory_capture_decisions` with PK `(confirmation_id, revision)` and indexes on `owner_id`, `conversation_id`, `lease_id`; RLS and revokes | PostgreSQL: `DROP POLICY IF EXISTS memory_capture_decisions_private`; drops the three indexes, the table, then the index and `subject` column on `memories` |
 | `migrations/versions/0013_setting_write_requests.py` | `0013_setting_write_requests` | `0012_memory_subject` | Owner-scoped settings idempotency | Creates `setting_write_requests`; unique `uq_setting_write_owner_request` `(owner_id, request_key)`; index on `owner_id`; RLS and revokes | Drops the table |
-| `migrations/versions/0014_reviewer_access.py` | `0014_reviewer_access` | `0013_setting_write_requests` | Reviewer invitations, admission counters and identity linkage | Creates `reviewer_invitations`, `reviewer_attempt_windows`, `reviewer_source_attempt_windows` (PK `(source, minute)`), `reviewer_creation_windows` (PK `(invitation_id, hour)`, FK to invitations); batch-adds `identities.invitation_id`, FK `fk_identities_invitation_id`, index `ix_identities_invitation_id`; RLS and revokes | Drops the index, FK and column on `identities`, then the four tables in reverse order |
+| `migrations/versions/0014_reviewer_access.py` | `0014_reviewer_access` | `0013_setting_write_requests` | Reviewer invitations, admission counters and identity linkage (all dropped again by `0024`) | Creates `reviewer_invitations`, `reviewer_attempt_windows`, `reviewer_source_attempt_windows` (PK `(source, minute)`), `reviewer_creation_windows` (PK `(invitation_id, hour)`, FK to invitations); batch-adds `identities.invitation_id`, FK `fk_identities_invitation_id`, index `ix_identities_invitation_id`; RLS and revokes | Drops the index, FK and column on `identities`, then the four tables in reverse order |
 | `migrations/versions/0015_intro_seen.py` | `0015_intro_seen` | `0014_reviewer_access` | First-call introduction marker | Batch-adds `user_settings.intro_seen_at` (nullable) | Drops the column |
 | `migrations/versions/0016_accounts.py` | `0016_accounts` | `0015_intro_seen` | Accounts, sessions and attempt counters | Creates `accounts` (unique `auth_user_id`, unique FK `identity_id`), `account_sessions` (PK `token_hash`, FK to accounts, index), `account_attempt_windows` (PK `(key, window)`, index on `window`); RLS and revokes | Drops `account_attempt_windows`, `account_sessions`, `accounts` |
 | `migrations/versions/0017_memory_mode.py` | `0017_memory_mode` | `0016_accounts` | Per-identity memory mode | Batch-adds `user_settings.memory_mode` (NOT NULL, server default `auto`) | Drops the column |
@@ -47,16 +47,17 @@ Because `env.py` reads the URL through `Settings()`, the environment variable
 | `migrations/versions/0021_memory_write_scope.py` | `0021_memory_write_scope` | `0020_memory_terms` | Records scope on a durable write claim | Batch-adds `memory_write_requests.scope` (NOT NULL, server default `global`) | Drops the column |
 | `migrations/versions/0022_usage_windows.py` | `0022_usage_windows` | `0021_memory_write_scope` | Per-user usage windows | Creates `usage_windows` (PK `owner_id`, BIGINT `window_started_at`, BIGINT `tokens_used` server default `0`) | Drops `usage_windows` |
 | `migrations/versions/0023_onboarding.py` | `0023_onboarding` | `0022_usage_windows` | First-run onboarding checklist | Adds nullable `user_settings.onboarding_steps` (JSON), `onboarding_done_at` and `onboarding_skipped_at` (VARCHAR(40)) | Drops the three columns |
+| `migrations/versions/0024_drop_reviewer_access.py` | `0024_drop_reviewer_access` | `0023_onboarding` | Removes reviewer invitations (replaced by accounts and OAuth) | Batch-drops `ix_identities_invitation_id`, the `fk_identities_invitation_id` foreign key and `identities.invitation_id`, then drops `reviewer_creation_windows`, `reviewer_source_attempt_windows`, `reviewer_attempt_windows` and `reviewer_invitations`; the rows are not kept | Recreates the four empty tables and the nullable column, FK and index, with RLS on PostgreSQL; it cannot restore the rows |
 
 ## Tricky details
 
 - **Dialect gates.** `0003`, `0005`, `0007`, `0011`, `0012`, `0013`, `0014`,
-  `0016` and `0020` gate RLS and `REVOKE` statements on
+  `0016`, `0020` and `0024` (its downgrade) gate RLS and `REVOKE` statements on
   `op.get_bind().dialect.name == "postgresql"`; the role checks are wrapped in a
   `DO $$ … END $$` block so ordinary PostgreSQL without the Supabase `anon` and
   `authenticated` roles still migrates.
 - **SQLite compatibility.** `0006`, `0008`, `0009`, `0012`, `0014`, `0015`,
-  `0017`, `0018`, `0019` and `0021` use `op.batch_alter_table`, which is what
+  `0017`, `0018`, `0019`, `0021` and `0024` use `op.batch_alter_table`, which is what
   lets the SQLite tests add columns, foreign keys and constraints.
 - **The 0020 backfill.** `_backfill()` returns immediately in offline mode; the
   comment says the operator runs the same tokenizer after applying the DDL.
@@ -85,9 +86,10 @@ running (because `env.py` calls `asyncio.run`) and enforces a 120-second bound.
 
 - `test_initial_migration_matches_models` — upgrade to head, then `alembic check`
   against `Base.metadata`.
-- `test_reviewer_migration_is_additive_and_has_one_head` — exactly one head, a
-  `0009_dispatcher_leases` to head round trip, preserved seeded rows, the
-  reviewer tables and the nullable `identities.invitation_id`.
+- `test_reviewer_drop_keeps_identities_and_has_one_head` — exactly one head, an
+  upgrade from `0023_onboarding` to head that drops the four reviewer tables and
+  `identities.invitation_id` but keeps the identity row, then a downgrade that
+  recreates the tables empty.
 - `test_day2_migration_is_additive_on_existing_sqlite_database` and
   `test_day2_migration_uses_pgvector_1536_and_preserves_seed` — the second needs
   `TEST_POSTGRES_URL` and asserts `vector(1536)`, the extension, RLS and revoked
@@ -127,6 +129,8 @@ game, and per-owner request-id idempotency.
    settings idempotency, reviewer access and the intro marker.
 5. `0016`–`0021`: accounts and sessions, memory mode, conversation tombstones,
    per-chat memory mode, the lexical memory index and the memory-write scope.
+6. `0022`–`0024`: usage windows, the onboarding checklist and the removal of
+   reviewer invitations.
 
 For the current schema, see [data-model.md](data-model.md) and
 [data-model-tables.md](data-model-tables.md).

@@ -50,12 +50,13 @@ wide `flock /tmp/sarjy-browser-tests.lock` around them. `CONTRIBUTING.md`
 | Memory | `test_memory*.py` (28), `test_temporary_memory.py`, `test_forget_leak.py`, `test_restatement.py`, `test_voice_memory_exclusion.py`, `test_backfill_memory_terms*.py` | Capture and consent, auto-save, propose/confirm/undo journal, visibility (hide/delete/tombstone), conversation-scoped vs permanent scope, lexical terms and search, pgvector retrieval, write-request claims, erasure locks, conversation-delete scrubbing, backfill idempotency, policy laws and fixture honesty. |
 | Context | 11 `test_context*.py` plus `test_turn_context_receipt.py` | Bounded retrieval, exclusion policy, provider budget and trust, context blocks and retraction, snapshots, per-turn receipt and diff. |
 | Worker / voice agent | 19 `test_worker_*.py`, plus `test_held_stream.py`, `test_endpointing.py`, `test_generation.py`, `test_preempt.py`, `test_reassurance.py`, `test_speech_budget.py`, `test_prefix_stability.py`, `test_provider_*.py` | Command bypass, early/preemptive replies, fallback through the real SDK adapter, held-stream reveal, budget reservation before generation and tool continuations, Deepgram speaking speed, warm-up, memory/Wordle tools, worker packaging, lifecycle/connections and timing stages. |
+| Request bounds and caps | `test_request_bounds.py`; cases in `test_properties.py` and `test_session_lifecycle.py` | `test_request_bounds.py` builds a worst-case full context (4-byte text, largest tool result, every tool schema, about 157 KB) and requires it to pass the 192,000-byte DeepSeek guard. `test_properties.py` has `test_no_system_wide_cap_always_admits_a_new_owner` and `test_a_configured_cap_refuses_exactly_the_call_past_it`. `test_session_lifecycle.py` has `test_call_length_and_the_livekit_token_both_follow_call_max_minutes`. |
 | Wordle | 8 `test_wordle_*.py` | Domain rules and source fetch, API secrecy/idempotency/isolation, migrations, lifecycle, worker tools, PostgreSQL per-game `FOR UPDATE`. |
 | Commands, routing, actions | `test_command_phrasing.py`, `test_command_statements.py`, `test_finalized_commands.py`, `test_early_classification.py`, `test_jev_routing.py`, `test_jev_ui_commands.py`, `test_voice_ui_commands.py`, `test_action*.py`, `test_actions.py`, `test_policy.py` | Exact vs conversational command parsing, the finalized-utterance seam, Jev routing and UI classification, action parse/validation/transactions, dispatcher leases and fencing. |
 | Budget and spend | `test_budget*.py`, `test_deepseek_budget.py`, `test_deepgram_tts.py`, `test_worker_budget.py`, `test_worker_prepaid_generation.py`, `test_worker_tool_reservation.py`, `test_usage_window.py`, `test_worker_usage.py` | Per-user usage window (Sarjy-token cost, atomic charge and rollover, turn-start 429, `GET /v1/usage`, worker refusal line and `usage_calls` upload), daily ledger reservations, the `GLOBAL_LIMITS_ENABLED` switch, DeepSeek/OpenAI/Deepgram guards, transaction isolation, per-provider accounting. |
 | Voice, session, UI commands | `test_voice*.py`, `test_session_lifecycle.py`, `test_intro*.py`, `test_onboarding.py`, `test_accounts.py` | First-run onboarding checklist (`/v1/onboarding` ticks, skip, unknown-step 404, intro gating), voice catalog and allowlist, Aura-2 language refusal, voice UI commands, session lifecycle and cleanup, greeting delivery, identity/account admission. |
 | Help phrases | `test_command_phrases.py` | Every phrase in `packages/contracts/command-phrases.json` (kinds `exact`, `voice`, `remember`, `forget`, `undo`, `conversational`) runs through the real parsers; every section has English and Arabic labels; "What do you remember?" is deliberately unlisted because it matches `MEMORY_SEARCH_UNSUPPORTED`. |
-| Web boundary | `test_web_access.py`, `test_web_accounts.py`, `test_development_access.py`, `test_reviewer_access.py` | The proxied production web server boundary, token/reviewer/account doors, limits. |
+| Web boundary | `test_web_accounts.py`, `test_development_access.py` | The proxied production web server boundary in account mode (it starts the built server and the API), the unprotected demo cookie, limits and the refusal to boot a protected deployment without accounts. |
 | Platform and quality | `test_architecture.py`, `test_contracts.py`, `test_contracts_drift.py`, `test_documentation.py`, `test_test_configuration.py`, `test_select_tests.py`, `test_quality_hooks.py`, `test_regression_env.py`, `test_resource_*.py`, `test_worker_packaging.py`, `test_secret_comparison.py`, `test_db_diagnostic.py`, `test_server_timing.py`, `test_functional_core.py`, `test_properties.py` | Import layers, contract drift, local doc links and retired status phrases, pytest discovery, the pre-push selector and hooks, offline CI preflight, resource lifetimes, the worker build context, constant-time secret comparison, statement timing. |
 | Script logic | `test_day2_routing_benchmark.py`, `test_greeting_assets.py`, `test_jev_ui_eval_report.py`, `test_latency_charts.py`, `test_memory_policy_cases.py`, `test_turn_latency_report.py`, `test_turn_timeline.py`, `test_voice_latency_probe_guard.py`, `test_voice_latency_stats.py` | The pure logic and offline guards of the scripts documented in this area. |
 
@@ -66,7 +67,7 @@ to exist, and rejects a small list of retired status phrases.
 
 ## PostgreSQL twin tests (`*_postgres.py`)
 
-Nine modules exist because SQLite cannot model the guarantee under test; each skips when
+Eight modules exist because SQLite cannot model the guarantee under test; each skips when
 its URL is unset, and the CI steps that run them set `REQUIRE_DAY2_INTEGRATION=1` so a skip
 fails the job:
 
@@ -80,7 +81,6 @@ fails the job:
 | `tests/test_memory_capture_postgres.py` | Capture guarantees under concurrent versions. |
 | `tests/test_tool_operations_postgres.py` | Tool-operation transactions on the real engine. |
 | `tests/test_backfill_memory_terms_postgres.py` | The backfill script against PostgreSQL conflict handling and owner locks. |
-| `tests/test_reviewer_access_postgres.py` | Invitation admission concurrency. |
 
 How the skip becomes a gate: each module skips when its URL is unset, but
 `tests/conftest.py` records every skipped test when `REQUIRE_DAY2_INTEGRATION=1` and turns
@@ -124,8 +124,8 @@ The Playwright configurations add names for the servers they start, listed below
 - `apps/web/vitest.config.ts`: `environment: 'node'`,
   `include: ['src/**/*.test.ts']`, and the Svelte plugin so `*.svelte.ts` rune modules
   (the memory explorer's state class) can be unit-tested.
-- 89 test files under `apps/web/src`, concentrated in `voice`, `auth`, `audio`, `wordle`,
-  `orb`, `memory`, `commands`, `context` and `chat`, plus proxy/api/reviewer helpers.
+- 88 test files under `apps/web/src`, concentrated in `voice`, `auth`, `audio`, `wordle`,
+  `orb`, `memory`, `commands`, `context` and `chat`, plus proxy/api helpers.
 - Commands: `pnpm --dir apps/web test:unit` (runs `svelte-kit sync` first), or
   `pnpm --dir apps/web exec vitest related --run --passWithNoTests <paths>` for the
   pre-push selection.
@@ -134,10 +134,10 @@ The Playwright configurations add names for the servers they start, listed below
 
 ## Browser tests (Playwright)
 
-`apps/web/test/` holds 43 `*.spec.ts` files plus `proxy.deadline.ts`,
+`apps/web/test/` holds 41 `*.spec.ts` files plus `proxy.deadline.ts`,
 `proxy.security.ts`, `memory-harness.ts` and seven harnesses under `test/support/`.
 `apps/web/playwright.config.ts` uses `testDir: 'test'`, ignores
-`account-form.spec.ts`, `auth.spec.ts`, `auth-expired.spec.ts` and `auth-prod.spec.ts`,
+`account-form.spec.ts`,
 starts the API with
 `../../.venv/bin/uvicorn app.main:create_app --factory --app-dir ../api` on 8000 against
 SQLite `browser-test.db` (all provider keys empty, `COOKIE_SECURE=false`,
@@ -148,9 +148,6 @@ SQLite `browser-test.db` (all provider keys empty, `COOKIE_SECURE=false`,
 |---|---|---|---|
 | `playwright.config.ts` | `test:browser` | 4173 (API 8000) | Default suite. |
 | `playwright.account.config.ts` | `test:account` | account pages | Account-mode specs excluded from the default suite. |
-| `playwright.auth.config.ts` | `test:auth` (first of three) | reviewer token door | Reviewer gate, dev server. |
-| `playwright.auth-expired.config.ts` | `test:auth` (second) | expired access | Deadline/expiry behaviour. |
-| `playwright.auth-prod.config.ts` | `test:auth` (third), `test:auth:prod` | 4181 | Built `node server.js`, `ORIGIN=http://localhost:4181`. |
 | `playwright.deadline.config.ts` | `test:deadline` | 4174 (fake upstream 8010) | `scripts/fake_api.py` with `FAKE_API_DELAY=20`. |
 | `playwright.proxy.config.ts` | `test:proxy` | 4175 (fake upstream 8011) | Built `node build/index.js`, `FAKE_API_DELAY=0`, `WEB_SERVICE_SECRET`, `HOST`, `PORT`, `ORIGIN`. |
 | `playwright.recording.config.ts` | `test:videos` | 4180 (API 8001) | Recording of selected specs, `--workers 1`. |
@@ -162,7 +159,7 @@ option validation.
 Playwright environment names (names only): `DATABASE_URL`, `COOKIE_SECURE`,
 `DEVELOPMENT_PROTECTED`, `OPENAI_API_KEY`, `DEEPGRAM_API_KEY`, `DEEPSEEK_API_KEY`,
 `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, `AGENT_SERVICE_SECRET`, `API_INTERNAL_URL`,
-`WEB_SERVICE_SECRET`, `REVIEW_ACCESS_*`, `SESSION_SECRET`, `ACCOUNT_ACCESS_ENABLED`,
+`WEB_SERVICE_SECRET`, `ACCOUNT_ACCESS_ENABLED`,
 `ADDRESS_HEADER`, `ORIGIN`, `HOST`, `PORT`, `PROXY_PORT`, `FAKE_API_PORT`,
 `FAKE_API_DELAY`. `PLAYWRIGHT_BROWSERS_PATH` is read by Playwright itself, and
 `apps/web/scripts/live-smoke-setup.test.mjs` sets it to a nonexistent path to keep that
@@ -173,6 +170,6 @@ offline test from launching a browser.
 `scripts/run_push_tests.sh` feeds the pushed change set to `scripts/select_tests.py` and
 runs only the selected pytest files plus one frontend command. The exclusions that matter
 for coverage are deliberate and stated in `CONTRIBUTING.md`: `*_postgres.py`,
-`tests/test_web_access.py`, `tests/test_web_accounts.py`, the Playwright suites and the
+`tests/test_web_accounts.py`, the Playwright suites and the
 full pytest suite are never selected by the hook and run only in CI. The full rule set is
 in [scripts-quality.md](scripts-quality.md).

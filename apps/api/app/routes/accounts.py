@@ -1,5 +1,6 @@
 """Account sign-up, sign-in, sign-out and session inspection."""
 
+import ipaddress
 import json
 import re
 from contextlib import contextmanager
@@ -21,7 +22,7 @@ from app.domain.accounts import (
     acceptable_password,
     normalized_email,
 )
-from app.routes.reviewer import attempt_source
+from app.domain.secrets import secret_matches
 from app.services.account_auth import CredentialProvider, CredentialServiceUnavailable, CredentialsRejected
 from app.services.accounts import (
     AccountAttemptLimit,
@@ -46,6 +47,24 @@ STATUS = {
     "ACCOUNT_OAUTH_EMAIL_TAKEN": 409,
 }
 OAUTH_PARAMETER = re.compile(r"[A-Za-z0-9._~-]{16,256}")
+
+
+def attempt_source(request: Request, config: Settings) -> str:
+    """Return a bounded per-source key for the sign-in and sign-up limiters.
+
+    The web proxy holds the web-service secret and overwrites ``x-client-source``
+    from the socket peer, so only the proxy can set it. Missing, malformed or
+    spoofed values fall back to the immediate peer address instead of creating
+    an attacker-chosen bucket.
+    """
+    peer = request.client.host if request.client is not None else "unknown"
+    supplied = request.headers.get("x-client-source", "")
+    if supplied and secret_matches(request.headers.get("x-web-service-secret", ""), config.web_service_secret):
+        try:
+            return str(ipaddress.ip_address(supplied.strip()))
+        except ValueError:
+            return peer
+    return peer
 
 
 class Credentials(BaseModel):

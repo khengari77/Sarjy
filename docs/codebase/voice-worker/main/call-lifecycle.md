@@ -15,8 +15,7 @@ import time:
 
 1. `prewarm(process)` is defined and registered as the `AgentServer` setup hook through
    `server = AgentServer(setup_fnc=prewarm)`.
-2. Constants are fixed: `MAX_TIER_OUTPUT_TOKENS`, `MAX_CONTEXT_BYTES`,
-   `MODEL_RESERVATION_PROVIDERS`, `MAX_TOOLS`, `GENERATION_ATTEMPT_SECONDS`,
+2. Constants are fixed: `MODEL_RESERVATION_PROVIDERS` (only `deepseek`), `GENERATION_ATTEMPT_SECONDS`,
    `FIRST_EVENT_SECONDS`, `STALE_CONNECTION_ERRORS`, `DECISION_TURN_NOTE`, `FAILED_NOTE`,
    `MODEL_CONTINUATION_TOOLS`, `PENDING_GRACE_SECONDS` and `INTRO_WAIT_SECONDS`.
 3. `wordle_commands` loads its command grammar at import; `wordle_tools` fixes the Wordle tool set

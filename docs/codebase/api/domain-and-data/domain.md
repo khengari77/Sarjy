@@ -11,7 +11,7 @@ client; the services and routes own the I/O.
 |---|---|---|---|
 | [`apps/api/app/domain/accounts.py`](../../../../apps/api/app/domain/accounts.py) | `services/accounts.py`, `routes/accounts.py`, `tests/test_accounts.py` | No | none |
 | [`apps/api/app/domain/contracts.py`](../../../../apps/api/app/domain/contracts.py) | routes, services, the voice worker, `infrastructure/database.py`, the contract exporter | Indirectly, on call start and each turn payload | none |
-| [`apps/api/app/domain/secrets.py`](../../../../apps/api/app/domain/secrets.py) | `main.py`, `routes/worker.py`, `routes/wordle.py`, `routes/reviewer.py`, `domain/context_operations.py` | At the start of protected requests | none |
+| [`apps/api/app/domain/secrets.py`](../../../../apps/api/app/domain/secrets.py) | `main.py`, `routes/worker.py`, `routes/wordle.py`, `routes/accounts.py`, `domain/context_operations.py` | At the start of protected requests | none |
 | [`apps/api/app/domain/sessions.py`](../../../../apps/api/app/domain/sessions.py) | `routes/voice.py`, `routes/worker.py`, `services/conversation_delete.py` | Call start and each worker request | none |
 | [`apps/api/app/domain/voices.py`](../../../../apps/api/app/domain/voices.py) | `config.py`, `services/voices.py`, `routes/voice.py` | No | none |
 | [`apps/api/app/domain/__init__.py`](../../../../apps/api/app/domain/__init__.py) | package marker only | No | none |
@@ -108,7 +108,7 @@ The contract exporter calls `contract_components`, which merges each model's
 | `UserSettings` | Durable presentation preferences | fields -> frozen model | Speed 0.8–1.2 on 0.1 steps; voice id `^[A-Za-z0-9_-]{1,100}$`; `memory_mode` defaults `auto`; `revision >= 0` |
 | `MemorySource` | Provenance of a memory | fields -> frozen model | Turn id optional; conversation id and creation instant required |
 | `MemoryRecord` | One memory handed to the model | fields -> frozen model | Content 1–4000 characters; status `active`, `superseded` or `excluded`; an embedding, when present, must have 1536 numbers |
-| `ContextEntry` | One context item | fields -> frozen model | `role` is one of the five literals; text 1–16000 characters |
+| `ContextEntry` | One context item | fields -> frozen model | `role` is one of the five literals; text 1–16000 characters (one entry; the whole context's budget is `DEFAULT_MAX_CHARS`, 32,000) |
 | `ContextSelection` | A revision and its included items | fields -> frozen model | `excluded_ids` must be disjoint from included ids (`EXCLUDED_RECORD_INCLUDED`) |
 | `ToolSpec` | Frozen tool schema | fields -> frozen model | Name `^[a-z][a-z0-9_]{0,63}$`; `parameters_are_immutable` freezes the mapping; `serialize_parameters` thaws it |
 | `ModelMessage` | One provider message | fields -> frozen model | Role is `system`, `user` or `assistant` |
@@ -165,7 +165,7 @@ secret. It compares UTF-8 bytes so a malformed non-ASCII credential is denied
 instead of raising `TypeError` from `hmac.compare_digest` on two strings.
 
 **Walkthrough.** `secret_matches` is called by the web access check in
-`main.py`, the worker and Wordle guards, the reviewer guard and the proposal
+`main.py`, the worker and Wordle guards, the account source check and the proposal
 signature check in `domain/context_operations.py`. It rejects non-strings, an
 empty configured secret and unencodable text before calling
 `hmac.compare_digest`.
@@ -195,7 +195,7 @@ deleting a conversation with a live call.
 | Symbol | What it does | Inputs -> outputs | Invariants, errors, side effects |
 |---|---|---|---|
 | `call_is_live` | Whether a voice session may still write | `(status, expires_at, now, statuses=...) -> bool` | Status must be in `ACTIVE_CALL_STATUSES` and `expires_at > now`; both timestamps are ISO-8601 strings compared lexicographically |
-| `admission_error` | Rejection for a new call | `(active_owner_ids, owner_id) -> str \| None` | Returns `CALL_LIMIT_REACHED` when the owner already has a call or two calls exist, else `None` |
+| `admission_error` | Rejection for a new call | `(active_owner_ids, owner_id, *, max_calls=0) -> str \| None` | Returns `CALL_LIMIT_REACHED` when the owner already has a call or `max_calls` calls exist (0 = unlimited), else `None` |
 
 **Constants.** `ACTIVE_CALL_STATUSES` is `("starting", "active")`.
 

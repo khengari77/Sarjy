@@ -2,6 +2,8 @@
 
 import os
 import re
+import shutil
+import socket
 import sqlite3
 import subprocess
 import threading
@@ -16,13 +18,25 @@ import uvicorn
 from app.config import Settings
 from app.main import create_app
 from app.services.account_auth import CredentialsRejected
-from test_web_access import _free_port, _require_build
 
 SECRET = "account-e2e-web-secret"
 PASSWORD = "correct horse battery"
 OAUTH_CODE = "o" * 36
 SUPABASE = "https://project.supabase.test"
 HTML = {"accept": "text/html"}
+
+
+def _require_build() -> None:
+    if not shutil.which("node") or not Path("apps/web/build/index.js").exists():
+        if os.environ.get("CI"):
+            pytest.fail("CI must build the frontend before this test")
+        pytest.skip("Build the frontend first to run the production boundary test")
+
+
+def _free_port() -> int:
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
 
 
 class FakeCredentials:
@@ -261,7 +275,8 @@ def test_an_api_outage_keeps_the_cookie_and_never_opens_the_app(tmp_path):
         {"ACCOUNT_ACCESS_ENABLED": ""},
         {"DEVELOPMENT_PROTECTED": "false"},
         {"WEB_SERVICE_SECRET": ""},
-        {"REVIEWER_ACCESS_ENABLED": "true"},
+        # A protected deployment without accounts has no door at all, so it must not boot.
+        {"ACCOUNT_ACCESS_ENABLED": "false"},
         {"ADDRESS_HEADER": ""},
         {"OAUTH_PROVIDERS": "google,twiter"},
     ],

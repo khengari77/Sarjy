@@ -27,8 +27,11 @@ def deepseek_reservation_micro_usd(
 
 DEEPSEEK_MINIMUM_REQUEST_MICRO_USD = deepseek_reservation_micro_usd()
 DEEPSEEK_REQUEST_MICRO_USD = 7_000
-# Without a provider tokenizer, one token per UTF-8 byte is the safe upper bound.
-DEEPSEEK_MAX_REQUEST_BYTES = DEEPSEEK_MAX_INPUT_TOKENS
+# The serialized request's size guard, in UTF-8 bytes. It must stay above a full context budget
+# (domain/context.DEFAULT_MAX_CHARS) of 4-byte text, plus the largest tool result and every tool schema
+# (measured at about 157 KB); tests/test_request_bounds.py pins this (#95). It is independent of
+# DEEPSEEK_MAX_INPUT_TOKENS, which only sizes the global-ledger reservation.
+DEEPSEEK_MAX_REQUEST_BYTES = 192_000
 
 
 def budget_day(now: datetime) -> str:

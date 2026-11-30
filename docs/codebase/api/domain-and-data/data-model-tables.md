@@ -16,11 +16,11 @@ is a second view of the same models.
 Notation: `PK` primary key, `FK -> table.column`, `U` unique, `Ix` index,
 `sd` server default.
 
-## Identity, reviewer and account tables
+## Identity and account tables
 
 ### `identities` (`Identity`)
 
-Principal writers: `services/accounts.py`, `services/reviewer_access.py`,
+Principal writers: `services/accounts.py`,
 `routes/system.py`. Readers: `dependencies.py`, the same services and
 `routes/system.py`.
 
@@ -29,51 +29,6 @@ Principal writers: `services/accounts.py`, `services/reviewer_access.py`,
 | `id` | VARCHAR(64) | no | — | PK |
 | `token_hash` | VARCHAR(64) | no | — | U |
 | `expires_at` | VARCHAR(40) | no | — | ISO-8601 string |
-| `invitation_id` | VARCHAR(36) | yes | — | FK -> `reviewer_invitations.id`, Ix |
-
-### `reviewer_invitations` (`ReviewerInvitation`)
-
-Writers and readers: `services/reviewer_access.py`.
-
-| Column | Type | Null | Default | Key / notes |
-|---|---|---|---|---|
-| `id` | VARCHAR(36) | no | — | PK |
-| `token_hash` | VARCHAR(64) | no | — | U |
-| `created_at` | VARCHAR(40) | no | — | — |
-| `expires_at` | VARCHAR(40) | no | — | NOT NULL is a schema guarantee after the service check |
-| `revoked_at` | VARCHAR(40) | yes | — | — |
-| `max_identities` | INTEGER | no | 8 | — |
-| `identities_created` | INTEGER | no | 0 | — |
-| `max_calls` | INTEGER | no | 24 | Python default only; admission does not enforce the cap |
-
-### `reviewer_attempt_windows` (`ReviewerAttemptWindow`)
-
-Writers and readers: `services/reviewer_access.py`.
-
-| Column | Type | Null | Default | Key / notes |
-|---|---|---|---|---|
-| `minute` | VARCHAR(40) | no | — | PK, one UTC minute |
-| `attempts` | INTEGER | no | 0 | — |
-
-### `reviewer_source_attempt_windows` (`ReviewerSourceAttemptWindow`)
-
-Writers and readers: `services/reviewer_access.py`.
-
-| Column | Type | Null | Default | Key / notes |
-|---|---|---|---|---|
-| `source` | VARCHAR(64) | no | — | PK |
-| `minute` | VARCHAR(40) | no | — | PK, one UTC minute |
-| `attempts` | INTEGER | no | 0 | — |
-
-### `reviewer_creation_windows` (`ReviewerCreationWindow`)
-
-Writers and readers: `services/reviewer_access.py`.
-
-| Column | Type | Null | Default | Key / notes |
-|---|---|---|---|---|
-| `invitation_id` | VARCHAR(36) | no | — | PK, FK -> `reviewer_invitations.id` |
-| `hour` | VARCHAR(40) | no | — | PK, one UTC hour |
-| `created` | INTEGER | no | 0 | — |
 
 ### `accounts` (`Account`)
 

@@ -4,8 +4,8 @@ This area explains how the Sarjy web client shows what the system remembers and
 what it carried into a reply. It covers the memory explorer popup, the
 read-only context lens and per-turn receipt, the per-chat memory mode and
 Ask-mode proposal card, the voice-command store and memory-change undo, the
-change toast, the conversation-history sidebar, and the reviewer invitation
-page. The browser renders server-confirmed state; it never parses a voice
+change toast and the conversation-history sidebar. The browser
+renders server-confirmed state; it never parses a voice
 transcript and never writes a memory, exclusion or setting without an API
 response.
 
@@ -161,7 +161,6 @@ when a body is passed and no method is given, and `PUT`/`DELETE` are explicit.
 | [`apps/web/src/lib/commands/commandSession.svelte.ts`](../../../../apps/web/src/lib/commands/commandSession.svelte.ts) through [`apps/web/src/lib/chat/session.ts`](../../../../apps/web/src/lib/chat/session.ts) | `GET settings`; `POST settings/actions` |
 | [`apps/web/src/lib/commands/changeUndo.ts`](../../../../apps/web/src/lib/commands/changeUndo.ts) through [`apps/web/src/lib/chat/session.ts`](../../../../apps/web/src/lib/chat/session.ts) | `POST changes/{id}/undo` |
 | [`apps/web/src/lib/history/`](../../../../apps/web/src/lib/history/) through [`apps/web/src/lib/voice/conversations.ts`](../../../../apps/web/src/lib/voice/conversations.ts) | `GET conversations`; `POST conversations`; `DELETE conversations/{id}`; `GET conversations/{id}/turns`; `GET conversations/{id}/tool-calls` |
-| [`apps/web/src/lib/reviewer/invite.ts`](../../../../apps/web/src/lib/reviewer/invite.ts) | `POST reviewer/session` |
 
 `request` also maps a failed response: a `detail.code` string becomes the
 thrown error message, otherwise `HTTP_<status>`; an `ACCOUNT_SESSION_REQUIRED`
@@ -203,8 +202,6 @@ flowchart LR
   SEL --> CONV[ConversationStore]
   SIDEBAR -->|retry| CONV
   CONV -->|GET/POST/DELETE conversations, GET turns and tool-calls| API
-  REVIEW[routes/review] --> INV[openInvitation]
-  INV -->|POST reviewer/session| API
 ```
 
 ## Files in this area
@@ -218,7 +215,6 @@ flowchart LR
 | [`commands-and-undo.md`](commands-and-undo.md) | [`apps/web/src/lib/commands/commandStore.ts`](../../../../apps/web/src/lib/commands/commandStore.ts), [`apps/web/src/lib/commands/commandSession.svelte.ts`](../../../../apps/web/src/lib/commands/commandSession.svelte.ts), [`apps/web/src/lib/commands/changeUndo.ts`](../../../../apps/web/src/lib/commands/changeUndo.ts), [`apps/web/src/lib/commands/CommandStatus.svelte`](../../../../apps/web/src/lib/commands/CommandStatus.svelte) | Shared command state, settings writes, memory-change undo |
 | [`change-toast.md`](change-toast.md) | [`apps/web/src/lib/chat/ChangeToast.svelte`](../../../../apps/web/src/lib/chat/ChangeToast.svelte), [`apps/web/src/lib/chat/changeToastTiming.ts`](../../../../apps/web/src/lib/chat/changeToastTiming.ts), [`apps/web/src/lib/ui/dockGeometry.ts`](../../../../apps/web/src/lib/ui/dockGeometry.ts) | Toaster timing, live region and dock geometry |
 | [`history-sidebar.md`](history-sidebar.md) | all of [`apps/web/src/lib/history/`](../../../../apps/web/src/lib/history/), plus the conversation and selection stores it calls | Conversation list, search, menus, retry and delete |
-| [`reviewer-invitations.md`](reviewer-invitations.md) | [`apps/web/src/lib/reviewer/invite.ts`](../../../../apps/web/src/lib/reviewer/invite.ts), [`apps/web/src/routes/review/+page.svelte`](../../../../apps/web/src/routes/review/+page.svelte) | Fragment-token exchange for reviewer access |
 
 ## Shared invariants
 
@@ -266,7 +262,6 @@ The unit tests sit beside the modules; the browser specs are in
 | [`apps/web/src/lib/commands/commandSession.undo.test.ts`](../../../../apps/web/src/lib/commands/commandSession.undo.test.ts) | Undo error copy and per-change scoping |
 | [`apps/web/src/lib/commands/voiceCommandIngress.test.ts`](../../../../apps/web/src/lib/commands/voiceCommandIngress.test.ts) | Partial transcripts dispatch nothing, final transcripts are not parsed, duplicate delivery |
 | [`apps/web/src/lib/chat/changeToastTiming.test.ts`](../../../../apps/web/src/lib/chat/changeToastTiming.test.ts) | 8 s dismiss, undo/error hold, 3 s status, destroy |
-| [`apps/web/src/lib/reviewer/invite.test.ts`](../../../../apps/web/src/lib/reviewer/invite.test.ts) | Token pattern, fragment clearing, generic invalid result, boot on success |
 | [`apps/web/test/memory-harness.ts`](../../../../apps/web/test/memory-harness.ts) | Shared mocked memory and conversation routes |
 | [`apps/web/test/memory-panel.spec.ts`](../../../../apps/web/test/memory-panel.spec.ts) | List, hide/restore, delete confirmation, in-flight lock, failure copy, voice refresh |
 | [`apps/web/test/memory-panel-recovery.spec.ts`](../../../../apps/web/test/memory-panel-recovery.spec.ts) | A fact saved while the popup was closed appears on reopen |

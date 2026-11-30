@@ -18,7 +18,7 @@ used everywhere:
 | Symbol | Behaviour | Invariants |
 |---|---|---|
 | `Base` | The declarative base (`DeclarativeBase`). `main.py` runs `Base.metadata.create_all` for the SQLite bootstrap only. | One metadata object for the whole app. |
-| `now` | `datetime.now(UTC).isoformat()`, the Python-side `default` on most `created_at`/`updated_at` columns. | Returns a string, never a datetime; the column type is `String(40)`. Four `created_at` columns have no default — `ReviewerInvitation`, `MemoryCaptureDecision`, `Account` and `AccountSession` — so their writers pass the value explicitly. |
+| `now` | `datetime.now(UTC).isoformat()`, the Python-side `default` on most `created_at`/`updated_at` columns. | Returns a string, never a datetime; the column type is `String(40)`. Three `created_at` columns have no default — `MemoryCaptureDecision`, `Account` and `AccountSession` — so their writers pass the value explicitly. |
 | `EMBEDDING_DIMENSIONS` | `1536`. | Matches the embedding model's output width. |
 | `EMBEDDING_TYPE` | `Vector(1536).with_variant(JSON(), "sqlite")`. | pgvector on PostgreSQL, a JSON placeholder on SQLite so local dev and CI exercise the same ORM without the extension. |
 
@@ -37,52 +37,13 @@ Conventions:
 
 ## Identity and admission
 
-### `ReviewerInvitation` / `reviewer_invitations`
-
-| Column | Type | Null / default | Notes |
-|---|---|---|---|
-| `id` | `String(36)` | primary key | UUID string. |
-| `token_hash` | `String(64)` | not null, unique | SHA-256 of the invitation token; the token is never stored. |
-| `created_at` | `String(40)` | not null | ISO UTC. |
-| `expires_at` | `String(40)` | not null | The comment: "A reviewer credential is always bounded: the service rejects a missing or past expiry, and the column is NOT NULL as a second line of defence." |
-| `revoked_at` | `String(40)` | null | Set once by `revoke_invitation`. |
-| `max_identities` | `Integer` | default 8 | Lifetime identity cap. |
-| `identities_created` | `Integer` | default 0 | Incremented atomically by `_claim_creation`. |
-| `max_calls` | `Integer` | default 24 | "Default retained only to satisfy the NOT NULL column; admission no longer enforces a call cap (#208)." |
-
-Written and read by [`reviewer_access.py`](reviewer-access.md).
-
-### `ReviewerAttemptWindow` / `reviewer_attempt_windows`
-
-| Column | Type | Null / default | Notes |
-|---|---|---|---|
-| `minute` | `String(40)` | primary key | UTC minute key. |
-| `attempts` | `Integer` | default 0 | Global admission-attempt backstop. |
-
-### `ReviewerSourceAttemptWindow` / `reviewer_source_attempt_windows`
-
-| Column | Type | Null / default | Notes |
-|---|---|---|---|
-| `source` | `String(64)` | primary key | Per-source attempt counter key (an IP address string). |
-| `minute` | `String(40)` | primary key | Composite PK `(source, minute)`. |
-| `attempts` | `Integer` | default 0 | Incremented while `< 60`. |
-
-### `ReviewerCreationWindow` / `reviewer_creation_windows`
-
-| Column | Type | Null / default | Notes |
-|---|---|---|---|
-| `invitation_id` | `String(36)` | primary key, FK `reviewer_invitations.id` | Composite PK `(invitation_id, hour)`. |
-| `hour` | `String(40)` | primary key | UTC hour key. |
-| `created` | `Integer` | default 0 | Incremented while `< 30`. |
-
 ### `Identity` / `identities`
 
 | Column | Type | Null / default | Notes |
 |---|---|---|---|
-| `id` | `String(64)` | primary key | UUID string for accounts, standalone id for demo/reviewer identities. |
+| `id` | `String(64)` | primary key | UUID string for accounts, standalone id for demo identities. |
 | `token_hash` | `String(64)` | not null, unique | SHA-256 of the cookie token. |
-| `expires_at` | `String(40)` | not null | Demo identities get `demo_ttl_hours`; reviewer identities 7 days; account identities the far-future `IDENTITY_EXPIRY`. |
-| `invitation_id` | `String(36)` | null, FK `reviewer_invitations.id`, indexed | Non-null marks a reviewer identity; legacy demo identities have `NULL` and never authorize reviewer access. |
+| `expires_at` | `String(40)` | not null | Demo identities get `demo_ttl_hours`; account identities the far-future `IDENTITY_EXPIRY`. |
 
 Every owner-scoped table points here through `owner_id`.
 
@@ -423,9 +384,6 @@ id."
   of memories does not load ~1,500 numbers; only semantic search undefer`s it.
 - `MemoryTerm` encodes uniqueness in the composite primary key instead of a
   separate unique constraint.
-- Reviewer invitations are always bounded: the service refuses a missing expiry
-  and the column is `NOT NULL` as a second line of defence. `max_calls` exists
-  only to satisfy the column.
 - `WordlePuzzle.puzzle_date` is both the answer key and the lock: a claim row is
   inserted before the outbound fetch, and only the caller holding the claim may
   call the source. That is one **concurrent** fetch, not one per date forever: a
@@ -435,13 +393,12 @@ id."
 - `Turn` and `WordleGuess` idempotency are enforced by unique constraints, not by
   a read-then-write check, so two concurrent requests cannot both insert.
 - Changing any of this requires a matching Alembic revision: `tests/test_migrations.py`
-  runs `alembic check` and the reviewer migration test,
+  runs `alembic check` and the reviewer-drop migration test,
   `tests/test_wordle_migrations.py` covers the Wordle tables and indexes, and the
   memory migration tests cover terms and embeddings.
 
 ## Tests
 
 `tests/test_migrations.py`, `tests/test_wordle_migrations.py`,
-`tests/test_accounts.py`, `tests/test_reviewer_access.py`,
-`tests/test_reviewer_access_postgres.py`, `tests/test_wordle_postgres.py`,
+`tests/test_accounts.py`, `tests/test_wordle_postgres.py`,
 `tests/test_memory_terms.py`, `tests/test_contracts_drift.py`.

@@ -65,8 +65,6 @@ selects the target. `README.md` ("Run locally", "Deploy") requires
 | `test:unit` | `svelte-kit sync && vitest run` | Vitest unit suite. |
 | `test:browser` | `playwright test` | Default Playwright suite. |
 | `test:account` | `playwright test --config playwright.account.config.ts` | Account pages. |
-| `test:auth` | the auth, auth-expired and auth-prod configs in sequence | Reviewer/token doors. |
-| `test:auth:prod` | `playwright test --config playwright.auth-prod.config.ts` | Production-build auth only. |
 | `test:deadline` | `playwright test --config playwright.deadline.config.ts` | Proxy deadlines against `scripts/fake_api.py`. |
 | `test:proxy` | `playwright test --config playwright.proxy.config.ts` | Proxy security against the built server. |
 | `test:videos` | recording config with a `--grep` for the demo-session and voice-picker specs and `--workers 1` | Local recordings. |

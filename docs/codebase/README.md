@@ -24,7 +24,7 @@ one turn; use the question table below when you already know what you need.
 | How are spoken commands understood and executed? | [api/commands-and-budget/README.md](api/commands-and-budget/README.md) |
 | Which HTTP endpoints exist and what guards them? | [api/routes/README.md](api/routes/README.md) |
 | What tables and models back the system? | [api/domain-and-data/data-model.md](api/domain-and-data/data-model.md), [api/domain-and-data/data-model-tables.md](api/domain-and-data/data-model-tables.md) |
-| How is the web shell, sign-in and reviewer door built? | [web/shell-and-auth/README.md](web/shell-and-auth/README.md) |
+| How is the web shell and sign-in built? | [web/shell-and-auth/README.md](web/shell-and-auth/README.md) |
 | How is the worker process put together? | [voice-worker/main/README.md](voice-worker/main/README.md), [voice-worker/modules/README.md](voice-worker/modules/README.md) |
 | How do I run the tests? | [ops/tests.md](ops/tests.md) |
 | How do I deploy a change? | [ops/infra-and-deploy.md](ops/infra-and-deploy.md), [ops/README.md](ops/README.md) |
@@ -46,8 +46,8 @@ one turn; use the question table below when you already know what you need.
 | API platform | Application composition, request admission, identity, schema, timing and the platform services. | [api/platform/README.md](api/platform/README.md) |
 | API domain and data | Pure domain rules, the ORM model layer and the Alembic migration chain. | [api/domain-and-data/README.md](api/domain-and-data/README.md) |
 | Web voice and chat | The browser call state machine, LiveKit runtime, orb, captions and the HTTP proxy. | [web/voice-and-chat/README.md](web/voice-and-chat/README.md) |
-| Web memory and context | The memory explorer, context lens, turn receipt, command undo, history sidebar and reviewer invitation. | [web/memory-and-context/README.md](web/memory-and-context/README.md) |
-| Web shell and auth | The SvelteKit shell, request gate, token door, accounts, OAuth, reviewer access, theme and browser tests. | [web/shell-and-auth/README.md](web/shell-and-auth/README.md) |
+| Web memory and context | The memory explorer, context lens, turn receipt, command undo and history sidebar. | [web/memory-and-context/README.md](web/memory-and-context/README.md) |
+| Web shell and auth | The SvelteKit shell, request gate, accounts, OAuth, theme and browser tests. | [web/shell-and-auth/README.md](web/shell-and-auth/README.md) |
 | Operations | Root scripts, Python and browser tests, CI and hooks, Docker/deploy, environment variables and tooling. | [ops/README.md](ops/README.md) |
 
 ## Cross-cutting documents
