@@ -239,3 +239,27 @@ test.describe('coarse pointer', () => {
     expect(clearBox!.height).toBeGreaterThanOrEqual(MIN_TARGET);
   });
 });
+
+test('the help dialog traps Tab, closes on Escape and returns focus to the ? button', async ({ page }) => {
+  await mockHistory(page);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await gotoHistory(page);
+
+  const opener = page.getByRole('button', { name: 'Help: what you can say' });
+  await opener.click();
+  const dialog = page.getByRole('dialog', { name: 'What you can say' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByText('end the call').first()).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Close help' })).toBeFocused();
+
+  for (let i = 0; i < 4; i += 1) {
+    await page.keyboard.press('Tab');
+    expect(await dialog.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+  }
+  await page.keyboard.press('Shift+Tab');
+  expect(await dialog.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(opener).toBeFocused();
+});
