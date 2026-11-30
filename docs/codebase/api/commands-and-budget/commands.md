@@ -34,8 +34,13 @@ Source: [`services/commands.py`](../../../../apps/api/app/services/commands.py),
    `parse_exclusion_confirmation`. A decision is applied by `resolve_confirmation`; a
    `ContextOperationError` becomes `failed_result` with its code, any other exception
    becomes `unknown_result` with `MEMORY_DECISION_DELIVERY_UNKNOWN`.
-2. `_handle_memory_mutation` checks `memory_restore_requested` and
-   `memory_undo_requested`, then runs `propose_restore` or `undo_last_hide` through
+2. `_handle_memory_mutation` first checks `memory_forget_everything_requested`, a whole-utterance
+   match for erasing every memory ("forget everything about me", "delete all my memories"). A request
+   that names a topic or scope ("forget everything about my trip", "forget everything I just said")
+   never matches and stays on the conversational forget path. A match returns `global_retraction_refusal`, an unchanged result with
+   `navigation="memory_explorer"` that opens the memory window and speaks
+   `GLOBAL_RETRACTION_OPENED_SPOKEN` (#314). It then checks `memory_restore_requested` and
+   `memory_undo_requested`, and runs `propose_restore` or `undo_last_hide` through
    `_run_memory_command`.
 3. `discard_pending` runs unconditionally, so a consent proposal answers only the next
    turn (the code comment calls this one-shot consent).
@@ -89,7 +94,7 @@ Purpose: orchestrate interpretation and effect routing; make no provider call.
 | `_jev_ui_action` | Rejects ineligible text and yes/no words, calls `classify`, maps the decision to an action, a gendered-voice result, a Wordle-open refusal, or a clarification refusal. Any exception is a miss. | classifier, text, ids, catalog, approved, `wordle_enabled` → action tuple `\| CommandResult \| None` |
 | `_unsupported_result` | Recognises a known-but-unwired row; a `MEMORY_*` detail discards a pending proposal. | `db`, ids, text → `CommandResult \| None` |
 | `_handle_memory_confirmation` | Applies a one-shot yes/no through `resolve_confirmation` with typed error mapping. | db, ids, text, `secret` → `CommandResult \| None` |
-| `_handle_memory_mutation` | Dispatches restore or undo wording through `_run_memory_command`. | db, ids, text, `secret` → `CommandResult \| None` |
+| `_handle_memory_mutation` | Refuses a global "forget everything" with `global_retraction_refusal`, else dispatches restore or undo wording through `_run_memory_command`. | db, ids, text, `secret` → `CommandResult \| None` |
 | `_run_memory_command` | Awaits a memory operation; `ContextOperationError` → failed with its code, else unknown with `MEMORY_COMMAND_DELIVERY_UNKNOWN`. | awaitable, `request_id` → `CommandResult` |
 | `_run_setting` | Calls `dispatch_setting` with typed error mapping, then `_describe`. | db, ids, `settings_revision`, action, catalog, approved, `spoken` → `CommandResult` |
 | `_run_conversation_memory_mode` | Calls `dispatch_action`; when the temporary producer is on and the mode is `off`, adds `TEMPORARY_MEMORY_OFF_COPY`. | db, ids, `expected_revision`, action, handlers, flag → `CommandResult` |
@@ -123,6 +128,7 @@ otherwise different speech is never parsed here.
 | `parse_voice_selection` | Matches `(use\|switch to\|...) the <name> voice` and returns the user's capitalisation of `<name>`. | `text` → `str \| None` |
 | `parse_memory_exclusion_target` | Parses a simple `forget/exclude <target>`; rejects empty, referential/idiom targets, clause breaks, compounds and global scope. | `text` → `str \| None` |
 | `memory_request_is_global` | True only for forget/exclude/delete/remove plus a global marker. | `text` → `bool` |
+| `memory_forget_everything_requested` | True only when the whole normalized utterance asks to erase every memory, with no topic or scope (`_FORGET_EVERYTHING`). | `text` → `bool` |
 | `memory_restore_requested` | Regex match for restore / bring-back / undo-exclusion wording. | `text` → `bool` |
 | `memory_undo_requested` | Regex match for bare undo / bring-it-back / unhide. | `text` → `bool` |
 | `parse_exclusion_confirmation` | Strips punctuation and returns `True` for the yes set, `False` for the no set, else `None`. | `text` → `bool \| None` |
@@ -145,7 +151,8 @@ memory clearing and response-length preferences. The regexes are `_THEME_SETTING
 `_MEMORY_EXCLUDE`, `_MEMORY_GLOBAL`, `_MEMORY_COMPOUND`, `_MEMORY_RESTORE`,
 `_MEMORY_UNDO` and `_CLAUSE_BREAK`; the small lookup tables are `_THEME_NAMES`,
 `_MEMORY_MODE_ACCOUNT_QUALIFIERS`, `_GENDER_WORDS`, `_YES` and `_NO`. Copy is held in
-`TEMPORARY_MEMORY_OFF_COPY`, `_NAVIGATION_OUTCOMES` and `_HELP_OUTCOMES`.
+`TEMPORARY_MEMORY_OFF_COPY`, `_NAVIGATION_OUTCOMES` and `_HELP_OUTCOMES`; the memory help
+sentence ends "To clear every memory, open the memory explorer."
 
 ## Invariants and gotchas
 

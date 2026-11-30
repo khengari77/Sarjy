@@ -117,7 +117,7 @@ def test_a_refused_prepayment_blocks_the_model_call_and_is_reported_once():
         await settle()
         assert notices == []  # nothing is said until the model call needs the money
         with pytest.raises(httpx.HTTPStatusError):
-            async for _ in agent._stream_with_fallback(SimpleNamespace(attempt_id="a"), [], None):
+            async for _ in agent._stream_reply(SimpleNamespace(attempt_id="a"), [], None):
                 pass
         assert sent == []  # the provider was never called
         assert notices == ["DAILY_BUDGET_EXHAUSTED"]
@@ -173,7 +173,7 @@ def test_a_gated_reservation_does_not_delay_the_first_chunk(monkeypatch, hook):
             await agent.on_user_turn_completed(None, message())
         else:  # typed input never ran the hook
             await agent.compile(message())
-        chunks = [chunk.text async for chunk in agent._stream_with_fallback(SimpleNamespace(attempt_id="a"), [], None)]
+        chunks = [chunk.text async for chunk in agent._stream_reply(SimpleNamespace(attempt_id="a"), [], None)]
         assert chunks == ["hello"] and sent == [True]
         assert agent.turn_stages["turn-1"]["llm_reserve_ms"] < 5
         backend.gates[RESERVE].set()
@@ -205,7 +205,7 @@ def test_a_background_transport_error_is_ignored(monkeypatch):
         agent._stream_attempt = attempt
         await agent.on_user_turn_completed(None, message())
         await settle()
-        chunks = [chunk.text async for chunk in agent._stream_with_fallback(SimpleNamespace(attempt_id="a"), [], None)]
+        chunks = [chunk.text async for chunk in agent._stream_reply(SimpleNamespace(attempt_id="a"), [], None)]
         assert chunks == ["hello"]
         assert notices == [] and agent.reservation_refusal is None
         await settle()

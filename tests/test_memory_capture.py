@@ -807,7 +807,7 @@ def test_worker_replies_after_a_successful_replacement(monkeypatch):
                 seen.append("\n".join(str(item.content or "") for item in context.items if item.role == "system"))
                 yield llm.ChatChunk(id="r", delta=llm.ChoiceDelta(content="updated"))
 
-            agent._stream_with_fallback = stream
+            agent._stream_reply = stream
             chat = llm.ChatContext()
             chat.add_message(role="user", content="yes", id="message")
             chunks = [chunk async for chunk in agent.llm_node(chat, [], None)]
@@ -1620,7 +1620,7 @@ def test_worker_arms_consent_only_after_completed_playout(monkeypatch):
                 generated.append(True)
                 yield llm.ChatChunk(id="r", delta=llm.ChoiceDelta(content="model"))
 
-            agent._stream_with_fallback = stream
+            agent._stream_reply = stream
             chat = llm.ChatContext()
             chat.add_message(role="user", content="I prefer tea", id="m")
             chunks = [chunk async for chunk in agent.llm_node(chat, [], None)]
@@ -1765,7 +1765,7 @@ def test_worker_persists_the_deterministic_question_once(monkeypatch, handle_kwa
                 if False:
                     yield None
 
-            agent._stream_with_fallback = stream
+            agent._stream_reply = stream
             chat = llm.ChatContext()
             chat.add_message(role="user", content="I prefer tea", id="m")
             first = [chunk async for chunk in agent.llm_node(chat, [], None)]

@@ -4,11 +4,10 @@ This area covers the modules that turn environment values and a bootstrap pipeli
 objects and a replayable request:
 [`config.py`](../../../../services/voice-agent/config.py) reads the worker's environment without
 mutating the process, [`provider_factory.py`](../../../../services/voice-agent/provider_factory.py)
-constructs the native Deepgram and LLM plugins, [`fallback.py`](../../../../services/voice-agent/fallback.py)
-owns the pure policy for one fallback attempt, and
+constructs the native Deepgram and LLM plugins, and
 [`snapshot_request.py`](../../../../services/voice-agent/snapshot_request.py) rebuilds a frozen turn
 snapshot into a validated `ModelRequest`. `config.py` and `provider_factory.py` run on the
-call-start path; `fallback.py` runs per failed attempt; `snapshot_request.py` runs for model and
+call-start path; `snapshot_request.py` runs for model and
 held replies only — the command, fixed-reply and memory-question branches return before it. None of
 these modules reads or writes a database table.
 
@@ -40,7 +39,7 @@ values every value is handled as a string, and an unset key is returned as `""`.
 | `API_INTERNAL_URL` | none (required) | Base URL of the worker's `httpx.AsyncClient`. `require_values` raises `ValueError` at `entrypoint` when it is empty, so the job fails before a call. |
 | `AGENT_SERVICE_SECRET` | none (required) | Sent as `x-agent-secret` on every backend request. `require_values` raises when it is empty. |
 | `DEEPGRAM_API_KEY` | none (required) | Passed to `deepgram.STT` and `deepgram.TTS`; `provider_credentials` requires it for every primary provider. |
-| `OPENAI_API_KEY` | none | Required when the primary LLM provider is `openai_direct`. For a `deepseek_direct` primary it is optional: when present it is added to the credentials and enables `build_fallback_llm`; when absent no fallback is constructed. |
+| `OPENAI_API_KEY` | none | Required when the primary LLM provider is `openai_direct`. A `deepseek_direct` primary needs `DEEPSEEK_API_KEY` instead; the worker has no second generation provider, so the OpenAI key is not read for it. |
 | `DEEPSEEK_API_KEY` | none | Required when the primary LLM provider is `deepseek_direct` (the key is selected by `provider_credentials` for any primary provider other than `openai_direct`). |
 | `ENDPOINTING_MIN_DELAY_SECONDS` | unset (SDK default) | With the max value, becomes `turn_handling.endpointing.min_delay`. The pair is both-or-neither; each value must parse as a number in 0.05–6.0 seconds and must not exceed the max. |
 | `ENDPOINTING_MAX_DELAY_SECONDS` | unset (SDK default) | With the min value, becomes `turn_handling.endpointing.max_delay`; same both-or-neither, range and ordering rules. |
@@ -78,7 +77,7 @@ Implementation notes:
 | `first_event_seconds` | `(values: Mapping[str, str]) -> float` | Blank -> `2.5`; non-numeric -> `ValueError` mentioning `GENERATION_FIRST_EVENT_SECONDS`; outside 0.5–30 -> `ValueError` with the same name. |
 | `read_worker_environment` | `(env_file: Path \| None = None, environ: Mapping[str, str] \| None = None) -> dict[str, str]` | Reads the optional `.env`, overlays `os.environ` (or the injected mapping), and returns exactly the `WORKER_KEYS`. Never raises for a missing file and does not mutate the process. |
 | `require_values` | `(values: Mapping[str, str], *names: str) -> dict[str, str]` | Collects every falsey requested name and raises `ValueError("Missing worker configuration: ...")` with the list; returns the requested names otherwise. |
-| `provider_credentials` | `(values: Mapping[str, str], primary_provider: str) -> dict[str, str]` | Requires `DEEPGRAM_API_KEY` plus `OPENAI_API_KEY` for `openai_direct` or `DEEPSEEK_API_KEY` for any other primary; for `deepseek_direct` it adds `OPENAI_API_KEY` only when present. |
+| `provider_credentials` | `(values: Mapping[str, str], primary_provider: str) -> dict[str, str]` | Requires `DEEPGRAM_API_KEY` plus `OPENAI_API_KEY` for `openai_direct` or `DEEPSEEK_API_KEY` for any other primary; no other model key is added. |
 
 ### Callers in `main.py`
 
@@ -100,9 +99,8 @@ Implementation notes:
   waits for is almost all of the measured end-of-turn wait.
 - `reassurance_seconds` defaults when unset and disables on anything invalid; an explicit `0`
   disables it as well.
-- `provider_credentials` treats the OpenAI key as optional for a DeepSeek primary: "a missing
-  OpenAI key must not block a DeepSeek-primary session, but when it is configured it must reach the
-  provider factory so the fallback can be constructed."
+- `provider_credentials` requires `DEEPGRAM_API_KEY` plus exactly one model key: `OPENAI_API_KEY`
+  for `openai_direct`, otherwise `DEEPSEEK_API_KEY`. There is no second generation provider.
 - `require_values` reports every missing name in one error, not just the first.
 - `read_worker_environment` never adds keys outside `WORKER_KEYS`, so a `.env` entry for anything
   else is not visible through this function.
@@ -120,11 +118,11 @@ turn-handling and preemptive-generation defaults; `tests/test_reassurance.py` co
 
 `provider_factory.py` constructs the native STT, LLM and TTS plugin objects from the bootstrap
 pipeline config and the worker credentials. It owns the lifecycle of the SDK clients it creates,
-applies the worker-side speaking-speed clamp and builds the optional OpenAI fallback.
+applies the worker-side speaking-speed clamp.
 
 ### Where it sits
 
-`main.entrypoint` calls `build_providers` once per call and pops `fallback_llm` out of the result.
+`main.entrypoint` calls `build_providers` once per call and passes the mapping to `AgentSession`.
 `SarjyAgent.__init__` calls `speed_controller_for(pipeline)` and `tts_budget_provider(pipeline)`;
 `_apply_speaking_speed` calls `DeepgramSpeedController.apply` on the TTS object. The module calls
 `stream_completion.ObservedTransport`, `KEEPALIVE_LIMITS` and `HttpWarmup` for the DeepSeek client.
@@ -133,9 +131,8 @@ It has no API or database access; provider construction is the whole job.
 ### Walkthrough
 
 `build_providers` builds Deepgram STT from `config["stt"]["model"]` and `config["stt"]["language"]`,
-the primary LLM from `build_llm`, TTS from `build_tts`, and the fallback LLM only when the primary
-provider is `deepseek_direct`. The returned mapping always has the four keys; `build_fallback_llm`
-may return `None`.
+the one configured LLM from `build_llm`, and TTS from `build_tts`. The returned mapping has exactly
+the three keys `stt`, `llm` and `tts`.
 
 `build_tts` reads `config["tts"]`. If the provider is not `deepgram_direct`, or
 `deepgram_voice(voice_id)` does not recognize the voice, it falls back to
@@ -155,9 +152,6 @@ When it owns the HTTP client it also assigns `llm.warm_connection = HttpWarmup(h
 f"{DEEPSEEK_BASE_URL}/models", key)`, on the comment that this is the same pool the SDK uses for
 completions, so the turn reuses that connection. Any other pair raises
 `ValueError("Unsupported LLM configuration")`.
-
-`build_fallback_llm` returns `None` when the credentials have no `OPENAI_API_KEY`; otherwise it
-delegates to `build_llm` with the fixed OpenAI pair and the optional client.
 
 `OwnedClientMixin` gives the LLM wrappers a way to close only the clients the factory created. An
 injected client belongs to the caller, so `application_client` stays `None` and `aclose` leaves it
@@ -186,17 +180,16 @@ plugin default is already 1.0. Any other speed change calls `update_options` and
 | `OwnedDeepSeekLLM` | marker class | `OwnedClientMixin` + `openai.LLM`; closes an owned client on `aclose`. |
 | `OwnedOpenAIResponsesLLM` | marker class | `OwnedClientMixin` + `openai.responses.LLM`; closes an owned client on `aclose`. |
 | `build_llm` | `(config: dict, credentials: dict[str, str], *, client=None)` | Exactly two supported pairs: `openai_direct` + `gpt-6-luna` and `deepseek_direct` + `deepseek-flash`; anything else raises `ValueError("Unsupported LLM configuration")`. |
-| `build_fallback_llm` | `(credentials: dict[str, str], *, client=None)` | `None` without an `OPENAI_API_KEY`; otherwise the OpenAI Responses LLM built by `build_llm`. |
-| `build_providers` | `(config: dict, credentials: dict[str, str])` | Returns `{"stt", "llm", "tts", "fallback_llm"}`; the fallback is built only when the primary provider is `deepseek_direct`, and is otherwise `None`. |
+| `build_providers` | `(config: dict, credentials: dict[str, str])` | Returns `{"stt", "llm", "tts"}`; there is no fallback model. |
 
 ### Callers in `main.py`
 
 - `entrypoint` calls `build_providers(config, provider_credentials(values, config["llm"]["provider"]))`
-  and pops `fallback_llm` into `SarjyAgent`.
+  and passes the mapping to `AgentSession`.
 - `SarjyAgent.__init__` calls `speed_controller_for(pipeline)` and `tts_budget_provider(pipeline)`.
 - `_apply_speaking_speed` calls `self.speaking_speed_control.apply(tts, speed)` with the compiled
   settings value.
-- `main.py` never calls `build_tts`, `build_llm`, `build_fallback_llm`, `ObservedTransport` or
+- `main.py` never calls `build_tts`, `build_llm`, `ObservedTransport` or
   `HttpWarmup` directly; it reaches them through `build_providers`.
 
 ### Invariants and failure handling
@@ -221,76 +214,6 @@ plugin default is already 1.0. Any other speed change calls `update_options` and
 `tests/test_worker_speaking_speed.py` and `tests/test_deepgram_tts.py` pin the speed controller and
 TTS options; `tests/test_worker_connections.py` pins the keepalive limits and warm-up pool;
 `tests/test_context_provider_trust.py` checks the provider boundary.
-
-## `fallback.py`
-
-### Purpose
-
-`fallback.py` is the pure policy for whether one failed primary model attempt may be followed by
-exactly one fallback attempt. The module docstring states the split: "The worker may make one
-primary attempt and at most one fallback attempt. This module owns only the policy decision;
-provider construction, budget reservation and streaming remain in the worker shell."
-
-### Where it sits
-
-`main.SarjyAgent._stream_with_fallback` catches a `GenerationFailure`, calls `fallback_decision`
-with the emitted-output flag and whether a fallback LLM is configured, and calls `next_attempt` to
-mint the fallback request when the decision allows it. The module is pure; it imports only
-`ModelRequest` and `GenerationEvent`.
-
-### Walkthrough
-
-`fallback_decision` checks conditions in a fixed order and returns a frozen `FallbackDecision` with
-`allowed` and a stable `reason` string:
-
-1. No fallback configured -> `FALLBACK_NOT_CONFIGURED`.
-2. The failure event is not `kind == "error"` -> `NOT_A_GENERATION_ERROR`.
-3. Any text or tool chunk was emitted, or the event is `partial` -> `OUTPUT_ALREADY_EMITTED`.
-4. The error code is one of `BLOCKED_ERROR_CODES` -> `INELIGIBLE_FAILURE`.
-5. A concrete HTTP status exists: a transient status -> `TRANSIENT_PROVIDER_FAILURE`; any other
-   status -> `INELIGIBLE_FAILURE` (a permanent status wins over a generic `provider_error` code).
-6. A transient error code -> `TRANSIENT_PROVIDER_FAILURE`; otherwise `INELIGIBLE_FAILURE`.
-
-The docstring defines output for this purpose: "Output includes any text or tool-call chunk already
-yielded to LiveKit. Usage-only progress is not output and may be discarded before fallback."
-`next_attempt` copies the request with only `attempt_id` replaced, so the turn and every other field
-are preserved.
-
-### Symbols
-
-| Symbol | Signature | Behavior |
-|---|---|---|
-| `TRANSIENT_ERROR_CODES` | frozenset | `connection_error`, `incomplete_response`, `timeout`, `rate_limit`, `provider_error`. |
-| `TRANSIENT_STATUS_CODES` | frozenset | `408`, `429`, `500`, `502`, `503`, `504`. |
-| `BLOCKED_ERROR_CODES` | frozenset | `authentication`, `invalid_request`, `insufficient_balance`, `cancelled`. |
-| `FallbackDecision` | frozen dataclass | `allowed: bool`, `reason: str`. |
-| `fallback_decision` | `(failure: GenerationEvent, *, emitted_output: bool, fallback_configured: bool) -> FallbackDecision` | Applies the ordered policy above. |
-| `next_attempt` | `(request: ModelRequest, attempt_id: str) -> ModelRequest` | `request.model_copy(update={"attempt_id": attempt_id})`; nothing else changes. |
-
-### Callers in `main.py`
-
-- `_stream_with_fallback` calls `fallback_decision(failure.event, emitted_output=emitted,
-  fallback_configured=self.fallback_llm is not None)`.
-- On an allowed decision it calls `next_attempt(request, str(uuid4()))`, reserves OpenAI budget,
-  and streams the fallback with the `openai_direct` adapter.
-- The primary path uses `reserve` for the primary provider before streaming, so the fallback's
-  separate reservation is what pays for the fallback.
-
-### Invariants and failure handling
-
-- At most one fallback: the policy is consulted once per failed primary attempt.
-- No fallback after any output; `partial` also blocks it, so a half-spoken answer is never
-  restarted by another provider.
-- `cancelled`, authentication, invalid request and insufficient balance are never retried.
-- A permanent HTTP status overrides a generic `provider_error` code, so a 400 with a provider error
-  label stays ineligible.
-- Usage-only progress is deliberately not output; it can be discarded before the fallback.
-- `next_attempt` changes only the attempt identity, preserving the turn and request content.
-
-### Tests
-
-`tests/test_fallback.py` pins eligibility, status precedence, reason strings and `next_attempt`;
-`tests/test_fallback_native_integration.py` exercises the policy through the native adapters.
 
 ## `snapshot_request.py`
 

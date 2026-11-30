@@ -501,6 +501,21 @@ def memory_request_is_global(text: str) -> bool:
     return bool(_MEMORY_GLOBAL.search(normalized))
 
 
+# "Forget everything about me" as a WHOLE utterance: every memory, no topic. "Forget everything about my trip" or
+# "forget everything I just said" name a scope, so they never match and stay on the conversational forget path.
+_FORGET_EVERYTHING = re.compile(
+    r"^(?:forget|delete|erase|remove|clear|wipe)(?: out)? "
+    r"(?:everything|all|all of it|(?:all (?:of )?)?(?:my|your) memor(?:y|ies)|all (?:of )?memories)"
+    r"(?: (?:that )?you (?:know|remember|have(?: saved)?)(?: about me)?| about me| (?:you have )?on me"
+    r"| from (?:your )?memory)?$"
+)
+
+
+def memory_forget_everything_requested(text: str) -> bool:
+    """The whole utterance asks to erase every memory, which voice never does (#314)."""
+    return bool(_FORGET_EVERYTHING.match(normalize_utterance(text)))
+
+
 def memory_restore_requested(text: str) -> bool:
     normalized = normalize_utterance(text)
     return bool(_MEMORY_RESTORE.match(normalized))
@@ -644,7 +659,7 @@ _HELP_OUTCOMES = {
     "memory": (
         "You can say: turn memory off, ask before remembering, remember automatically, go back to your "
         "default memory setting, forget a topic, or restore memories. Memory mode changes apply to this chat "
-        "unless you say by default."
+        "unless you say by default. To clear every memory, open the memory explorer."
     ),
 }
 
@@ -693,6 +708,7 @@ __all__ = [
     "TEMPORARY_MEMORY_OFF_COPY",
     "command_result",
     "failed_result",
+    "memory_forget_everything_requested",
     "memory_request_is_global",
     "memory_restore_requested",
     "parse_exact_command",

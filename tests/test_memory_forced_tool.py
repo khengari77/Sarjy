@@ -162,7 +162,7 @@ def _drive(agent, tools_names):
         seen.append(tool_choice)
         yield llm.ChatChunk(id="r", delta=llm.ChoiceDelta(content=""))
 
-    agent._stream_with_fallback = stream
+    agent._stream_reply = stream
     chat = llm.ChatContext()
     chat.add_message(role="user", content="x", id="m")
 
@@ -241,7 +241,7 @@ def test_forced_inference_emits_no_prose_before_the_tool_call(monkeypatch):
             ),
         )
 
-    agent._stream_with_fallback = stream
+    agent._stream_reply = stream
     chat = llm.ChatContext()
     chat.add_message(role="user", content="x", id="m")
 

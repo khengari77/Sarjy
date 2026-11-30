@@ -107,11 +107,11 @@ wins.
 
 Scheduled by `routes/worker.py` in the finalize handler through
 `background.add_task(generate_conversation_title, sessions, conversation_id, ...)`
-after the assistant turn is committed, with the provider, key and budget options
-read from `Settings`. `services/memory_producer.py` imports
+after the assistant turn is committed, with `config.deepseek_api_key` and the
+budget options read from `Settings`. Titles always use DeepSeek. `services/memory_producer.py` imports
 `DEEPSEEK_TITLE_MODEL`, `DEEPSEEK_TITLE_URL` and `_message_content` for its own
 provider call. Reads `conversations` and `turns`; writes `conversations.title`.
-Calls `services.budget` (`guarded_openai_request`, `reserve`) and the provider
+Calls `services.budget.reserve` and DeepSeek
 over HTTP. Not on the path to first audio or on the reply path.
 
 ### Walkthrough
@@ -124,11 +124,8 @@ flowchart TD
     C --> T["_title_sources<br/>conversation + first user/assistant turns"]
     T -->|"missing conversation or turn"| N["return None"]
     T -->|"deleted or title != sentinel"| SET["_remember(..., _SETTLED)"]
-    T -->|"two texts"| B{"provider is OpenAI?"}
-    B -->|yes| O["guarded_openai_request(sessions, request)"]
-    B -->|no| D["optional reserve('deepseek', ...)<br/>then fetch_title"]
-    O --> W{"title returned?"}
-    D --> W
+    T -->|"two texts"| D["optional reserve('deepseek', ...)<br/>then fetch_title"]
+    D --> W{"title returned?"}
     W -->|no| F["_record_failure"]
     W -->|yes| U["UPDATE conversations<br/>WHERE title = sentinel AND deleted_at IS NULL"]
     U -->|"rowcount == 1"| OK["_remember(..., _SETTLED); return title"]
@@ -141,9 +138,8 @@ finalizes cannot both call the provider; the claim is discarded in `finally`.
 ### Constants and process-local state
 
 `SENTINEL_TITLE = "New conversation"`, `DEEPSEEK_PROVIDER =
-"deepseek_direct"`, `OPENAI_PROVIDER = "openai_direct"`,
-`DEEPSEEK_TITLE_MODEL = "deepseek-flash"`, `OPENAI_TITLE_MODEL = "gpt-6-luna"`,
-the two provider URLs, `MAX_SOURCE_CHARS = 600`, `MAX_TITLE_CHARS = 60`,
+"deepseek_direct"`, `DEEPSEEK_TITLE_MODEL = "deepseek-flash"`,
+`DEEPSEEK_TITLE_URL`, `MAX_SOURCE_CHARS = 600`, `MAX_TITLE_CHARS = 60`,
 `TITLE_TIMEOUT_SECONDS = 4.0`, `MAX_TRACKED_CONVERSATIONS = 1000`,
 `MAX_FAILED_ATTEMPTS = 2`, `_SETTLED = -1`.
 
@@ -165,10 +161,10 @@ the two provider URLs, `MAX_SOURCE_CHARS = 600`, `MAX_TITLE_CHARS = 60`,
 | `build_title_messages` | Builds the system prompt plus one user message `"User: …\nAssistant: …"`, each source truncated. | user text, assistant text -> `list[dict]` | The exact provider messages, pinned by `tests/test_conversation_titles.py`. |
 | `sanitize_title` | Strips markdown characters, collapses whitespace, strips edge quotes, removes one trailing period, caps at 60 characters, strips again. | object -> `str` or `None` | Returns `None` for non-strings, empty results and the sentinel itself, so a sentinel or blank title is never written. |
 | `_message_content` | Defensive extraction of `choices[0].message.content`. | payload -> content or `None` | Any shape mismatch returns `None`; reused by `memory_producer`. |
-| `fetch_title` | Builds the payload for the configured provider and POSTs it once. | user text, assistant text, keyword `api_key`, `provider`, `transport`, `timeout` -> `str` or `None` | Returns `None` when the key is blank or the provider unknown ("never send a key to a provider it does not belong to"). OpenAI payload: `reasoning_effort="none"`, `max_completion_tokens=24`, `stream=False`. DeepSeek: `temperature=0`, `max_tokens=24`, `thinking={"type": "disabled"}`, `stream=False`. Any `TimeoutError`, `httpx.HTTPError` or `ValueError` returns `None`. The answer is sanitized. |
+| `fetch_title` | Builds the DeepSeek payload and POSTs it once. | user text, assistant text, keyword `api_key`, `transport`, `timeout` -> `str` or `None` | Returns `None` when the key is blank. Payload: `temperature=0`, `max_tokens=24`, `thinking={"type": "disabled"}`, `stream=False`. Any `TimeoutError`, `httpx.HTTPError` or `ValueError` returns `None`. The answer is sanitized. |
 | `_first_turn` | First turn of one role, ordered by `(created_at, id)`. | session, conversation id, role -> `Turn` or `None` | — |
 | `_title_sources` | Opens a session and decides whether a title can be attempted. | session factory, conversation id -> `(user_text, assistant_text)` \| `False` \| `None` | `None` when the conversation is missing or either first turn is missing; `False` when the conversation is deleted or the title is no longer the sentinel. The comment: "A user rename is authoritative forever: no provider call, no write." |
-| `_generate_title` | Checks sources, performs the optional budget reservation, calls `fetch_title`, then writes the title under the sentinel predicate. | session factory, conversation id, keyword options incl. `reserve_budget`, `budget_units`, `budget_limit`, `timeout` -> `str` or `None` | No connection is held across the provider call. Records `_SETTLED` when the conversation is already titled or renamed, and after a successful write (`rowcount == 1`); a budget denial or a `None` title records a failure. Catches every exception at the boundary and records a failure instead of raising. |
+| `_generate_title` | Checks sources, performs the optional budget reservation, calls `fetch_title`, then writes the title under the sentinel predicate. | session factory, conversation id, keyword `api_key` and options incl. `reserve_budget`, `budget_units`, `budget_limit`, `timeout` -> `str` or `None` | No connection is held across the provider call. Records `_SETTLED` when the conversation is already titled or renamed, and after a successful write (`rowcount == 1`); a budget denial or a `None` title records a failure. Catches every exception at the boundary and records a failure instead of raising. |
 | `generate_conversation_title` | Public entry point: skips settled, failed-twice and in-flight conversations, takes the in-flight claim and delegates. | session factory, conversation id, `**options` -> `str` or `None` | Never raises at the background boundary; the claim is released in `finally`. |
 
 ### Invariants and gotchas
@@ -184,19 +180,18 @@ the two provider URLs, `MAX_SOURCE_CHARS = 600`, `MAX_TITLE_CHARS = 60`,
   not known to another, but the sentinel `UPDATE` keeps the outcome correct.
 - `fetch_title` sanitizes, so a provider answering with markdown, quotes or more
   than 60 characters still produces a storable title or `None`.
-- OpenAI titles go through the shared durable budget (`guarded_openai_request`);
-  DeepSeek titles reserve only when `reserve_budget` is true, and a denial sends
-  nothing.
+- Titles reserve DeepSeek budget only when `reserve_budget` is true, and a
+  denial sends nothing. A blank key returns `None` before any work.
 
 ### Tests
 
 `tests/test_conversation_titles.py` (persist once, never overwrite a rename,
 rename during the call wins, provider failure or timeout keeps the sentinel,
 sanitization cases including the length cap, Arabic first message, truncated
-sources, finalize schedules after commit, OpenAI versus DeepSeek paths, failure
-bound, concurrent finalizes make one call, an unknown provider never gets the
-key, no assistant turn is not marked attempted, a denied OpenAI reservation
-makes no request, a missing key means no title, a settled title is not re-read).
+sources, finalize schedules after commit, titles always use DeepSeek, finalize
+passes the DeepSeek key even when OpenAI is the reply model, failure bound,
+concurrent finalizes make one call, no assistant turn is not marked attempted, a
+missing key means no title, a settled title is not re-read).
 
 ---
 

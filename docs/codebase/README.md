@@ -38,7 +38,7 @@ one turn; use the question table below when you already know what you need.
 | Area | One line | README |
 | --- | --- | --- |
 | Voice worker shell | The LiveKit Agents process for one call: bootstrap, providers, session, greeting, per-turn I/O, tool calls, budgets and persistence. | [voice-worker/main/README.md](voice-worker/main/README.md) |
-| Voice worker modules | The sibling helpers for provider construction, endpointing, streaming and fallback, held replies, speech budgets, timing and Wordle grammar. | [voice-worker/modules/README.md](voice-worker/modules/README.md) |
+| Voice worker modules | The sibling helpers for provider construction, endpointing, streaming, held replies, speech budgets, timing and Wordle grammar. | [voice-worker/modules/README.md](voice-worker/modules/README.md) |
 | API routes | Every FastAPI endpoint and the dependency or secret that admits it. | [api/routes/README.md](api/routes/README.md) |
 | API memory | Durable facts, consent, proposals, scope, visibility, erasure and the lexical index. | [api/memory/README.md](api/memory/README.md) |
 | API context | What a turn is allowed to remember: exclusions, lineage, the compiled snapshot, blocks and receipts. | [api/context/README.md](api/context/README.md) |

@@ -57,7 +57,8 @@ replay) and `memories.status` (`active` and `hidden`).
 | `HIDE_CHUNK_SIZE` | 500 | Bind-safe chunk for bulk status updates and reads. |
 | `UNDO_SCAN_LIMIT`, `UNDO_SCAN_PAGES` | 10, 5 | `undo_last_hide` scans up to 50 owner-wide hide operations. |
 | `STALE_CODES` | set of context refusals | Refusals that can never become valid again; the pending row is superseded and the answer says nothing changed. |
-| `GLOBAL_RETRACTION_SPOKEN` | fixed sentence | Points a global "forget everything" request at Settings, Memory. |
+| `GLOBAL_RETRACTION_SPOKEN` | fixed sentence | Points a global "forget everything" request at Settings, Memory; used by the `forget` tool. |
+| `GLOBAL_RETRACTION_OPENED_SPOKEN` | fixed sentence | Says nothing was changed and that the memories window is open; used by `global_retraction_refusal`. |
 
 `STALE_CODES` contains `NO_CONTEXT_CHANGE`, `MEMORY_NOT_FOUND`,
 `PROPOSAL_EXPIRED`, `PROPOSAL_INVALID`, `REVISION_CONFLICT`,
@@ -189,7 +190,7 @@ no active conversation-scoped memories.
 | `_apply_hide_topic` | Applies a bulk hide. | db, pending, owner, conversation, request_id, verified -> `CommandResult` | The token `operation_id` must equal the pending row id. Locks the conversation (`key_share=True`) then the owner memories, re-reads the pending row `FOR UPDATE`, hides chunks, and compare-and-sets the row. A missing row rolls back; an already resolved row returns its stored response; exceptions roll back to `FAILED`; a lost compare-and-set returns the winner's response. |
 | `_apply_pending` | Token verification and kind dispatch. | db, pending, owner, conversation, request_id, secret -> `CommandResult` | A non-string token or missing secret is stale; a `ValueError` from `verify_proposal` is stale; owner or conversation mismatch is stale; a signed `exp` in the past is stale `PROPOSAL_EXPIRED`; dispatches `exclude`, `restore` or `hide_topic`; anything else is stale. |
 | `resolve_confirmation` | Public yes/no entry. | db, owner, conversation, confirmed, request_id, secret -> `CommandResult` or `None` | Resolved replay first; no pending row returns `None` ("not a command"); "no" is unchanged `MEMORY_CHANGE_DECLINED` and marks the row declined; "yes" runs `_apply_pending`. |
-| `global_retraction_refusal` | Refuses a global "forget everything". | request_id -> `CommandResult` | Unchanged `MEMORY_GLOBAL_RETRACTION_UNAVAILABLE` with `GLOBAL_RETRACTION_SPOKEN`. |
+| `global_retraction_refusal` | Refuses a global "forget everything" and opens the memory window (#314). | request_id -> `CommandResult` | Unchanged `MEMORY_GLOBAL_RETRACTION_UNAVAILABLE` with `GLOBAL_RETRACTION_OPENED_SPOKEN` and `navigation="memory_explorer"`. Called by `services/commands.py` `_handle_memory_mutation`. |
 
 ## Invariants and gotchas
 

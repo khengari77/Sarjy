@@ -25,8 +25,8 @@ response is known to be complete.
 
 ### Where it sits
 
-`main.SarjyAgent._stream_attempt` calls `adapter_for` for every model attempt, primary and fallback,
-and iterates `ProviderAdapter.stream`. `SarjyAgent._stream_with_fallback` converts each event with
+`main.SarjyAgent._stream_attempt` calls `adapter_for` for the one configured model and iterates
+`ProviderAdapter.stream` inside `aclosing`. `SarjyAgent._stream_reply` converts each event with
 `livekit_chunk` before yielding it to LiveKit. The module calls `provider.chat(...)` on the native
 plugin and reads DeepSeek terminal state through `stream_completion.CompletionState` and
 `completion_state`. It does not touch the API or the database. It is on the first-audio critical
@@ -62,12 +62,12 @@ of ending the turn silently.
 
 ```mermaid
 sequenceDiagram
-    participant Fallback
+    participant Reply as _stream_reply
     participant Main
     participant Adapter
     participant State
     participant Provider
-    Fallback->>Main: _stream_attempt(provider, kind, request, tools, choice)
+    Reply->>Main: _stream_attempt(provider, kind, request, tools, choice)
     Main->>Adapter: adapter_for + stream(request, tools, choice)
     Adapter->>Adapter: _validate_request / _build_context
     Adapter->>State: create state; set completion_state (DeepSeek only)
@@ -82,9 +82,9 @@ sequenceDiagram
     else complete
         Adapter-->>Main: buffered tool events, then completed
     end
-    Main-->>Fallback: GenerationEvent
-    Fallback->>Fallback: livekit_chunk(event)
-    Fallback->>Fallback: fallback_decision(failure.event, ...)
+    Main-->>Reply: GenerationEvent
+    Reply->>Reply: livekit_chunk(event)
+    Note over Reply: a GenerationFailure propagates to _or_failure_line
 ```
 
 ### Symbols
@@ -111,20 +111,18 @@ sequenceDiagram
 
 - `_stream_attempt` calls `adapter_for(provider, provider_kind)`, sets `adapter.on_first_chunk`,
   iterates `adapter.stream`, and reads the adapter's cache/phase attributes in its `finally`.
-- `_stream_with_fallback` calls `livekit_chunk` for the primary and the fallback stream and catches
-  `GenerationFailure` to ask `fallback.fallback_decision`.
+- `_stream_reply` calls `livekit_chunk` for each event of the one attempt. A `GenerationFailure`
+  propagates to `_or_failure_line`, which speaks `GENERATION_FAILED_LINE` if no word was out yet.
 - `_stream_attempt` constructs `GenerationFailure`/`GenerationEvent` when the first-event or
   whole-attempt deadline expires, and catches `GenerationCancelled` to map an expired deadline to
   the same timeout failure.
 
 ### Invariants and failure handling
 
-- No hidden retry: every `provider.chat` call passes `APIConnectOptions(max_retry=0)`. Attempt policy
-  belongs to `SarjyAgent._stream_with_fallback` and `fallback.py`.
+- No hidden retry: every `provider.chat` call passes `APIConnectOptions(max_retry=0)`. There is one
+  attempt per model call; `SarjyAgent._stream_reply` makes it.
 - Tool calls are withheld until the response is complete. `_incomplete_response` fires before the
   buffered tools are released, so a truncated DeepSeek tool call can never reach LiveKit.
-- Usage is emitted as soon as it arrives, but usage alone is not output: `fallback_decision`
-  considers only emitted text/tool chunks and `partial`.
 - `on_first_chunk` runs for any chunk, including a tool call that is still buffered, because the
   provider answering at all is the event that matters for the deadline.
 - Validation (`MODEL_MESSAGES_REQUIRED`, `MODEL_TOOL_SCHEMA_MISMATCH`) happens before the `try`;
@@ -137,7 +135,7 @@ sequenceDiagram
 
 `tests/test_generation.py` pins native payloads for both providers, streaming and compressed SSE,
 no retry on error/partial/malformed responses, cancellation, tool buffering, incomplete DeepSeek
-streams, and concurrent `completion_state` isolation. `tests/test_fallback_native_integration.py`
+streams, and concurrent `completion_state` isolation. `tests/test_worker_generation_failure.py`
 and `tests/test_worker_tool_reservation.py` exercise the adapter through the worker.
 
 ## `stream_completion.py`
@@ -258,7 +256,7 @@ adds deferred reporting of refused budget reservations.
 
 ### Where it sits
 
-`main.SarjyAgent._start_reply_early` constructs `EarlyReply(lambda report: self._stream_with_fallback(...))`
+`main.SarjyAgent._start_reply_early` constructs `EarlyReply(lambda report: self._stream_reply(...))`
 when a turn may not become a command. `_serve` calls it on every turn that reaches the model path,
 independent of `self.preemptive`; it returns `None` when a command was already resolved for the
 turn, the turn's command is blocked, a memory outcome or question is pending, forced speech is due

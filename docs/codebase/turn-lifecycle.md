@@ -80,7 +80,7 @@ id. `entrypoint` reads the worker environment, requires `API_INTERNAL_URL` and
 other. The API handler `bootstrap` flips the session to `active`, copies the
 stored pipeline and returns the pipeline, instructions, expiry and, for worker
 delivery, the intro. Once both are done, `build_providers` constructs the STT,
-LLM, TTS and optional fallback plugins, `SarjyAgent` is created, and
+LLM and TTS plugins, `SarjyAgent` is created, and
 `AgentSession.start` begins the call. See
 [voice-worker/main/call-lifecycle.md](voice-worker/main/call-lifecycle.md) and
 [api/routes/worker-routes.md](api/routes/worker-routes.md).
@@ -213,7 +213,7 @@ and [voice-worker/main/tools-memory-and-commands.md](voice-worker/main/tools-mem
 `_command_speech`, a fixed deterministic line through `_fixed_reply`, a due
 memory question, or the model request. The model path builds the request from
 the frozen snapshot, streams the primary provider through `_stream_attempt`,
-and may use one fallback before any output. `tts_node` charges every forwarded
+and speaks an honest failure line if it fails before any output. `tts_node` charges every forwarded
 character to `SpeechBudget.take` before the TTS provider sees it. Audio frames
 and the assistant transcript travel back through LiveKit to the browser. See
 [voice-worker/main/reply-pipeline.md](voice-worker/main/reply-pipeline.md) and
@@ -269,7 +269,7 @@ sequenceDiagram
         W->>W: _command_speech
         W->>LK: assistant audio and transcript
     else conversational turn
-        W->>P: _stream_attempt (reservation, fallback)
+        W->>P: _stream_attempt (reservation)
         P-->>W: text, tool and usage events
         W->>W: tts_node -> SpeechBudget.take
         W->>LK: assistant audio and transcript

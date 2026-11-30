@@ -324,7 +324,7 @@ one of two outcomes: adopted, or retired.
 | Symbol | What it does | Inputs → outputs | Notes |
 |---|---|---|---|
 | `SarjyAgent` | The per-call agent class. | — | Mixes `WordleTools` into the SDK `Agent`; overrides the turn hook, model node and TTS node. |
-| `SarjyAgent.__init__` | Initializes all per-call state. | backend client, pipeline, instructions, notify, fallback LLM, publish callbacks, wordle callbacks, reassurance threshold, preemptive flag → instance | Creates the metric maps, consent state, budget/prepayment state, pending-task set, speech-handle set, loop-lag monitor and the speech budget wired to `_reserve_speech`, `_report_reservation` and `_spawn_refill`. Defaults make Wordle inactive, commands absent and the agent non-preemptive. |
+| `SarjyAgent.__init__` | Initializes all per-call state. | backend client, pipeline, instructions, notify, publish callbacks, wordle callbacks, reassurance threshold, preemptive flag → instance | Creates the metric maps, consent state, budget/prepayment state, pending-task set, speech-handle set, loop-lag monitor and the speech budget wired to `_reserve_speech`, `_report_reservation` and `_spawn_refill`. Defaults make Wordle inactive, commands absent and the agent non-preemptive. |
 
 ### Hook and snapshot
 
