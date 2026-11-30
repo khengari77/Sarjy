@@ -15,13 +15,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import Settings
 from app.dependencies import ACCOUNT_COOKIE, COOKIE
 from app.domain.contracts import MemoryMode
-from app.domain.pipeline import KEYS, PRESET, PipelineConfig, validate_pipeline
 from app.infrastructure.database import Conversation, Identity, ToolCall, Turn, UserSetting
 from app.services.accounts import AccountSessionRequired, authorize_account
 from app.services.authorization import owned_conversation
 from app.services.conversation_delete import delete_conversation
 from app.services.memory_mode import effective_memory_mode
-from app.services.pipeline_settings import configured_keys, default_llm, default_tts, tts_credential_key
 from app.services.reviewer_access import ReviewerAccessDenied, ReviewerSessionRequired, authorize
 from app.services.voices import VoiceCatalog, VoiceCatalogError, VoiceProvider
 from app.services.weather import WeatherError, get_current_weather
@@ -164,25 +162,6 @@ def _register_conversation_routes(app, *, database, identity, owned):
 
 
 def _register_catalog_routes(app, *, config: Settings, catalog: VoiceProvider, identity):
-    @app.get("/v1/pipelines/providers")
-    def providers():
-        choices = PRESET | {"llm": default_llm(config), "tts": default_tts()}
-        return {
-            role: {
-                "provider": provider,
-                "model": model,
-                "configured": bool(
-                    getattr(
-                        config,
-                        "deepseek_api_key"
-                        if provider == "deepseek_direct"
-                        else (tts_credential_key(config) if role == "tts" else KEYS[role]).lower(),
-                    )
-                ),
-            }
-            for role, (provider, model) in choices.items()
-        }
-
     @app.get("/v1/voices", response_model=VoiceCatalog)
     async def voices(
         search: str = Query(default="", max_length=120),
@@ -193,11 +172,6 @@ def _register_catalog_routes(app, *, config: Settings, catalog: VoiceProvider, i
             return await catalog.list(search, next_page_token)
         except VoiceCatalogError as exc:
             raise HTTPException(exc.status, detail={"code": exc.code}) from exc
-
-    @app.post("/v1/pipelines/validate")
-    def validate(pipeline: PipelineConfig):
-        errors = validate_pipeline(pipeline, configured_keys(config))
-        return {"valid": not errors, "errors": errors}
 
     @app.get("/v1/weather")
     async def weather(city: str, country: str | None = None, user=Depends(identity)):

@@ -355,7 +355,7 @@ def test_real_worker_route_selects_worker_tests():
 
 
 def test_real_docs_path_selects_nothing():
-    assert _tests(ROOT, "docs/execution_checklist_v5.md") == ()
+    assert _tests(ROOT, "docs/day2-routing-benchmark.md") == ()
 
 
 def test_real_selection_never_contains_external_service_tests():

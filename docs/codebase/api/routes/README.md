@@ -51,12 +51,9 @@ Two details matter for reading any handler:
 ## Conventions shared by all routes
 
 - **Auth is per handler.** A route that has no `identity` dependency is open
-  unless a middleware gate is enabled. `/v1/pipelines/providers` and
-  `/v1/pipelines/validate` are the unauthenticated `/v1/` routes: their handlers
-  do no auth and only the enabled middleware gates protect them.
-  `/v1/demo-session`, the account routes (`/v1/auth/sign-up`, `sign-in`,
+  unless a middleware gate is enabled. `/v1/demo-session`, the account routes (`/v1/auth/sign-up`, `sign-in`,
   `sign-out`, `oauth/exchange` and `session`) and both `/v1/reviewer/session`
-  methods also take no `identity` dependency, but they establish or read the
+  methods take no `identity` dependency, but they establish or read the
   account/reviewer/demo cookie themselves: the four auth paths that establish or
   revoke a session (`sign-up`, `sign-in`, `sign-out`, `oauth/exchange`) and
   `/v1/reviewer/session` are exempted from their gate by path, while
@@ -93,9 +90,7 @@ secret plus a live `VoiceSession` matched to `x-session-id`/`x-room-name`.
 | DELETE | `/v1/conversations/{conversation_id}` | identity +owned | erase a chat and its text (204) | `delete` |
 | GET | `/v1/conversations/{conversation_id}/turns` | identity +owned | transcript of one chat | `turns` |
 | GET | `/v1/conversations/{conversation_id}/tool-calls` | identity +owned | completed tool results of one chat | `tool_calls` |
-| GET | `/v1/pipelines/providers` | none | provider/model per role and whether it is configured | `providers` |
 | GET | `/v1/voices` | identity | one page of the voice catalog | `voices` |
-| POST | `/v1/pipelines/validate` | none | report pipeline validation errors | `validate` |
 | GET | `/v1/weather` | identity | current weather for a city | `weather` |
 
 ### `routes/voice.py` — call start, end, browser intro

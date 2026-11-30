@@ -274,8 +274,6 @@ def test_legacy_cookie_demo_session_and_metadata_cannot_bypass(tmp_path):
         client.cookies.set(COOKIE, legacy)
         for method, endpoint, body in (
             ("get", "/v1/conversations", None),
-            ("get", "/v1/pipelines/providers", None),
-            ("post", "/v1/pipelines/validate", {"stt": {}, "llm": {}, "tts": {}}),
             ("post", "/v1/demo-session", None),
             ("get", "/v1/voices", None),
         ):
@@ -285,7 +283,7 @@ def test_legacy_cookie_demo_session_and_metadata_cannot_bypass(tmp_path):
             assert response.status_code == 401, endpoint
             assert response.json()["detail"]["code"] == "REVIEWER_SESSION_REQUIRED"
         client.cookies.clear()
-        assert client.get("/v1/pipelines/providers").status_code == 401
+        assert client.get("/v1/voices").status_code == 401
         assert client.get("/healthz").status_code == 200
         assert client.post("/internal/agent/bootstrap").status_code == 401
 
