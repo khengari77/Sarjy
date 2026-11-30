@@ -317,7 +317,7 @@ def test_unwired_rows_refuse_with_the_exact_sentence_and_mutate_nothing(tmp_path
         assert counts(path) == (0, 0, 0)
 
 
-@pytest.mark.parametrize("text", ["Forget Paris.", "Forget everything about me.", "Forget what I said."])
+@pytest.mark.parametrize("text", ["Forget Paris.", "Forget what I said."])
 def test_forget_wording_is_not_a_regex_command(tmp_path, text):
     app, path = app_for(tmp_path, "no-forget-grammar")
     with TestClient(app) as client:
@@ -419,6 +419,57 @@ def _voice_session(client, file, conversation):
             ),
         )
     return {"x-agent-secret": "test-service-secret", "x-session-id": "session", "x-room-name": "room"}
+
+
+@pytest.mark.parametrize("text", ["Forget everything about me.", "Please delete everything you know about me"])
+def test_forget_everything_is_refused_honestly_and_opens_the_memory_window(tmp_path, text):
+    """#314: never a model-improvised "I can't delete a memory"; the fixed refusal changes nothing and opens memories."""
+    file = tmp_path / "global.db"
+    settings = Settings(
+        database_url=f"sqlite+aiosqlite:///{file}", agent_service_secret="test-service-secret", _env_file=None
+    )
+    with TestClient(create_app(settings, voice_catalog=Catalog())) as client:
+        client.post("/v1/demo-session")
+        conversation = client.post("/v1/conversations").json()["id"]
+        headers = _voice_session(client, file, conversation)
+        started = client.post("/internal/agent/turn/start", headers=headers, json={"request_id": "g1", "text": text})
+        assert started.status_code == 200, started.text
+        response = client.post("/internal/agent/command", headers=headers, json={"turn_id": started.json()["turn_id"]})
+        assert response.status_code == 200, response.text
+        command = response.json()["command"]
+    assert command["kind"] == "unchanged"
+    assert command["detail"] == "MEMORY_GLOBAL_RETRACTION_UNAVAILABLE"
+    assert command["navigation"] == "memory_explorer"
+    assert command["changed"] is False
+    assert "nothing was changed" in command["spoken"].lower()
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Forget everything about my trip",
+        "forget everything I said about my sister",
+        "delete everything I told you about Paris",
+        "forget everything I just said",
+        "remove the trip from all my chats",
+    ],
+)
+def test_a_scoped_forget_is_never_refused_as_forget_everything(tmp_path, text):
+    """Review finding on #314: naming a topic or a scope keeps the conversational forget path."""
+    file = tmp_path / "scoped.db"
+    settings = Settings(
+        database_url=f"sqlite+aiosqlite:///{file}", agent_service_secret="test-service-secret", _env_file=None
+    )
+    with TestClient(create_app(settings, voice_catalog=Catalog())) as client:
+        client.post("/v1/demo-session")
+        conversation = client.post("/v1/conversations").json()["id"]
+        headers = _voice_session(client, file, conversation)
+        started = client.post("/internal/agent/turn/start", headers=headers, json={"request_id": "s1", "text": text})
+        assert started.status_code == 200, started.text
+        response = client.post("/internal/agent/command", headers=headers, json={"turn_id": started.json()["turn_id"]})
+        assert response.status_code == 200, response.text
+        command = response.json()["command"]
+    assert command is None or command.get("detail") != "MEMORY_GLOBAL_RETRACTION_UNAVAILABLE", command
 
 
 def test_worker_command_uses_the_stored_final_turn_once(tmp_path):
@@ -623,7 +674,7 @@ HELP_GENERAL = (
 HELP_MEMORY = (
     "You can say: turn memory off, ask before remembering, remember automatically, go back to your "
     "default memory setting, forget a topic, or restore memories. Memory mode changes apply to this chat "
-    "unless you say by default."
+    "unless you say by default. To clear every memory, open the memory explorer."
 )
 
 HELP_COMMANDS = [

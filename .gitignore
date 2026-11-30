@@ -47,3 +47,6 @@ htmlcov/
 
 # Design handoff kit (reference only; not app code)
 Sarjy_Living_Cloud_UI_UX_Design_Kit_v2.1/
+
+# graft's local graph cache — regenerable, not committed (run `graft build`).
+/graft/

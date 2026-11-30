@@ -1,0 +1,28 @@
+.help-body {
+  display: grid;
+  gap: 1rem;
+  align-content: start;
+}
+
+.help-note {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+}
+
+.help-section h3 {
+  margin: 0 0 0.35rem;
+  font-size: 0.95rem;
+}
+
+.help-section ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 0.25rem;
+}
+
+.help-section li {
+  overflow-wrap: anywhere;
+}

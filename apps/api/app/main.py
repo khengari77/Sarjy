@@ -17,6 +17,7 @@ from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.config import Settings
+from app.db_diagnostic import diagnostic_task
 from app.dependencies import ACCOUNT_COOKIE, COOKIE, build_dependencies
 from app.domain.context_operations import MemoryCandidate, classify
 from app.domain.secrets import secret_matches
@@ -24,7 +25,7 @@ from app.infrastructure.database import Base, SessionGate
 from app.infrastructure.timing import StatementTiming, current_statement_timing, install_statement_timing
 from app.services.account_auth import CredentialProvider, SupabaseCredentials
 from app.services.accounts import AccountSessionRequired, authorize_account
-from app.services.budget import reserve_jev_request
+from app.services.budget import reserve_jev_request, set_global_limits
 from app.services.command_classification import ClassificationStore
 from app.services.context_actions import build_context_action_handlers
 from app.services.jev_ui import JevUiClient
@@ -40,6 +41,8 @@ from app.services.wordle import HttpWordleSource, wordle_refresh_loop
 
 REFRESH_TASK_SHUTDOWN_TIMEOUT_SECONDS = 5
 POOL_WARM_TIMEOUT_SECONDS = 3
+POOL_SIZE = 5
+POOL_KEEPALIVE_INTERVAL_SECONDS = 120
 
 
 def _wordle_refresh_task(config: Settings, sessions, source):
@@ -67,19 +70,30 @@ async def _stop_refresh_task(task) -> None:
         logging.getLogger(__name__).exception("wordle refresh task failed")
 
 
-async def _shutdown(refresh_task, engine, classifier: JevUiClient | None = None) -> None:
+async def _shutdown(
+    refresh_task,
+    engine,
+    classifier: JevUiClient | None = None,
+    keepalive_task=None,
+    livekit_clients=None,
+) -> None:
     """Always dispose the engine, whatever the refresh task or the classifier did."""
     try:
         await _stop_refresh_task(refresh_task)
+        await _stop_refresh_task(keepalive_task)
     finally:
         try:
             if classifier is not None:
                 await classifier.aclose()
         finally:
             try:
-                await close_weather_client()
+                if livekit_clients is not None:
+                    await livekit_clients.aclose()
             finally:
-                await engine.dispose()
+                try:
+                    await close_weather_client()
+                finally:
+                    await engine.dispose()
 
 
 REVIEWER_CLEANUP_PATH = re.compile(r"^/v1/voice/sessions/[^/]+/end$")
@@ -207,12 +221,13 @@ def _jev_ui_classifier(config: Settings, sessions) -> JevUiClient | None:
 def engine_options(url: str) -> dict:
     if url.startswith("sqlite"):
         return {}
-    # The DATABASE_URL must be the session-mode pooler, whose client limit the default pool size (5 + 10
-    # overflow) already respects; recycle before the pooler or the network drops an idle connection.
-    return {"pool_recycle": 240}
+    # The DATABASE_URL must be the session-mode pooler, whose client limit the pool size (5 + 10 overflow)
+    # already respects; recycle before the pooler or the network drops an idle connection. LIFO reuse keeps
+    # recently used connections hot, so idle ones are the first to age out.
+    return {"pool_recycle": 240, "pool_size": POOL_SIZE, "pool_use_lifo": True}
 
 
-async def _warm_pool(engine) -> None:
+async def _warm_pool(engine, *, log_level: int = logging.WARNING) -> None:
     """Open a few connections before the first request; best effort and bounded, never a reason to start late."""
 
     async def warm():
@@ -225,10 +240,29 @@ async def _warm_pool(engine) -> None:
             POOL_WARM_TIMEOUT_SECONDS,
         )
     except TimeoutError:
-        logging.getLogger(__name__).warning("Database pool warm-up timed out")
+        logging.getLogger(__name__).log(log_level, "Database pool warm-up timed out")
         return
     if any(isinstance(outcome, Exception) for outcome in outcomes):
-        logging.getLogger(__name__).warning("Database pool warm-up failed")
+        logging.getLogger(__name__).log(log_level, "Database pool warm-up failed")
+
+
+async def _pool_keepalive_tick(engine) -> None:
+    await _warm_pool(engine, log_level=logging.DEBUG)
+
+
+async def _keep_pool_warm(engine, interval: float = POOL_KEEPALIVE_INTERVAL_SECONDS) -> None:
+    while True:
+        await asyncio.sleep(interval)
+        try:
+            await _pool_keepalive_tick(engine)
+        except Exception:  # noqa: BLE001 - a keep-alive failure must never stop the loop
+            logging.getLogger(__name__).debug("Database pool keep-alive failed", exc_info=True)
+
+
+def _pool_keepalive_task(config: Settings, engine):
+    if config.database_url.startswith("sqlite"):
+        return None
+    return asyncio.create_task(_keep_pool_warm(engine))
 
 
 def create_app(
@@ -266,12 +300,15 @@ def create_app(
     sessions = async_sessionmaker(engine, expire_on_commit=False)
 
     classifier = _jev_ui_classifier(config, sessions)
+    livekit_clients = None
 
     @asynccontextmanager
     async def lifespan(app):
         # Dispose on every exit path: startup failure, normal shutdown and an
         # exception raised while the application is serving requests.
         refresh_task = _wordle_refresh_task(config, sessions, source)
+        keepalive_task = None
+        diagnostic = None
         try:
             # Local bootstrap only. Production uses Alembic before application startup.
             if config.database_url.startswith("sqlite"):
@@ -283,9 +320,14 @@ def create_app(
                         await db.commit()
             else:
                 await _warm_pool(engine)
+                keepalive_task = _pool_keepalive_task(config, engine)
+                diagnostic = diagnostic_task(engine)
             yield
         finally:
-            await _shutdown(refresh_task, engine, classifier)
+            try:
+                await _stop_refresh_task(diagnostic)
+            finally:
+                await _shutdown(refresh_task, engine, classifier, keepalive_task, livekit_clients)
 
     app = FastAPI(
         title="Sarjy API",
@@ -305,6 +347,7 @@ def create_app(
     app.middleware("http")(_web_service_gate(config))
 
     app.state.settings = config
+    set_global_limits(config.global_limits_enabled)
     app.state.ui_classifier = ui_classifier or classifier
     app.state.classification_store = ClassificationStore()
     database, identity, cleanup_user, owned = build_dependencies(sessions, settings=config, clock=now)
@@ -353,6 +396,8 @@ def create_app(
         memory_proposal_router,
         memory_router,
     )
+    from app.routes.onboarding import onboarding_router
+    from app.routes.usage import usage_router
 
     app.include_router(memory_router(database, identity, embedder))
     app.include_router(
@@ -372,13 +417,16 @@ def create_app(
         )
     )
     app.include_router(changes_router(database, identity))
+    app.include_router(usage_router(database, identity, config=config))
+    app.include_router(onboarding_router(database, identity))
 
     from app.routes.context import register_context_routes, register_exclusion_routes
     from app.routes.system import register_system_routes
-    from app.routes.voice import register_voice_routes
+    from app.routes.voice import LiveKitClients, register_voice_routes
     from app.routes.wordle import register_wordle_routes
     from app.routes.worker import register_worker_routes
 
+    livekit_clients = LiveKitClients()
     register_system_routes(
         app, config=config, catalog=catalog, database=database, identity=identity, owned=owned, clock=now
     )
@@ -390,6 +438,7 @@ def create_app(
         identity=identity,
         cleanup_identity=cleanup_user,
         owned=owned,
+        livekit_clients=livekit_clients,
     )
     register_worker_routes(
         app,

@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
 
 from pgvector.sqlalchemy import Vector
-from sqlalchemy import JSON, Boolean, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import JSON, BigInteger, Boolean, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from app.domain.contracts import SCOPE_GLOBAL
@@ -184,6 +184,15 @@ class DevelopmentBudget(Base):
     reserved_units: Mapped[int] = mapped_column(Integer, default=0)
 
 
+class UsageWindow(Base):
+    """One rolling usage window per owner; times are epoch seconds so the rollover compares numbers on any database."""
+
+    __tablename__ = "usage_windows"
+    owner_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    window_started_at: Mapped[int] = mapped_column(BigInteger)
+    tokens_used: Mapped[int] = mapped_column(BigInteger, default=0)
+
+
 class Memory(Base):
     __tablename__ = "memories"
     __table_args__ = (
@@ -311,6 +320,10 @@ class UserSetting(Base):
     # Set once the full spoken introduction finished playing uninterrupted. Not a user
     # setting: it never bumps ``revision`` and is not part of UserSettings.
     intro_seen_at: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    # First-run "Get started" checklist (not user settings either: they never bump ``revision``).
+    onboarding_steps: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    onboarding_done_at: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    onboarding_skipped_at: Mapped[str | None] = mapped_column(String(40), nullable=True)
 
 
 class WordlePuzzle(Base):

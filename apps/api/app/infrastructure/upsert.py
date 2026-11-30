@@ -14,6 +14,11 @@ def _insert_for(db: AsyncSession):
     return insert
 
 
+def insert_for(db: AsyncSession):
+    """The dialect's ``insert`` construct, for a caller that builds its own ``ON CONFLICT`` clause."""
+    return _insert_for(db)
+
+
 async def insert_ignore(db: AsyncSession, model, values: dict, *, index_elements: list[str] | None = None):
     """Insert one row and ignore a conflicting row on the backend's dialect."""
     statement = _insert_for(db)(model).values(**values)

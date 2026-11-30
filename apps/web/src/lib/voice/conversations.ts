@@ -1,6 +1,7 @@
 import { request, type Conversation, type Turn } from '../api';
 import { createConversation, deleteConversation, fetchConversation, type ToolCall } from '../chat/session';
 import { errorCode } from './errors';
+import { tickOnboarding } from '../onboarding/onboarding.svelte';
 
 export interface ConversationState {
   conversations: Conversation[];
@@ -126,6 +127,8 @@ export function createConversationStore(
     if (state.current === id && epoch === selectionEpoch) {
       state.turns = history.turns;
       state.toolCalls = history.toolCalls;
+      if (history.toolCalls.some((tool) => tool.name === 'get_weather' || tool.name === 'weather'))
+        tickOnboarding('weather');
       if (list && listEpochAtStart === listEpoch) state.conversations = list;
     }
   }

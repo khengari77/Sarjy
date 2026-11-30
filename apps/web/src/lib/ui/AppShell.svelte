@@ -12,6 +12,7 @@
   import { DRAWER_CLOSE_CONTEXT, type ClosePanel } from './drawerCloseContext';
   import MemoryDialog from '../memory/MemoryDialog.svelte';
   import MemoryLauncher from '../memory/MemoryLauncher.svelte';
+  import { HelpButton, helpOpen } from '../help';
   import './shell.css';
 
   let {
@@ -91,7 +92,7 @@
   // The Memory popup is a modal layer of the same kind: everything behind it
   // (header, stage, controls, both drawers) leaves the tab order and the
   // accessibility tree, so the live call keeps running but cannot be operated.
-  const backgroundInert = $derived(overlayPanel !== null || stageDialogOpen || memoryOpen);
+  const backgroundInert = $derived(overlayPanel !== null || stageDialogOpen || memoryOpen || helpOpen());
 
   // Theme is cosmetic and owned by the shell; the orb subscribes to `resolved`.
   const theme = createThemeSession((value) => onthemechange?.(value));
@@ -178,7 +179,7 @@
       // The Memory dialog traps Tab and owns Escape from its own root, and the
       // portalled delete confirmation gets the key first. The shell ignores
       // keys entirely while that modal layer is up.
-      if (memoryOpen) return;
+      if (memoryOpen || helpOpen()) return;
       if (event.key === 'Tab') {
         // One trap at a time: the stage dialog wins over the drawer.
         if (stageDialogOpen && dialogRegion) wrapTab(event, [dialogRegion]);
@@ -215,7 +216,7 @@
         role={overlayPanel === 'left' ? 'dialog' : undefined}
         aria-modal={overlayPanel === 'left' ? 'true' : undefined}
         aria-label={leftLabel}
-        inert={!leftOpen || memoryOpen ? true : undefined}
+        inert={!leftOpen || memoryOpen || helpOpen() ? true : undefined}
       >
         <div class="sidebar-brand">
           <span class="brand-orb" aria-hidden="true"></span>
@@ -260,6 +261,7 @@
           {#if memory}
             <MemoryLauncher bind:open={memoryOpen} bind:element={memoryButton} {dir} />
           {/if}
+          <HelpButton {dir} />
           {#if right}
             <button
               bind:this={rightButton}
@@ -283,7 +285,7 @@
           <div
             class="stage-controls"
             bind:this={controlsRegion}
-            inert={stageDialogOpen || memoryOpen ? true : undefined}
+            inert={stageDialogOpen || memoryOpen || helpOpen() ? true : undefined}
           >
             {@render controls()}
           </div>
@@ -303,7 +305,7 @@
         role={overlayPanel === 'right' ? 'dialog' : undefined}
         aria-modal={overlayPanel === 'right' ? 'true' : undefined}
         aria-label={rightLabel}
-        inert={!rightOpen || memoryOpen ? true : undefined}
+        inert={!rightOpen || memoryOpen || helpOpen() ? true : undefined}
       >
         {@render right()}
       </aside>

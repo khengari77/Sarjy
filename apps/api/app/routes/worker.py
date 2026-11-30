@@ -2,7 +2,6 @@
 
 import asyncio
 import logging
-import unicodedata
 from datetime import UTC, datetime, timedelta
 from typing import Literal
 from uuid import uuid4
@@ -31,13 +30,11 @@ from app.domain.memory_policy import (
     classify_sensitivity,
     plan_for_proposal,
 )
-from app.domain.memory_policy import (
-    has_long_number as _has_long_number,
-)
 from app.domain.policy import normalize_pipeline, pipeline_instructions
 from app.domain.secrets import secret_matches
 from app.domain.sessions import call_is_live
 from app.domain.tool_operations import ToolOperationState, terminal_state
+from app.domain.usage import sarjy_tokens
 from app.domain.weather_permissions import decide_weather_request
 from app.infrastructure.database import Conversation, Memory, Turn, TurnMetric, UserSetting, VoiceSession
 from app.infrastructure.upsert import insert_ignore
@@ -53,16 +50,16 @@ from app.services.memory_capture import (
     MemoryCaptureError,
     confirm_memory,
     load_proposal,
-    proposal_conflicts,
     proposal_summary,
     propose_memory,
     record_proposal,
 )
 from app.services.memory_mode import effective_memory_mode, load_effective_memory_mode
+from app.services.memory_observer import run_memory_observer
 from app.services.memory_producer import run_temporary_memory_producer
+from app.services.memory_save import MEMORY_OFF_NOTE, save_without_asking
 from app.services.memory_scope import visible_in
 from app.services.memory_tools import (
-    hidden_fact_exists,
     memory_forget_tool,
     memory_propose_tool,
     memory_recall_tool,
@@ -75,6 +72,8 @@ from app.services.tool_operations import (
     fail_tool_operation,
     unknown_tool_operation,
 )
+from app.services.usage import charge as usage_charge
+from app.services.usage import check as usage_check
 from app.services.weather import WeatherError, get_current_weather
 
 
@@ -152,6 +151,15 @@ class TurnStageMetrics(BaseModel):
     predicted_prefix_hit_pct: StrictInt | None = Field(default=None, ge=0, le=100)
 
 
+class ModelUsage(BaseModel):
+    """One model call's token counts, as the provider reported them."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    prompt: StrictInt = Field(ge=0, le=1_000_000)
+    completion: StrictInt = Field(ge=0, le=1_000_000)
+
+
 class TurnMetricsInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -162,11 +170,17 @@ class TurnMetricsInput(BaseModel):
     tts_ttfb_ms: StrictInt | None = Field(default=None, ge=0, le=120000)
     ttfa_ms: StrictInt | None = Field(default=None, ge=0, le=120000)
     stages: TurnStageMetrics = Field(default_factory=TurnStageMetrics)
+    # Every model call in the turn, tool follow-ups included; charged once to the owner's usage window.
+    usage_calls: list[ModelUsage] = Field(default_factory=list, max_length=16)
 
 
 class MemoryToolBase(BaseModel):
     turn_id: str = Field(min_length=1, max_length=100)
     request_id: str = Field(min_length=1, max_length=100)
+
+
+class MemoryObserveInput(BaseModel):
+    turn_id: str = Field(min_length=1, max_length=100)
 
 
 class MemoryProposeInput(MemoryToolBase):
@@ -272,7 +286,7 @@ def register_worker_routes(
     _register_budget_routes(app, config=config, database=database)
     _register_warm_route(app, config=config, database=database, sessions=sessions)
     _register_session_routes(app, database=database, guard=guard)
-    _register_turn_routes(app, config=config, database=database, guard=guard, sessions=sessions)
+    _register_turn_routes(app, config=config, database=database, guard=guard, sessions=sessions, embedder=embedder)
     _register_command_routes(
         app,
         config=config,
@@ -286,6 +300,7 @@ def register_worker_routes(
     _register_memory_tool_routes(app, config=config, database=database, guard=guard, embedder=embedder)
     _register_memory_routes(app, config=config, database=database, guard=guard, embedder=embedder)
     _register_auto_memory_route(app, config=config, database=database, guard=guard, embedder=embedder)
+    _register_observe_route(app, config=config, database=database, guard=guard, sessions=sessions, embedder=embedder)
     if wordle_source is not None:
 
         async def run_tool(db, request, body, name, arguments, effect):
@@ -345,8 +360,10 @@ def _context_instructions(
         )
     )
     sensitive = proposal is not None and classify_sensitivity(proposal["text"]) is Sensitivity.CREDENTIAL
-    if sensitive:
-        # A credential creates no proposal at all, so the sensitive text is never recorded as one.
+    if sensitive or memory_mode == "auto":
+        # A credential creates no proposal at all, so the sensitive text is never recorded as one. In ``auto`` mode
+        # consent is never spoken (act, show, undo): the reply's memory tool or the background observer saves the
+        # fact and the app shows it with Undo, so no "should I remember?" question is armed.
         proposal = None
     instructions = pipeline_instructions(pipeline, wordle_open=wordle_open)
     if proposal is not None:
@@ -456,6 +473,35 @@ def _register_auto_memory_route(app, *, config: Settings, database, guard, embed
             raise HTTPException(
                 429 if str(exc) == "DAILY_BUDGET_EXHAUSTED" else 422, detail={"code": str(exc)}
             ) from exc
+
+
+def _register_observe_route(app, *, config: Settings, database, guard, sessions, embedder):
+    @app.post("/internal/agent/memory/observe")
+    async def observe_memory_route(body: MemoryObserveInput, request: Request, db: AsyncSession = Depends(database)):
+        """The background Jev observer for one finalized user turn; the worker publishes the returned change.
+
+        Called by the worker after the reply, never on the reply path. Flag off, no Jev, or nothing to save all
+        answer ``{"change": null}``; the observer's own failures are quiet, never an error for the worker.
+        """
+        voice = await guard(request, db, allow_ended=True)
+        conversation = await _live_conversation(db, voice.conversation_id)
+        owner_id = conversation.owner_id
+        # Release the request session: the observer opens its own sessions and may wait on Jev and DeepSeek.
+        await db.commit()
+        if not config.memory_observer_enabled:
+            return {"change": None}
+        change = await run_memory_observer(
+            sessions,
+            jev=getattr(app.state, "ui_classifier", None),
+            conversation_id=voice.conversation_id,
+            owner_id=owner_id,
+            turn_id=body.turn_id,
+            deepseek_api_key=config.deepseek_api_key,
+            budget_limit=config.memory_producer_daily_units,
+            embedder=embedder,
+            secret=_memory_secret(config),
+        )
+        return {"change": change}
 
 
 def _register_warm_route(app, *, config: Settings, database, sessions):
@@ -570,8 +616,22 @@ def _register_session_routes(app, *, database, guard):
         return {"ok": True}
 
 
-async def _record_turn_metrics(db: AsyncSession, voice: VoiceSession, body: TurnMetricsInput):
-    await _live_conversation(db, voice.conversation_id)
+def _metrics_usage(body: TurnMetricsInput) -> dict:
+    usage: dict = {"stages": body.stages.model_dump(exclude_none=True)}
+    if body.usage_calls:
+        usage["calls"] = [call.model_dump() for call in body.usage_calls]
+    return usage
+
+
+async def _refuse_if_used_up(db: AsyncSession, owner_id: str, config: Settings) -> None:
+    """Only a window that is already used up refuses a new turn; a turn in progress is never cut off."""
+    refused = await usage_check(db, owner_id, config)
+    if refused is not None:
+        raise HTTPException(429, detail=refused)
+
+
+async def _record_turn_metrics(db: AsyncSession, voice: VoiceSession, body: TurnMetricsInput, config: Settings):
+    conversation = await _live_conversation(db, voice.conversation_id)
     turn = await db.get(Turn, body.turn_id)
     if not turn or turn.conversation_id != voice.conversation_id or turn.role != "user":
         raise HTTPException(404)
@@ -586,12 +646,22 @@ async def _record_turn_metrics(db: AsyncSession, voice: VoiceSession, body: Turn
             "llm_ttft_ms": body.llm_ttft_ms,
             "tts_ttfb_ms": body.tts_ttfb_ms,
             "ttfa_ms": body.ttfa_ms,
-            "usage": {"stages": body.stages.model_dump(exclude_none=True)},
+            "usage": _metrics_usage(body),
         },
         index_elements=["turn_id"],
     )
+    recorded = inserted.rowcount == 1
+    if recorded and config.usage_limit_enabled:
+        # Charged with the metrics row in one transaction: a replayed upload records nothing and charges nothing.
+        calls = [call.model_dump() for call in body.usage_calls]
+        await usage_charge(
+            db,
+            conversation.owner_id,
+            sarjy_tokens(calls, input_divisor=config.usage_input_divisor),
+            config,
+        )
     await db.commit()
-    return {"recorded": inserted.rowcount == 1}
+    return {"recorded": recorded}
 
 
 def _compile_turn_context(
@@ -710,7 +780,7 @@ def _start_early_classification(app, conversation_id: str, body: AgentInput) -> 
         )
 
 
-def _register_turn_routes(app, *, config: Settings, database, guard, sessions):
+def _register_turn_routes(app, *, config: Settings, database, guard, sessions, embedder):
     @app.post("/internal/agent/turn/start")
     async def turn_start(body: AgentInput, request: Request, db: AsyncSession = Depends(database)):
         # Serializes worker retries and preserves the conversation's authoritative order.
@@ -723,6 +793,7 @@ def _register_turn_routes(app, *, config: Settings, database, guard, sessions):
                 owner_id=conversation.owner_id,
                 turn=existing,
             )
+        await _refuse_if_used_up(db, conversation.owner_id, config)
         _start_early_classification(app, voice.conversation_id, body)
         turn = Turn(
             id=str(uuid4()),
@@ -767,6 +838,8 @@ def _register_turn_routes(app, *, config: Settings, database, guard, sessions):
         turn.snapshot = {
             **compiled.to_snapshot(),
             "weather_policy": inputs.weather_policy(),
+            # The background memory observer skips Wordle turns; memory is off while the popup is open.
+            "wordle_open": body.wordle_open is True,
             # Lookup key only. The proposal row is the authoritative state.
             "memory_proposal": (
                 {
@@ -891,10 +964,7 @@ def _register_turn_routes(app, *, config: Settings, database, guard, sessions):
             generate_conversation_title,
             sessions,
             conversation_id,
-            api_key=config.openai_api_key
-            if config.default_llm_provider == "openai_direct"
-            else config.deepseek_api_key,
-            provider=config.default_llm_provider,
+            api_key=config.deepseek_api_key,
             reserve_budget=config.deepseek_budget_enabled,
             budget_units=config.deepseek_request_micro_usd,
             budget_limit=config.deepseek_daily_micro_usd,
@@ -905,7 +975,7 @@ def _register_turn_routes(app, *, config: Settings, database, guard, sessions):
     @app.post("/internal/agent/turn/metrics")
     async def turn_metrics(body: TurnMetricsInput, request: Request, db: AsyncSession = Depends(database)):
         voice = await guard(request, db, allow_ended=True)
-        return await _record_turn_metrics(db, voice, body)
+        return await _record_turn_metrics(db, voice, body, config)
 
 
 def _register_command_routes(app, *, config, database, guard, catalog, approved_voice_ids=None, secret=""):
@@ -1154,71 +1224,16 @@ async def _run_memory_tool(guard, db: AsyncSession, request: Request, body, name
     )
 
 
-MEMORY_OFF_NOTE = "Memory is turned off, so nothing was saved. Tell the user memory is off; do not claim it was saved."
-AUTO_SAVED_NOTE = (
-    "Saved. Tell the user in one short sentence what you remembered; the app shows an undo. "
-    "Do not ask a question and do not offer to save it again."
-)
-ALREADY_SAVED_NOTE = "That is already saved. Tell the user it is already saved; do not propose it again."
-AUTO_SAVE_FAILED_NOTE = (
-    "The save could not be confirmed. Tell the user you could not confirm it was saved; do not claim it was saved "
-    "and do not ask them to confirm."
-)
-
-
-def _latin_only(text: str) -> bool:
-    """The keyword safety net only knows English, so a fact in another script is never judged safe by it."""
-    letters = [char for char in text if char.isalpha()]
-    return bool(letters) and all(unicodedata.name(char, "").startswith("LATIN") for char in letters)
-
-
 async def _save_without_asking(db, config: Settings, embedder, proposed: dict, *, owner_id, conversation_id) -> dict:
-    """``auto`` mode: a fact the policy and the keyword safety net both clear is saved now, not asked about.
-
-    Anything doubtful keeps its proposal, so the app asks as before: a fact the policy asks about (a model-proposed
-    fact is never ``explicit``, so another person's detail asks), one that contradicts a saved fact (the user decides
-    in every mode), one the owner hid (a forgotten fact is never silently re-added), and one the English-only
-    keyword net cannot judge (another script). The mode is re-read just before the write. Once a save was attempted
-    a failure never falls back to a question or to a claim that it was saved.
-    """
-    proposal = proposed["proposal"]
-    secret = _memory_secret(config)
-    _, fact, _, negated = proposal_summary(proposal["token"], secret, owner_id, conversation_id)
-    if (
-        plan_for_proposal("auto", fact, explicit=False, negated=negated) is not Decision.SAVE
-        or not _latin_only(fact)
-        or _has_long_number(fact)
-    ):
-        return proposed
-    if await proposal_conflicts(
-        db, token=proposal["token"], secret=secret, owner_id=owner_id, conversation_id=conversation_id
-    ):
-        return proposed
-    if await hidden_fact_exists(db, owner_id, fact):
-        return proposed
-    mode = await load_effective_memory_mode(db, conversation_id)
-    if mode == "off":
-        return {"status": "rejected", "error": "MEMORY_OFF", "message": MEMORY_OFF_NOTE}
-    if mode != "auto":
-        return proposed
-    try:
-        saved = await auto_commit_memory(
-            db,
-            MemoryService(db, embedder),
-            token=proposal["token"],
-            owner_id=owner_id,
-            conversation_id=conversation_id,
-            secret=secret,
-            mode="auto",
-        )
-    except (MemoryCaptureError, ValueError, HTTPException):
-        await db.rollback()
-        return {"status": "rejected", "error": "MEMORY_SAVE_FAILED", "message": AUTO_SAVE_FAILED_NOTE}
-    change = saved.get("change")
-    if not change:
-        # A concurrent save of the same fact won: there is nothing to undo and nothing new was written.
-        return {"status": "rejected", "error": "MEMORY_ALREADY_SAVED", "message": ALREADY_SAVED_NOTE}
-    return {"status": "saved", "change_id": change.get("id"), "message": AUTO_SAVED_NOTE}
+    """The reply flow's shared ``auto`` save path; the observer uses the same service."""
+    return await save_without_asking(
+        db,
+        embedder,
+        proposed,
+        owner_id=owner_id,
+        conversation_id=conversation_id,
+        secret=_memory_secret(config),
+    )
 
 
 def _register_memory_tool_routes(app, *, config: Settings, database, guard, embedder):

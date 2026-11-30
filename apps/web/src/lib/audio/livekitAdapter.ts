@@ -91,6 +91,10 @@ const FRIENDLY: Record<string, { en: string; ar: string }> = {
     en: 'The daily voice budget is exhausted. Voice will be available again later.',
     ar: 'نفدت ميزانية الصوت اليومية. سيتوفر الصوت مرة أخرى لاحقًا.',
   },
+  USAGE_LIMIT_REACHED: {
+    en: "You've reached your limit for now.",
+    ar: 'بلغت حدّك حاليًا.',
+  },
   BUDGET_SERVICE_UNAVAILABLE: {
     en: 'The usage guard is unavailable, so voice is paused to protect the budget.',
     ar: 'خدمة حد الاستخدام غير متاحة، لذا أُوقف الصوت حمايةً للميزانية.',

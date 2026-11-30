@@ -227,6 +227,8 @@ def test_the_filler_is_stripped_from_the_persisted_turn():
                 return httpx.Response(200, json={})
             if request.url.path.endswith("/turn/metrics"):
                 return httpx.Response(200, json={})
+            if request.url.path.endswith("/memory/observe"):
+                return httpx.Response(200, json={"change": None})
             raise AssertionError(request.url.path)
 
         async with httpx.AsyncClient(base_url="http://test", transport=httpx.MockTransport(backend)) as client:

@@ -11,7 +11,7 @@ from app.main import create_app
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 from test_memory import FakeEmbedder
-from test_memory_capture import add_turn_session, configured, memory_rows, set_mode, turn
+from test_memory_capture import add_turn_session, ask_mode, configured, memory_rows, set_mode, turn
 
 PROPOSAL = "/v1/conversations/{chat}/memory-proposal"
 DECISION = "/v1/conversations/{chat}/memory-proposal/decision"
@@ -78,7 +78,8 @@ def end_sessions(file, conversation_id):
 
 def arm_for(client, file, chat, owner, text, request_id):
     headers = add_turn_session(file, chat, owner, identifier=f"session-{request_id}")
-    body = turn(client, headers, text, request_id).json()
+    with ask_mode(file):  # auto mode never arms a turn-start proposal (act, show, undo)
+        body = turn(client, headers, text, request_id).json()
     proposal = body["memory_proposal"]
     assert proposal is not None, body
     return proposal, headers

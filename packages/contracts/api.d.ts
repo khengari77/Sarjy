@@ -262,6 +262,83 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Usage
+         * @description Percent of the window used and when it resets; a closed or expired window reads 0% with no reset time.
+         */
+        get: operations["usage_v1_usage_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/onboarding": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Onboarding */
+        get: operations["get_onboarding_v1_onboarding_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/onboarding/steps/{step}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Step
+         * @description Tick one step; idempotent. Unknown steps are 404 so a typo is never silently accepted.
+         */
+        put: operations["put_step_v1_onboarding_steps__step__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/onboarding/skip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Post Skip
+         * @description Hide the checklist for good; idempotent.
+         */
+        post: operations["post_skip_v1_onboarding_skip_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/healthz": {
         parameters: {
             query?: never;
@@ -752,6 +829,29 @@ export interface paths {
          * @description Commit a proposal without a spoken question. Only valid in ``auto`` mode and only when the policy says save.
          */
         post: operations["auto_memory_route_internal_agent_memory_auto_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/internal/agent/memory/observe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Observe Memory Route
+         * @description The background Jev observer for one finalized user turn; the worker publishes the returned change.
+         *
+         *     Called by the worker after the reply, never on the reply path. Flag off, no Jev, or nothing to save all
+         *     answer ``{"change": null}``; the observer's own failures are quiet, never an error for the worker.
+         */
+        post: operations["observe_memory_route_internal_agent_memory_observe_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1588,6 +1688,11 @@ export interface components {
             /** Mode */
             mode: ("off" | "ask" | "auto") | null;
         };
+        /** MemoryObserveInput */
+        MemoryObserveInput: {
+            /** Turn Id */
+            turn_id: string;
+        };
         /** MemoryOpAnswer */
         MemoryOpAnswer: {
             /** Choice */
@@ -1765,6 +1870,16 @@ export interface components {
             /** Voice Id */
             voice_id?: string | null;
         };
+        /**
+         * ModelUsage
+         * @description One model call's token counts, as the provider reported them.
+         */
+        ModelUsage: {
+            /** Prompt */
+            prompt: number;
+            /** Completion */
+            completion: number;
+        };
         /** MuteMicrophone */
         MuteMicrophone: {
             /**
@@ -1793,6 +1908,17 @@ export interface components {
              * @enum {string}
              */
             kind: "NewConversation";
+        };
+        /** OnboardingView */
+        OnboardingView: {
+            /** Steps */
+            steps: string[];
+            /** Done */
+            done: boolean;
+            /** Skipped */
+            skipped: boolean;
+            /** Show */
+            show: boolean;
         };
         /** OpenMemoryExplorer */
         OpenMemoryExplorer: {
@@ -2114,6 +2240,8 @@ export interface components {
             /** Ttfa Ms */
             ttfa_ms?: number | null;
             stages?: components["schemas"]["TurnStageMetrics"];
+            /** Usage Calls */
+            usage_calls?: components["schemas"]["ModelUsage"][];
         };
         /** TurnStageMetrics */
         TurnStageMetrics: {
@@ -2193,6 +2321,15 @@ export interface components {
              * @enum {string}
              */
             handled: "false";
+        };
+        /** UsageView */
+        UsageView: {
+            /** Enabled */
+            enabled: boolean;
+            /** Percent Used */
+            percent_used: number;
+            /** Resets At */
+            resets_at: string | null;
         };
         /** UserSettings */
         UserSettings: {
@@ -2998,6 +3135,97 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    usage_v1_usage_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UsageView"];
+                };
+            };
+        };
+    };
+    get_onboarding_v1_onboarding_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnboardingView"];
+                };
+            };
+        };
+    };
+    put_step_v1_onboarding_steps__step__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                step: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnboardingView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_skip_v1_onboarding_skip_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnboardingView"];
                 };
             };
         };
@@ -3818,6 +4046,39 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["MemoryAuto"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    observe_memory_route_internal_agent_memory_observe_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MemoryObserveInput"];
             };
         };
         responses: {
