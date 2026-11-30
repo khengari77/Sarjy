@@ -37,15 +37,15 @@ def test_injected_environment_takes_precedence_and_missing_values_fail_closed(tm
         require_values(read_worker_environment(file, {"AGENT_SERVICE_SECRET": ""}), "AGENT_SERVICE_SECRET")
 
 
-def test_deepseek_primary_keeps_optional_openai_fallback_key():
+def test_deepseek_primary_never_carries_an_openai_key():
+    # There is no fallback model, so an OpenAI key in the environment is not handed to the provider factory.
     values = {
         "DEEPGRAM_API_KEY": "deepgram",
         "DEEPSEEK_API_KEY": "deepseek",
         "OPENAI_API_KEY": "openai",
     }
     credentials = provider_credentials(values, "deepseek_direct")
-    assert credentials["DEEPSEEK_API_KEY"] == "deepseek"
-    assert credentials["OPENAI_API_KEY"] == "openai"
+    assert credentials == {"DEEPGRAM_API_KEY": "deepgram", "DEEPSEEK_API_KEY": "deepseek"}
 
 
 def test_deepseek_primary_without_openai_key_remains_primary_only():

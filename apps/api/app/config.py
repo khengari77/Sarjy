@@ -35,6 +35,13 @@ class Settings(BaseSettings):
     temporary_memory_producer_enabled: bool = False
     memory_observer_enabled: bool = False
     memory_producer_daily_units: int = Field(default=MEMORY_PRODUCER_DAILY_UNITS, ge=1)
+    # Per-user usage window (Sarjy tokens = completion tokens + prompt tokens / divisor). Off by default.
+    usage_limit_enabled: bool = False
+    usage_tokens_per_window: int = Field(default=40_000, ge=1)
+    usage_window_hours: int = Field(default=6, ge=1, le=168)
+    usage_input_divisor: int = Field(default=50, ge=1)
+    # The global daily ledgers (development_budgets). False skips every global reservation without a ledger write.
+    global_limits_enabled: bool = True
     approved_voice_ids: str = ""
     default_voice_id: str = Field(default="", pattern=r"^$|^[A-Za-z0-9_-]{1,100}$")
     default_voice_language: Literal["ar", "en"] = "en"

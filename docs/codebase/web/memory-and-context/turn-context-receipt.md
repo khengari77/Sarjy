@@ -15,7 +15,8 @@ panel creates one `TurnContextReceipts` cache from
 instance. The cache calls `loadTurnContext` in
 [`apps/web/src/lib/context/context.ts`](../../../../apps/web/src/lib/context/context.ts), which reads
 `GET /api/v1/conversations/{id}/turns/{turnId}/context` and parses the result.
-`ContextReceiptPanel.svelte` renders a parsed receipt and reuses `BudgetMeter`
+Once the receipt has loaded, "Why this answer" opens `InspectorDialog.svelte`.
+`ContextReceiptPanel.svelte` is now unused but kept; it renders a parsed receipt and reuses `BudgetMeter`
 from [`apps/web/src/lib/context/BudgetMeter.svelte`](../../../../apps/web/src/lib/context/BudgetMeter.svelte).
 
 The receipt is cold UI. Nothing is fetched until the person opens it, and a
@@ -56,7 +57,30 @@ the turn id. The toggle sets `open` and, when opening, calls
 error with Retry that calls `receipts.open` again, or the receipt panel when
 `entry.data` exists.
 
-`ContextReceiptPanel.svelte` renders the parsed data:
+Once `entry.data` exists, the toggle opens `InspectorDialog.svelte` instead of the
+inline region. While the entry is loading, missing or in error, the old inline
+region still shows. The receipts store is unchanged.
+
+### The "What Sarjy saw" inspector
+
+`inspector.ts` holds the pure logic. `groupBlocks` returns the blocks in the
+prompt compiler's order: instructions, memories, history, tool results and the
+current message. `blockFor` maps an item kind to a block, `barSegments` turns each
+sized block into a share of `budget.limit_chars`, capped at 100, and `isNew` is
+true when an id is in `diff.added`. `BlockBar.svelte` draws the shares and
+`BlockCard.svelte` draws one block; `InspectorDialog.svelte` composes them.
+
+The API never sends the system instructions (the receipt service says they are
+not counted or revealed), so the instructions block is a locked card with no size
+and no text. Card behaviour:
+
+- memories get a "New this turn" badge for `diff.added` ids and a "Since
+  forgotten" state when `withheld`;
+- history is collapsed after 5 items;
+- "Left out" shows reasons only, with no ids;
+- the fingerprint has a copy button.
+
+The old `ContextReceiptPanel.svelte` renders the parsed data:
 
 - a `BudgetMeter` with the receipt's budget;
 - the history count line;
@@ -86,13 +110,20 @@ error with Retry that calls `receipts.open` again, or the receipt panel when
 
 | Component | Props | What it renders and which module it uses |
 | --- | --- | --- |
-| `TurnContextReceipt.svelte` | `turnId`, `arabic = false`, `receipts: TurnContextReceipts` | The "Why this answer" toggle and its panel. Uses `contextWords`, the shared cache and `ContextReceiptPanel`. |
+| `TurnContextReceipt.svelte` | `turnId`, `arabic = false`, `receipts: TurnContextReceipts` | The "Why this answer" toggle; opens `InspectorDialog` once loaded, else the inline loading, missing or error region. Uses `contextWords` and the shared cache. |
+| `InspectorDialog.svelte` | `data: TurnContext`, `arabic = false` | The "What Sarjy saw" dialog: bar, one card per block in prompt order, left-out reasons and fingerprint. Uses `inspector.ts`, `BlockBar`, `BlockCard` and `contextWords`. |
+| `BlockBar.svelte` | block shares | Stacked bar of each block's share of the budget. |
+| `BlockCard.svelte` | one block | One block's items, badges and collapse. |
 | `ContextReceiptPanel.svelte` | `data: TurnContext`, `arabic = false` | The budget meter, history count, included items, excluded items, diff and prompt hash. Uses `BudgetMeter`, `contextKindLabel`, `diffLabel`, `humanReason`, `shortId` and `contextWords`, and imports `memory.css`. |
 
 ## Source files
 
 | Source | Role |
 | --- | --- |
+| [`apps/web/src/lib/context/inspector.ts`](../../../../apps/web/src/lib/context/inspector.ts) | Block grouping, bar shares and new-this-turn check. |
+| [`apps/web/src/lib/context/InspectorDialog.svelte`](../../../../apps/web/src/lib/context/InspectorDialog.svelte) | The inspector dialog. |
+| [`apps/web/src/lib/context/BlockCard.svelte`](../../../../apps/web/src/lib/context/BlockCard.svelte) | One block card. |
+| [`apps/web/src/lib/context/BlockBar.svelte`](../../../../apps/web/src/lib/context/BlockBar.svelte) | Budget share bar. |
 | [`apps/web/src/lib/context/receipt.svelte.ts`](../../../../apps/web/src/lib/context/receipt.svelte.ts) | Per-conversation, per-turn receipt cache. |
 | [`apps/web/src/lib/context/TurnContextReceipt.svelte`](../../../../apps/web/src/lib/context/TurnContextReceipt.svelte) | "Why this answer" toggle and panel states. |
 | [`apps/web/src/lib/context/ContextReceiptPanel.svelte`](../../../../apps/web/src/lib/context/ContextReceiptPanel.svelte) | Receipt body: budget, items, exclusions, diff and hash. |
@@ -114,6 +145,7 @@ error with Retry that calls `receipts.open` again, or the receipt panel when
 
 ## Tests
 
+- [`apps/web/src/lib/context/inspector.test.ts`](../../../../apps/web/src/lib/context/inspector.test.ts) pins `groupBlocks` order, bar shares and `isNew`.
 - [`apps/web/src/lib/context/receipt.svelte.test.ts`](../../../../apps/web/src/lib/context/receipt.svelte.test.ts) pins lazy fetch and cache,
   the 404 missing entry, a retryable error that later becomes ready, doing
   nothing without a conversation, and a response that resolves after a

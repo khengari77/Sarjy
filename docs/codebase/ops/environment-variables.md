@@ -15,7 +15,7 @@ whether the value is secret, and whether it gates a feature.
   names; unknown names are ignored; `.env` is the repository-root file. Scripts and tests
   that must not see a developer's `.env` construct it with `_env_file=None`
   (`scripts/export_contracts.py`, `scripts/profile_turn.py`).
-- Worker: `read_worker_environment` reads only the eleven `WORKER_KEYS`, preferring the
+- Worker: `read_worker_environment` reads only the twelve `WORKER_KEYS`, preferring the
   process environment over the repository-root `.env` (two parents above
   `services/voice-agent/config.py`) and never mutating the process environment. `main.py`
   additionally reads `LIVEKIT_AGENT_NAME` directly for the agent registration name.
@@ -37,12 +37,17 @@ whether the value is secret, and whether it gates a feature.
 | `DEMO_TTL_HOURS` | API | `24` | Demo identity/session lifetime. | no | no |
 | `DEEPGRAM_API_KEY` | API | `""` | Feeds `configured_keys` (`apps/api/app/services/pipeline_settings.py`), so an empty value makes `validate_pipeline` report `MISSING_CREDENTIAL`; the bootstrap response never carries it. The worker process reads its own `DEEPGRAM_API_KEY` from its own environment. | yes | yes |
 | `DEEPSEEK_API_KEY` | API | `""` | DeepSeek direct generation key. | yes | yes |
-| `OPENAI_API_KEY` | API | `""` | OpenAI generation/embeddings/fallback key. | yes | yes |
+| `OPENAI_API_KEY` | API | `""` | OpenAI generation and embeddings key. | yes | yes |
 | `DEFAULT_LLM_PROVIDER` | API | `deepseek_direct` | `openai_direct` or `deepseek_direct`. | no | yes |
 | `DEEPSEEK_BUDGET_ENABLED` | API | `true` | Enables the DeepSeek spend guard and its bounds validation. | no | yes |
 | `DEEPSEEK_DAILY_MICRO_USD` | API | `250000` | Daily DeepSeek ceiling in micro-USD. | no | no |
 | `DEEPSEEK_REQUEST_MICRO_USD` | API | `7000` | Per-request DeepSeek reservation. | no | no |
 | `DEEPGRAM_DAILY_CHARACTERS` | API | `50000` (`ge=1`) | Shared daily Aura-2 character reservation (application guard, not a provider quota). | no | no |
+| `GLOBAL_LIMITS_ENABLED` | API | `true` | `false` makes `reserve_in_transaction` return early without a ledger write, which turns off every global daily limit (DeepSeek, OpenAI, Deepgram, Jev, producer). | no | yes |
+| `USAGE_LIMIT_ENABLED` | API | `false` | Per-user usage window: turn-start refusal, charge from turn metrics, `GET /v1/usage` meter. | no | yes |
+| `USAGE_TOKENS_PER_WINDOW` | API | `40000` (`ge=1`) | Sarjy tokens allowed per window. | no | no |
+| `USAGE_WINDOW_HOURS` | API | `6` (`ge=1, le=168`) | Window length, counted from the first charged turn. | no | no |
+| `USAGE_INPUT_DIVISOR` | API | `50` (`ge=1`) | Sarjy tokens = completion tokens + prompt tokens divided by this. | no | no |
 | `JEV_API_KEY` | API | `""` | Jev UI-command classifier key; empty disables it. | yes | yes |
 | `JEV_COMMANDS_ENABLED` | API | `true` | Classifier switch. | no | yes |
 | `JEV_DAILY_REQUESTS` | API | `2000` (`ge=1`) | Jev request guard. | no | no |
@@ -86,25 +91,25 @@ Read outside `Settings`:
 `WORKER_KEYS`, in order: `API_INTERNAL_URL`, `AGENT_SERVICE_SECRET`, `DEEPGRAM_API_KEY`,
 `OPENAI_API_KEY`, `DEEPSEEK_API_KEY`, `ENDPOINTING_MIN_DELAY_SECONDS`,
 `ENDPOINTING_MAX_DELAY_SECONDS`, `GENERATION_FIRST_EVENT_SECONDS`, `PREEMPTIVE_GENERATION`,
-`VAD_MIN_SILENCE_SECONDS`, `REASSURANCE_AFTER_SECONDS`.
+`VAD_MIN_SILENCE_SECONDS`, `REASSURANCE_AFTER_SECONDS`, `GLOBAL_LIMITS_ENABLED`.
 
 The API never forwards provider keys: `/internal/agent/bootstrap` returns only `pipeline`,
 `instructions`, `expires_at` and `intro`. The worker process therefore needs its own
 `DEEPGRAM_API_KEY` and the key for the primary LLM in the bootstrapped pipeline
-(`DEEPSEEK_API_KEY` or `OPENAI_API_KEY`, plus `OPENAI_API_KEY` as the optional DeepSeek
-fallback) in its environment.
+(`DEEPSEEK_API_KEY` or `OPENAI_API_KEY`) in its environment.
 
 | Name | Default | Purpose | Secret? | Gates a feature? |
 |---|---|---|---|---|
 | `API_INTERNAL_URL` | unset; required by `require_values` at call start | Worker-to-API base URL. | no | yes (call start fails without it) |
 | `AGENT_SERVICE_SECRET` | unset; required at call start | Worker-to-API authentication. | yes | yes |
 | `DEEPGRAM_API_KEY` | unset; required by `provider_credentials` | Deepgram STT/TTS credentials. | yes | yes |
-| `OPENAI_API_KEY` | optional | OpenAI fallback key when the primary is DeepSeek. | yes | no |
+| `OPENAI_API_KEY` | optional | Required only when the primary model is `openai_direct`. | yes | no |
 | `DEEPSEEK_API_KEY` | required when the primary is DeepSeek (`provider_credentials`) | DeepSeek primary key. | yes | yes |
 | `ENDPOINTING_MIN_DELAY_SECONDS` | unset (SDK default) | Minimum endpointing delay; must be set with the maximum, 0.05-6.0. | no | no |
 | `ENDPOINTING_MAX_DELAY_SECONDS` | unset (SDK default) | Maximum endpointing delay; must be set with the minimum, and not below it. | no | no |
 | `GENERATION_FIRST_EVENT_SECONDS` | `2.5` | First-event deadline; invalid values raise, range 0.5-30. | no | no |
 | `PREEMPTIVE_GENERATION` | off; only `1`/`true` (case-insensitive) turns it on | Preemptive generation. | no | yes |
+| `GLOBAL_LIMITS_ENABLED` | on; `false`, `0`, `no` or `off` turn it off | When off, `SarjyAgent._send_reservation` returns without a request. | no | yes |
 | `VAD_MIN_SILENCE_SECONDS` | unset (plugin default) | Silero end-of-turn silence, 0.15-1.0; an unusable value is ignored so a typo cannot stop a call. | no | no |
 | `REASSURANCE_AFTER_SECONDS` | `1.6` | Slow-reply filler threshold; invalid or out-of-range becomes `0`, which disables it. | no | yes (disables when 0) |
 

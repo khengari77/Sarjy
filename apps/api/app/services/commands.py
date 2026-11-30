@@ -19,6 +19,7 @@ from app.domain.commands import (
     CommandResult,
     command_result,
     failed_result,
+    memory_forget_everything_requested,
     memory_restore_requested,
     memory_undo_requested,
     parse_exact_command,
@@ -57,6 +58,7 @@ from app.services.context_operations import ContextOperationError, MemorySearche
 from app.services.jev_ui import UiClassifier
 from app.services.voice_exclusions import (
     discard_pending,
+    global_retraction_refusal,
     propose_restore,
     resolve_confirmation,
     undo_last_hide,
@@ -306,6 +308,8 @@ async def _handle_memory_mutation(
     text: str,
     secret: str,
 ) -> CommandResult | None:
+    if memory_forget_everything_requested(text):
+        return global_retraction_refusal(request_id)
     if memory_restore_requested(text):
         return await _run_memory_command(
             propose_restore(

@@ -343,9 +343,9 @@ def test_web_sources_are_reported_separately(tmp_path):
     assert selection.web_files == ("apps/web/src/lib/api.ts", "apps/web/src/routes/+page.svelte")
 
 
-def test_real_voice_agent_main_selects_fallback_and_budget():
+def test_real_voice_agent_main_selects_generation_and_budget():
     selected = _tests(ROOT, "services/voice-agent/main.py")
-    assert "tests/test_fallback.py" in selected
+    assert "tests/test_worker_generation_failure.py" in selected
     assert "tests/test_worker_budget.py" in selected
 
 

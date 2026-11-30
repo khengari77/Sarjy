@@ -73,6 +73,7 @@ the returned scalar is the new total or `None` when the update was refused.
 |---|---|---|---|
 | `_insert_for` | Import the dialect `insert` for the session's bind | `AsyncSession -> insert` | Only `sqlite` and `postgresql`; other dialects raise `ValueError`; the function-local import loads only the dialect module the bind needs |
 | `insert_ignore` | Insert one row and ignore a conflict | `(db, model, values, index_elements=None) -> Result` | `on_conflict_do_nothing()`; optional `index_elements` |
+| `insert_for` | Public wrapper over `_insert_for` | `AsyncSession -> insert` | For a caller that builds its own `ON CONFLICT` clause; `services/usage.charge` uses it |
 | `insert_or_increment` | Insert a row or add to a column within a limit | `(db, model, values, index_elements, column, amount, limit) -> int \| None` | Refuses `amount <= 0` or `amount > limit`; the insert and conditional increment are one statement, so a concurrent writer cannot lose an increment or exceed the limit on the conflict path |
 
 **Invariants.** A brand-new row has no existing total to compare, so the

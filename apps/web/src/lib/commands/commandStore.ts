@@ -6,6 +6,7 @@
  * never parses a transcript, and the server settings snapshot is authoritative
  * for every preference in this slice.
  */
+import { tickOnboarding } from '../onboarding/onboarding.svelte';
 
 import { THEME_PREFERENCES, type ThemePreference } from '../ui/theme';
 
@@ -227,6 +228,7 @@ export function createCommandStore(state: CommandState, options: CommandStoreOpt
     }
     // A new change replaces the old toast; the settings path is untouched.
     if (result.change) state.change = result.change;
+    if (memoryChange && result.change) tickOnboarding('memory');
     state.trace.push(result.action ?? result.kind);
     state.last = result;
     return true;

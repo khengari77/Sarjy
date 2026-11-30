@@ -278,12 +278,7 @@ def test_late_worker_writes_and_titles_cannot_repopulate_a_deleted_conversation(
 
             monkeypatch.setattr(titles, "_title_sources", sources)
             monkeypatch.setattr(titles, "fetch_title", fake_fetch)
-            assert (
-                await titles._generate_title(
-                    sessions, chat, api_key="test-key", reserve_budget=False, provider=titles.DEEPSEEK_PROVIDER
-                )
-                is None
-            )
+            assert await titles._generate_title(sessions, chat, api_key="test-key", reserve_budget=False) is None
             async with sessions() as db:
                 conversation = await db.get(Conversation, chat)
                 assert conversation.title == "Deleted conversation"

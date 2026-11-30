@@ -20,7 +20,7 @@ Because `env.py` reads the URL through `Settings()`, the environment variable
 `DATABASE_URL` takes precedence over `.env`. That is how
 `tests/alembic_runner.py` points the chain at a temporary SQLite file.
 
-## The twenty-one revisions
+## The twenty-three revisions
 
 | File | Revision | Down revision | What it changes | Tables, columns, indexes touched | Downgrade |
 |---|---|---|---|---|---|
@@ -45,6 +45,8 @@ Because `env.py` reads the URL through `Settings()`, the environment variable
 | `migrations/versions/0019_conversation_memory_mode.py` | `0019_conversation_memory_mode` | `0018_conversation_delete_scope` | Per-chat memory override | Batch-adds `conversations.memory_mode` (nullable) | Drops the column |
 | `migrations/versions/0020_memory_terms.py` | `0020_memory_terms` | `0019_conversation_memory_mode` | Lexical memory index and Python backfill | Creates `memory_terms` (PK `(memory_id, term)`, FKs to `memories` and `identities`); index `ix_memory_terms_owner_term`; RLS and revokes; `_backfill()` | Drops the index and `memory_terms`; memory rows are untouched |
 | `migrations/versions/0021_memory_write_scope.py` | `0021_memory_write_scope` | `0020_memory_terms` | Records scope on a durable write claim | Batch-adds `memory_write_requests.scope` (NOT NULL, server default `global`) | Drops the column |
+| `migrations/versions/0022_usage_windows.py` | `0022_usage_windows` | `0021_memory_write_scope` | Per-user usage windows | Creates `usage_windows` (PK `owner_id`, BIGINT `window_started_at`, BIGINT `tokens_used` server default `0`) | Drops `usage_windows` |
+| `migrations/versions/0023_onboarding.py` | `0023_onboarding` | `0022_usage_windows` | First-run onboarding checklist | Adds nullable `user_settings.onboarding_steps` (JSON), `onboarding_done_at` and `onboarding_skipped_at` (VARCHAR(40)) | Drops the three columns |
 
 ## Tricky details
 

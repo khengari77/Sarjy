@@ -225,15 +225,29 @@ tests.
 | `ttfa_ms` | INTEGER | yes | — | — |
 | `usage` | JSON | yes | — | — |
 
-Index: unique `ix_turn_metrics_turn_id`.
+Index: unique `ix_turn_metrics_turn_id`. When the worker sends `usage_calls`, `usage` also
+holds `"calls"`: one `{prompt, completion}` per model call.
+
+### `usage_windows` (`UsageWindow`)
+
+One rolling usage window per owner (migration `0022_usage_windows`). Writer:
+`services/usage.charge` (one atomic upsert, called from `_record_turn_metrics`). Readers:
+`services/usage.current` and `check`. Times are epoch seconds so the rollover compares
+numbers on SQLite and PostgreSQL alike.
+
+| Column | Type | Null | Default | Key / notes |
+|---|---|---|---|---|
+| `owner_id` | VARCHAR(36) | no | — | PK |
+| `window_started_at` | BIGINT | no | — | epoch seconds |
+| `tokens_used` | BIGINT | no | `0` | Sarjy tokens in the window |
 
 ## Settings tables
 
 ### `user_settings` (`UserSetting`)
 
-Writers: `services/actions.py`, `services/intro.py`. Readers:
+Writers: `services/actions.py`, `services/intro.py`, `services/onboarding.py`. Readers:
 `routes/voice.py`, `routes/worker.py`, `routes/actions.py`,
-`services/memory_mode.py`, `services/intro.py`.
+`services/memory_mode.py`, `services/intro.py`, `services/onboarding.py`.
 
 | Column | Type | Null | Default | Key / notes |
 |---|---|---|---|---|
@@ -246,6 +260,9 @@ Writers: `services/actions.py`, `services/intro.py`. Readers:
 | `revision` | INTEGER | no | 0 | — |
 | `updated_at` | VARCHAR(40) | no | `now` | — |
 | `intro_seen_at` | VARCHAR(40) | yes | — | Not a setting; never bumps `revision` |
+| `onboarding_steps` | JSON | yes | — | Ticked checklist steps (migration `0023_onboarding`); never bumps `revision` |
+| `onboarding_done_at` | VARCHAR(40) | yes | — | Set once when the last step ticks; never bumps `revision` |
+| `onboarding_skipped_at` | VARCHAR(40) | yes | — | Set once on skip; never bumps `revision` |
 
 ### `setting_revisions` (`SettingRevision`)
 

@@ -18,6 +18,7 @@ WORKER_KEYS = (
     "PREEMPTIVE_GENERATION",
     "VAD_MIN_SILENCE_SECONDS",
     "REASSURANCE_AFTER_SECONDS",
+    "GLOBAL_LIMITS_ENABLED",
 )
 
 FIRST_EVENT_SECONDS_DEFAULT = 2.5
@@ -53,6 +54,11 @@ def vad_load_options(values: Mapping[str, str]) -> dict[str, float]:
     if not VAD_MIN_SILENCE_MIN <= seconds <= VAD_MIN_SILENCE_MAX:
         return {}
     return {"min_silence_duration": seconds}
+
+
+def global_limits_enabled(values: Mapping[str, str]) -> bool:
+    """``GLOBAL_LIMITS_ENABLED`` (default on); "false", "0", "no" or "off" skip every global reservation request."""
+    return values.get("GLOBAL_LIMITS_ENABLED", "").strip().lower() not in {"false", "0", "no", "off"}
 
 
 def reassurance_seconds(values: Mapping[str, str]) -> float:
@@ -98,14 +104,6 @@ def require_values(values: Mapping[str, str], *names: str) -> dict[str, str]:
 
 
 def provider_credentials(values: Mapping[str, str], primary_provider: str) -> dict[str, str]:
-    """Return required primary credentials plus an optional OpenAI fallback key.
-
-    The fallback key is optional: a missing OpenAI key must not block a
-    DeepSeek-primary session, but when it is configured it must reach the
-    provider factory so the fallback can be constructed.
-    """
+    """Return the credentials the primary model and speech need; there is no second generation provider."""
     provider_key = "OPENAI_API_KEY" if primary_provider == "openai_direct" else "DEEPSEEK_API_KEY"
-    credentials = require_values(values, "DEEPGRAM_API_KEY", provider_key)
-    if primary_provider == "deepseek_direct" and values.get("OPENAI_API_KEY"):
-        credentials["OPENAI_API_KEY"] = values["OPENAI_API_KEY"]
-    return credentials
+    return require_values(values, "DEEPGRAM_API_KEY", provider_key)

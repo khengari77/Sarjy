@@ -98,7 +98,7 @@ It renders `<AppShell>` with every snippet:
 It binds `leftOpen` to `panels.history`, `rightOpen` to `drawer.rightOpen`,
 `memoryOpen` to `panels.memory_explorer` and `rightOpener` to `drawerOpener`;
 sets `dir` from the language, `stageDialogOpen` from `pendingIntent`, and the
-theme callbacks; and renders below the shell a polite live region
+theme callbacks; mounts `GetStarted` (the first-run checklist, see below); and renders below the shell a polite live region
 (`announcement`), `CommandStatus` and `ChangeToast`.
 
 Page-local state includes `arabic`, `catalog`, `conversation`, `draft`,
@@ -107,6 +107,52 @@ The page calls `bootStudio` on mount and keeps the returned runtime, connection,
 conversation store and catalog store. The voice, chat, memory and command work
 belongs to the sibling areas; the shell bindings are documented in
 [`app-shell.md`](app-shell.md).
+
+### First-run checklist (`lib/onboarding/`)
+
+The "Get started" card. The server owns the state (`/v1/onboarding`); the browser ticks
+optimistically. The card shows after the introduction finishes, until all four steps are
+ticked or the user presses Skip.
+
+[`onboarding.ts`](../../../../apps/web/src/lib/onboarding/onboarding.ts) — the pure reducer:
+
+| Symbol | Behaviour |
+|---|---|
+| `OnboardingView` | The API response type from the contracts. |
+| `OnboardingStep`, `STEPS` | `weather`, `command`, `memory`, `inspector`, in order. |
+| `OnboardingState` | `view` (server state or `null`) and `celebrating`. |
+| `initialOnboarding` | Empty state. |
+| `isDone` | Every step is ticked. |
+| `isVisible` | `celebrating` or the server says `show`. |
+| `loaded` | Replace the view. |
+| `ticked` | Optimistic tick; no-op when hidden or already ticked; the last step sets `done`, hides it and starts `celebrating`. |
+| `skipped` | Hide and mark skipped. |
+| `celebrationOver` | End the "You're set" moment. |
+
+[`onboarding.svelte.ts`](../../../../apps/web/src/lib/onboarding/onboarding.svelte.ts):
+
+| Symbol | Behaviour |
+|---|---|
+| `OnboardingStore` | Rune state over the reducer. `load` reads once; `refresh` re-reads; `tick` PUTs one step and rolls back only that step on failure; `skip` POSTs. A failed read leaves the card hidden. |
+| `onboarding` | The singleton store. |
+| `tickOnboarding` | Fire-and-forget `onboarding.tick(step)` for the hooks. |
+| `CELEBRATION_MS` | 3000 ms of "You're set" after the last tick. |
+
+[`GetStarted.svelte`](../../../../apps/web/src/lib/onboarding/GetStarted.svelte) — prop
+`arabic`. Loads on mount and renders the steps, the Skip button and the celebration.
+
+Tick hooks:
+
+| Step | Where |
+|---|---|
+| `command` | `voice/commandEffects.ts`, when a voice command other than a memory change executes. |
+| `memory` | `commands/commandStore.ts`, when a memory command returns a change. |
+| `weather` | `voice/conversations.ts`, from loaded weather tool calls. An older chat that used weather can tick it too; harmless while the card is hidden. |
+| `inspector` | `context/receipt.svelte.ts`, when a turn's context receipt is opened (`TurnContextReceipts.open`). |
+| refresh | `voice/sessionAttempt.ts` calls `onboarding.refresh()` after `markIntroComplete`, so the card appears once the intro is recorded. |
+
+Tests: `src/lib/onboarding/onboarding.test.ts`, `onboarding.svelte.test.ts` and
+`apps/web/test/onboarding.spec.ts`.
 
 ## Proxy and infrastructure
 

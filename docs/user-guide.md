@@ -13,6 +13,9 @@ stays listed where you can hide, restore or delete it.
    listening, thinking or speaking. Captions appear under it.
 4. You can interrupt by speaking over Sarjy.
 5. Prefer typing? Use the message box (**Write a message…**) and **Send**.
+6. After your first call's introduction, a **Get started** card suggests four things to try (the weather, a
+   voice command, telling Sarjy something about you, and **Why this answer**). Each ticks itself off when you
+   do it. **Later** folds it away; **Skip** hides it for good.
 
 If the microphone is blocked, the page says so. Allow it in the browser's site
 settings and retry.

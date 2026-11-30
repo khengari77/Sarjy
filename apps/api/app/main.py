@@ -25,7 +25,7 @@ from app.infrastructure.database import Base, SessionGate
 from app.infrastructure.timing import StatementTiming, current_statement_timing, install_statement_timing
 from app.services.account_auth import CredentialProvider, SupabaseCredentials
 from app.services.accounts import AccountSessionRequired, authorize_account
-from app.services.budget import reserve_jev_request
+from app.services.budget import reserve_jev_request, set_global_limits
 from app.services.command_classification import ClassificationStore
 from app.services.context_actions import build_context_action_handlers
 from app.services.jev_ui import JevUiClient
@@ -347,6 +347,7 @@ def create_app(
     app.middleware("http")(_web_service_gate(config))
 
     app.state.settings = config
+    set_global_limits(config.global_limits_enabled)
     app.state.ui_classifier = ui_classifier or classifier
     app.state.classification_store = ClassificationStore()
     database, identity, cleanup_user, owned = build_dependencies(sessions, settings=config, clock=now)
@@ -395,6 +396,8 @@ def create_app(
         memory_proposal_router,
         memory_router,
     )
+    from app.routes.onboarding import onboarding_router
+    from app.routes.usage import usage_router
 
     app.include_router(memory_router(database, identity, embedder))
     app.include_router(
@@ -414,6 +417,8 @@ def create_app(
         )
     )
     app.include_router(changes_router(database, identity))
+    app.include_router(usage_router(database, identity, config=config))
+    app.include_router(onboarding_router(database, identity))
 
     from app.routes.context import register_context_routes, register_exclusion_routes
     from app.routes.system import register_system_routes

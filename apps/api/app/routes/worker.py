@@ -34,6 +34,7 @@ from app.domain.policy import normalize_pipeline, pipeline_instructions
 from app.domain.secrets import secret_matches
 from app.domain.sessions import call_is_live
 from app.domain.tool_operations import ToolOperationState, terminal_state
+from app.domain.usage import sarjy_tokens
 from app.domain.weather_permissions import decide_weather_request
 from app.infrastructure.database import Conversation, Memory, Turn, TurnMetric, UserSetting, VoiceSession
 from app.infrastructure.upsert import insert_ignore
@@ -71,6 +72,8 @@ from app.services.tool_operations import (
     fail_tool_operation,
     unknown_tool_operation,
 )
+from app.services.usage import charge as usage_charge
+from app.services.usage import check as usage_check
 from app.services.weather import WeatherError, get_current_weather
 
 
@@ -148,6 +151,15 @@ class TurnStageMetrics(BaseModel):
     predicted_prefix_hit_pct: StrictInt | None = Field(default=None, ge=0, le=100)
 
 
+class ModelUsage(BaseModel):
+    """One model call's token counts, as the provider reported them."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    prompt: StrictInt = Field(ge=0, le=1_000_000)
+    completion: StrictInt = Field(ge=0, le=1_000_000)
+
+
 class TurnMetricsInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -158,6 +170,8 @@ class TurnMetricsInput(BaseModel):
     tts_ttfb_ms: StrictInt | None = Field(default=None, ge=0, le=120000)
     ttfa_ms: StrictInt | None = Field(default=None, ge=0, le=120000)
     stages: TurnStageMetrics = Field(default_factory=TurnStageMetrics)
+    # Every model call in the turn, tool follow-ups included; charged once to the owner's usage window.
+    usage_calls: list[ModelUsage] = Field(default_factory=list, max_length=16)
 
 
 class MemoryToolBase(BaseModel):
@@ -602,8 +616,22 @@ def _register_session_routes(app, *, database, guard):
         return {"ok": True}
 
 
-async def _record_turn_metrics(db: AsyncSession, voice: VoiceSession, body: TurnMetricsInput):
-    await _live_conversation(db, voice.conversation_id)
+def _metrics_usage(body: TurnMetricsInput) -> dict:
+    usage: dict = {"stages": body.stages.model_dump(exclude_none=True)}
+    if body.usage_calls:
+        usage["calls"] = [call.model_dump() for call in body.usage_calls]
+    return usage
+
+
+async def _refuse_if_used_up(db: AsyncSession, owner_id: str, config: Settings) -> None:
+    """Only a window that is already used up refuses a new turn; a turn in progress is never cut off."""
+    refused = await usage_check(db, owner_id, config)
+    if refused is not None:
+        raise HTTPException(429, detail=refused)
+
+
+async def _record_turn_metrics(db: AsyncSession, voice: VoiceSession, body: TurnMetricsInput, config: Settings):
+    conversation = await _live_conversation(db, voice.conversation_id)
     turn = await db.get(Turn, body.turn_id)
     if not turn or turn.conversation_id != voice.conversation_id or turn.role != "user":
         raise HTTPException(404)
@@ -618,12 +646,22 @@ async def _record_turn_metrics(db: AsyncSession, voice: VoiceSession, body: Turn
             "llm_ttft_ms": body.llm_ttft_ms,
             "tts_ttfb_ms": body.tts_ttfb_ms,
             "ttfa_ms": body.ttfa_ms,
-            "usage": {"stages": body.stages.model_dump(exclude_none=True)},
+            "usage": _metrics_usage(body),
         },
         index_elements=["turn_id"],
     )
+    recorded = inserted.rowcount == 1
+    if recorded and config.usage_limit_enabled:
+        # Charged with the metrics row in one transaction: a replayed upload records nothing and charges nothing.
+        calls = [call.model_dump() for call in body.usage_calls]
+        await usage_charge(
+            db,
+            conversation.owner_id,
+            sarjy_tokens(calls, input_divisor=config.usage_input_divisor),
+            config,
+        )
     await db.commit()
-    return {"recorded": inserted.rowcount == 1}
+    return {"recorded": recorded}
 
 
 def _compile_turn_context(
@@ -755,6 +793,7 @@ def _register_turn_routes(app, *, config: Settings, database, guard, sessions, e
                 owner_id=conversation.owner_id,
                 turn=existing,
             )
+        await _refuse_if_used_up(db, conversation.owner_id, config)
         _start_early_classification(app, voice.conversation_id, body)
         turn = Turn(
             id=str(uuid4()),
@@ -925,10 +964,7 @@ def _register_turn_routes(app, *, config: Settings, database, guard, sessions, e
             generate_conversation_title,
             sessions,
             conversation_id,
-            api_key=config.openai_api_key
-            if config.default_llm_provider == "openai_direct"
-            else config.deepseek_api_key,
-            provider=config.default_llm_provider,
+            api_key=config.deepseek_api_key,
             reserve_budget=config.deepseek_budget_enabled,
             budget_units=config.deepseek_request_micro_usd,
             budget_limit=config.deepseek_daily_micro_usd,
@@ -939,7 +975,7 @@ def _register_turn_routes(app, *, config: Settings, database, guard, sessions, e
     @app.post("/internal/agent/turn/metrics")
     async def turn_metrics(body: TurnMetricsInput, request: Request, db: AsyncSession = Depends(database)):
         voice = await guard(request, db, allow_ended=True)
-        return await _record_turn_metrics(db, voice, body)
+        return await _record_turn_metrics(db, voice, body, config)
 
 
 def _register_command_routes(app, *, config, database, guard, catalog, approved_voice_ids=None, secret=""):

@@ -32,6 +32,19 @@ CHARACTER_PROVIDERS = frozenset({"deepgram_tts"})
 UNIT_LABELS = {"deepgram_tts": "characters", "jev": "requests", "memory_producer": "requests"}
 
 
+# Set from ``Settings.global_limits_enabled`` by ``create_app``. False skips every global daily reservation without
+# touching the ledger; the per-user usage window (services/usage.py) is the guard then.
+_GLOBAL_LIMITS = {"enabled": True}
+
+
+def set_global_limits(enabled: bool) -> None:
+    _GLOBAL_LIMITS["enabled"] = enabled
+
+
+def global_limits_enabled() -> bool:
+    return _GLOBAL_LIMITS["enabled"]
+
+
 async def reserve_in_transaction(
     db: AsyncSession,
     provider: str,
@@ -43,6 +56,15 @@ async def reserve_in_transaction(
 ) -> dict:
     if provider not in DAILY_LIMITS:
         raise ValueError("Unsupported development budget")
+    if not _GLOBAL_LIMITS["enabled"]:
+        return {
+            "day": budget_day(now or datetime.now(UTC)),
+            "provider": provider,
+            "enabled": False,
+            "reserved_units": 0,
+            "remaining_units": None,
+            "unit": UNIT_LABELS.get(provider, "micro_usd"),
+        }
     if units is None:
         units = characters if provider in CHARACTER_PROVIDERS else REQUEST_UNITS[provider]
     if limit is None:

@@ -20,6 +20,7 @@ from app.domain.tool_operations import operation_key
 from app.domain.ui_routing import FORCED_MEMORY_THRESHOLDS, FORCED_MEMORY_TOOLS
 from config import (
     first_event_seconds,
+    global_limits_enabled,
     preemptive_generation,
     provider_credentials,
     read_worker_environment,
@@ -29,7 +30,6 @@ from config import (
 )
 from dotenv import load_dotenv
 from endpointing import endpointing_kwargs
-from fallback import fallback_decision, next_attempt
 from generation import GenerationCancelled, GenerationEvent, GenerationFailure, adapter_for, livekit_chunk
 from held_stream import EarlyReply
 from livekit import rtc
@@ -96,10 +96,58 @@ GENERATION_ATTEMPT_SECONDS = 30.0
 FIRST_EVENT_SECONDS = 2.5
 STALE_CONNECTION_ERRORS = (httpx.RemoteProtocolError, httpx.ReadError, httpx.WriteError)
 DECISION_TURN_NOTE = "The user is answering the previous confirmation; do not propose anything this turn."
+# Spoken when the model fails before saying anything: there is no second provider, and silence is worse.
+GENERATION_FAILED_LINE = "I couldn't answer that. Please try again."
 FAILED_NOTE = "The memory tool failed. Nothing was saved, excluded or changed; do not claim otherwise."
 
 
 OBSERVE_TIMEOUT_SECONDS = 15.0
+USAGE_LIMIT_REACHED = "USAGE_LIMIT_REACHED"
+
+
+class UsageLimitReached(Exception):
+    """The API refused turn start: the owner's usage window is used up."""
+
+    def __init__(self, line: str):
+        super().__init__(USAGE_LIMIT_REACHED)
+        self.line = line
+
+
+def usage_limit_line(resets_in_seconds: object) -> str:
+    """The fixed spoken notice; the worker does not know the user's clock, so it says how long, not what time."""
+    seconds = resets_in_seconds if isinstance(resets_in_seconds, int) and resets_in_seconds > 0 else 0
+    if seconds <= 0:
+        return "You've reached your limit for now. Please try again later."
+    minutes = -(-seconds // 60)
+    if minutes < 60:
+        wait = "a minute" if minutes == 1 else f"{minutes} minutes"
+    else:
+        hours = -(-minutes // 60)
+        wait = "an hour" if hours == 1 else f"{hours} hours"
+    return f"You've reached your limit for now. You can talk again in about {wait}."
+
+
+def _usage_refusal(exc: httpx.HTTPStatusError) -> UsageLimitReached | None:
+    if exc.response.status_code != 429:
+        return None
+    try:
+        detail = exc.response.json().get("detail")
+    except (ValueError, AttributeError):
+        return None
+    if not isinstance(detail, dict) or detail.get("code") != USAGE_LIMIT_REACHED:
+        return None
+    return UsageLimitReached(usage_limit_line(detail.get("resets_in_seconds")))
+
+
+def model_usage(event) -> dict[str, int] | None:
+    """One model call's prompt and completion tokens from its usage event, or ``None`` when unreported."""
+    values = dict(getattr(event, "usage", ()) or ())
+    prompt, completion = values.get("prompt_tokens"), values.get("completion_tokens")
+    if not isinstance(prompt, int) or not isinstance(completion, int):
+        return None
+    return {"prompt": max(0, prompt), "completion": max(0, completion)}
+
+
 _MEMORY_CHANGE_KINDS = frozenset({"memory_saved", "memory_updated"})
 
 
@@ -338,15 +386,19 @@ class SarjyAgent(WordleTools, Agent):
         pipeline: Mapping[str, Any],
         instructions: str,
         notify=None,
-        fallback_llm=None,
         publish=None,
         is_command=None,
         publish_wordle=None,
         wordle_active=None,
         reassurance_seconds: float = 1.6,
         preemptive: bool = False,
+        global_limits: bool = True,
     ):
         super().__init__(instructions=instructions)
+        # False: the global daily ledgers are off, so no reservation request is sent at all.
+        self.global_limits = global_limits
+        self.turn_usage: dict[str, list[dict[str, int]]] = {}
+        self.usage_refusals: dict[str, str] = {}
         self.publish_wordle = publish_wordle
         self.wordle_active = wordle_active or (lambda: False)
         self.reassurance = ReassuranceTimer(reassurance_seconds)
@@ -362,7 +414,6 @@ class SarjyAgent(WordleTools, Agent):
         self.backend = backend
         self.pipeline = pipeline
         self.notify = notify
-        self.fallback_llm = fallback_llm
         self.publish = publish
         self.is_command = is_command or (lambda _text: False)
         self.prepared: dict[str, dict] = {}
@@ -467,6 +518,11 @@ class SarjyAgent(WordleTools, Agent):
                     json={"request_id": message.id, "text": message.text_content, "wordle_open": self.wordle_active()},
                 )
                 response.raise_for_status()
+            except httpx.HTTPStatusError as exc:
+                refusal = _usage_refusal(exc)
+                if refusal is not None:
+                    raise refusal from exc
+                raise
             except STALE_CONNECTION_ERRORS:
                 # A reused connection the other end already closed; a timeout is not retried.
                 if attempt == 0:
@@ -684,10 +740,18 @@ class SarjyAgent(WordleTools, Agent):
                 self._record_stage(turn_id, "llm_reserve_ms", started, first_only=True)
 
     async def _send_reservation(self, provider: str, characters: int) -> None:
+        if not self.global_limits:
+            return
         response = await self.backend.post(
             "/internal/development/reserve", json={"provider": provider, "characters": characters}
         )
         response.raise_for_status()
+
+    def _record_usage(self, turn_id: str | None, event) -> None:
+        """Keep each completed model call's token counts for this turn's metrics (charged to the usage window)."""
+        usage = model_usage(event)
+        if turn_id and usage is not None:
+            self.turn_usage.setdefault(turn_id, []).append(usage)
 
     def _take_prepaid(self, provider: str) -> asyncio.Task[None] | None:
         """The reservation started for this turn's first model call; once, and only for that provider."""
@@ -935,9 +999,20 @@ class SarjyAgent(WordleTools, Agent):
         self.turn_anchor_pending[new_message.id] = started
         try:
             await self.compile(new_message)
+        except UsageLimitReached as refusal:
+            await self._refuse_for_usage(new_message.id, refusal)
+            return
         finally:
             self.turn_anchor_pending.pop(new_message.id, None)
         self.reassurance.begin(self.prepared[new_message.id]["turn_id"], started)
+
+    async def _refuse_for_usage(self, message_id: str, refusal: UsageLimitReached) -> None:
+        """No turn was recorded: drop the prepayment, tell the app, and let the reply speak the fixed notice."""
+        self._discard_prepaid()
+        # At most one pending notice: an early reply that already spoke it leaves nothing behind for later turns.
+        self.usage_refusals = {message_id: refusal.line}
+        if self.notify:
+            await self.notify(USAGE_LIMIT_REACHED)
 
     async def command_for(self, message) -> dict | None:
         """Ask the API to interpret one finalized turn, once per turn.
@@ -1056,6 +1131,23 @@ class SarjyAgent(WordleTools, Agent):
         if user.id in self.suppressed:
             self.suppressed.discard(user.id)
             return
+        refused = self.usage_refusals.pop(user.id, None)
+        if refused is not None:
+            yield llm.ChatChunk(id=str(uuid4()), delta=llm.ChoiceDelta(content=refused))
+            return
+        try:
+            reply = self._turn_reply(user, chat_ctx, tools, model_settings)
+            async with aclosing(reply):
+                async for chunk in reply:
+                    yield chunk
+        except UsageLimitReached as refusal:
+            # Typed input and early (preemptive) replies open the turn here, not in the turn hook: refuse the same way.
+            await self._refuse_for_usage(user.id, refusal)
+            self.usage_refusals.pop(user.id, None)
+            yield llm.ChatChunk(id=str(uuid4()), delta=llm.ChoiceDelta(content=refusal.line))
+
+    async def _turn_reply(self, user, chat_ctx, tools, model_settings):
+        """Open the turn (early when the final transcript is already covered) and serve its reply."""
         early_turn = None
         covered = self.preemptive and self.recent_finals.covers(user.text_content or "")
         if self.preemptive and user.id not in self.prepared:
@@ -1218,7 +1310,7 @@ class SarjyAgent(WordleTools, Agent):
         request, tools, _ = self._reply_request(user, snapshot, chat_ctx, tools)
         choice = model_settings.tool_choice if model_settings else None
         # Not in ``pending``: its owner stops it, and shutdown must not wait for a provider that will not close.
-        return EarlyReply(lambda report: self._stream_with_fallback(request, tools, choice, report))
+        return EarlyReply(lambda report: self._stream_reply(request, tools, choice, report))
 
     def _question_due(self) -> bool:
         proposal = self.memory_proposal
@@ -1306,7 +1398,29 @@ class SarjyAgent(WordleTools, Agent):
                 early.cancel()
             model_started = time.perf_counter()
             self._record_offset(turn_id, "t_model_request_ms", model_started, first_only=True)
-            stream = self._stream_with_fallback(request, tools, tool_choice)
+            stream = self._stream_reply(request, tools, tool_choice)
+        delivered = self._delivered(stream, turn_id, reply_started, model_started, early, used_early)
+        async with aclosing(self._or_failure_line(delivered)) as spoken:
+            async for chunk in spoken:
+                yield chunk
+
+    async def _or_failure_line(self, chunks):
+        """Pass the reply through; a model failure before any word speaks the honest line instead of silence."""
+        spoke = False
+        try:
+            async with aclosing(chunks):
+                async for chunk in chunks:
+                    spoke = True
+                    yield chunk
+        except GenerationFailure as failure:
+            logging.warning("Generation failed: %s", failure.event.error_code)
+            if self.notify:
+                await self.notify("GENERATION_FAILED")
+            if not spoke:
+                yield llm.ChatChunk(id=str(uuid4()), delta=llm.ChoiceDelta(content=GENERATION_FAILED_LINE))
+
+    async def _delivered(self, stream, turn_id, reply_started, model_started, early, used_early):
+        """The model's chunks through the Wordle guard, with first-chunk timing."""
         async with aclosing(stream), aclosing(self._guard_wordle_prose(stream)) as guarded:
             async for chunk in guarded:
                 self._record_stage(turn_id, "release_wait_ms", reply_started, first_only=True)
@@ -1481,6 +1595,7 @@ class SarjyAgent(WordleTools, Agent):
                 user_metrics=getattr(user, "metrics", None),
                 assistant_metrics=assistant_metrics(getattr(handle, "chat_items", ())),
                 stages=stages,
+                usage_calls=self.turn_usage.pop(turn_id, ()),
             )
             response = await self.backend.post("/internal/agent/turn/metrics", json=payload, timeout=2.0)
             response.raise_for_status()
@@ -1552,25 +1667,29 @@ class SarjyAgent(WordleTools, Agent):
                     deadline.reschedule(overall_deadline)
 
                 adapter.on_first_chunk = answering
-                async for event in adapter.stream(request, tools, tool_choice):
-                    if event.kind in {"text", "tool"}:
-                        emitted = True
-                        answering()  # adapters that do not report their first chunk
-                    if (
-                        event.kind == "tool"
-                        and event.name in MODEL_CONTINUATION_TOOLS
-                        and not continuation_prepaid
-                        and prepay_continuation is not None
-                    ):
-                        # The next inference is now certain; reserve it while the tool runs.
-                        prepay_continuation(provider_kind)
-                        continuation_prepaid = True
-                    if event.kind == "usage":
-                        buffered_usage = event
-                        continue
-                    if event.kind == "completed" and buffered_usage is not None:
-                        yield buffered_usage
-                    yield event
+                # Close the provider stream in this task, the one that set its context (#236).
+                stream = adapter.stream(request, tools, tool_choice)
+                async with aclosing(stream):
+                    async for event in stream:
+                        if event.kind in {"text", "tool"}:
+                            emitted = True
+                            answering()  # adapters that do not report their first chunk
+                        if (
+                            event.kind == "tool"
+                            and event.name in MODEL_CONTINUATION_TOOLS
+                            and not continuation_prepaid
+                            and prepay_continuation is not None
+                        ):
+                            # The next inference is now certain; reserve it while the tool runs.
+                            prepay_continuation(provider_kind)
+                            continuation_prepaid = True
+                        if event.kind == "usage":
+                            buffered_usage = event
+                            continue
+                        if event.kind == "completed" and buffered_usage is not None:
+                            self._record_usage(request.turn_id, buffered_usage)
+                            yield buffered_usage
+                        yield event
             _record_value(
                 self,
                 request.turn_id,
@@ -1645,10 +1764,13 @@ class SarjyAgent(WordleTools, Agent):
                 )
                 self.previous_prompt = prompt
 
-    async def _stream_with_fallback(self, request, tools, tool_choice, report=None):
-        """``report`` replaces the user-visible notice of a refused reservation."""
+    async def _stream_reply(self, request, tools, tool_choice, report=None):
+        """Reserve and stream the one configured model; ``report`` replaces the notice of a refused reservation.
+
+        There is no second provider: a failed attempt raises ``GenerationFailure`` and the reply path speaks the
+        honest failure line (``GENERATION_FAILED_LINE``).
+        """
         primary_kind = self.pipeline["llm"]["provider"]
-        emitted = False
         if primary_kind == "openai_direct":
             self._require_openai_bounds(request, tools)
             await self.reserve("openai", report=report)
@@ -1657,29 +1779,10 @@ class SarjyAgent(WordleTools, Agent):
             await self.reserve("deepseek", report=report)
         else:
             raise ValueError("UNSUPPORTED_GENERATION_PROVIDER")
-        try:
-            async for event in self._stream_attempt(self.session.llm, primary_kind, request, tools, tool_choice):
-                if event.kind in {"text", "tool"}:
-                    emitted = True
-                chunk = livekit_chunk(event)
-                if chunk is not None:
-                    yield chunk
-            return
-        except GenerationFailure as failure:
-            decision = fallback_decision(
-                failure.event,
-                emitted_output=emitted,
-                fallback_configured=self.fallback_llm is not None,
-            )
-            if not decision.allowed:
-                raise
-            fallback_request = next_attempt(request, str(uuid4()))
-            self._require_openai_bounds(fallback_request, tools)
-            # Reserve before delivery. A denial forwards nothing.
-            await self.reserve("openai", report=report)
-            async for event in self._stream_attempt(
-                self.fallback_llm, "openai_direct", fallback_request, tools, tool_choice
-            ):
+        # Close the attempt in this task, the one that set its context (#236).
+        attempt = self._stream_attempt(self.session.llm, primary_kind, request, tools, tool_choice)
+        async with aclosing(attempt):
+            async for event in attempt:
                 chunk = livekit_chunk(event)
                 if chunk is not None:
                     yield chunk
@@ -2022,7 +2125,6 @@ async def entrypoint(ctx: JobContext):
             )
 
         providers = build_providers(config, provider_credentials(values, config["llm"]["provider"]))
-        fallback_llm = providers.pop("fallback_llm", None)
         warmup = ConnectionWarmup(backend, providers.get("llm"))
         # Warm before the first turn rather than racing it; shutdown cancels it with the rest.
         ctx.add_shutdown_callback(warmup.aclose)
@@ -2032,12 +2134,12 @@ async def entrypoint(ctx: JobContext):
             config,
             instructions=bootstrap["instructions"],
             notify=notify,
-            fallback_llm=fallback_llm,
             publish=partial(publish_command, ctx.room),
             publish_wordle=partial(publish_wordle, ctx.room),
             wordle_active=lambda: reveal.active,
             is_command=lambda text: is_wordle_command(text, reveal_pending=reveal.pending, wordle_active=reveal.active),
             reassurance_seconds=reassurance_seconds(values),
+            global_limits=global_limits_enabled(values),
             preemptive=preemptive_generation(values),
         )
         agent.loop_lag.start()
@@ -2125,8 +2227,6 @@ async def entrypoint(ctx: JobContext):
                 await warmup.aclose()
             if agent.pending:
                 await asyncio.gather(*agent.pending, return_exceptions=True)
-            if fallback_llm is not None and hasattr(fallback_llm, "aclose"):
-                await fallback_llm.aclose()
             ctx.shutdown()
 
 

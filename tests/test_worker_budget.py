@@ -126,7 +126,7 @@ def test_oversized_deepseek_continuation_stops_before_reservation_or_provider():
 
     async def run():
         with pytest.raises(ValueError, match="DEEPSEEK_REQUEST_EXCEEDS_DEVELOPMENT_BOUNDS"):
-            _ = [chunk async for chunk in SarjyAgent._stream_with_fallback(agent, oversized, [], None)]
+            _ = [chunk async for chunk in SarjyAgent._stream_reply(agent, oversized, [], None)]
 
     asyncio.run(run())
     assert calls == []

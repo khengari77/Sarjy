@@ -86,6 +86,8 @@ sequenceDiagram
 | `reserve` | Runs the same reservation in the caller's session, commits on success and rolls back on error. | `db`, `provider`, `characters`, keywords → `dict` |
 | `guarded_openai_request` | Commits an OpenAI reservation in a dedicated session before delivering the request; never touches the caller's session; delivery errors keep the reservation. | session or factory, request callable → request result |
 | `reserve_jev_request` | Reserves one Jev request in its own committed session; any error returns `False` and nothing raises. | factory, `limit` → `bool` |
+| `set_global_limits` | Sets the module switch `_GLOBAL_LIMITS["enabled"]`; `create_app` calls it with `Settings.global_limits_enabled`. | `bool` → `None` |
+| `global_limits_enabled` | Reads the module switch. | → `bool` |
 
 Module tables: `REQUEST_UNITS` = `openai` 20 000, `deepseek` 7 000, `jev` 1,
 `memory_producer` 1; `DAILY_LIMITS` = `openai` 1 000 000, `deepseek` 250 000,
@@ -93,6 +95,42 @@ Module tables: `REQUEST_UNITS` = `openai` 20 000, `deepseek` 7 000, `jev` 1,
 `CHARACTER_PROVIDERS = frozenset({"deepgram_tts"})`; `UNIT_LABELS` maps `deepgram_tts`
 to `characters`, `jev` and `memory_producer` to `requests`, and everything else to
 `micro_usd`.
+
+### Global limits switch
+
+When `GLOBAL_LIMITS_ENABLED=false`, `reserve_in_transaction` returns early before any
+validation or SQL with `{"day", "provider", "enabled": False, "reserved_units": 0,
+"remaining_units": None, "unit"}`. No ledger row is written, so every caller of `reserve`,
+`guarded_openai_request` and `reserve_jev_request` passes. The per-user usage window
+below is the guard then.
+
+## `services/usage.py` and `domain/usage.py` — per-user usage window
+
+A window opens at the owner's first charged turn and lasts `USAGE_WINDOW_HOURS`. Cost is
+counted in Sarjy tokens: every model call's completion tokens plus its prompt tokens
+divided by `USAGE_INPUT_DIVISOR`. The whole feature is off unless `USAGE_LIMIT_ENABLED=true`.
+Table: `usage_windows` (`UsageWindow`, migration `0022_usage_windows`). Times are epoch
+seconds.
+
+Source: [`services/usage.py`](../../../../apps/api/app/services/usage.py),
+[`domain/usage.py`](../../../../apps/api/app/domain/usage.py).
+
+| Symbol | Behaviour | Inputs → outputs |
+|---|---|---|
+| `sarjy_tokens` | Sums prompt and completion over all calls (negatives clamp to 0) and returns `completion + prompt // input_divisor`; `input_divisor < 1` raises `ValueError`. | calls, `input_divisor` → `int` |
+| `WindowState` | Frozen dataclass `tokens_used`, `limit`, `resets_at` (epoch seconds or `None`); `exhausted` is `tokens_used >= limit`; `percent_used` is capped at 100. | — |
+| `window_state` | A missing or expired window reads as a fresh empty one with `resets_at=None`. | `started_at`, `tokens_used`, `now`, `window_seconds`, `limit` → `WindowState` |
+| `current` | Reads the owner's `UsageWindow` row and returns its `window_state`. | `db`, owner, config, `now` → `WindowState` |
+| `check` | `None` when disabled or not exhausted; else `{"code": USAGE_LIMIT_REACHED, "resets_at", "resets_in_seconds"}`. | `db`, owner, config, `now` → `dict \| None` |
+| `charge` | One `INSERT ... ON CONFLICT DO UPDATE` built with `insert_for`; its `CASE` restarts an expired window with this turn's tokens or adds them to the open one. Tokens `<= 0` return 0 with no SQL. | `db`, owner, tokens, config, `now` → new total `int` |
+| `USAGE_LIMIT_REACHED` | The refusal code string. | — |
+| `_window_seconds` / `_now` | Window length in seconds; the injected or current epoch second. | — |
+
+Rules: only a window that is already used up refuses a turn, so a reply is never cut off
+and one reply may overshoot the limit. The single statement means concurrent charges at
+the window edge never lose an update (`tests/test_action_leases_postgres.py`).
+Callers: `routes/worker.py` (`_refuse_if_used_up`, `_record_turn_metrics`) and
+`routes/usage.py`. Tests: `tests/test_usage_window.py`, `tests/test_worker_usage.py`.
 
 ### Caller overrides
 

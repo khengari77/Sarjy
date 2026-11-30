@@ -54,7 +54,7 @@ sequenceDiagram
     API-->>EP: pipeline, instructions, intro, expires_at
     Room-->>EP: connected
     EP->>PF: build_providers(pipeline, credentials)
-    PF-->>EP: stt, llm, tts, fallback_llm
+    PF-->>EP: stt, llm, tts
     EP->>A: SarjyAgent(...)
     EP->>A: loop_lag.start(), speech_budget.prefill()
     EP->>S: AgentSession(providers, endpointing, vad, conn_options)
@@ -84,14 +84,13 @@ The numbered steps in prose:
    is awaited after the room connect.
 6. The bootstrap body supplies `pipeline`, `instructions`, `intro` and `expires_at`. `config` is
    `bootstrap["pipeline"]`.
-7. `build_providers` builds STT, the primary LLM, TTS and, for a DeepSeek primary only, an
-   optional OpenAI fallback. The fallback is popped out of the provider mapping and passed to
-   `SarjyAgent`; the session receives only `stt`, `llm` and `tts`.
+7. `build_providers` builds STT, the one configured LLM and TTS. The session receives that
+   mapping; there is no second generation provider.
 8. `ConnectionWarmup` starts the API warm route and, when present, the provider connection. The
    comment says to warm before the first turn rather than racing it, and shutdown cancels the
    warm-up with the rest.
 9. `SarjyAgent` is built with closures over `reveal` (`wordle_active`), the command classifier
-   (`is_command`), `publish_command`, `publish_wordle`, `notify`, the fallback LLM and the two
+   (`is_command`), `publish_command`, `publish_wordle`, `notify` and the two
    environment-derived options: the reassurance threshold and the preemptive flag.
 10. `agent.loop_lag.start()` starts the event-loop lag sampler; `agent.speech_budget.prefill()`
     charges the first speech block so the greeting's first words do not wait for a reservation
@@ -99,7 +98,8 @@ The numbered steps in prose:
 11. `AgentSession` receives the providers, the endpointing options, the prewarmed VAD (or a fresh
     load), and `SessionConnectOptions(llm_conn_options=APIConnectOptions(max_retry=0),
     tts_conn_options=APIConnectOptions(max_retry=0))`. The SDK does not retry LLM or TTS
-    connections; retry and fallback policy belongs to this module.
+    connections; a failed model attempt is spoken as the honest failure line
+    by `SarjyAgent._or_failure_line`.
 12. Two session events are bound: `user_input_transcribed` to `agent.note_transcript` and
     `user_state_changed` to `warmup.user_state_changed`.
 13. Two RPCs are registered: `sarjy.interrupt`, which awaits `session.interrupt()` and returns
@@ -112,8 +112,7 @@ The numbered steps in prose:
 16. The greeting task is created and tracked in `agent.pending`.
 17. The call waits for `gone`, bounded by the time left before `bootstrap["expires_at"]`.
 18. Shutdown closes the session first, then cancels the greeting, stops the loop-lag monitor, stops
-    speech refills and prepayments, closes the warm-up, drains `agent.pending`, closes the
-    fallback LLM if it has `aclose`, and calls `ctx.shutdown()`.
+    speech refills and prepayments, closes the warm-up, drains `agent.pending`, and calls `ctx.shutdown()`.
 
 ### Call-start stages
 
@@ -158,8 +157,7 @@ Shutdown ordering is deliberate:
 6. `gather(*agent.pending, return_exceptions=True)` drains finalize, metrics, confirmation and
    greeting tasks. The gather retrieves and discards their exceptions, so a failed background task
    cannot escape the call.
-7. The fallback LLM is closed when it exposes `aclose`.
-8. `ctx.shutdown()` reports the job closed.
+7. `ctx.shutdown()` reports the job closed.
 
 The session lifetime is wrapped in `try/finally` blocks, so an exception during the wait still
 runs the same cleanup. A failure before that `try` (configuration, bootstrap, provider
@@ -200,7 +198,6 @@ used by tests and logs; `entrypoint` does not branch on it.
 |---|---|---|
 | `API_INTERNAL_URL`, `AGENT_SERVICE_SECRET` | `entrypoint` | Required; a missing value fails the job before a session exists. |
 | `DEEPGRAM_API_KEY` and the primary provider key | `provider_credentials` | Required for the selected LLM provider. |
-| `OPENAI_API_KEY` | `provider_credentials` | Optional fallback key when the primary is DeepSeek. |
 | `ENDPOINTING_MIN_DELAY_SECONDS`, `ENDPOINTING_MAX_DELAY_SECONDS` | `endpointing_kwargs` | Both or neither; range checked in `endpointing`. |
 | `GENERATION_FIRST_EVENT_SECONDS` | `first_event_seconds` | Default 2.5; outside 0.5–30 raises and fails the job. |
 | `PREEMPTIVE_GENERATION` | `preemptive_generation` | Only `1` or `true` (casefolded) enables early turns. |
@@ -250,8 +247,6 @@ Pipeline values read later: `pipeline["llm"]["provider"]`, `pipeline["tts"]["voi
 - **`entrypoint` mutates a module global.** `FIRST_EVENT_SECONDS` is overwritten per job because the
   deadline is configuration, and tests monkeypatch it. Readers of the value in `_stream_attempt`
   see the value set by the job that is running.
-- **The fallback LLM is not a session provider.** It is removed from the provider mapping and
-  passed to `SarjyAgent`, which uses it only inside `_stream_with_fallback`.
 
 ## Tests
 

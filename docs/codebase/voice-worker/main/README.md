@@ -3,8 +3,8 @@
 `main.py` is the LiveKit Agents worker for Sarjy voice calls. Each job it accepts is one call, and
 the module is the imperative shell around that call: it loads the voice activity detector,
 bootstraps the call over the internal API, connects the room, builds providers, runs the
-`AgentSession`, and then owns the per-turn I/O, ordering, budget reservations, fallbacks,
-deterministic speech and persistence. All pure policy (endpointing ranges, fallback eligibility,
+`AgentSession`, and then owns the per-turn I/O, ordering, budget reservations, the honest
+failure line, deterministic speech and persistence. All pure policy (endpointing ranges,
 reassurance timing, preemption matching, speech bookkeeping, turn-metric conversion, Wordle
 grammar) lives in sibling modules, and all durable state lives behind the internal HTTP API: this
 module never opens a database connection.
@@ -19,7 +19,7 @@ Source: [`services/voice-agent/main.py`](../../../../services/voice-agent/main.p
 - **Calls** the API routes under `/internal/agent/*` and `/internal/development/reserve`, the LiveKit
   data/RPC surface (`sarjy.command`, `sarjy.error`, `sarjy.wordle`, `sarjy.control`, `sarjy.say`,
   `sarjy.interrupt`), and the native provider plugins built by `provider_factory`.
-- **Calls into** the sibling modules `config`, `endpointing`, `fallback`, `generation`,
+- **Calls into** the sibling modules `config`, `endpointing`, `generation`,
   `held_stream`, `loop_lag`, `preempt`, `prefix_stability`, `provider_factory`, `reassurance`,
   `snapshot_request`, `speech_budget`, `stream_completion`, `turn_metrics`, `warm`,
   `wordle_commands` and `wordle_tools`. Their own documentation is in
@@ -27,7 +27,7 @@ Source: [`services/voice-agent/main.py`](../../../../services/voice-agent/main.p
 - **Critical path to first audio**: `prewarm` (process start) → `entrypoint` →
   `bootstrap_with_connection` + `ctx.connect()` → `build_providers` → `session.start` →
   `play_greeting` (call start), then per turn `on_user_turn_completed` → `compile`
-  (`/turn/start`) → `llm_node` → `_serve` → `_reply` → `_stream_with_fallback` →
+  (`/turn/start`) → `llm_node` → `_serve` → `_reply` → `_stream_reply` →
   `_stream_attempt` → provider → `tts_node` → speaker.
 - **Tables**: none directly. Durable effects are HTTP requests that the API applies to its own
   storage: turns, turn metrics, development budgets, tool operations, voice sessions, memory and
@@ -40,7 +40,7 @@ Source: [`services/voice-agent/main.py`](../../../../services/voice-agent/main.p
 |---|---|
 | [`call-lifecycle.md`](call-lifecycle.md) | module import, `prewarm`, `entrypoint`, bootstrap and room connect, provider and session construction, greeting, watchdog, expiry and shutdown. |
 | [`turn-lifecycle.md`](turn-lifecycle.md) | the ordered per-turn path: transcript notes, the turn hook, `compile` and `/turn/start`, command lookup, reply selection, playout persistence, finalize and metrics. |
-| [`reply-pipeline.md`](reply-pipeline.md) | `llm_node`, preemptive early turns, `_serve`, `_start_reply_early`, `_reply`, request bounds, `_stream_attempt`, fallback, `tts_node`, speech budget reservations and reassurance. |
+| [`reply-pipeline.md`](reply-pipeline.md) | `llm_node`, preemptive early turns, `_serve`, `_start_reply_early`, `_reply`, request bounds, `_stream_attempt`, the failure line, `tts_node`, speech budget reservations and reassurance. |
 | [`tools-memory-and-commands.md`](tools-memory-and-commands.md) | model tools (weather, memory, Wordle), the memory consent state machine, command lookup and publication, Wordle hooks, `RevealState`, control data and the RPC handlers. |
 
 The four files split the module along the questions a reader asks. Start with the call lifecycle
@@ -48,7 +48,7 @@ for "how does a call exist?", then the turn lifecycle for "what runs when the us
 speaking?", then the reply pipeline for "where does the answer come from and how is it paid for?".
 The tools file covers everything the model or the web client can trigger out of band.
 
-Sibling source files in `services/voice-agent/`: `config.py`, `endpointing.py`, `fallback.py`,
+Sibling source files in `services/voice-agent/`: `config.py`, `endpointing.py`,
 `generation.py`, `held_stream.py`, `loop_lag.py`, `preempt.py`, `prefix_stability.py`,
 `provider_factory.py`, `reassurance.py`, `snapshot_request.py`, `speech_budget.py`,
 `stream_completion.py`, `turn_metrics.py`, `warm.py`, `wordle_commands.py`, `wordle_tools.py`.
@@ -91,6 +91,7 @@ Grouped by where the symbol lives; each row points at the file that explains it.
 | `server` | module value | The `AgentServer` the CLI runs. | [`call-lifecycle.md`](call-lifecycle.md) |
 | `deepseek_request_within_bounds` | function | Pure 16,384-byte check on the serialized request. | [`reply-pipeline.md`](reply-pipeline.md) |
 | `openai_request_within_bounds` | function | Pure 64 KB / 9 tools / 1024 output-token guard. | [`reply-pipeline.md`](reply-pipeline.md) |
+| `GENERATION_FAILED_LINE` | constant | The line spoken when the model fails before any word. | [`reply-pipeline.md`](reply-pipeline.md) |
 | `_memory_decision` | function | Exact-match save/discard answer for a pending save question. | [`tools-memory-and-commands.md`](tools-memory-and-commands.md) |
 | `_clarify_decision` | function | Exact-match replace/discard answer for a replacement question. | [`tools-memory-and-commands.md`](tools-memory-and-commands.md) |
 | `_user_message` | function | Last user `ChatMessage` in a chat context, or `None`. | [`reply-pipeline.md`](reply-pipeline.md) |
@@ -101,6 +102,10 @@ Grouped by where the symbol lives; each row points at the file that explains it.
 | `_playout_result` | function | Wait for a speech handle, return its assistant text and final status. | [`turn-lifecycle.md`](turn-lifecycle.md) |
 | `_header_int` | function | Parse an integer response header, or `None`. | [`turn-lifecycle.md`](turn-lifecycle.md) |
 | `_record_value` | function | Write one metric into a turn's stage map, optionally first-only or second-attempt. | [`turn-lifecycle.md`](turn-lifecycle.md) |
+| `UsageLimitReached` | class | Exception carrying the fixed spoken `line` when the API refuses turn start with `USAGE_LIMIT_REACHED`. | [`turn-lifecycle.md`](turn-lifecycle.md) |
+| `usage_limit_line` | function | The fixed notice; says how long to wait (minutes, then hours, rounded up), never a clock time. | [`turn-lifecycle.md`](turn-lifecycle.md) |
+| `_usage_refusal` | function | Map a 429 `USAGE_LIMIT_REACHED` `HTTPStatusError` to `UsageLimitReached`, else `None`. | [`turn-lifecycle.md`](turn-lifecycle.md) |
+| `model_usage` | function | One model call's `{prompt, completion}` from its usage event, or `None` when unreported. | [`turn-lifecycle.md`](turn-lifecycle.md) |
 | `SarjyAgent` | class | The per-call agent: turn hook, model node, TTS node, tools, budgets, memory consent. | [`turn-lifecycle.md`](turn-lifecycle.md) |
 | `SarjyAgent.on_user_turn_completed` | method | LiveKit turn hook: adopt/cancel an early turn, suppress commands, prepay, compile. | [`turn-lifecycle.md`](turn-lifecycle.md) |
 | `SarjyAgent.compile` | method | Idempotently obtain the turn snapshot and update all per-turn state. | [`turn-lifecycle.md`](turn-lifecycle.md) |
@@ -141,16 +146,18 @@ These hold across the whole module; the detail files explain and cite each one.
    set when the text is yielded; the prompted key only after the speech played out uninterrupted
    and with no exception.
 5. **Reservations are never refunded, and a model reservation is not awaited.** A model
-   reservation is prepaid at the turn hook or started at the model call (and again for a fallback
-   or tool continuation) and is single-use; a turn without a model call, a replaced prepayment or a
+   reservation is prepaid at the turn hook or started at the model call (and again for a tool
+   continuation) and is single-use; a turn without a model call, a replaced prepayment or a
    dropped early reply stays charged. A speech reservation is awaited on the TTS path, so a refusal forwards no text; a model
    refusal is stored and raised by the next model call.
 6. **The model reservation never delays the first token.** It runs as a background task that the
    model path never awaits; only a refusal stored by an earlier answer can raise there.
 7. **Request bounds fail closed before the provider and before the reservation.** An oversized
    request raises a `ValueError` and forwards nothing.
-8. **At most one fallback, only before any output.** `fallback_decision` refuses once text or a
-   tool call has been yielded.
+8. **One model attempt, and a failure is spoken honestly.** There is no second provider. A
+   `GenerationFailure` before any word makes `_or_failure_line` speak `GENERATION_FAILED_LINE`
+   ("I couldn't answer that. Please try again."); after a word nothing more is spoken. Either way
+   `GENERATION_FAILED` is published through `notify`.
 9. **Persistence is at most once per speech handle.** `speeches` dedupes handles, `persisting` and
    `retired_turns` stop a retired early turn from being finalized twice, and finalize/metrics
    failures never escape their background task.
@@ -213,7 +220,7 @@ The data topics and RPC names are wire contracts shared with the web client; see
 | `tests/test_worker_tool_reservation.py` | A tool event starts the continuation reservation; text does not. |
 | `tests/test_worker_warm.py` | Warm route, rate limit, silent failures, no live metric pollution. |
 | `tests/test_worker_authoritative_context.py`, `tests/test_legacy_request.py` | Frozen snapshot replay and legacy snapshot handling. |
-| `tests/test_fallback.py`, `tests/test_fallback_native_integration.py` | Fallback eligibility, output boundary, deadline mapping, reserve before delivery. |
+| `tests/test_worker_generation_failure.py` | The failure line before any word, no second voice after a word, pass-through on success, stream closing in the opening task (#236). |
 | `tests/test_reassurance.py`, `tests/test_speech_budget.py` | Filler timing and stripping, owned turns, budget grants, refusals, carry-over, shutdown. |
 | `tests/test_wordle_voice_worker.py`, `tests/test_wordle_worker_tools.py` | Suppression, pending flags and grace, RPC `say`, control messages, tool guards, prose guard, popup state. |
 | `tests/test_worker_packaging.py` | Deployment source packaging, not runtime behaviour. |

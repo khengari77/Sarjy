@@ -700,6 +700,102 @@
         }
       }
     },
+    "/v1/usage": {
+      "get": {
+        "summary": "Usage",
+        "description": "Percent of the window used and when it resets; a closed or expired window reads 0% with no reset time.",
+        "operationId": "usage_v1_usage_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsageView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/onboarding": {
+      "get": {
+        "summary": "Get Onboarding",
+        "operationId": "get_onboarding_v1_onboarding_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OnboardingView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/onboarding/steps/{step}": {
+      "put": {
+        "summary": "Put Step",
+        "description": "Tick one step; idempotent. Unknown steps are 404 so a typo is never silently accepted.",
+        "operationId": "put_step_v1_onboarding_steps__step__put",
+        "parameters": [
+          {
+            "name": "step",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Step"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OnboardingView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/onboarding/skip": {
+      "post": {
+        "summary": "Post Skip",
+        "description": "Hide the checklist for good; idempotent.",
+        "operationId": "post_skip_v1_onboarding_skip_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OnboardingView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/healthz": {
       "get": {
         "summary": "Health",
@@ -4520,6 +4616,30 @@
         ],
         "title": "ModelChoice"
       },
+      "ModelUsage": {
+        "properties": {
+          "prompt": {
+            "type": "integer",
+            "maximum": 1000000.0,
+            "minimum": 0.0,
+            "title": "Prompt"
+          },
+          "completion": {
+            "type": "integer",
+            "maximum": 1000000.0,
+            "minimum": 0.0,
+            "title": "Completion"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "prompt",
+          "completion"
+        ],
+        "title": "ModelUsage",
+        "description": "One model call's token counts, as the provider reported them."
+      },
       "MuteMicrophone": {
         "additionalProperties": false,
         "properties": {
@@ -4571,6 +4691,37 @@
         },
         "title": "NewConversation",
         "type": "object"
+      },
+      "OnboardingView": {
+        "properties": {
+          "steps": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Steps"
+          },
+          "done": {
+            "type": "boolean",
+            "title": "Done"
+          },
+          "skipped": {
+            "type": "boolean",
+            "title": "Skipped"
+          },
+          "show": {
+            "type": "boolean",
+            "title": "Show"
+          }
+        },
+        "type": "object",
+        "required": [
+          "steps",
+          "done",
+          "skipped",
+          "show"
+        ],
+        "title": "OnboardingView"
       },
       "OpenMemoryExplorer": {
         "additionalProperties": false,
@@ -5369,6 +5520,14 @@
           },
           "stages": {
             "$ref": "#/components/schemas/TurnStageMetrics"
+          },
+          "usage_calls": {
+            "items": {
+              "$ref": "#/components/schemas/ModelUsage"
+            },
+            "type": "array",
+            "maxItems": 16,
+            "title": "Usage Calls"
           }
         },
         "additionalProperties": false,
@@ -5840,6 +5999,36 @@
           "handled"
         ],
         "title": "UnhandledAction"
+      },
+      "UsageView": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "percent_used": {
+            "type": "integer",
+            "title": "Percent Used"
+          },
+          "resets_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resets At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "enabled",
+          "percent_used",
+          "resets_at"
+        ],
+        "title": "UsageView"
       },
       "UserSettings": {
         "additionalProperties": false,
