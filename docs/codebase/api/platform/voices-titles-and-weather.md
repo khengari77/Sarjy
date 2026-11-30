@@ -55,7 +55,6 @@ caller. On every call start, but not on the path to a turn's first audio.
 | `resolve_voice` | Chooses the call voice by precedence: explicit request, then saved server setting, then configured default. | three optional strings -> `(voice_id, source)` | `source` is `"requested"`, `"saved"` or `"default"`. All empty → `VoiceCatalogError("VOICE_DEFAULT_UNCONFIGURED", 503)`. Precedence lets a browser start a call without a local voice choice. |
 | `require_approved` | Rejects an id outside the allow-list. | voice id, approved set -> `None` | `VoiceCatalogError("VOICE_NOT_APPROVED", 422)`. |
 | `saved_voice_outcome` | Classifies a catalogue failure of a saved voice. | code -> `"removed"` or `"transient"` | `"removed"` only for `VOICE_NOT_APPROVED` and `VOICE_UNAVAILABLE`; everything else is `"transient"`. The docstring: a catalog outage, access denied or provider missing "says nothing about the voice, so the preference must survive it". Only `removed` makes the route clear the stored preference. |
-| `spoken_voice_language` | The TTS language belonging to a resolved voice. | source, requested language, `VoiceOption`, default language -> `str` | `"default"` → the configured default language; `"saved"` → the requested language if the option lists it, else the option's only language when it has exactly one, else the configured default; otherwise the requested language. The docstring: never use the request language for a saved voice, because the saved voice is a server-owned choice and the request may be for another language. |
 | `_deepgram_option` | Maps a domain Deepgram voice to a `VoiceOption`. | domain voice -> `VoiceOption` | `languages=("en",)`: Aura-2 is English-only. |
 | `DeepgramVoices` | Static catalogue built once from `DEEPGRAM_VOICES`; makes no network call. | — | `_options` is a class attribute tuple, so every instance shares it. |
 | `DeepgramVoices.list` | Filters the static tuple by id and by a search string. | search, `next_page_token`, `voice_id` -> `VoiceCatalog` | Only the **query** is casefolded and whitespace-collapsed (`" ".join(search.casefold().split())`); it is matched against `option.name.casefold()` or the raw `option.description`, so the description match is case-sensitive and an internal-whitespace change in a name does not match. `next_page_token` is accepted and ignored; there is one page. |
@@ -73,11 +72,9 @@ caller. On every call start, but not on the path to a turn's first audio.
   carries only the fields listed above, and the catalogue is static.
 - `saved_voice_outcome` is the only gate on clearing stored state; a transient
   failure must never delete a user's preference.
-- `spoken_voice_language` is the general rule for a resolved saved voice. The
-  call-admission route in `routes/voice.py` rejects non-English requests with 422
-  `TTS_LANGUAGE_UNSUPPORTED` and stores `language="en"` in the pipeline, because
-  Aura-2 speaks English only; the helper's `"saved"`/`"default"` rules are pinned
-  by `tests/test_voices.py` instead.
+- The call-admission route in `routes/voice.py` rejects non-English requests with
+  422 `TTS_LANGUAGE_UNSUPPORTED` and stores `language="en"` in the pipeline,
+  because Aura-2 speaks English only.
 - `routes/voice.py::_voice_error` renames a `VOICE_UNAVAILABLE` raised for the
   configured default to `VOICE_DEFAULT_UNAVAILABLE`; other codes pass through
   with their status.

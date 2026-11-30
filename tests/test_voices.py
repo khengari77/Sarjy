@@ -13,7 +13,6 @@ from app.services.voices import (
     VoiceCatalogError,
     VoiceOption,
     saved_voice_outcome,
-    spoken_voice_language,
 )
 from fastapi.testclient import TestClient
 from hypothesis import given
@@ -317,21 +316,6 @@ def test_conversation_voice_action_uses_the_single_owner_scoped_writer(tmp_path)
             assert db.execute("SELECT COUNT(*) FROM context_operations").fetchone()[0] == 0
             assert db.execute("SELECT COUNT(*) FROM setting_revisions").fetchone()[0] == 1
             assert db.execute("SELECT COUNT(*) FROM setting_write_requests").fetchone()[0] == 2
-
-
-def test_saved_voice_language_is_derived_from_the_catalog():
-    arabic = VoiceOption(id="aura-2-thalia-en", name="Arabic", languages=("ar",))
-    undeclared = VoiceOption(id="aura-2-apollo-en", name="Other")
-    # A saved Arabic voice stays Arabic even when the browser requests English.
-    assert spoken_voice_language("saved", "en", arabic, "en") == "ar"
-    assert spoken_voice_language("saved", "ar", arabic, "en") == "ar"
-    # A silent catalog uses the configured default language, never the request:
-    # the saved voice is a server-owned choice, the request may be another language.
-    assert spoken_voice_language("saved", "en", undeclared, "ar") == "ar"
-    assert spoken_voice_language("saved", "ar", undeclared, "en") == "en"
-    # Explicit requests and the configured default keep their own rules.
-    assert spoken_voice_language("requested", "en", arabic, "ar") == "en"
-    assert spoken_voice_language("default", "en", arabic, "ar") == "ar"
 
 
 def test_saved_voice_uses_its_catalog_language(tmp_path, livekit_control_plane):
