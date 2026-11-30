@@ -56,7 +56,14 @@ or "go back to my default memory setting". These change **this chat** only.
 Add "by default" to change your account default instead.
 
 Open the **memory** window from the header, or say "open the memory explorer",
-to see every saved fact with where it came from. From there you can:
+to see every saved fact with where it came from.
+
+You can also hide memories by voice. Say "forget" followed by a topic. Sarjy
+asks you to confirm with a yes or no, then stops using the matching memories.
+"Restore memories" brings them back, and a bare "undo" reverses the most recent
+hide. Voice never deletes a memory; deleting is done in the memory window.
+
+In the memory window you can:
 
 - **Hide** a fact so Sarjy stops using it. Hiding is reversible: **Restore**
   brings it back.
