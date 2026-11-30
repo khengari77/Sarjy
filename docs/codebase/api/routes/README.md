@@ -125,6 +125,15 @@ secret plus a live `VoiceSession` matched to `x-session-id`/`x-room-name`.
 | POST | `/internal/agent/memory/confirm` | worker+session (ended grace) | apply a spoken save/discard/replace decision | `confirm_memory_route` |
 | POST | `/internal/agent/memory/auto` | worker+session (ended grace) | commit a proposal without asking (auto mode) | `auto_memory_route` |
 
+### `routes/usage.py` — usage meter
+
+Source: [`routes/usage.py`](../../../../apps/api/app/routes/usage.py). `usage_router` is
+registered by `create_app`.
+
+| Method | Path | Auth | Purpose | Handler |
+|---|---|---|---|---|
+| GET | `/v1/usage` | identity | The owner's usage window for the web meter, as `UsageView` `{enabled, percent_used, resets_at}`. With `USAGE_LIMIT_ENABLED=false` it returns `{false, 0, null}` without a query; an expired or missing window reads 0% with `resets_at: null`. | `usage` |
+
 ### `routes/wordle_tools.py` — model-facing Wordle tools
 
 The five paths are generated in a loop from `ROUTES`; all accept

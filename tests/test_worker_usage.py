@@ -134,3 +134,13 @@ def test_the_metrics_payload_carries_usage_only_when_there_is_some():
     calls = [{"prompt": 2000, "completion": 40, "extra": 1}]
     with_calls = build_payload("t1", user_metrics=None, assistant_metrics=None, stages={}, usage_calls=calls)
     assert with_calls["usage_calls"] == [{"prompt": 2000, "completion": 40}]
+
+
+def test_the_worker_reads_the_global_limits_switch_from_its_environment(tmp_path):
+    from config import global_limits_enabled, read_worker_environment
+
+    missing = tmp_path / "missing.env"
+    assert global_limits_enabled(read_worker_environment(missing, environ={})) is True
+    off = read_worker_environment(missing, environ={"GLOBAL_LIMITS_ENABLED": "false"})
+    assert global_limits_enabled(off) is False
+    assert global_limits_enabled(read_worker_environment(missing, environ={"GLOBAL_LIMITS_ENABLED": "true"})) is True

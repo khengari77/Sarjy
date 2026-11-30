@@ -252,6 +252,13 @@ Response `{"turn_id","context","memory_proposal"}`.
 - Critical path: **HOT** — the first blocking API call of a turn.
 - Registered by `_register_turn_routes`.
 
+### Usage refusal at turn start
+
+After the replay check and before step 1, `turn_start` calls `_refuse_if_used_up` with
+the conversation owner, so a replay is never refused. It calls `services/usage.check` and raises 429 with detail
+`{"code": "USAGE_LIMIT_REACHED", "resets_at", "resets_in_seconds"}` when the owner's
+window is used up. With `USAGE_LIMIT_ENABLED=false` it does nothing and reads nothing.
+
 ## Command (hot)
 
 ### `POST /internal/agent/command` — `finalized_command`
@@ -475,12 +482,16 @@ service; see [../memory/observer.md](../memory/observer.md).
 Guard with ended grace, then `_record_turn_metrics`: live conversation, the turn
 must exist in this conversation and be `role="user"` (404 otherwise), and one
 `turn_metrics` row is inserted with
-`usage={"stages": body.stages.model_dump(exclude_none=True)}` using
-`insert_ignore` on `turn_id`. Response `{"recorded": bool}` —
+`usage=_metrics_usage(body)` using `insert_ignore` on `turn_id`. `_metrics_usage`
+stores `{"stages": ...}` plus `"calls"` when the body has `usage_calls` (a list of up to 16
+`ModelUsage` items, each `prompt` and `completion` as strict ints from 0 to 1 000 000).
+When the row was inserted and `USAGE_LIMIT_ENABLED` is on, the handler charges
+`sarjy_tokens(usage_calls)` to the owner's window with `services/usage.charge` in the
+same transaction. A replayed upload inserts nothing and charges nothing. Response `{"recorded": bool}` —
 `recorded` is false for a duplicate. Metrics are best-effort: the worker treats a
 failure as a log line and never blocks speech, and the route runs after finalize.
 
-- Tables: `turns` (read), `turn_metrics` (write).
+- Tables: `turns` (read), `turn_metrics` (write), `usage_windows` (write when enabled).
 - Idempotency: unique `turn_metrics.turn_id`.
 - Critical path: warm (after finalize).
 - Registered by `_register_turn_routes`.
@@ -527,7 +538,10 @@ failure as a log line and never blocks speech, and the route runs after finalize
 | `_replayed_turn_response` | replay body | db, owner, turn → `{turn_id, context, memory_proposal}` |
 | `_refuse_unsaveable` | credential veto | token, config, owner/chat, mode → None or 409 `MEMORY_SENSITIVE` |
 | `_start_early_classification` | early Jev kick-off | app, conversation id, body → None (side effect in the classification store) |
-| `_record_turn_metrics` | metrics write | db, voice, body → `{recorded}` |
+| `_record_turn_metrics` | metrics write plus usage charge | db, voice, body, config → `{recorded}` |
+| `_metrics_usage` | metrics `usage` JSON | body → `{stages, calls?}` |
+| `_refuse_if_used_up` | turn-start usage refusal | db, owner id, config → None or 429 `USAGE_LIMIT_REACHED` |
+| `ModelUsage` | one model call's tokens | `prompt`, `completion` (0..1 000 000) |
 | `_compile_turn_context` | compiler adapter | revision, instructions, history, memories, tool results, current turn, exclusions, pipeline → compiled or 413 |
 | `_model_request_memories` | memory rows for the frozen request | db, owner, chat, included ids, candidates → list of `Memory` |
 | `_register_budget_routes` | reserve route | app, config, db → registers `development_reservation` |
@@ -557,7 +571,7 @@ Hot-path statement and replay behaviour:
 `tests/test_weather_route_statements.py`, `tests/test_worker_callbacks.py`,
 `tests/test_worker_connections.py`, `tests/test_early_classification.py`,
 `tests/test_worker_authoritative_context.py`,
-`tests/test_worker_turn_metrics.py`, `tests/test_worker_warm.py`,
+`tests/test_worker_turn_metrics.py`, `tests/test_worker_usage.py`, `tests/test_worker_warm.py`,
 `tests/test_worker_budget.py`, `tests/test_worker_prepaid_generation.py`.
 
 Commands and tools: `tests/test_worker_commands.py`,

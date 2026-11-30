@@ -14,6 +14,9 @@ Source: [`services/voice-agent/main.py`](../../../../services/voice-agent/main.p
 inference. The comment names its three callers: typed input, repeated inference after a tool call,
 and an early (preemptive) reply.
 
+A message refused for usage comes first: when `usage_refusals` holds a line for the user
+message id, `llm_node` pops it, yields it as one `ChatChunk` and returns with no model call.
+
 ```mermaid
 flowchart TD
     U[_user_message] -->|None| N[yield nothing]
@@ -305,7 +308,7 @@ flowchart TD
 |---|---|---|---|
 | `reserve` | Public reservation entry. | provider, characters, optional report → `None` | A TTS request above 500 characters notifies `DAILY_BUDGET_EXHAUSTED` when a notify callback exists, then raises `ValueError` without a POST. An `HTTPStatusError` is reported through `report` or `_report_reservation`, then re-raised. The only refusals that raise here are a stored model refusal, an inline TTS refusal and the size guard; a fresh model-ledger answer is backgrounded and never reaches this call. |
 | `_post_reservation` | Routes a reservation by provider. | provider, characters → `None` | Model providers consume a stored refusal first, then take the prepaid task without waiting for it, else start a background reservation; TTS takes and awaits a prepaid task, else sends inline and awaits it. Always records `llm_reserve_ms` for model providers, first-only. |
-| `_send_reservation` | Performs the POST. | provider, characters → `None` | `raise_for_status`; HTTP errors propagate to the caller or to `_settle_reservation`. |
+| `_send_reservation` | Performs the POST. | provider, characters → `None` | Returns without a request when `global_limits` is off; `raise_for_status`; HTTP errors propagate to the caller or to `_settle_reservation`. |
 | `_take_prepaid` | Consumes the turn's prepayment. | provider → task or `None` | Requires both the provider and `reserving_message` to match, and clears the tuple, so it is single-use. A tool round pays for itself. |
 | `_prepay_generation` | Starts the turn's first model reservation. | message id → `None` | Maps `openai_direct`/`deepseek_direct`; skips an unknown provider or stopped speech; discards another message's prepayment; starts a new one. The docstring accepts that a turn with no model call, and a replaced prepayment, stay charged. |
 | `_prepay_continuation` | Starts the reservation for a tool continuation. | provider kind → `None` | Skips unknown providers, stopped speech, a missing `reserving_message`, or an existing prepayment; one per call, so a second tool call is served by the same continuation. |

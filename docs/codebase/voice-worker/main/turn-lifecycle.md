@@ -89,6 +89,15 @@ decided the user finished speaking. In order:
 Errors from `compile` propagate out of the hook; this module adds no fallback reply for a turn whose
 snapshot could not be obtained.
 
+### Usage refusal
+
+When turn start is refused with 429 `USAGE_LIMIT_REACHED`, `on_user_turn_completed`
+catches `UsageLimitReached`, calls `_refuse_for_usage` and returns. No turn is recorded.
+`llm_node` then pops the line from `usage_refusals` and yields it as the only chunk, so the
+fixed notice is spoken with no model call. `turn_usage` and `usage_refusals` are per-call
+maps created in `SarjyAgent.__init__`; `_record_usage` fills `turn_usage` from each model
+call and `_send_turn_metrics` uploads it as `usage_calls`.
+
 ## Stage 2: `compile`
 
 `compile(message, live=None)` obtains the frozen snapshot once per message id and moves all
@@ -324,17 +333,19 @@ one of two outcomes: adopted, or retired.
 | Symbol | What it does | Inputs → outputs | Notes |
 |---|---|---|---|
 | `SarjyAgent` | The per-call agent class. | — | Mixes `WordleTools` into the SDK `Agent`; overrides the turn hook, model node and TTS node. |
-| `SarjyAgent.__init__` | Initializes all per-call state. | backend client, pipeline, instructions, notify, publish callbacks, wordle callbacks, reassurance threshold, preemptive flag → instance | Creates the metric maps, consent state, budget/prepayment state, pending-task set, speech-handle set, loop-lag monitor and the speech budget wired to `_reserve_speech`, `_report_reservation` and `_spawn_refill`. Defaults make Wordle inactive, commands absent and the agent non-preemptive. |
+| `SarjyAgent.__init__` | Initializes all per-call state. | backend client, pipeline, instructions, notify, publish callbacks, wordle callbacks, reassurance threshold, preemptive flag → instance | Creates the metric maps, consent state, budget/prepayment state, pending-task set, speech-handle set, loop-lag monitor and the speech budget wired to `_reserve_speech`, `_report_reservation` and `_spawn_refill`. Defaults make Wordle inactive, commands absent and the agent non-preemptive. `global_limits` (default `True`, from `config.global_limits_enabled`) is stored for `_send_reservation`; `turn_usage` and `usage_refusals` start empty. |
 
 ### Hook and snapshot
 
 | Symbol | What it does | Inputs → outputs | Notes |
 |---|---|---|---|
 | `on_user_turn_completed` | The turn hook described above. | turn context, user message → `None` | Awaits `compile`; a command returns before any API turn call; an adopted early turn returns without compiling. |
-| `_post_turn_start` | POST `/internal/agent/turn/start`. | message → `(response, CompletionState)` | Two attempts; only `STALE_CONNECTION_ERRORS` retried; each attempt gets a fresh `CompletionState` in `api_phase_state`; payload includes `wordle_open` so the API includes Wordle rules only while the popup is open. |
+| `_post_turn_start` | POST `/internal/agent/turn/start`. | message → `(response, CompletionState)` | A 429 `USAGE_LIMIT_REACHED` raises `UsageLimitReached` (via `_usage_refusal`); two attempts; only `STALE_CONNECTION_ERRORS` retried; each attempt gets a fresh `CompletionState` in `api_phase_state`; payload includes `wordle_open` so the API includes Wordle rules only while the popup is open. |
 | `compile` | Freezes and applies the turn snapshot. | message, optional `live` callback → context or `None` | One POST per message id; a retired early turn returns before mutating state; memory consent is decided once per message id. |
 | `_bind_turn_anchor` | Moves the pending hook start to the API turn id. | message id, turn id → `None` | Needed because the API assigns the turn id after the hook start. |
 | `_apply_speaking_speed` | Applies the snapshot's pace to TTS. | context → `None` | Reads `model_request.settings.speaking_speed`; a `RuntimeError` from `self.session` means a unit caller outside a session, so it returns; the controller clamps and refuses unsupported voices. |
+| `_refuse_for_usage` | Handles a usage refusal. | message id, `UsageLimitReached` → `None` | Discards the prepayment, stores the line in `usage_refusals[message_id]` and notifies the app with `USAGE_LIMIT_REACHED`. |
+| `_record_usage` | Keeps one completed model call's tokens. | turn id, usage event → `None` | Appends `model_usage(event)` to `turn_usage[turn_id]`; nothing without a turn id or usage. |
 | `_proposal_key` | Returns `(confirmation_id, confirmation_revision)`. | proposal or `None` → tuple | `(None, None)` for no proposal; the identity consent is bound to. |
 
 ### Metric writers
@@ -357,7 +368,7 @@ one of two outcomes: adopted, or retired.
 | `_observe_memory` | Runs the server's background memory observer for a finished turn and publishes its change. | turn id → `None` | 15 s timeout; HTTP or JSON failure logs a warning; a malformed change publishes nothing. |
 | `_publish_memory_change` | Publishes one server change as a `MemoryChange` command. | change → `None` | Goes through `memory_change_command`; a malformed change is dropped. |
 | `memory_change_command` | Builds the `MemoryChange` result the web parser accepts. | change → `dict \| None` | `request_id` `memchange:<id>`, `kind` `executed`, `spoken` and `change.label` the server label; `None` for a missing id, an unknown kind, an empty label, a non-boolean `undoable` or a non-string `memory_id`. |
-| `_send_turn_metrics` | Uploads the turn's metrics. | turn id, user message, handle → `None` | Pops stage and anchor first; payload from `build_payload`; two-second timeout; every exception logged as a warning. |
+| `_send_turn_metrics` | Uploads the turn's metrics. | turn id, user message, handle → `None` | Pops stage and anchor first; payload from `build_payload` with `usage_calls=turn_usage.pop(turn_id)`; two-second timeout; every exception logged as a warning. |
 
 ## Invariants and gotchas
 
