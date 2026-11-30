@@ -2,7 +2,7 @@
 
 This file follows the answer itself: how `llm_node` chooses a path, how `_serve` and `_reply`
 order the deterministic and model branches, how the request is assembled and bounded, how the
-provider stream is attempted and possibly replaced by one fallback, how speech characters are
+one provider stream is attempted and a failure is spoken honestly, how speech characters are
 reserved before text reaches TTS, and how a slow reply gets one reassurance filler. Memory consent
 and command/Wordle policy are in [`tools-memory-and-commands.md`](tools-memory-and-commands.md).
 
@@ -78,7 +78,7 @@ flowchart TD
 - the Wordle popup is open.
 
 Otherwise it builds the request with `_reply_request`, reads `tool_choice` from `model_settings`,
-and returns `EarlyReply(lambda report: self._stream_with_fallback(request, tools, choice, report))`.
+and returns `EarlyReply(lambda report: self._stream_reply(request, tools, choice, report))`.
 The docstring says the request must be one the command answer cannot change, except by forcing a
 memory tool; in that case the held reply is thrown away and asked for again.
 
@@ -92,7 +92,7 @@ provider that will not close.
 
 This is what "held stream use" means in `_reply`: when the reply is usable early, the buffered
 stream is released instead of making a new provider call. Otherwise the held stream is cancelled
-and a fresh `_stream_with_fallback` starts.
+and a fresh `_stream_reply` starts.
 
 ## The reply decision
 
@@ -146,11 +146,15 @@ Branch by branch:
    - `tool_choice` comes from `model_settings`; `_forced_memory_choice` may replace it.
    - `used_early = early is not None and usable and forced is None`. When used, record
      `t_model_request_ms` from the early start and take `stream = early.released(...)`. Otherwise
-     cancel the early reply, record the fresh model start, and call `_stream_with_fallback`.
-   - The stream is wrapped by `_guard_wordle_prose` (see
+     cancel the early reply, record the fresh model start, and call `_stream_reply`.
+   - `_delivered` wraps the stream in `_guard_wordle_prose` (see
      [`tools-memory-and-commands.md`](tools-memory-and-commands.md)). Each released chunk records
      `release_wait_ms` once, the first-fresh-chunk stages when the model started here, and the
      early-chunk stages when the buffered stream was used.
+   - `_or_failure_line` wraps `_delivered`. It passes chunks through; on a `GenerationFailure` it
+     logs the code, publishes `GENERATION_FAILED` through `notify`, and, when no chunk was yielded
+     yet, yields `GENERATION_FAILED_LINE` ("I couldn't answer that. Please try again.") instead of
+     silence. `_reply` iterates it inside `aclosing`.
 
 `_record_early_chunk` records `model_first_chunk_ms` as the elapsed time from `early.started` to
 `early.first_item_at`, and requests the anchor-relative `t_model_first_chunk_ms` for that instant.
@@ -221,53 +225,51 @@ provider stream is read.
 `livekit_chunk` converts each `GenerationEvent` into an SDK `ChatChunk`; events with no chunk
 (`completed`, `error`, `cancelled`) yield nothing.
 
-## Fallback
+## The one model call
 
-`_stream_with_fallback(request, tools, tool_choice, report=None)`:
+`_stream_reply(request, tools, tool_choice, report=None)` reserves and streams the one configured
+model. There is no second provider.
 
 ```mermaid
 sequenceDiagram
     participant R as _reply
-    participant F as _stream_with_fallback
+    participant O as _or_failure_line
+    participant F as _stream_reply
     participant API as Reservation ledger
-    participant P as Primary adapter
-    participant FB as Fallback adapter
+    participant P as Adapter
 
-    R->>F: request, tools, tool_choice, report
-    F->>F: bounds for the primary kind
+    R->>O: _delivered(_stream_reply(...))
+    O->>F: iterate
+    F->>F: bounds for the configured kind
     F-)API: reserve(provider, report), not awaited
-    F->>P: _stream_attempt
+    F->>P: _stream_attempt inside aclosing
     P-->>F: events
-    alt primary fails before output
-        F->>F: fallback_decision(allowed)
-        F->>F: next_attempt(request, new uuid4)
-        F->>F: OpenAI bounds on the fallback request
-        F-)API: reserve("openai", report), not awaited
-        F->>FB: _stream_attempt(fallback_llm, "openai_direct")
-        FB-->>F: events
-    else primary produced output or fallback not allowed
-        F-->>R: raise GenerationFailure
+    F-->>O: livekit_chunk(event)
+    alt GenerationFailure before any chunk
+        O->>O: notify("GENERATION_FAILED")
+        O-->>R: GENERATION_FAILED_LINE
+    else GenerationFailure after a chunk
+        O->>O: notify("GENERATION_FAILED"), nothing more spoken
     end
 ```
 
-- The primary kind is `pipeline["llm"]["provider"]`. `openai_direct` enforces the OpenAI bounds and
+- The kind is `pipeline["llm"]["provider"]`. `openai_direct` enforces the OpenAI bounds and
   reserves `openai`; `deepseek_direct` enforces the DeepSeek bound and reserves `deepseek`; any
   other value raises `ValueError("UNSUPPORTED_GENERATION_PROVIDER")` before any I/O.
-- `emitted` tracks text and tool events across the primary loop only. It is what
-  `fallback_decision` receives as `emitted_output`.
-- On `GenerationFailure`, `fallback_decision` refuses when no fallback is configured, when the
-  failure is not an error, when output or a partial flag exists, when the error code is in
-  `authentication`, `invalid_request`, `insufficient_balance` or `cancelled`, or when a permanent
-  HTTP status is present. Transient statuses (408, 429, 500, 502, 503, 504) and transient codes
-  (`connection_error`, `incomplete_response`, `timeout`, `rate_limit`, `provider_error`) allow it.
-- An allowed fallback gets `next_attempt(request, uuid4())`, a fresh OpenAI bounds check, and its
-  own `reserve("openai", report=report)`. The code comment reads "Reserve before delivery. A denial
-  forwards nothing."; in practice `reserve` does not await the ledger, so the fallback call goes out
-  before a fresh answer arrives. Only a refusal stored by an earlier answer raises here, and a new
-  429 is stored by `_settle_reservation` for the next model call.
-- A model `reserve` therefore blocks delivery only when a refusal is already stored (raised once,
-  then cleared). The 500-character guard and a synchronous TTS refusal belong to the speech path.
-- At most one fallback exists. A failure of the fallback propagates.
+- The attempt is wrapped in `aclosing`, and `_stream_attempt` wraps `adapter.stream` the same way,
+  so a reply closed mid-stream closes the provider stream in the task that set its context (#236).
+- A model `reserve` blocks delivery only when a refusal is already stored (raised once, then
+  cleared). A new 429 is stored by `_settle_reservation` for the next model call. The 500-character
+  guard and a synchronous TTS refusal belong to the speech path.
+- A `GenerationFailure` propagates out of `_stream_reply`; `_or_failure_line` turns it into the
+  honest line or, after a word, ends the reply.
+
+| Symbol | What it does | Inputs → outputs | Invariants and failure handling |
+|---|---|---|---|
+| `GENERATION_FAILED_LINE` | The line spoken when the model fails before any word. | constant | "I couldn't answer that. Please try again." |
+| `_stream_reply` | Reserves and streams the one configured model. | request, tools, tool choice, optional report → `ChatChunk`s | Bounds and reservation before the provider; the attempt runs inside `aclosing`; failures propagate. |
+| `_delivered` | The Wordle guard plus first-chunk timing. | stream, turn id, reply start, model start, early, used early → chunks | Records `release_wait_ms`, `model_first_chunk_ms` and early-chunk stages once. |
+| `_or_failure_line` | Speaks the honest failure line instead of silence. | chunks → chunks | Always publishes `GENERATION_FAILED` through `notify` on a failure; yields the line only when nothing was yielded. |
 
 `report` replaces the user-visible notice for a refused reservation. `_reply` passes
 `_report_reservation` explicitly when releasing a held stream, so a refusal queued by the early
@@ -304,7 +306,7 @@ flowchart TD
 | `reserve` | Public reservation entry. | provider, characters, optional report → `None` | A TTS request above 500 characters notifies `DAILY_BUDGET_EXHAUSTED` when a notify callback exists, then raises `ValueError` without a POST. An `HTTPStatusError` is reported through `report` or `_report_reservation`, then re-raised. The only refusals that raise here are a stored model refusal, an inline TTS refusal and the size guard; a fresh model-ledger answer is backgrounded and never reaches this call. |
 | `_post_reservation` | Routes a reservation by provider. | provider, characters → `None` | Model providers consume a stored refusal first, then take the prepaid task without waiting for it, else start a background reservation; TTS takes and awaits a prepaid task, else sends inline and awaits it. Always records `llm_reserve_ms` for model providers, first-only. |
 | `_send_reservation` | Performs the POST. | provider, characters → `None` | `raise_for_status`; HTTP errors propagate to the caller or to `_settle_reservation`. |
-| `_take_prepaid` | Consumes the turn's prepayment. | provider → task or `None` | Requires both the provider and `reserving_message` to match, and clears the tuple, so it is single-use. A fallback or a tool round pays for itself. |
+| `_take_prepaid` | Consumes the turn's prepayment. | provider → task or `None` | Requires both the provider and `reserving_message` to match, and clears the tuple, so it is single-use. A tool round pays for itself. |
 | `_prepay_generation` | Starts the turn's first model reservation. | message id → `None` | Maps `openai_direct`/`deepseek_direct`; skips an unknown provider or stopped speech; discards another message's prepayment; starts a new one. The docstring accepts that a turn with no model call, and a replaced prepayment, stay charged. |
 | `_prepay_continuation` | Starts the reservation for a tool continuation. | provider kind → `None` | Skips unknown providers, stopped speech, a missing `reserving_message`, or an existing prepayment; one per call, so a second tool call is served by the same continuation. |
 | `_start_prepayment` | Starts a zero-character reservation and records the tuple. | provider, message id → `None` | The message id binds the prepayment to the turn. |
@@ -390,8 +392,8 @@ never add a filler.
 - **The held reply runs before it is trusted.** Its stream starts at `EarlyReply` construction;
   nothing is yielded, including failures, until `released`. A discarded reply may already have
   charged its reservation.
-- **One fallback, pre-output only.** `emitted` is set by text and tool events, and
-  `fallback_decision` also refuses `partial` failures.
+- **One model attempt; a failure is never silent.** Before any word the user hears
+  `GENERATION_FAILED_LINE`; the app always gets `GENERATION_FAILED`.
 - **Usage never leaks from a failed attempt.** Usage events are buffered and yielded only with
   `completed`.
 - **The first-event deadline is per attempt and configurable.** `FIRST_EVENT_SECONDS` is replaced
@@ -414,13 +416,13 @@ never add a filler.
 
 - `tests/test_worker_budget.py`: reserve before TTS, exhausted budget forwards nothing, bounds.
 - `tests/test_worker_prepaid_generation.py`: prepayment timing, single use, refusal semantics,
-  shutdown cancellation, fallback pays itself.
+  shutdown cancellation.
 - `tests/test_worker_early_reply.py`: held reply start, early first words, command wins, refused
   reservation announcement, interruption closes the provider stream.
 - `tests/test_worker_tool_reservation.py`: a tool event starts the continuation reservation; text
   does not.
-- `tests/test_fallback.py`, `tests/test_fallback_native_integration.py`: eligibility, output
-  boundary, deadline mapping, reserve before delivery.
+- `tests/test_worker_generation_failure.py`: the failure line before any word, no second voice
+  after a word, pass-through on success, and stream closing in the opening task (#236).
 - `tests/test_reassurance.py`: filler timing, tool-call filler, owned turns, round-robin,
   contextvar safety, stripping.
 - `tests/test_speech_budget.py`: prepaid grants, ordering, low-water refill, refusals, carry-over,

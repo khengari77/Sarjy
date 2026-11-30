@@ -176,7 +176,7 @@ def test_recognized_command_never_reaches_conversational_generation(monkeypatch)
             await agent.on_user_turn_completed(None, command)
             assert posted == []
             assert agent.suppressed == {"m1"}
-            monkeypatch.setattr(agent, "_stream_with_fallback", fail_stream)
+            monkeypatch.setattr(agent, "_stream_reply", fail_stream)
             chunks = [chunk async for chunk in agent.llm_node(llm.ChatContext(items=[command]), [], None)]
             assert chunks == []
             assert agent.suppressed == set()
@@ -223,7 +223,7 @@ def test_reveal_confirmation_is_suppressed_only_while_pending(monkeypatch):
         async with httpx.AsyncClient(base_url="http://test", transport=httpx.MockTransport(backend)) as client:
             state = {"pending": False}
             agent = agent_for(client, is_command=lambda text: is_wordle_command(text, reveal_pending=state["pending"]))
-            monkeypatch.setattr(agent, "_stream_with_fallback", fail_stream)
+            monkeypatch.setattr(agent, "_stream_reply", fail_stream)
 
             yes = llm.ChatMessage(id="y1", role="user", content=["yes"])
             await agent.on_user_turn_completed(None, yes)
@@ -256,7 +256,7 @@ def test_reset_phrases_are_suppressed_without_a_model_call_and_confirmation_foll
                 client,
                 is_command=lambda text: is_wordle_command(text, reveal_pending=state["pending"], wordle_active=True),
             )
-            monkeypatch.setattr(agent, "_stream_with_fallback", fail_stream)
+            monkeypatch.setattr(agent, "_stream_reply", fail_stream)
             for index, text in enumerate(("reset the game", "Restart Wordle", "start over", "start the game over")):
                 await agent.on_user_turn_completed(None, llm.ChatMessage(id=f"r{index}", role="user", content=[text]))
                 assert agent.suppressed == {f"r{index}"}

@@ -1188,11 +1188,25 @@ GLOBAL_RETRACTION_SPOKEN = (
 )
 
 
+GLOBAL_RETRACTION_OPENED_SPOKEN = (
+    "I can't clear all your memories by voice, so nothing was changed. I've opened your memories so you can "
+    "review and delete them there."
+)
+
+
 def global_retraction_refusal(request_id: str) -> CommandResult:
-    return _unchanged(request_id, "MEMORY_GLOBAL_RETRACTION_UNAVAILABLE", GLOBAL_RETRACTION_SPOKEN)
+    """ "Forget everything about me": an honest refusal that opens the memory window, never a model guess (#314)."""
+    return CommandResult(
+        request_id=request_id,
+        kind=CommandKind.UNCHANGED,
+        spoken=GLOBAL_RETRACTION_OPENED_SPOKEN,
+        detail="MEMORY_GLOBAL_RETRACTION_UNAVAILABLE",
+        navigation="memory_explorer",
+    )
 
 
 __all__ = [
+    "GLOBAL_RETRACTION_OPENED_SPOKEN",
     "GLOBAL_RETRACTION_SPOKEN",
     "global_retraction_refusal",
     "hide_target",

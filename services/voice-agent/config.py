@@ -98,14 +98,6 @@ def require_values(values: Mapping[str, str], *names: str) -> dict[str, str]:
 
 
 def provider_credentials(values: Mapping[str, str], primary_provider: str) -> dict[str, str]:
-    """Return required primary credentials plus an optional OpenAI fallback key.
-
-    The fallback key is optional: a missing OpenAI key must not block a
-    DeepSeek-primary session, but when it is configured it must reach the
-    provider factory so the fallback can be constructed.
-    """
+    """Return the credentials the primary model and speech need; there is no second generation provider."""
     provider_key = "OPENAI_API_KEY" if primary_provider == "openai_direct" else "DEEPSEEK_API_KEY"
-    credentials = require_values(values, "DEEPGRAM_API_KEY", provider_key)
-    if primary_provider == "deepseek_direct" and values.get("OPENAI_API_KEY"):
-        credentials["OPENAI_API_KEY"] = values["OPENAI_API_KEY"]
-    return credentials
+    return require_values(values, "DEEPGRAM_API_KEY", provider_key)

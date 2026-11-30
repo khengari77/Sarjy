@@ -644,7 +644,7 @@ _HELP_OUTCOMES = {
     "memory": (
         "You can say: turn memory off, ask before remembering, remember automatically, go back to your "
         "default memory setting, forget a topic, or restore memories. Memory mode changes apply to this chat "
-        "unless you say by default."
+        "unless you say by default. To clear every memory, open the memory explorer."
     ),
 }
 

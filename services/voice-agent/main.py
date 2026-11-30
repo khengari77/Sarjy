@@ -29,7 +29,6 @@ from config import (
 )
 from dotenv import load_dotenv
 from endpointing import endpointing_kwargs
-from fallback import fallback_decision, next_attempt
 from generation import GenerationCancelled, GenerationEvent, GenerationFailure, adapter_for, livekit_chunk
 from held_stream import EarlyReply
 from livekit import rtc
@@ -96,6 +95,8 @@ GENERATION_ATTEMPT_SECONDS = 30.0
 FIRST_EVENT_SECONDS = 2.5
 STALE_CONNECTION_ERRORS = (httpx.RemoteProtocolError, httpx.ReadError, httpx.WriteError)
 DECISION_TURN_NOTE = "The user is answering the previous confirmation; do not propose anything this turn."
+# Spoken when the model fails before saying anything: there is no second provider, and silence is worse.
+GENERATION_FAILED_LINE = "I couldn't answer that. Please try again."
 FAILED_NOTE = "The memory tool failed. Nothing was saved, excluded or changed; do not claim otherwise."
 
 
@@ -338,7 +339,6 @@ class SarjyAgent(WordleTools, Agent):
         pipeline: Mapping[str, Any],
         instructions: str,
         notify=None,
-        fallback_llm=None,
         publish=None,
         is_command=None,
         publish_wordle=None,
@@ -362,7 +362,6 @@ class SarjyAgent(WordleTools, Agent):
         self.backend = backend
         self.pipeline = pipeline
         self.notify = notify
-        self.fallback_llm = fallback_llm
         self.publish = publish
         self.is_command = is_command or (lambda _text: False)
         self.prepared: dict[str, dict] = {}
@@ -1218,7 +1217,7 @@ class SarjyAgent(WordleTools, Agent):
         request, tools, _ = self._reply_request(user, snapshot, chat_ctx, tools)
         choice = model_settings.tool_choice if model_settings else None
         # Not in ``pending``: its owner stops it, and shutdown must not wait for a provider that will not close.
-        return EarlyReply(lambda report: self._stream_with_fallback(request, tools, choice, report))
+        return EarlyReply(lambda report: self._stream_reply(request, tools, choice, report))
 
     def _question_due(self) -> bool:
         proposal = self.memory_proposal
@@ -1306,7 +1305,29 @@ class SarjyAgent(WordleTools, Agent):
                 early.cancel()
             model_started = time.perf_counter()
             self._record_offset(turn_id, "t_model_request_ms", model_started, first_only=True)
-            stream = self._stream_with_fallback(request, tools, tool_choice)
+            stream = self._stream_reply(request, tools, tool_choice)
+        delivered = self._delivered(stream, turn_id, reply_started, model_started, early, used_early)
+        async with aclosing(self._or_failure_line(delivered)) as spoken:
+            async for chunk in spoken:
+                yield chunk
+
+    async def _or_failure_line(self, chunks):
+        """Pass the reply through; a model failure before any word speaks the honest line instead of silence."""
+        spoke = False
+        try:
+            async with aclosing(chunks):
+                async for chunk in chunks:
+                    spoke = True
+                    yield chunk
+        except GenerationFailure as failure:
+            logging.warning("Generation failed: %s", failure.event.error_code)
+            if self.notify:
+                await self.notify("GENERATION_FAILED")
+            if not spoke:
+                yield llm.ChatChunk(id=str(uuid4()), delta=llm.ChoiceDelta(content=GENERATION_FAILED_LINE))
+
+    async def _delivered(self, stream, turn_id, reply_started, model_started, early, used_early):
+        """The model's chunks through the Wordle guard, with first-chunk timing."""
         async with aclosing(stream), aclosing(self._guard_wordle_prose(stream)) as guarded:
             async for chunk in guarded:
                 self._record_stage(turn_id, "release_wait_ms", reply_started, first_only=True)
@@ -1552,25 +1573,28 @@ class SarjyAgent(WordleTools, Agent):
                     deadline.reschedule(overall_deadline)
 
                 adapter.on_first_chunk = answering
-                async for event in adapter.stream(request, tools, tool_choice):
-                    if event.kind in {"text", "tool"}:
-                        emitted = True
-                        answering()  # adapters that do not report their first chunk
-                    if (
-                        event.kind == "tool"
-                        and event.name in MODEL_CONTINUATION_TOOLS
-                        and not continuation_prepaid
-                        and prepay_continuation is not None
-                    ):
-                        # The next inference is now certain; reserve it while the tool runs.
-                        prepay_continuation(provider_kind)
-                        continuation_prepaid = True
-                    if event.kind == "usage":
-                        buffered_usage = event
-                        continue
-                    if event.kind == "completed" and buffered_usage is not None:
-                        yield buffered_usage
-                    yield event
+                # Close the provider stream in this task, the one that set its context (#236).
+                stream = adapter.stream(request, tools, tool_choice)
+                async with aclosing(stream):
+                    async for event in stream:
+                        if event.kind in {"text", "tool"}:
+                            emitted = True
+                            answering()  # adapters that do not report their first chunk
+                        if (
+                            event.kind == "tool"
+                            and event.name in MODEL_CONTINUATION_TOOLS
+                            and not continuation_prepaid
+                            and prepay_continuation is not None
+                        ):
+                            # The next inference is now certain; reserve it while the tool runs.
+                            prepay_continuation(provider_kind)
+                            continuation_prepaid = True
+                        if event.kind == "usage":
+                            buffered_usage = event
+                            continue
+                        if event.kind == "completed" and buffered_usage is not None:
+                            yield buffered_usage
+                        yield event
             _record_value(
                 self,
                 request.turn_id,
@@ -1645,10 +1669,13 @@ class SarjyAgent(WordleTools, Agent):
                 )
                 self.previous_prompt = prompt
 
-    async def _stream_with_fallback(self, request, tools, tool_choice, report=None):
-        """``report`` replaces the user-visible notice of a refused reservation."""
+    async def _stream_reply(self, request, tools, tool_choice, report=None):
+        """Reserve and stream the one configured model; ``report`` replaces the notice of a refused reservation.
+
+        There is no second provider: a failed attempt raises ``GenerationFailure`` and the reply path speaks the
+        honest failure line (``GENERATION_FAILED_LINE``).
+        """
         primary_kind = self.pipeline["llm"]["provider"]
-        emitted = False
         if primary_kind == "openai_direct":
             self._require_openai_bounds(request, tools)
             await self.reserve("openai", report=report)
@@ -1657,29 +1684,10 @@ class SarjyAgent(WordleTools, Agent):
             await self.reserve("deepseek", report=report)
         else:
             raise ValueError("UNSUPPORTED_GENERATION_PROVIDER")
-        try:
-            async for event in self._stream_attempt(self.session.llm, primary_kind, request, tools, tool_choice):
-                if event.kind in {"text", "tool"}:
-                    emitted = True
-                chunk = livekit_chunk(event)
-                if chunk is not None:
-                    yield chunk
-            return
-        except GenerationFailure as failure:
-            decision = fallback_decision(
-                failure.event,
-                emitted_output=emitted,
-                fallback_configured=self.fallback_llm is not None,
-            )
-            if not decision.allowed:
-                raise
-            fallback_request = next_attempt(request, str(uuid4()))
-            self._require_openai_bounds(fallback_request, tools)
-            # Reserve before delivery. A denial forwards nothing.
-            await self.reserve("openai", report=report)
-            async for event in self._stream_attempt(
-                self.fallback_llm, "openai_direct", fallback_request, tools, tool_choice
-            ):
+        # Close the attempt in this task, the one that set its context (#236).
+        attempt = self._stream_attempt(self.session.llm, primary_kind, request, tools, tool_choice)
+        async with aclosing(attempt):
+            async for event in attempt:
                 chunk = livekit_chunk(event)
                 if chunk is not None:
                     yield chunk
@@ -2022,7 +2030,6 @@ async def entrypoint(ctx: JobContext):
             )
 
         providers = build_providers(config, provider_credentials(values, config["llm"]["provider"]))
-        fallback_llm = providers.pop("fallback_llm", None)
         warmup = ConnectionWarmup(backend, providers.get("llm"))
         # Warm before the first turn rather than racing it; shutdown cancels it with the rest.
         ctx.add_shutdown_callback(warmup.aclose)
@@ -2032,7 +2039,6 @@ async def entrypoint(ctx: JobContext):
             config,
             instructions=bootstrap["instructions"],
             notify=notify,
-            fallback_llm=fallback_llm,
             publish=partial(publish_command, ctx.room),
             publish_wordle=partial(publish_wordle, ctx.room),
             wordle_active=lambda: reveal.active,
@@ -2125,8 +2131,6 @@ async def entrypoint(ctx: JobContext):
                 await warmup.aclose()
             if agent.pending:
                 await asyncio.gather(*agent.pending, return_exceptions=True)
-            if fallback_llm is not None and hasattr(fallback_llm, "aclose"):
-                await fallback_llm.aclose()
             ctx.shutdown()
 
 
