@@ -71,9 +71,13 @@ snapshot's `memory_proposal` (see the consent state machine below).
 3. When the body status is `"proposed"`, `proposal` is a dict and `proposal["token"]` is a string,
    it disarms any previous proposal, stores the new one, sets `memory_question_turn` and
    `tool_armed_turn` to the current turn, and clears `forced_speech`.
-4. It returns the body's `message` or `FAILED_NOTE`.
+4. When the body status is `"saved"` (the server's `auto` mode saved it at once) and the body's
+   `change` is valid for `memory_change_command`, it publishes that change as a `MemoryChange`
+   command in a tracked task, so the app shows "Remembered: … · Undo" without delaying the reply.
+5. It returns the body's `message` or `FAILED_NOTE`.
 
-It never saves; saving requires the user's confirmation through `_resolve_memory`. The SDK's
+The worker itself never saves: in `ask` mode saving requires the user's confirmation through
+`_resolve_memory`, and in `auto` mode the server decides and the worker only shows the result. The SDK's
 continuation inference for the same turn finds the question due and speaks it from `_reply`'s
 deterministic question branch, so the model cannot paraphrase it.
 
@@ -392,8 +396,10 @@ history or a model input.
 
 ## Invariants and gotchas
 
-- **Memory tools never save.** `propose_memory` and `propose_forget` only prepare a proposal or a
-  question; the worker itself changes memory only through `/memory/confirm`.
+- **The worker never decides a save.** `propose_memory` and `propose_forget` only prepare a
+  proposal or a question; the server's `auto` policy may save a proposed fact at once, and the
+  worker then only publishes the returned change. The worker itself changes memory only through
+  `/memory/confirm`.
 - **A tool failure is spoken as a failure.** `_memory_tool` returns `FAILED_NOTE` rather than
   raising, so the model cannot mistake a failed call for a success.
 - **Only one memory flow is armed.** `propose_memory` and `propose_forget` both disarm any previous

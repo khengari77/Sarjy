@@ -95,4 +95,5 @@ async def save_without_asking(
     if not change:
         # A concurrent save of the same fact won: there is nothing to undo and nothing new was written.
         return {"status": "rejected", "error": "MEMORY_ALREADY_SAVED", "message": ALREADY_SAVED_NOTE}
-    return {"status": "saved", "change_id": change.get("id"), "message": AUTO_SAVED_NOTE}
+    # ``change`` is for the worker to publish (the app's "Remembered" note with Undo); the model reads ``message``.
+    return {"status": "saved", "change_id": change.get("id"), "change": change, "message": AUTO_SAVED_NOTE}

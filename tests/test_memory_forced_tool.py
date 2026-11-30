@@ -11,7 +11,7 @@ from app.domain.ui_routing import UiAnswer, UiClassification
 from app.main import create_app
 from fastapi.testclient import TestClient
 from test_memory import FakeEmbedder
-from test_memory_capture import add_turn_session, configured, turn
+from test_memory_capture import add_turn_session, configured, set_mode, turn
 
 
 def classified(memory_op="none", p=0.97):
@@ -69,6 +69,7 @@ def test_turn_start_with_classifier_makes_no_free_form_proposal_but_keeps_exact_
         owner = client.post("/v1/demo-session").json()["id"]
         chat = client.post("/v1/conversations").json()["id"]
         headers = add_turn_session(file, chat, owner)
+        set_mode(file, owner, "ask")  # turn-start proposals are armed only in ask mode
         for index, text in enumerate(
             ("Remember to buy milk", "Remember when we talked about Rome", "Remember me", "I'm from Tripoli")
         ):
@@ -87,6 +88,7 @@ def test_turn_start_without_classifier_is_unchanged(tmp_path):
         owner = client.post("/v1/demo-session").json()["id"]
         chat = client.post("/v1/conversations").json()["id"]
         headers = add_turn_session(file, chat, owner)
+        set_mode(file, owner, "ask")  # turn-start proposals are armed only in ask mode
         assert turn(client, headers, "Remember to buy milk", "r").json()["memory_proposal"] is not None
 
 

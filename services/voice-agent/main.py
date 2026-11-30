@@ -99,6 +99,39 @@ DECISION_TURN_NOTE = "The user is answering the previous confirmation; do not pr
 FAILED_NOTE = "The memory tool failed. Nothing was saved, excluded or changed; do not claim otherwise."
 
 
+OBSERVE_TIMEOUT_SECONDS = 15.0
+_MEMORY_CHANGE_KINDS = frozenset({"memory_saved", "memory_updated"})
+
+
+def memory_change_command(change: object) -> dict | None:
+    """The ``MemoryChange`` result the app shows as "Remembered: ... · Undo"; ``None`` for anything malformed.
+
+    The server's journalled change is the only input; the shape matches the web parser (``commandStore.ts``).
+    """
+    if not isinstance(change, Mapping):
+        return None
+    change_id, kind, label = change.get("id"), change.get("kind"), change.get("label")
+    memory_id, undoable = change.get("memory_id"), change.get("undoable")
+    if not (isinstance(change_id, str) and change_id and kind in _MEMORY_CHANGE_KINDS):
+        return None
+    if not (isinstance(label, str) and label and isinstance(undoable, bool)):
+        return None
+    if memory_id is not None and not isinstance(memory_id, str):
+        return None
+    return {
+        "request_id": f"memchange:{change_id}",
+        "kind": "executed",
+        "action": "MemoryChange",
+        "settings": None,
+        "navigation": None,
+        "theme": None,
+        "changed": True,
+        "spoken": label,
+        "detail": None,
+        "change": {"id": change_id, "kind": kind, "label": label, "undoable": undoable, "memory_id": memory_id},
+    }
+
+
 def deepseek_request_within_bounds(serialized: bytes) -> bool:
     return len(serialized) <= DEEPSEEK_MAX_REQUEST_BYTES
 
@@ -1402,19 +1435,42 @@ class SarjyAgent(WordleTools, Agent):
         self.pending.add(task)
         task.add_done_callback(self.pending.discard)
 
-    async def _finalize_turn(self, turn_id, text, status) -> None:
+    async def _finalize_turn(self, turn_id, text, status) -> bool:
         for attempt in range(3):
             try:
                 response = await self.backend.post(
                     "/internal/agent/turn/finalize", json={"turn_id": turn_id, "text": text, "status": status}
                 )
                 response.raise_for_status()
-                return
+                return True
             except httpx.HTTPError:
                 if attempt == 2:
                     logging.error("Turn persistence failed after three attempts")
-                    return
+                    return False
                 await asyncio.sleep(0.25 * (attempt + 1))
+        return False
+
+    async def _publish_memory_change(self, change: object) -> None:
+        command = memory_change_command(change)
+        if command is not None:
+            await self._publish_command(command)
+
+    async def _observe_memory(self, turn_id: str) -> None:
+        """After the reply: the server's background memory observer, then its change for the app.
+
+        Never on the reply path, and every failure is quiet: the turn is already persisted and spoken.
+        """
+        try:
+            response = await self.backend.post(
+                "/internal/agent/memory/observe", json={"turn_id": turn_id}, timeout=OBSERVE_TIMEOUT_SECONDS
+            )
+            response.raise_for_status()
+            body = response.json()
+        except (httpx.HTTPError, ValueError):
+            logging.warning("Memory observer request failed")
+            return
+        if isinstance(body, dict):
+            await self._publish_memory_change(body.get("change"))
 
     async def _send_turn_metrics(self, turn_id, user, handle) -> None:
         stages = self.turn_stages.pop(turn_id, {})
@@ -1444,8 +1500,10 @@ class SarjyAgent(WordleTools, Agent):
         async def persist_playout():
             text, status = await _playout_result(handle)
             text = _without_leading_filler(text, self.reassurance_fillers.pop(turn_id, None))
-            await self._finalize_turn(turn_id, text, status)
+            finalized = await self._finalize_turn(turn_id, text, status)
             await self._send_turn_metrics(turn_id, user, handle)
+            if finalized and status == "completed":
+                await self._observe_memory(turn_id)
 
         task = asyncio.create_task(persist_playout())
         self.pending.add(task)
@@ -1692,6 +1750,11 @@ class SarjyAgent(WordleTools, Agent):
             self.memory_question_turn = self.current_turn
             self.tool_armed_turn = self.current_turn
             self.forced_speech = None
+        elif body.get("status") == "saved" and memory_change_command(body.get("change")) is not None:
+            # Saved without a question (auto mode): show it with Undo, off the reply path.
+            task = asyncio.create_task(self._publish_memory_change(body.get("change")))
+            self.pending.add(task)
+            task.add_done_callback(self.pending.discard)
         return str(body.get("message") or FAILED_NOTE)
 
     @function_tool()

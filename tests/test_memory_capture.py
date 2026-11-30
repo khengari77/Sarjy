@@ -1,6 +1,6 @@
 import json
 import sqlite3
-from contextlib import closing
+from contextlib import closing, contextmanager
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -54,6 +54,37 @@ def set_mode(file, owner, mode):
             "memory_mode,revision,updated_at) VALUES (?,?,?,?,?,?,?)",
             (owner, 1.0, 1, "automatic", mode, 1, "2026-11-25T00:00:00+00:00"),
         )
+
+
+@contextmanager
+def ask_mode(file):
+    """Briefly put every account and chat in ``ask`` mode, then restore exactly what was stored.
+
+    Auto mode never arms a spoken proposal at turn start (act, show, undo), so a test that needs a recorded, signed
+    proposal for the auto route mints it in ask mode. The token itself carries no mode.
+    """
+    with closing(sqlite3.connect(file)) as db, db:
+        accounts = db.execute("SELECT owner_id, memory_mode FROM user_settings").fetchall()
+        chats = db.execute("SELECT id, owner_id, memory_mode FROM conversations").fetchall()
+        missing = {owner for _, owner, _ in chats} - {owner for owner, _ in accounts}
+        for owner in missing:
+            db.execute(
+                "INSERT INTO user_settings (owner_id,speaking_speed,captions_visible,response_preference,"
+                "memory_mode,revision,updated_at) VALUES (?,1.0,1,'automatic','ask',1,'2026-11-25T00:00:00+00:00')",
+                (owner,),
+            )
+        db.execute("UPDATE user_settings SET memory_mode = 'ask'")
+        db.execute("UPDATE conversations SET memory_mode = NULL")
+    try:
+        yield
+    finally:
+        with closing(sqlite3.connect(file)) as db, db:
+            for owner in missing:
+                db.execute("DELETE FROM user_settings WHERE owner_id = ?", (owner,))
+            for owner, mode in accounts:
+                db.execute("UPDATE user_settings SET memory_mode = ? WHERE owner_id = ?", (mode, owner))
+            for chat, _, mode in chats:
+                db.execute("UPDATE conversations SET memory_mode = ? WHERE id = ?", (mode, chat))
 
 
 def memory_rows(file):
@@ -170,6 +201,7 @@ def test_preference_correction_targets_the_same_topic_and_can_be_restored(tmp_pa
         owner = client.post("/v1/demo-session").json()["id"]
         chat = client.post("/v1/conversations").json()["id"]
         headers = add_turn_session(file, chat, owner)
+        set_mode(file, owner, "ask")  # the spoken consent flow is ask mode only
 
         def save(text, request_id):
             proposal = turn(client, headers, text, request_id).json()["memory_proposal"]
@@ -214,6 +246,7 @@ def test_replacement_marker_corrects_a_preference_without_a_topic_keyword(tmp_pa
         owner = client.post("/v1/demo-session").json()["id"]
         chat = client.post("/v1/conversations").json()["id"]
         headers = add_turn_session(file, chat, owner)
+        set_mode(file, owner, "ask")  # the spoken consent flow is ask mode only
 
         def save(text, request_id):
             proposal = turn(client, headers, text, request_id).json()["memory_proposal"]
@@ -240,6 +273,7 @@ def test_unrelated_preferences_and_allergies_are_not_destroyed(tmp_path):
         owner = client.post("/v1/demo-session").json()["id"]
         chat = client.post("/v1/conversations").json()["id"]
         headers = add_turn_session(file, chat, owner)
+        set_mode(file, owner, "ask")  # the spoken consent flow is ask mode only
         for index, text in enumerate(
             [
                 "I prefer tea",
@@ -279,6 +313,7 @@ def test_discard_negation_and_quotation_write_nothing(tmp_path):
         owner = client.post("/v1/demo-session").json()["id"]
         chat = client.post("/v1/conversations").json()["id"]
         headers = add_turn_session(file, chat, owner)
+        set_mode(file, owner, "ask")  # the spoken consent flow is ask mode only
         for index, text in enumerate(["I don't remember that", '"I prefer tea"', "If I win I would like tea"]):
             response = turn(client, headers, text, f"none-{index}")
             assert response.status_code == 200
@@ -299,6 +334,7 @@ def test_budget_denial_writes_nothing_and_reports_429(tmp_path):
         owner = client.post("/v1/demo-session").json()["id"]
         chat = client.post("/v1/conversations").json()["id"]
         headers = add_turn_session(file, chat, owner)
+        set_mode(file, owner, "ask")  # the spoken consent flow is ask mode only
         proposal = turn(client, headers, "My budget is 300 USD", "budget-1").json()["memory_proposal"]
         with closing(sqlite3.connect(file)) as db, db:
             db.execute(
@@ -804,6 +840,7 @@ def test_explicit_remember_accepts_non_first_person_content(tmp_path):
         owner = client.post("/v1/demo-session").json()["id"]
         chat = client.post("/v1/conversations").json()["id"]
         headers = add_turn_session(file, chat, owner)
+        set_mode(file, owner, "ask")  # the spoken consent flow is ask mode only
 
         for index, text in enumerate(("Remember to renew the passport", "Remember buy oat milk")):
             started = turn(client, headers, text, f"explicit-{index}").json()
@@ -828,6 +865,7 @@ def test_non_preference_conflicts_require_explicit_replacement(tmp_path):
         owner = client.post("/v1/demo-session").json()["id"]
         chat = client.post("/v1/conversations").json()["id"]
         headers = add_turn_session(file, chat, owner)
+        set_mode(file, owner, "ask")  # the spoken consent flow is ask mode only
 
         def propose(text, request_id):
             return turn(client, headers, text, request_id).json()["memory_proposal"]
@@ -859,6 +897,7 @@ def test_negated_corrections_and_vegetarian_are_captured(tmp_path):
         owner = client.post("/v1/demo-session").json()["id"]
         chat = client.post("/v1/conversations").json()["id"]
         headers = add_turn_session(file, chat, owner)
+        set_mode(file, owner, "ask")  # the spoken consent flow is ask mode only
 
         first = turn(client, headers, "I live in Riyadh", "neg-1").json()["memory_proposal"]
         client.post(
@@ -886,6 +925,7 @@ def test_discard_is_durable_and_replay_cannot_save(tmp_path):
         owner = client.post("/v1/demo-session").json()["id"]
         chat = client.post("/v1/conversations").json()["id"]
         headers = add_turn_session(file, chat, owner)
+        set_mode(file, owner, "ask")  # the spoken consent flow is ask mode only
         proposal = turn(client, headers, "I prefer tea", "discard-1").json()["memory_proposal"]
         discarded = client.post(
             "/internal/agent/memory/confirm", headers=headers, json={"token": proposal["token"], "decision": "discard"}
@@ -904,6 +944,7 @@ def test_turn_replay_preserves_proposal_identity_and_terminal_state(tmp_path):
         owner = client.post("/v1/demo-session").json()["id"]
         chat = client.post("/v1/conversations").json()["id"]
         headers = add_turn_session(file, chat, owner)
+        set_mode(file, owner, "ask")  # the spoken consent flow is ask mode only
 
         proposal = turn(client, headers, "I prefer tea", "replay-discard").json()["memory_proposal"]
         confirmation_id = proposal["confirmation_id"]
@@ -965,6 +1006,7 @@ def test_discarded_proposal_stays_terminal_after_its_receipt_is_deleted(tmp_path
         owner = client.post("/v1/demo-session").json()["id"]
         chat = client.post("/v1/conversations").json()["id"]
         headers = add_turn_session(file, chat, owner)
+        set_mode(file, owner, "ask")  # the spoken consent flow is ask mode only
         proposal = turn(client, headers, "I prefer tea", "terminal-race").json()["memory_proposal"]
         discarded = client.post(
             "/internal/agent/memory/confirm", headers=headers, json={"token": proposal["token"], "decision": "discard"}
@@ -994,6 +1036,7 @@ def test_older_token_cannot_discard_a_completed_replacement(tmp_path):
         owner = client.post("/v1/demo-session").json()["id"]
         chat = client.post("/v1/conversations").json()["id"]
         headers = add_turn_session(file, chat, owner)
+        set_mode(file, owner, "ask")  # the spoken consent flow is ask mode only
 
         first = turn(client, headers, "I prefer tea", "old-token-1").json()["memory_proposal"]
         assert (
@@ -1045,6 +1088,7 @@ def test_old_revision_and_changed_target_cannot_replace(tmp_path):
         owner = client.post("/v1/demo-session").json()["id"]
         chat = client.post("/v1/conversations").json()["id"]
         headers = add_turn_session(file, chat, owner)
+        set_mode(file, owner, "ask")  # the spoken consent flow is ask mode only
 
         first = turn(client, headers, "I prefer tea", "rev-1").json()["memory_proposal"]
         assert (
@@ -1094,6 +1138,7 @@ def test_missing_confirmation_state_cannot_authorize_replacement(tmp_path):
         owner = client.post("/v1/demo-session").json()["id"]
         chat = client.post("/v1/conversations").json()["id"]
         headers = add_turn_session(file, chat, owner)
+        set_mode(file, owner, "ask")  # the spoken consent flow is ask mode only
 
         first = turn(client, headers, "I prefer tea", "missing-1").json()["memory_proposal"]
         client.post(
@@ -1214,6 +1259,7 @@ def test_clarification_question_names_the_existing_fact(tmp_path):
         owner = client.post("/v1/demo-session").json()["id"]
         chat = client.post("/v1/conversations").json()["id"]
         headers = add_turn_session(file, chat, owner)
+        set_mode(file, owner, "ask")  # the spoken consent flow is ask mode only
         first = turn(client, headers, "I prefer tea", "q-1").json()["memory_proposal"]
         client.post(
             "/internal/agent/memory/confirm", headers=headers, json={"token": first["token"], "decision": "save"}
@@ -1237,6 +1283,7 @@ def test_missing_confirmation_state_cannot_save_a_rev2_token(tmp_path):
         owner = client.post("/v1/demo-session").json()["id"]
         chat = client.post("/v1/conversations").json()["id"]
         headers = add_turn_session(file, chat, owner)
+        set_mode(file, owner, "ask")  # the spoken consent flow is ask mode only
 
         first = turn(client, headers, "I prefer tea", "rev2-1").json()["memory_proposal"]
         client.post(
@@ -1293,6 +1340,7 @@ def test_rev2_save_recovers_only_a_committed_effect(tmp_path):
         owner = client.post("/v1/demo-session").json()["id"]
         chat = client.post("/v1/conversations").json()["id"]
         headers = add_turn_session(file, chat, owner)
+        set_mode(file, owner, "ask")  # the spoken consent flow is ask mode only
 
         first = turn(client, headers, "I prefer tea", "recsave-1").json()["memory_proposal"]
         client.post(
@@ -1332,6 +1380,7 @@ def test_discard_clarification_is_terminal(tmp_path):
         owner = client.post("/v1/demo-session").json()["id"]
         chat = client.post("/v1/conversations").json()["id"]
         headers = add_turn_session(file, chat, owner)
+        set_mode(file, owner, "ask")  # the spoken consent flow is ask mode only
         first = turn(client, headers, "I prefer tea", "disc-1").json()["memory_proposal"]
         client.post(
             "/internal/agent/memory/confirm", headers=headers, json={"token": first["token"], "decision": "save"}
@@ -1373,6 +1422,7 @@ def test_legacy_contradiction_beyond_one_page_is_found(tmp_path):
         owner = client.post("/v1/demo-session").json()["id"]
         chat = client.post("/v1/conversations").json()["id"]
         headers = add_turn_session(file, chat, owner)
+        set_mode(file, owner, "ask")  # the spoken consent flow is ask mode only
         with closing(sqlite3.connect(file)) as db, db:
             # The contradiction sorts behind a full page of unrelated rows, so
             # it is only reachable by exhausting the first legacy page.
@@ -1411,6 +1461,7 @@ def test_legacy_contradiction_scan_cap_fails_closed(tmp_path, monkeypatch):
         owner = client.post("/v1/demo-session").json()["id"]
         chat = client.post("/v1/conversations").json()["id"]
         headers = add_turn_session(file, chat, owner)
+        set_mode(file, owner, "ask")  # the spoken consent flow is ask mode only
         with closing(sqlite3.connect(file)) as db, db:
             db.executemany(
                 "INSERT INTO memories (id,owner_id,content,embedding_model,source_conversation_id,version,status,"
@@ -1439,6 +1490,7 @@ def test_replacement_recovers_after_a_lost_decision_receipt(tmp_path):
         owner = client.post("/v1/demo-session").json()["id"]
         chat = client.post("/v1/conversations").json()["id"]
         headers = add_turn_session(file, chat, owner)
+        set_mode(file, owner, "ask")  # the spoken consent flow is ask mode only
         first = turn(client, headers, "I prefer tea", "rec-1").json()["memory_proposal"]
         client.post(
             "/internal/agent/memory/confirm", headers=headers, json={"token": first["token"], "decision": "save"}
@@ -1844,6 +1896,7 @@ def test_new_memories_always_carry_a_resolved_subject(tmp_path):
         owner = client.post("/v1/demo-session").json()["id"]
         chat = client.post("/v1/conversations").json()["id"]
         headers = add_turn_session(file, chat, owner)
+        set_mode(file, owner, "ask")  # the spoken consent flow is ask mode only
 
         for index, text in enumerate(("Remember to renew the passport", "I prefer tea", "I am allergic to peanuts")):
             proposal = turn(client, headers, text, f"subject-{index}").json()["memory_proposal"]
@@ -2134,6 +2187,7 @@ def test_referential_content_is_never_stored(tmp_path):
         owner = client.post("/v1/demo-session").json()["id"]
         chat = client.post("/v1/conversations").json()["id"]
         headers = add_turn_session(file, chat, owner)
+        set_mode(file, owner, "ask")  # the spoken consent flow is ask mode only
 
         # The worker may be offered a referential candidate, but confirming it
         # must be refused rather than stored as a bare reference.
@@ -2190,6 +2244,7 @@ def test_worker_confirmation_reply_is_never_also_a_new_capture(tmp_path, reply, 
         owner = client.post("/v1/demo-session").json()["id"]
         chat = client.post("/v1/conversations").json()["id"]
         headers = add_turn_session(file, chat, owner)
+        set_mode(file, owner, "ask")  # the spoken consent flow is ask mode only
 
         async def run():
             def backend(request):

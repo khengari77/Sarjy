@@ -20,16 +20,18 @@ def started(tmp_path, mode):
     headers = add_turn_session(file, chat, owner)
     if mode is not None:
         set_mode(file, owner, mode)
+    client.sarjy_db_file = file  # for helpers that must briefly switch the stored mode
     return client_cm, client, file, headers
 
 
-def test_regex_proposal_is_made_in_auto_and_ask_but_not_when_off(tmp_path):
-    # (mode, a proposal is made, a spoken question is pending). In auto an ordinary fact is saved without asking.
+def test_regex_proposal_is_armed_only_in_ask_mode(tmp_path):
+    # (mode, a proposal is made, a spoken question is pending). Auto mode (also the default) arms nothing at turn
+    # start: act, show, undo (#286); the reply's memory tool or the background observer saves instead.
     for mode, expected, asks in (
-        ("auto", True, True),
+        ("auto", False, False),
         ("ask", True, True),
         ("off", False, False),
-        (None, True, True),
+        (None, False, False),
     ):
         sub = tmp_path / f"{mode}"
         sub.mkdir()
@@ -63,7 +65,7 @@ def test_model_tool_proposal_is_rejected_when_off_and_nothing_is_recorded(tmp_pa
 
 
 def test_a_proposal_armed_before_memory_was_turned_off_cannot_be_saved_afterwards(tmp_path):
-    cm, client, file, headers = started(tmp_path, "auto")
+    cm, client, file, headers = started(tmp_path, "ask")
     try:
         body = turn(client, headers, "My name is Sam", "fact-1").json()
         token = body["memory_proposal"]["token"]
@@ -87,7 +89,7 @@ def test_a_proposal_armed_before_memory_was_turned_off_cannot_be_saved_afterward
 
 
 def test_a_memory_mode_phrase_is_not_also_proposed_as_a_fact(tmp_path):
-    cm, client, file, headers = started(tmp_path, None)
+    cm, client, file, headers = started(tmp_path, "ask")
     try:
         for index, text in enumerate(("Remember things automatically", "remember automatically")):
             body = turn(client, headers, text, f"mode-{index}").json()

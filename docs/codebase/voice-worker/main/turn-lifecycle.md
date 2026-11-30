@@ -202,14 +202,19 @@ The background `persist_playout` task:
      user barged in, else `"completed"`.
 2. Strips the turn's reassurance phrase from the front of the text with `_without_leading_filler`,
    popping the phrase from `reassurance_fillers`.
-3. Calls `_finalize_turn(turn_id, text, status)`.
+3. Calls `_finalize_turn(turn_id, text, status)`, which returns whether it persisted.
 4. Calls `_send_turn_metrics(turn_id, user, handle)`.
-5. Is tracked in `agent.pending` and removed by a done callback; shutdown gathers it.
+5. Only for a persisted `completed` reply, calls `_observe_memory(turn_id)`: `POST
+   /internal/agent/memory/observe {turn_id}` with `OBSERVE_TIMEOUT_SECONDS` (15 s). A returned
+   change is published by `_publish_memory_change` as a `MemoryChange` command
+   (`memory_change_command`), so the app shows "Remembered: … · Undo". Every failure logs one
+   warning and publishes nothing. This runs after the reply has played, never before first audio.
+6. Is tracked in `agent.pending` and removed by a done callback; shutdown gathers it.
 
 `_finalize_turn` posts `{turn_id, text, status}` to `/internal/agent/turn/finalize` up to three
 times. It catches `httpx.HTTPError` only; between attempts it sleeps `0.25 * (attempt + 1)`
-seconds. After the third HTTP failure it logs `"Turn persistence failed after three attempts"` and
-returns. Non-HTTP errors are not caught here.
+seconds. It returns `True` on success; after the third HTTP failure it logs `"Turn persistence
+failed after three attempts"` and returns `False`. Non-HTTP errors are not caught here.
 
 `_send_turn_metrics` pops `turn_stages[turn_id]` and `turn_anchor[turn_id]` **before** the request,
 then builds `turn_metrics.build_payload` from the user message's `metrics`, the first assistant
@@ -348,7 +353,10 @@ one of two outcomes: adopted, or retired.
 |---|---|---|---|
 | `_playout_result` | Waits for a handle and summarizes it. | handle → `(text, status)` | Status is `failed` for an exception, `interrupted` for barge-in, else `completed`; failure is data, not an exception. |
 | `_schedule_persistence` | Starts one background finalize per handle. | user message, speech handle → `None` | Skips when there is no handle, the handle is already in `speeches`, or the turn is retired; adds to `speeches` and `persisting`; strips the filler before finalize. |
-| `_finalize_turn` | Persists one assistant turn. | turn id, text, status → `None` | Three attempts, `0.25 * (attempt + 1)` backoff, HTTP failures logged after the third attempt; non-HTTP errors are not caught. |
+| `_finalize_turn` | Persists one assistant turn. | turn id, text, status → `bool` | Three attempts, `0.25 * (attempt + 1)` backoff, HTTP failures logged after the third attempt; non-HTTP errors are not caught. |
+| `_observe_memory` | Runs the server's background memory observer for a finished turn and publishes its change. | turn id → `None` | 15 s timeout; HTTP or JSON failure logs a warning; a malformed change publishes nothing. |
+| `_publish_memory_change` | Publishes one server change as a `MemoryChange` command. | change → `None` | Goes through `memory_change_command`; a malformed change is dropped. |
+| `memory_change_command` | Builds the `MemoryChange` result the web parser accepts. | change → `dict \| None` | `request_id` `memchange:<id>`, `kind` `executed`, `spoken` and `change.label` the server label; `None` for a missing id, an unknown kind, an empty label, a non-boolean `undoable` or a non-string `memory_id`. |
 | `_send_turn_metrics` | Uploads the turn's metrics. | turn id, user message, handle → `None` | Pops stage and anchor first; payload from `build_payload`; two-second timeout; every exception logged as a warning. |
 
 ## Invariants and gotchas
