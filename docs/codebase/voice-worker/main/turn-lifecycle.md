@@ -261,7 +261,7 @@ so a late timing cannot reopen a turn that was already sent.
 | `command_ms` | `command_for` | Whole command lookup, including a retry. |
 | `t_command_begin_ms`, `t_command_end_ms` | `command_for` | Command lookup offsets from the hook anchor. |
 | `llm_reserve_ms` | `_post_reservation` | Time the model reservation step took. |
-| `request_bytes` | `_require_deepseek_bounds`, `_require_openai_bounds` | Serialized request-bearing fields. |
+| `request_bytes` | `_require_deepseek_bounds` | Serialized request-bearing fields. |
 | `tts_reserve_ms` | `tts_node` | How long the first words waited for paid characters. |
 | `t_tts_first_ms` | `tts_node` | Offset of the first granted speech text. |
 | `release_wait_ms` | `_reply` | Time from reply start to the first released chunk. |

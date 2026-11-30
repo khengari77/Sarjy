@@ -46,7 +46,7 @@ def test_compile_filters_exclusions_superseded_and_unknown_tools():
         ),
         current_turn=history("u1", "What is the weather?"),
         excluded_ids={"m1"},
-        pipeline={"llm": {"provider": "openai_direct", "model": "gpt-6-luna", "language": "en"}},
+        pipeline={"llm": {"provider": "deepseek_direct", "model": "deepseek-flash", "language": "en"}},
     )
 
     assert compiled.included_ids == ("system", "m3", "h1", "t1", "u1")

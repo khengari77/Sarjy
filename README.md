@@ -23,8 +23,8 @@ controls.
   and the worker.
 
 Providers: Deepgram for speech-to-text and Aura-2 text-to-speech; DeepSeek for
-generation (the default, `DEFAULT_LLM_PROVIDER=deepseek_direct`); an optional
-OpenAI generation fallback and OpenAI embeddings; Jev for UI-command
+generation (the only generation model, `DEFAULT_LLM_PROVIDER=deepseek_direct`);
+OpenAI for memory embeddings only; Jev for UI-command
 classification when `JEV_API_KEY` is set and `JEV_COMMANDS_ENABLED` is not
 `false`; Open-Meteo for weather; Supabase Auth
 for account credentials. Aura-2 is used as an English voice here: a non-English

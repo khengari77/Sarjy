@@ -9,7 +9,7 @@ from main import SarjyAgent, backend_client
 
 
 def _agent(client):
-    return SarjyAgent(client, {"llm": {"provider": "openai_direct"}, "max_output_tokens": 128}, "Rules")
+    return SarjyAgent(client, {"llm": {"provider": "deepseek_direct"}, "max_output_tokens": 128}, "Rules")
 
 
 def _message(identifier="turn-1"):

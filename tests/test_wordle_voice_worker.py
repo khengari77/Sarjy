@@ -152,7 +152,7 @@ def test_control_messages_only_flip_the_human_reveal_flag(monkeypatch):
 def agent_for(backend, is_command=None):
     return SarjyAgent(
         backend,
-        {"llm": {"provider": "openai_direct"}, "max_output_tokens": 128},
+        {"llm": {"provider": "deepseek_direct"}, "max_output_tokens": 128},
         instructions="Authoritative instructions.",
         is_command=is_command,
     )

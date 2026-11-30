@@ -187,7 +187,7 @@ database and performs no network I/O.
 | `context_proposal_secret` | `str`, `""` | Secret for context proposals; falls back to `agent_service_secret` in `create_app`. |
 | `demo_ttl_hours` | `int`, `24` | Lifetime of a demo identity. |
 | `deepgram_api_key`, `deepseek_api_key`, `openai_api_key` | `str`, `""` | Provider keys; blank disables the dependent feature. |
-| `default_llm_provider` | `"openai_direct" \| "deepseek_direct"`, `deepseek_direct` | Which provider answers turns and titles. |
+| `default_llm_provider` | `"deepseek_direct"`, `deepseek_direct` | Which provider answers turns and titles; DeepSeek is the only generation provider. |
 | `deepseek_budget_enabled` | `bool`, `True` | Enables the durable DeepSeek reservation. |
 | `deepseek_daily_micro_usd` | `int`, `250_000` | Daily reservation ceiling. |
 | `deepseek_request_micro_usd` | `int`, `7_000` | Per-request reservation. |

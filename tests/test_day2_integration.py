@@ -58,7 +58,7 @@ def decision(**overrides):
         "tier": 2,
         "complexity": Complexity.SIMPLE,
         "source": DecisionSource.JEV,
-        "model": "gpt-6-luna",
+        "model": "deepseek-flash",
         "policy_version": "2026-11-12",
     }
     values.update(overrides)

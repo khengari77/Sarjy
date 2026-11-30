@@ -579,7 +579,7 @@ def test_stored_invitation_call_cap_is_not_enforced(tmp_path, monkeypatch):
         openai_api_key="test-openai",
         deepseek_api_key="test-deepseek",
         deepgram_api_key="test-deepgram",
-        default_llm_provider="openai_direct",
+        default_llm_provider="deepseek_direct",
         livekit_url="https://fake.livekit",
         livekit_api_key="key" * 8,
         livekit_api_secret="secret" * 8,

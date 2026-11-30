@@ -30,7 +30,6 @@ money or touches a hosted service.
 | `scripts/turn_latency_report.py` | Read-only p50/p95/p99 report from `turn_metrics`. | Read-only database access | [scripts-data-and-operations.md](scripts-data-and-operations.md) |
 | `scripts/turn_timeline.py` | ASCII/HTML per-turn latency timelines from JSONL. | No | [scripts-data-and-operations.md](scripts-data-and-operations.md) |
 | `scripts/latency_charts.py` | Self-contained SVG latency charts from the history JSON. | No | [scripts-data-and-operations.md](scripts-data-and-operations.md) |
-| `scripts/check_openai.py` | One paid OpenAI smoke request, reserved against the ledger first. | **Spends money**; writes the ledger | [scripts-benchmarks-and-evals.md](scripts-benchmarks-and-evals.md) |
 | `scripts/generate_greetings.py` | Pre-renders greeting MP3s; dry run by default. | **Spends money** with `--live` | [scripts-benchmarks-and-evals.md](scripts-benchmarks-and-evals.md) |
 | `scripts/jev_memory_eval.py` | Live Jev `memory_op` evaluation. | **Quota** Jev calls | [scripts-benchmarks-and-evals.md](scripts-benchmarks-and-evals.md) |
 | `scripts/jev_ui_eval.py` | Live Jev UI-command evaluation with a JSON report. | **Quota** Jev calls | [scripts-benchmarks-and-evals.md](scripts-benchmarks-and-evals.md) |

@@ -56,8 +56,8 @@ Sibling source files in `services/voice-agent/`: `config.py`, `endpointing.py`,
 ## The shape of the module
 
 **Import time.** `prewarm` loads the Silero VAD and stores it in `process.userdata["vad"]`;
-`AgentServer(setup_fnc=prewarm)` is assigned to `server`. The module also fixes the request caps
-(`MAX_TIER_OUTPUT_TOKENS`, `MAX_CONTEXT_BYTES`, `MAX_TOOLS`), the attempt deadlines
+`AgentServer(setup_fnc=prewarm)` is assigned to `server`. The module also fixes the providers whose
+reservation never blocks the model call (`MODEL_RESERVATION_PROVIDERS`), the attempt deadlines
 (`GENERATION_ATTEMPT_SECONDS`, `FIRST_EVENT_SECONDS`), the retryable transport errors
 (`STALE_CONNECTION_ERRORS`), the model tools whose result continues to the model
 (`MODEL_CONTINUATION_TOOLS`) and two fixed notes returned by memory tools
@@ -78,8 +78,8 @@ client is waiting for a spoken yes/no and whether the Wordle popup is open.
 client-facing real-time surface. The remaining functions are pure helpers shared by the agent:
 decision normalization (`_memory_decision`, `_clarify_decision`), request assembly
 (`_user_message`, `_continuation`, `_with_continuation`, `_with_memory_note`),
-persistence helpers (`_playout_result`, `_header_int`, `_record_value`) and the two request-bound
-predicates (`deepseek_request_within_bounds`, `openai_request_within_bounds`).
+persistence helpers (`_playout_result`, `_header_int`, `_record_value`) and the request-bound
+predicate (`deepseek_request_within_bounds`).
 
 ### Symbol map
 
@@ -90,7 +90,6 @@ Grouped by where the symbol lives; each row points at the file that explains it.
 | `prewarm` | function | Load the VAD into `process.userdata` before any call needs it. | [`call-lifecycle.md`](call-lifecycle.md) |
 | `server` | module value | The `AgentServer` the CLI runs. | [`call-lifecycle.md`](call-lifecycle.md) |
 | `deepseek_request_within_bounds` | function | Pure 16,384-byte check on the serialized request. | [`reply-pipeline.md`](reply-pipeline.md) |
-| `openai_request_within_bounds` | function | Pure 64 KB / 9 tools / 1024 output-token guard. | [`reply-pipeline.md`](reply-pipeline.md) |
 | `GENERATION_FAILED_LINE` | constant | The line spoken when the model fails before any word. | [`reply-pipeline.md`](reply-pipeline.md) |
 | `_memory_decision` | function | Exact-match save/discard answer for a pending save question. | [`tools-memory-and-commands.md`](tools-memory-and-commands.md) |
 | `_clarify_decision` | function | Exact-match replace/discard answer for a replacement question. | [`tools-memory-and-commands.md`](tools-memory-and-commands.md) |

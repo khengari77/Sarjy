@@ -106,7 +106,7 @@ flowchart LR
     Worker["voice worker\n(LiveKit Agents)"]
     DB[("SQLite or PostgreSQL")]
     STT["Deepgram STT"]
-    LLM["DeepSeek or OpenAI LLM"]
+    LLM["DeepSeek LLM"]
     TTS["Deepgram Aura-2 TTS"]
     Embed["OpenAI embeddings"]
     Weather["Open-Meteo"]

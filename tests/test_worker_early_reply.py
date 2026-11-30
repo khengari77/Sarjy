@@ -60,7 +60,7 @@ class Worker:
         async with httpx.AsyncClient(base_url="http://test", transport=httpx.MockTransport(self.backend)) as client:
             agent = SarjyAgent(
                 client,
-                {"llm": {"provider": "openai_direct"}, "max_output_tokens": 128},
+                {"llm": {"provider": "deepseek_direct"}, "max_output_tokens": 128},
                 "Rules",
                 notify=self.notify,
                 publish=self.publish,
@@ -156,7 +156,7 @@ def test_a_refused_background_reservation_is_reported_by_the_next_model_call(mon
             assert worker.codes == []
             # The next call pays for itself: the stored refusal is reported instead.
             with pytest.raises(httpx.HTTPStatusError):
-                await agent.reserve("openai")
+                await agent.reserve("deepseek")
             assert worker.codes == ["DAILY_BUDGET_EXHAUSTED"]
             assert worker.reservations == 1  # refused before a second POST was sent
 

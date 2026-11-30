@@ -23,9 +23,6 @@ Wordle tools: [`services/voice-agent/wordle_tools.py`](../../../../services/voic
 | `reset_wordle` | `wordle_tools.py` | `POST /internal/agent/tool/wordle-reset` | A message; asks for a spoken yes before resetting. |
 | `close_wordle` | `wordle_tools.py` | `POST /internal/agent/tool/wordle-close` | A message; publishes `sarjy.wordle` `close`. |
 
-`MAX_TOOLS` is 9 and is checked against the real offered list. The offered list changes with the
-Wordle popup, so the limit is never a stale count.
-
 All tools use `app.domain.tool_operations.operation_key(turn_id, call_id)` as `request_id`, which
 makes a retried tool call idempotent at the API. The tools defined in `main.py` record
 `t_tool_start_ms` and `t_tool_end_ms` as offsets from the turn hook anchor.
