@@ -19,7 +19,7 @@ from app.domain.commands import (
     CommandResult,
     command_result,
     failed_result,
-    memory_request_is_global,
+    memory_forget_everything_requested,
     memory_restore_requested,
     memory_undo_requested,
     parse_exact_command,
@@ -308,7 +308,7 @@ async def _handle_memory_mutation(
     text: str,
     secret: str,
 ) -> CommandResult | None:
-    if memory_request_is_global(text):
+    if memory_forget_everything_requested(text):
         return global_retraction_refusal(request_id)
     if memory_restore_requested(text):
         return await _run_memory_command(

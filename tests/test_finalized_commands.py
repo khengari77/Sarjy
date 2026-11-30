@@ -444,6 +444,34 @@ def test_forget_everything_is_refused_honestly_and_opens_the_memory_window(tmp_p
     assert "nothing was changed" in command["spoken"].lower()
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Forget everything about my trip",
+        "forget everything I said about my sister",
+        "delete everything I told you about Paris",
+        "forget everything I just said",
+        "remove the trip from all my chats",
+    ],
+)
+def test_a_scoped_forget_is_never_refused_as_forget_everything(tmp_path, text):
+    """Review finding on #314: naming a topic or a scope keeps the conversational forget path."""
+    file = tmp_path / "scoped.db"
+    settings = Settings(
+        database_url=f"sqlite+aiosqlite:///{file}", agent_service_secret="test-service-secret", _env_file=None
+    )
+    with TestClient(create_app(settings, voice_catalog=Catalog())) as client:
+        client.post("/v1/demo-session")
+        conversation = client.post("/v1/conversations").json()["id"]
+        headers = _voice_session(client, file, conversation)
+        started = client.post("/internal/agent/turn/start", headers=headers, json={"request_id": "s1", "text": text})
+        assert started.status_code == 200, started.text
+        response = client.post("/internal/agent/command", headers=headers, json={"turn_id": started.json()["turn_id"]})
+        assert response.status_code == 200, response.text
+        command = response.json()["command"]
+    assert command is None or command.get("detail") != "MEMORY_GLOBAL_RETRACTION_UNAVAILABLE", command
+
+
 def test_worker_command_uses_the_stored_final_turn_once(tmp_path):
     file = tmp_path / "worker.db"
     settings = Settings(

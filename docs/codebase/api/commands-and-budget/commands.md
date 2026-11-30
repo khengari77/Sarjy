@@ -34,8 +34,10 @@ Source: [`services/commands.py`](../../../../apps/api/app/services/commands.py),
    `parse_exclusion_confirmation`. A decision is applied by `resolve_confirmation`; a
    `ContextOperationError` becomes `failed_result` with its code, any other exception
    becomes `unknown_result` with `MEMORY_DECISION_DELIVERY_UNKNOWN`.
-2. `_handle_memory_mutation` first checks `memory_request_is_global`: "forget everything about
-   me" returns `global_retraction_refusal`, an unchanged result with
+2. `_handle_memory_mutation` first checks `memory_forget_everything_requested`, a whole-utterance
+   match for erasing every memory ("forget everything about me", "delete all my memories"). A request
+   that names a topic or scope ("forget everything about my trip", "forget everything I just said")
+   never matches and stays on the conversational forget path. A match returns `global_retraction_refusal`, an unchanged result with
    `navigation="memory_explorer"` that opens the memory window and speaks
    `GLOBAL_RETRACTION_OPENED_SPOKEN` (#314). It then checks `memory_restore_requested` and
    `memory_undo_requested`, and runs `propose_restore` or `undo_last_hide` through
@@ -126,6 +128,7 @@ otherwise different speech is never parsed here.
 | `parse_voice_selection` | Matches `(use\|switch to\|...) the <name> voice` and returns the user's capitalisation of `<name>`. | `text` → `str \| None` |
 | `parse_memory_exclusion_target` | Parses a simple `forget/exclude <target>`; rejects empty, referential/idiom targets, clause breaks, compounds and global scope. | `text` → `str \| None` |
 | `memory_request_is_global` | True only for forget/exclude/delete/remove plus a global marker. | `text` → `bool` |
+| `memory_forget_everything_requested` | True only when the whole normalized utterance asks to erase every memory, with no topic or scope (`_FORGET_EVERYTHING`). | `text` → `bool` |
 | `memory_restore_requested` | Regex match for restore / bring-back / undo-exclusion wording. | `text` → `bool` |
 | `memory_undo_requested` | Regex match for bare undo / bring-it-back / unhide. | `text` → `bool` |
 | `parse_exclusion_confirmation` | Strips punctuation and returns `True` for the yes set, `False` for the no set, else `None`. | `text` → `bool \| None` |
