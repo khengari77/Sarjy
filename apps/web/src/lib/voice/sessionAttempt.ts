@@ -1,5 +1,6 @@
 import type { SessionConfig } from '../api';
 import { markIntroComplete, startVoiceSession } from '../chat/session';
+import { onboarding } from '../onboarding/onboarding.svelte';
 import type { ConnectionDeps, VoiceState } from './connection';
 import type { CallTimer } from './callTiming';
 import { errorCode } from './errors';
@@ -213,9 +214,11 @@ export async function startSessionAttempt(state: VoiceState, deps: ConnectionDep
     // The intro is seen only once it ended and the call is live. If the clip
     // ended before the room did, this waits for the room above first.
     if (stillLive && hold?.greeting?.kind === 'full' && greetingEnded(greetingOutcome)) {
-      void markIntroComplete(config.id).catch(() => {
-        console.warn('[Sarjy] Intro completion could not be recorded; it will replay next call.');
-      });
+      void markIntroComplete(config.id)
+        .then(() => onboarding.refresh())
+        .catch(() => {
+          console.warn('[Sarjy] Intro completion could not be recorded; it will replay next call.');
+        });
     }
     deps.meters.setupMeters();
   } catch (error) {
