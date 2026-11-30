@@ -177,7 +177,6 @@ async def main(args) -> None:
         agent_service_secret="profile-secret",
         context_proposal_secret="proposal-secret",
         account_access_enabled=False,
-        reviewer_access_enabled=False,
         development_protected=False,
         _env_file=None,
     )

@@ -146,13 +146,6 @@ test('the studio has exactly one page title', async ({ page }) => {
   expect(await page.locator('title').count()).toBe(1);
 });
 
-test('the reviewer page has exactly one title and no skip link', async ({ page }) => {
-  await page.goto('/review');
-  expect(await page.title()).toBe('Reviewer access');
-  expect(await page.locator('title').count()).toBe(1);
-  await expect(page.getByRole('link', { name: 'Skip to voice' })).toHaveCount(0);
-});
-
 test('the theme-color meta follows the resolved theme, not the OS preference', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.goto('/');

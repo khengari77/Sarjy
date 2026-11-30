@@ -130,7 +130,7 @@ sequenceDiagram
   allow-list of API pathnames the server implements idempotently; a client
   header or body field can never widen it." (comment on
   `REPEATABLE_POST_PATHS`). The comment names the exceptions that stay
-  non-repeatable: `/v1/conversations`, `/v1/voice/sessions`, auth, reviewer,
+  non-repeatable: `/v1/conversations`, `/v1/voice/sessions`, auth,
   context confirm/undo, memory write/correct and wordle.
 - Timeouts are never retried: "the caller already waited the deadline."
 - The status-delay defaults are "attempt 2 waits 150-300 ms, attempt 3 500-900
@@ -249,8 +249,7 @@ request must carry `origin === url.origin`, otherwise it returns JSON
 `{detail:{code:'INVALID_ORIGIN'}}` with 403; "DELETE carries no body", so origin
 is the CSRF guard. It resolves the target with `resolveProxyTarget(params.path,
 API_INTERNAL_URL)`; null becomes 404. It copies `url.search` onto the target,
-adds `x-web-service-secret` when configured, and for `/v1/reviewer/session` and
-`/v1/auth/*` overwrites `x-reviewer-source` with `getClientAddress()`. It
+adds `x-web-service-secret` when configured, and for `/v1/auth/*` overwrites `x-client-source` with `getClientAddress()`. It
 forwards only `content-type`, `cookie` and `idempotency-key`, reads the body as
 an `ArrayBuffer` for POST/PUT, and calls `proxyFetch` with
 `proxyTimeoutMs(target.pathname.slice(1), method)`.
@@ -261,10 +260,9 @@ body. Any thrown error becomes `{detail:{code:'API_UNAVAILABLE'}}` with 503.
 
 ### Invariants and gotchas
 
-- The browser never sees the API host, the service secret or the reviewer
+- The browser never sees the API host, the service secret or the client-source
   header.
-- The reviewer source header is set, never appended, for `/v1/reviewer/session`
-  and `/v1/auth/*` regardless of the incoming header; the proxy does not test
+- The client-source header is set, never appended, for `/v1/auth/*` regardless of the incoming header; the proxy does not test
   the service secret before overwriting it. The API may trust it only because
   the same request carries `x-web-service-secret`.
 - `GET` is exempt from the origin check because it cannot change state.
@@ -407,7 +405,5 @@ writes `sarjy-captions`.
 - `../../../../apps/web/test/proxy.deadline.ts` — a slow session start survives
   the normal deadline.
 - `../../../../apps/web/test/chat.spec.ts` — proxy CSRF and the voice payload.
-- `../../../../apps/web/test/auth-expired.spec.ts` — reviewer access past
-  `REVIEW_ACCESS_EXPIRES_AT` is refused.
 - `../../../../apps/web/test/shell-storage.spec.ts`,
   `../../../../apps/web/test/settings-tabs.spec.ts` — preference storage.

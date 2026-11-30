@@ -57,8 +57,7 @@ class Settings(BaseSettings):
     livekit_api_key: str = ""
     livekit_api_secret: str = ""
     agent_service_secret: str = ""
-    reviewer_access_enabled: bool = False
-    # Accounts replace the reviewer/demo identities as the way in. Credentials live in Supabase Auth.
+    # Accounts are the way in outside local development (demo cookie). Credentials live in Supabase Auth.
     account_access_enabled: bool = False
     supabase_url: str = ""
     supabase_publishable_key: str = ""
@@ -118,8 +117,6 @@ class Settings(BaseSettings):
     def validate_account_access(self):
         if not self.account_access_enabled:
             return self
-        if self.reviewer_access_enabled:
-            raise ValueError("ACCOUNT_ACCESS_EXCLUDES_REVIEWER_ACCESS")
         if not self.cookie_secure:
             raise ValueError("ACCOUNT_ACCESS_REQUIRES_SECURE_COOKIES")
         if not (self.development_protected and self.web_service_secret):
@@ -129,16 +126,4 @@ class Settings(BaseSettings):
         if not self.supabase_publishable_key.startswith("sb_publishable_"):
             # Refuses secret keys and legacy JWT keys, which may carry the service role.
             raise ValueError("ACCOUNT_ACCESS_REQUIRES_PUBLISHABLE_KEY")
-        return self
-
-    @model_validator(mode="after")
-    def validate_reviewer_access(self):
-        if not self.reviewer_access_enabled:
-            return self
-        if not self.cookie_secure:
-            raise ValueError("REVIEWER_ACCESS_REQUIRES_SECURE_COOKIES")
-        if not self.development_protected:
-            raise ValueError("REVIEWER_ACCESS_REQUIRES_API_PROTECTION")
-        if not self.web_service_secret:
-            raise ValueError("REVIEWER_ACCESS_REQUIRES_WEB_SERVICE_SECRET")
         return self

@@ -78,24 +78,17 @@ URL and run `uv run alembic upgrade head` before starting the API.
 
 ## Access modes
 
-With the default switches, the API issues a demo browser cookie. Setting
-`DEVELOPMENT_PROTECTED=true` requires `WEB_SERVICE_SECRET` on web-to-API calls
-and puts the SvelteKit edge behind the shared access-token door. Two optional,
-mutually exclusive API modes select the identity:
-
-- `ACCOUNT_ACCESS_ENABLED=true` uses Supabase-backed accounts with sign-up,
-  sign-in, OAuth and sessions. It replaces the shared token and reviewer doors.
-- `REVIEWER_ACCESS_ENABLED=true` admits reviewer-invitation sessions through
-  `/v1/reviewer/session` and `/review`.
+With the default switches, the API issues a demo browser cookie for local
+development. A hosted deployment sets `DEVELOPMENT_PROTECTED=true` and
+`ACCOUNT_ACCESS_ENABLED=true` on both the API and the web app: Supabase-backed
+accounts with sign-up, sign-in, OAuth and sessions are then the only way in, and
+every web-to-API call carries `WEB_SERVICE_SECRET`. Protected mode without
+accounts refuses to start.
 
 Account mode requires secure cookies, `DEVELOPMENT_PROTECTED=true` with
 `WEB_SERVICE_SECRET`, an `https://` `SUPABASE_URL`, a `SUPABASE_PUBLISHABLE_KEY`
-starting `sb_publishable_`, and `ADDRESS_HEADER` on the web edge (with reviewer
-mode off). Reviewer mode is additive to the token door: it requires secure
-cookies, protected mode, the web-service secret, a non-empty
-`REVIEW_ACCESS_TOKEN`, a finite `REVIEW_ACCESS_EXPIRES_AT`, a positive integer
-`REVIEW_ACCESS_MAX_USES`, and `SESSION_SECRET` or `WEB_SERVICE_SECRET`. Each
-mode's routes are registered only when its flag is on.
+starting `sb_publishable_`, and `ADDRESS_HEADER` on the web edge. The account
+routes are registered only when the flag is on.
 
 ## Spending guards
 
