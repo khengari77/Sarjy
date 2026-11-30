@@ -66,7 +66,7 @@ From the user stopping to the first audio byte, in order.
 
 | # | Stage | Waits for | Can it shrink? |
 |---|---|---|---|
-| 1 | End of turn | Voice activity silence (0.30 s) plus the SDK endpointing delay. When the turn detector judges the sentence unfinished it waits `ENDPOINTING_MAX_DELAY_SECONDS` instead. | Yes, for the capped turns (finding F3). |
+| 1 | End of turn | Voice activity silence (0.30 s) plus the SDK endpointing delay. When the turn detector judges the sentence unfinished it waits `ENDPOINTING_MAX_DELAY_SECONDS` (1.2 s) instead. | Little: the early reply works during the wait (F3). |
 | 2 | `POST /internal/agent/turn/start` | The model call cannot start until it returns. One request; inside it BEGIN, the locked read, the usage read, the combined context read, the insert and COMMIT, each a round trip to the database pooler (a bare `select 1` is 28–67 ms, #362; ours average 84 ms). | Yes: one statement fewer on every turn (F2), four fewer and no megabyte read on accounts with a hidden or deleted memory (F1). |
 | 3 | Model first chunk | Starts when `turn/start` returns. Runs in parallel with `/command`; the reply is held until `/command` answers. | `/command` holds the reply back on 23% of turns, by 98 ms at p95 (F5). |
 | 4 | TTS first byte | Each word is sent to Deepgram as it arrives; the speech budget is prepaid (`tts_reserve_ms` is 0). | Not pursued: 222 ms p50 is close to the published figure for this provider (243 ms). |
@@ -103,16 +103,17 @@ the tail (F4).
 - **Risk:** low. The window is read at the lock statement instead of just after it. The limit already allows one
   reply of overshoot, and the charge still happens with the metrics upload.
 
-### F3. One turn in five waits a fixed 1.2 s at end of turn
+### F3. The 1.2 s end-of-turn cap costs about 100 ms, not 800 (checked, not worth changing)
 
-- **Evidence:** end-of-turn wait is 390 ms p50 and exactly 1,201 ms on 18% of benchmark turns (short commands
-  such as "Undo that"). The SDK waits `ENDPOINTING_MAX_DELAY_SECONDS` when its turn detector scores the
-  utterance as unfinished. These turns are most of the p95: every memory turn above 3 s had the 1.2 s wait.
-- #363 read the client clock as showing no cost. That comparison mixed turn kinds: the capped turns are command
-  turns, which skip the model call, so the two effects cancelled.
-- **Fix:** lower the cap (a LiveKit secret, no deploy). 0.8 s would save 400 ms on those turns.
-- **Risk:** a speaker who pauses mid-sentence for longer than the cap is cut off sooner. This needs a measurement
-  with paused speech before it is changed (section 5).
+- **Evidence:** end-of-turn wait is 390 ms p50 and exactly 1,201 ms on 18% of benchmark turns. The SDK waits
+  `ENDPOINTING_MAX_DELAY_SECONDS` when its turn detector scores the utterance as unfinished; short commands
+  score that way most often (45% of real turns of one to three words, 17–19% of longer ones).
+- **But the wait is not idle.** With early replies on, `turn/start` and the model run during it. Real turns,
+  29–30 November: capped turns of one to three words have TTFA p50 1,874 ms against 1,762 ms uncapped (n=83);
+  four to six words, 2,142 against 1,999 ms (n=95).
+- **Conclusion:** lowering the cap to 0.8 s would save roughly 100 ms on one turn in five and would cut off
+  speakers who pause mid-sentence for 0.8–1.2 s. Not proposed. This agrees with #363.
+- Capped turns of seven or more words are 3,297 ms against 1,883 ms, but those are the silent tool turns of F4.
 
 ### F4. Tool turns are silent for four seconds because early replies never get the filler (cause found)
 
@@ -172,16 +173,15 @@ Savings overlap, so they are given per group of turns, not summed.
 | 1 | F1: provenance keys only | real accounts with a hidden or deleted memory (10% of turns) | −250 ms on those | −900 ms on those | low | exclusion and bounded-retrieval suites, statement test |
 | 2 | F2: usage read in the lock statement | all | −80 to −90 ms | same | low | usage-limit suite, statement test |
 | 3 | F4: filler on adopted early replies | tool turns on the early path (17% of turns, two thirds of those over 2.5 s) | 0 | first audio at 2–3 s instead of 4–5 s | low | reassurance, preemption and early-reply suites |
-| 4 | F3: end-of-turn cap 1.2 → 0.8 s | 18% (short commands) | 0 | about −400 ms | medium | paused-speech measurement first |
-| 5 | F5: earlier classification | 23% of chat turns | 0 | up to −100 ms | medium | command-trust suite |
+| 4 | F5: earlier classification | 23% of chat turns | 0 | up to −100 ms | medium | command-trust suite |
 
 **What this adds up to.** Fix 2 moves the benchmark median by about 85 ms (2,171 → about 2,085 ms). Fix 1 does
-not show in the benchmark; it removes about 250 ms at p50 and 900 ms at p95 for the real turns it affects. Fixes
-3 and 4 act on the tail: with the filler back on tool turns the benchmark p95 should fall from 4.8 s to
-roughly 3.0–3.5 s, and a lower end-of-turn cap would take about 0.4 s more off the capped turns.
+not show in the benchmark; it removes about 250 ms at p50 and 900 ms at p95 for the real turns it affects. Fix
+3 acts on the tail: with the filler back on tool turns the benchmark p95 should fall from 4.8 s to roughly
+3.0–3.5 s.
 
-**The targets are not reachable with these fixes.** The median chain today is end of turn 390, `turn/start` 745,
-model 621 and TTS 222 ms. After fix 2, `turn/start` is still five database round trips (BEGIN, lock, read,
+**The targets are not reachable with these fixes.** The median chain today is the final transcript (about 290 ms
+after speech ends), `turn/start` 745, model 621 and TTS 222 ms; the end-of-turn wait overlaps the first two. After fix 2, `turn/start` is still five database round trips (BEGIN, lock, read,
 insert, COMMIT) at 45–85 ms each plus the 270 ms outside the handler, and the model's first chunk moves between
 480 and 650 ms by the hour.
 
@@ -203,7 +203,6 @@ Either one is needed to reach a 1,500 ms median; together with the fixes above t
 
 ## 5. Measurements still owed
 
-- Paused speech against the end-of-turn cap, before F3.
 - `provider_headers_ms` against `request_bytes` once #375 is deployed, for F6.
 
 ## 6. Not redone
