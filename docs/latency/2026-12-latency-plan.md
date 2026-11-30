@@ -67,11 +67,13 @@ From the user stopping to the first audio byte, in order.
 | # | Stage | Waits for | Can it shrink? |
 |---|---|---|---|
 | 1 | End of turn | Voice activity silence (0.30 s) plus the SDK endpointing delay. When the turn detector judges the sentence unfinished it waits `ENDPOINTING_MAX_DELAY_SECONDS` instead. | Yes, for the capped turns (finding F3). |
-| 2 | `POST /internal/agent/turn/start` | The turn hook awaits it before the SDK may call the model. One request; inside it BEGIN, the locked read, the usage read, the combined context read, the insert and COMMIT, each a round trip to the database pooler (a bare `select 1` is 28–67 ms, #362; ours average 84 ms). | Yes: one statement fewer on every turn (F2), four fewer and no megabyte read on accounts with a hidden or deleted memory (F1). |
+| 2 | `POST /internal/agent/turn/start` | The model call cannot start until it returns. One request; inside it BEGIN, the locked read, the usage read, the combined context read, the insert and COMMIT, each a round trip to the database pooler (a bare `select 1` is 28–67 ms, #362; ours average 84 ms). | Yes: one statement fewer on every turn (F2), four fewer and no megabyte read on accounts with a hidden or deleted memory (F1). |
 | 3 | Model first chunk | Starts when `turn/start` returns. Runs in parallel with `/command`; the reply is held until `/command` answers. | `/command` holds the reply back on 23% of turns, by 98 ms at p95 (F5). |
 | 4 | TTS first byte | Each word is sent to Deepgram as it arrives; the speech budget is prepaid (`tts_reserve_ms` is 0). | Not pursued: 222 ms p50 is close to the published figure for this provider (243 ms). |
 
-Tool and memory turns add a second model call after the tool runs. Those turns are the tail (F4).
+Most turns (84%) start step 2 early, on the final speech segment, and are adopted by the turn hook
+(`PREEMPTIVE_GENERATION`). Tool and memory turns add a second model call after the tool runs. Those turns are
+the tail (F4).
 
 ## 3. Findings
 
@@ -112,19 +114,27 @@ Tool and memory turns add a second model call after the tool runs. Those turns a
 - **Risk:** a speaker who pauses mid-sentence for longer than the cap is cut off sooner. This needs a measurement
   with paused speech before it is changed (section 5).
 
-### F4. Tool and memory turns: two model calls, the first one started late
+### F4. Tool turns are silent for four seconds because early replies never get the filler (cause found)
 
-- **Evidence, real and benchmark turns since 29 November:** turns with a second model call have TTFA p50 4,163 ms
-  (n=17) against 1,860 ms for one call.
-- When the classifier names a memory tool, the early reply is discarded and the model is asked again with the
-  tool forced. The forced call starts when `/command` returns, about 350–450 ms after `turn/start`.
-- The filler phrase is what the user hears first on these turns. It waits for the 1.6 s timer or for the tool
-  call, whichever comes first.
-- Weather turns whose tool fails spoke no filler in the benchmark (6 of 6, TTFA 3.3–4.2 s). Cause not found yet.
-- **Candidate fixes:** keep the early reply when it already made the call the classifier names; speak the filler
-  as soon as the classifier says a tool is coming; find why the failed-weather turn is silent.
-- **Saving:** p95 only. Up to about 400 ms on memory turns, more on the silent weather turns.
-- **Risk:** medium. Command and tool turns must keep speaking deterministic text; the filler is deterministic.
+- **Evidence, this baseline:** 102 of 121 turns (84%) were answered by an early reply, started on the final
+  speech segment before the turn hook (`PREEMPTIVE_GENERATION` is set on the production worker). Of the 20 tool
+  turns among them, **1 spoke the "One moment" filler** and 19 were over 2.5 s: TTFA p50 4,257 ms, p90 5,254 ms.
+  The 3 tool turns that took the ordinary path all spoke the filler: p50 2,696 ms.
+- These 19 turns are two thirds of all baseline turns over 2.5 s (29), so they set the p95.
+- **Cause:** `_serve` is called with `filler=False` for an early reply. That was right when an early reply
+  could speak before the turn adopted it. Since the adoption gate was added, an early reply yields nothing
+  until the turn adopts it, so the rule only removes the filler from 84% of turns.
+- **Per phrase:** "What is the weather in Riyadh?" 4,368 ms p50 with a filler on 1 of 6; "Remember that I
+  prefer tea" 4.3–5.2 s with no filler on any of 6.
+- **Fix:** an adopted early reply gets the filler like any other reply, and the turn hook restarts the filler
+  clock at adoption so the 1.6 s is counted from the same instant as on ordinary turns.
+- **Saving:** about 1.5–2.5 s of silence on tool turns (first audio at roughly 2–3 s instead of 4–5 s). The
+  first audio is the filler phrase; the answer itself arrives when it did before.
+- **Risk:** low. Nothing is spoken before adoption (a test covers it). Command, consent and Wordle turns stay
+  excluded by the unchanged `_reassurance_allowed`.
+- **Also seen, not fixed here:** when the classifier names a memory tool, the early reply is discarded and the
+  model is asked again with the tool forced, about 350–450 ms later than it could start. And the timeline marks
+  (`t_*`) are missing on early-path turns, which is why `turn_timeline.py` shows so few of them.
 
 ### F5. `/command` rarely holds the reply back
 
@@ -161,13 +171,14 @@ Savings overlap, so they are given per group of turns, not summed.
 |---|---|---|---|---|---|---|
 | 1 | F1: provenance keys only | real accounts with a hidden or deleted memory (10% of turns) | −250 ms on those | −900 ms on those | low | exclusion and bounded-retrieval suites, statement test |
 | 2 | F2: usage read in the lock statement | all | −80 to −90 ms | same | low | usage-limit suite, statement test |
-| 3 | F3: end-of-turn cap 1.2 → 0.8 s | 18% (short commands) | 0 | about −400 ms | medium | paused-speech measurement first |
-| 4 | F4: tool turns | memory and weather turns | 0 | −300 to −600 ms on those | medium | command, consent and tool suites |
+| 3 | F4: filler on adopted early replies | tool turns on the early path (17% of turns, two thirds of those over 2.5 s) | 0 | first audio at 2–3 s instead of 4–5 s | low | reassurance, preemption and early-reply suites |
+| 4 | F3: end-of-turn cap 1.2 → 0.8 s | 18% (short commands) | 0 | about −400 ms | medium | paused-speech measurement first |
 | 5 | F5: earlier classification | 23% of chat turns | 0 | up to −100 ms | medium | command-trust suite |
 
 **What this adds up to.** Fix 2 moves the benchmark median by about 85 ms (2,171 → about 2,085 ms). Fix 1 does
 not show in the benchmark; it removes about 250 ms at p50 and 900 ms at p95 for the real turns it affects. Fixes
-3 and 4 act on the tail and could bring the benchmark p95 from 4.8 s to roughly 3.5–4.0 s.
+3 and 4 act on the tail: with the filler back on tool turns the benchmark p95 should fall from 4.8 s to
+roughly 3.0–3.5 s, and a lower end-of-turn cap would take about 0.4 s more off the capped turns.
 
 **The targets are not reachable with these fixes.** The median chain today is end of turn 390, `turn/start` 745,
 model 621 and TTS 222 ms. After fix 2, `turn/start` is still five database round trips (BEGIN, lock, read,
@@ -193,7 +204,6 @@ Either one is needed to reach a 1,500 ms median; together with the fixes above t
 ## 5. Measurements still owed
 
 - Paused speech against the end-of-turn cap, before F3.
-- A local trace of the failed-weather turn, for F4.
 - `provider_headers_ms` against `request_bytes` once #375 is deployed, for F6.
 
 ## 6. Not redone
