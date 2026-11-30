@@ -59,9 +59,10 @@ Open the **memory** window from the header, or say "open the memory explorer",
 to see every saved fact with where it came from.
 
 You can also hide memories by voice. Say "forget" followed by a topic. Sarjy
-asks you to confirm with a yes or no, then stops using the matching memories.
-"Restore memories" brings them back, and a bare "undo" reverses the most recent
-hide. Voice never deletes a memory; deleting is done in the memory window.
+tells you how many memories match and asks you to confirm with a yes or no, then
+stops using them. Say "undo" right afterwards to bring back the most recent
+hide, or use **Restore** in the memory window. Voice never deletes a memory;
+deleting is done in the memory window.
 
 In the memory window you can:
 
