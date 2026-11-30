@@ -62,7 +62,14 @@ async def _already_saved(db: AsyncSession, owner_id: str, conversation_id: str, 
 
 
 async def memory_propose_tool(
-    db: AsyncSession, *, owner_id: str, conversation_id: str, turn_id: str, fact: str, secret: str
+    db: AsyncSession,
+    *,
+    owner_id: str,
+    conversation_id: str,
+    turn_id: str,
+    fact: str,
+    secret: str,
+    confirmation_id: str | None = None,
 ) -> dict:
     capture = parse_tool_fact(fact)
     if capture is None:
@@ -78,7 +85,12 @@ async def memory_propose_tool(
             "message": "That is already saved. Tell the user it is already saved; do not propose it again.",
         }
     proposal = proposal_for_capture(
-        capture, owner_id=owner_id, conversation_id=conversation_id, source_turn_id=turn_id, secret=secret
+        capture,
+        owner_id=owner_id,
+        conversation_id=conversation_id,
+        source_turn_id=turn_id,
+        secret=secret,
+        confirmation_id=confirmation_id,
     )
     # One armed proposal at a time: a new remember request retires a pending forget.
     await discard_pending(db, owner_id=owner_id, conversation_id=conversation_id)

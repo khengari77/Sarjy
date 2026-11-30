@@ -3,7 +3,8 @@
 This file covers the lexical index and tokenizer (`services/memory_terms.py`),
 the model-facing memory tools and recall (`services/memory_tools.py`), the
 background producer of temporary facts (`services/memory_producer.py`), the
-unwired Jev observer (`domain/memory_observer.py`), and auto-save with its
+Jev observer's pure half (`domain/memory_observer.py`, wired into the background
+service documented in [observer.md](observer.md)), and auto-save with its
 journal and undo (`services/memory_auto.py`, `domain/memory_changes.py`). The
 semantic-search entry point lives in `services/memory.py`; its full write path is
 in [direct-writes-and-embeddings.md](direct-writes-and-embeddings.md).
@@ -85,11 +86,11 @@ a later user turn. Recall is a read-only, owner-scoped lookup.
 |---|---|
 | `_snippet` (`:46`) | Collapses whitespace and truncates to `limit` with `…`. |
 | `_already_saved` (`:51`) | Active, **non-temporary** (`scope != conversation`), visible rows; compares normalised whitespace + casefold **in Python**, because SQL `lower()` and `casefold()` differ. A hidden row deliberately does not count, so the user can be asked again. |
-| `memory_propose_tool` (`:64`) | `memory_propose_tool(db, *, owner_id, conversation_id, turn_id, fact, secret) -> dict`. `parse_tool_fact` → `{"status": "rejected", "error": "MEMORY_FACT_NOT_REMEMBERABLE", …}`; already saved → `MEMORY_ALREADY_SAVED`; otherwise `proposal_for_capture`, `discard_pending` (one armed proposal at a time: a remember retires a pending forget), `record_proposal`, commit, and `{"status": "proposed", "proposal": …, "message": NOT_SAVED_NOTE}`. |
+| `memory_propose_tool` (`:64`) | `memory_propose_tool(db, *, owner_id, conversation_id, turn_id, fact, secret, confirmation_id=None) -> dict`. `parse_tool_fact` → `{"status": "rejected", "error": "MEMORY_FACT_NOT_REMEMBERABLE", …}`; already saved → `MEMORY_ALREADY_SAVED`; otherwise `proposal_for_capture(..., confirmation_id=confirmation_id)`, `discard_pending` (one armed proposal at a time: a remember retires a pending forget), `record_proposal`, commit, and `{"status": "proposed", "proposal": …, "message": NOT_SAVED_NOTE}`. The optional `confirmation_id` fixes the proposal key so the observer can retry the same turn idempotently (`memobs:<turn_id>`). |
 | `_searchable` (`:94`) | Terms minus `REFERENTIAL`; drops single characters unless the whole query is one; true when anything remains. |
 | `memory_forget_tool` (`:102`) | `memory_forget_tool(db, *, owner_id, conversation_id, request_id, topic="", scope="topic", secret, search=None) -> dict`; see below. |
 | `memory_recall_tool` (`:168`) | `memory_recall_tool(db, *, owner_id, conversation_id, query, search=None) -> dict`; see below. |
-| `hidden_fact_exists` (`:239`) | Any `status == "hidden"` row of the owner whose normalised content matches, compared in Python with `_already_saved`'s normalisation. A miss would let auto mode silently re-add a fact the user hid; the worker's `_save_without_asking` calls it. |
+| `hidden_fact_exists` (`:239`) | Any `status == "hidden"` row of the owner whose normalised content matches, compared in Python with `_already_saved`'s normalisation. A miss would let auto mode silently re-add a fact the user hid; `save_without_asking` in `services/memory_save.py` calls it for both the reply path and the observer. |
 
 ### `memory_forget_tool`
 
@@ -202,16 +203,17 @@ others, exhausted budget, chat deleted mid-call, idempotent repeat, a command
 turn schedules nothing, a failed turn schedules nothing, producer error never
 affects finalize, `memory off` still produces temporary facts).
 
-## `domain/memory_observer.py` — the Jev observer (no production caller)
+## `domain/memory_observer.py` — the Jev observer's pure half
 
 > `apps/api/app/domain/memory_observer.py`
 
 Purpose: validate the three-question Jev payload about a finalized user turn
 and turn the answers into a `Decision`. (`OBSERVER_QUESTIONS` holds `fact`,
 `tier` and `negation`; the module docstring still calls them "four".) It
-performs no provider I/O and writes nothing. **No module under `apps/api/app` imports it: the only importer is
-`tests/test_memory_observer.py`.** Treat it as a specified, tested module that is
-not wired into a turn.
+performs no provider I/O and writes nothing. `services/memory_observer.py`
+imports it and wires it into the default-off background observer; the service,
+its budgets and its failure behaviour are documented in
+[observer.md](observer.md).
 
 | Constant | Value | Line |
 |---|---|---|
@@ -248,9 +250,11 @@ chosen-option probability beating vendor confidence).
 
 Purpose (module docstring): the model and the worker only ever *propose*; this
 module is the one place a proposal becomes a saved memory without the user
-answering a question, and only when the pure policy said `save`. Every change is
-journalled as a `ContextOperation` so it can be shown ("Remembered: …") and
-undone by id.
+answering a question, and only when the pure policy said `save`. The decision to
+take this path is made by `save_without_asking` in `services/memory_save.py`
+(see [observer.md](observer.md)), shared by the reply flow and the background
+observer. Every change is journalled as a `ContextOperation` so it can be shown
+("Remembered: …") and undone by id.
 
 | Constant | Value | Line |
 |---|---|---|
@@ -266,7 +270,7 @@ undone by id.
 | `_label` (`:43`) | Collapses whitespace, truncates to `LABEL_CHARS` with `…`, returns `"{prefix}: {snippet}"`. |
 | `_change_payload` (`:50`) | `{id, kind (payload or "memory_saved"), label, undoable: outcome == APPLIED, memory_id}`. |
 | `_journalled` (`:61`) | A `ContextOperation` by owner + `idempotency_key`. |
-| `auto_commit_memory` (`:67`) | `auto_commit_memory(db, memory_service, *, token, owner_id, conversation_id, secret, mode) -> dict`; see below. |
+| `auto_commit_memory` (`:67`) | `auto_commit_memory(db, memory_service, *, token, owner_id, conversation_id, secret, mode, idempotency_key=None) -> dict`; see below. |
 | `_undo_promotion` (`:194`) | Undo an in-place promotion by demoting the same row; a replace also restores the earlier fact. Returns `None` when the change was not a promotion. |
 | `undo_change` (`:269`) | `undo_change(db, *, owner_id, change_id) -> dict`; see below. |
 
@@ -275,8 +279,10 @@ undone by id.
 1. `proposal_summary` and a **server-side** re-check of the policy:
    `plan_for_proposal(mode, text, explicit, negated) is not SAVE` →
    `MEMORY_NEEDS_CONSENT` (409). A worker cannot talk it out of this.
-2. `key = f"memauto:{confirmation_id}"[:100]`; an existing journal row replays
-   `{"status": "saved", "change": …}`.
+2. `key = (idempotency_key or f"memauto:{confirmation_id}")[:100]`; an existing
+   journal row replays `{"status": "saved", "change": …}`. The observer passes
+   `memobs:<turn_id>` so its journal key matches the proposal key; callers that
+   omit `idempotency_key` keep the `memauto:` key.
 3. `confirm_memory(decision="save")`. A `MemoryCaptureError` whose code is
    `MEMORY_CLARIFICATION_REQUIRED` and whose details carry a replacement token
    is retried as `confirm_memory(decision="replace")` and `kind` becomes

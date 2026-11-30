@@ -2,7 +2,6 @@
 
 import asyncio
 import logging
-import unicodedata
 from datetime import UTC, datetime, timedelta
 from typing import Literal
 from uuid import uuid4
@@ -31,9 +30,6 @@ from app.domain.memory_policy import (
     classify_sensitivity,
     plan_for_proposal,
 )
-from app.domain.memory_policy import (
-    has_long_number as _has_long_number,
-)
 from app.domain.policy import normalize_pipeline, pipeline_instructions
 from app.domain.secrets import secret_matches
 from app.domain.sessions import call_is_live
@@ -53,16 +49,16 @@ from app.services.memory_capture import (
     MemoryCaptureError,
     confirm_memory,
     load_proposal,
-    proposal_conflicts,
     proposal_summary,
     propose_memory,
     record_proposal,
 )
 from app.services.memory_mode import effective_memory_mode, load_effective_memory_mode
+from app.services.memory_observer import run_memory_observer, turn_has_memory_tool_call
 from app.services.memory_producer import run_temporary_memory_producer
+from app.services.memory_save import MEMORY_OFF_NOTE, save_without_asking
 from app.services.memory_scope import visible_in
 from app.services.memory_tools import (
-    hidden_fact_exists,
     memory_forget_tool,
     memory_propose_tool,
     memory_recall_tool,
@@ -272,7 +268,7 @@ def register_worker_routes(
     _register_budget_routes(app, config=config, database=database)
     _register_warm_route(app, config=config, database=database, sessions=sessions)
     _register_session_routes(app, database=database, guard=guard)
-    _register_turn_routes(app, config=config, database=database, guard=guard, sessions=sessions)
+    _register_turn_routes(app, config=config, database=database, guard=guard, sessions=sessions, embedder=embedder)
     _register_command_routes(
         app,
         config=config,
@@ -502,6 +498,34 @@ def _schedule_temporary_memory_producer(config, background, sessions, voice, use
     )
 
 
+async def _schedule_memory_observer(
+    config, background, app, sessions, db, voice, user_turn, turn, body, *, embedder
+) -> None:
+    """Queue the Jev observer only for a normal completed reply that did not already use a memory tool."""
+    if not config.memory_observer_enabled or body.status != "completed" or user_turn.role != "user":
+        return
+    if parse_exact_command(user_turn.text) is not None or unsupported_command(user_turn.text) is not None:
+        return
+    jev = getattr(app.state, "ui_classifier", None)
+    if jev is None:
+        return
+    if await turn_has_memory_tool_call(db, user_turn.id):
+        return
+    background.add_task(
+        run_memory_observer,
+        sessions,
+        jev=jev,
+        conversation_id=turn.conversation_id,
+        owner_id=voice.owner_id,
+        turn_id=user_turn.id,
+        user_text=user_turn.text,
+        deepseek_api_key=config.deepseek_api_key,
+        budget_limit=config.memory_producer_daily_units,
+        embedder=embedder,
+        secret=_memory_secret(config),
+    )
+
+
 def _register_budget_routes(app, *, config: Settings, database):
     @app.post("/internal/development/reserve")
     async def development_reservation(body: BudgetReservation, request: Request, db: AsyncSession = Depends(database)):
@@ -710,7 +734,7 @@ def _start_early_classification(app, conversation_id: str, body: AgentInput) -> 
         )
 
 
-def _register_turn_routes(app, *, config: Settings, database, guard, sessions):
+def _register_turn_routes(app, *, config: Settings, database, guard, sessions, embedder):
     @app.post("/internal/agent/turn/start")
     async def turn_start(body: AgentInput, request: Request, db: AsyncSession = Depends(database)):
         # Serializes worker retries and preserves the conversation's authoritative order.
@@ -900,6 +924,9 @@ def _register_turn_routes(app, *, config: Settings, database, guard, sessions):
             budget_limit=config.deepseek_daily_micro_usd,
         )
         _schedule_temporary_memory_producer(config, background, sessions, voice, user_turn, turn, body)
+        await _schedule_memory_observer(
+            config, background, app, sessions, db, voice, user_turn, turn, body, embedder=embedder
+        )
         return {"id": turn.id}
 
     @app.post("/internal/agent/turn/metrics")
@@ -1154,71 +1181,16 @@ async def _run_memory_tool(guard, db: AsyncSession, request: Request, body, name
     )
 
 
-MEMORY_OFF_NOTE = "Memory is turned off, so nothing was saved. Tell the user memory is off; do not claim it was saved."
-AUTO_SAVED_NOTE = (
-    "Saved. Tell the user in one short sentence what you remembered; the app shows an undo. "
-    "Do not ask a question and do not offer to save it again."
-)
-ALREADY_SAVED_NOTE = "That is already saved. Tell the user it is already saved; do not propose it again."
-AUTO_SAVE_FAILED_NOTE = (
-    "The save could not be confirmed. Tell the user you could not confirm it was saved; do not claim it was saved "
-    "and do not ask them to confirm."
-)
-
-
-def _latin_only(text: str) -> bool:
-    """The keyword safety net only knows English, so a fact in another script is never judged safe by it."""
-    letters = [char for char in text if char.isalpha()]
-    return bool(letters) and all(unicodedata.name(char, "").startswith("LATIN") for char in letters)
-
-
 async def _save_without_asking(db, config: Settings, embedder, proposed: dict, *, owner_id, conversation_id) -> dict:
-    """``auto`` mode: a fact the policy and the keyword safety net both clear is saved now, not asked about.
-
-    Anything doubtful keeps its proposal, so the app asks as before: a fact the policy asks about (a model-proposed
-    fact is never ``explicit``, so another person's detail asks), one that contradicts a saved fact (the user decides
-    in every mode), one the owner hid (a forgotten fact is never silently re-added), and one the English-only
-    keyword net cannot judge (another script). The mode is re-read just before the write. Once a save was attempted
-    a failure never falls back to a question or to a claim that it was saved.
-    """
-    proposal = proposed["proposal"]
-    secret = _memory_secret(config)
-    _, fact, _, negated = proposal_summary(proposal["token"], secret, owner_id, conversation_id)
-    if (
-        plan_for_proposal("auto", fact, explicit=False, negated=negated) is not Decision.SAVE
-        or not _latin_only(fact)
-        or _has_long_number(fact)
-    ):
-        return proposed
-    if await proposal_conflicts(
-        db, token=proposal["token"], secret=secret, owner_id=owner_id, conversation_id=conversation_id
-    ):
-        return proposed
-    if await hidden_fact_exists(db, owner_id, fact):
-        return proposed
-    mode = await load_effective_memory_mode(db, conversation_id)
-    if mode == "off":
-        return {"status": "rejected", "error": "MEMORY_OFF", "message": MEMORY_OFF_NOTE}
-    if mode != "auto":
-        return proposed
-    try:
-        saved = await auto_commit_memory(
-            db,
-            MemoryService(db, embedder),
-            token=proposal["token"],
-            owner_id=owner_id,
-            conversation_id=conversation_id,
-            secret=secret,
-            mode="auto",
-        )
-    except (MemoryCaptureError, ValueError, HTTPException):
-        await db.rollback()
-        return {"status": "rejected", "error": "MEMORY_SAVE_FAILED", "message": AUTO_SAVE_FAILED_NOTE}
-    change = saved.get("change")
-    if not change:
-        # A concurrent save of the same fact won: there is nothing to undo and nothing new was written.
-        return {"status": "rejected", "error": "MEMORY_ALREADY_SAVED", "message": ALREADY_SAVED_NOTE}
-    return {"status": "saved", "change_id": change.get("id"), "message": AUTO_SAVED_NOTE}
+    """The reply flow's shared ``auto`` save path; the observer uses the same service."""
+    return await save_without_asking(
+        db,
+        embedder,
+        proposed,
+        owner_id=owner_id,
+        conversation_id=conversation_id,
+        secret=_memory_secret(config),
+    )
 
 
 def _register_memory_tool_routes(app, *, config: Settings, database, guard, embedder):

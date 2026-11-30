@@ -112,12 +112,18 @@ def propose_memory(
 
 
 def proposal_for_capture(
-    capture: MemoryCapture, *, owner_id: str, conversation_id: str, source_turn_id: str, secret: str
+    capture: MemoryCapture,
+    *,
+    owner_id: str,
+    conversation_id: str,
+    source_turn_id: str,
+    secret: str,
+    confirmation_id: str | None = None,
 ) -> dict:
     """Sign an already validated candidate; shared by the regex path and the typed tool."""
     if not secret:
         raise MemoryCaptureError("MEMORY_CAPTURE_NOT_CONFIGURED", 503)
-    confirmation_id = str(uuid4())
+    confirmation_id = confirmation_id or str(uuid4())
     token = sign_proposal(
         {
             "v": 1,

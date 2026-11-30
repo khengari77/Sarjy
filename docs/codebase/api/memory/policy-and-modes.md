@@ -98,10 +98,11 @@ explicit.
 
 ### Invariants and gotchas
 
-- The keyword net is English plus Arabic credential patterns only. The worker's
+- The keyword net is English plus Arabic credential patterns only. The shared
   auto-save gate therefore refuses a fact whose letters are not all Latin
-  (`_latin_only` in `routes/worker.py`): such a fact keeps its proposal and the
-  app asks instead of saving it silently.
+  (`latin_only` in `services/memory_save.py`, used by both the reply flow and the
+  background observer): such a fact keeps its proposal and the app asks instead
+  of saving it silently.
 - A missed keyword can only make the policy more permissive; a matching one can
   only raise the label (`combine` is monotonic).
 - Date and time shapes are removed before digit counting, so `2024-01-01` and
