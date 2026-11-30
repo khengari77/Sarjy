@@ -20,6 +20,7 @@ from app.domain.tool_operations import operation_key
 from app.domain.ui_routing import FORCED_MEMORY_THRESHOLDS, FORCED_MEMORY_TOOLS
 from config import (
     first_event_seconds,
+    global_limits_enabled,
     preemptive_generation,
     provider_credentials,
     read_worker_environment,
@@ -101,6 +102,52 @@ FAILED_NOTE = "The memory tool failed. Nothing was saved, excluded or changed; d
 
 
 OBSERVE_TIMEOUT_SECONDS = 15.0
+USAGE_LIMIT_REACHED = "USAGE_LIMIT_REACHED"
+
+
+class UsageLimitReached(Exception):
+    """The API refused turn start: the owner's usage window is used up."""
+
+    def __init__(self, line: str):
+        super().__init__(USAGE_LIMIT_REACHED)
+        self.line = line
+
+
+def usage_limit_line(resets_in_seconds: object) -> str:
+    """The fixed spoken notice; the worker does not know the user's clock, so it says how long, not what time."""
+    seconds = resets_in_seconds if isinstance(resets_in_seconds, int) and resets_in_seconds > 0 else 0
+    if seconds <= 0:
+        return "You've reached your limit for now. Please try again later."
+    minutes = -(-seconds // 60)
+    if minutes < 60:
+        wait = "a minute" if minutes == 1 else f"{minutes} minutes"
+    else:
+        hours = -(-minutes // 60)
+        wait = "an hour" if hours == 1 else f"{hours} hours"
+    return f"You've reached your limit for now. You can talk again in about {wait}."
+
+
+def _usage_refusal(exc: httpx.HTTPStatusError) -> UsageLimitReached | None:
+    if exc.response.status_code != 429:
+        return None
+    try:
+        detail = exc.response.json().get("detail")
+    except (ValueError, AttributeError):
+        return None
+    if not isinstance(detail, dict) or detail.get("code") != USAGE_LIMIT_REACHED:
+        return None
+    return UsageLimitReached(usage_limit_line(detail.get("resets_in_seconds")))
+
+
+def model_usage(event) -> dict[str, int] | None:
+    """One model call's prompt and completion tokens from its usage event, or ``None`` when unreported."""
+    values = dict(getattr(event, "usage", ()) or ())
+    prompt, completion = values.get("prompt_tokens"), values.get("completion_tokens")
+    if not isinstance(prompt, int) or not isinstance(completion, int):
+        return None
+    return {"prompt": max(0, prompt), "completion": max(0, completion)}
+
+
 _MEMORY_CHANGE_KINDS = frozenset({"memory_saved", "memory_updated"})
 
 
@@ -345,8 +392,13 @@ class SarjyAgent(WordleTools, Agent):
         wordle_active=None,
         reassurance_seconds: float = 1.6,
         preemptive: bool = False,
+        global_limits: bool = True,
     ):
         super().__init__(instructions=instructions)
+        # False: the global daily ledgers are off, so no reservation request is sent at all.
+        self.global_limits = global_limits
+        self.turn_usage: dict[str, list[dict[str, int]]] = {}
+        self.usage_refusals: dict[str, str] = {}
         self.publish_wordle = publish_wordle
         self.wordle_active = wordle_active or (lambda: False)
         self.reassurance = ReassuranceTimer(reassurance_seconds)
@@ -466,6 +518,11 @@ class SarjyAgent(WordleTools, Agent):
                     json={"request_id": message.id, "text": message.text_content, "wordle_open": self.wordle_active()},
                 )
                 response.raise_for_status()
+            except httpx.HTTPStatusError as exc:
+                refusal = _usage_refusal(exc)
+                if refusal is not None:
+                    raise refusal from exc
+                raise
             except STALE_CONNECTION_ERRORS:
                 # A reused connection the other end already closed; a timeout is not retried.
                 if attempt == 0:
@@ -683,10 +740,18 @@ class SarjyAgent(WordleTools, Agent):
                 self._record_stage(turn_id, "llm_reserve_ms", started, first_only=True)
 
     async def _send_reservation(self, provider: str, characters: int) -> None:
+        if not self.global_limits:
+            return
         response = await self.backend.post(
             "/internal/development/reserve", json={"provider": provider, "characters": characters}
         )
         response.raise_for_status()
+
+    def _record_usage(self, turn_id: str | None, event) -> None:
+        """Keep each completed model call's token counts for this turn's metrics (charged to the usage window)."""
+        usage = model_usage(event)
+        if turn_id and usage is not None:
+            self.turn_usage.setdefault(turn_id, []).append(usage)
 
     def _take_prepaid(self, provider: str) -> asyncio.Task[None] | None:
         """The reservation started for this turn's first model call; once, and only for that provider."""
@@ -934,9 +999,19 @@ class SarjyAgent(WordleTools, Agent):
         self.turn_anchor_pending[new_message.id] = started
         try:
             await self.compile(new_message)
+        except UsageLimitReached as refusal:
+            await self._refuse_for_usage(new_message.id, refusal)
+            return
         finally:
             self.turn_anchor_pending.pop(new_message.id, None)
         self.reassurance.begin(self.prepared[new_message.id]["turn_id"], started)
+
+    async def _refuse_for_usage(self, message_id: str, refusal: UsageLimitReached) -> None:
+        """No turn was recorded: drop the prepayment, tell the app, and let the reply speak the fixed notice."""
+        self._discard_prepaid()
+        self.usage_refusals[message_id] = refusal.line
+        if self.notify:
+            await self.notify(USAGE_LIMIT_REACHED)
 
     async def command_for(self, message) -> dict | None:
         """Ask the API to interpret one finalized turn, once per turn.
@@ -1054,6 +1129,10 @@ class SarjyAgent(WordleTools, Agent):
             return
         if user.id in self.suppressed:
             self.suppressed.discard(user.id)
+            return
+        refused = self.usage_refusals.pop(user.id, None)
+        if refused is not None:
+            yield llm.ChatChunk(id=str(uuid4()), delta=llm.ChoiceDelta(content=refused))
             return
         early_turn = None
         covered = self.preemptive and self.recent_finals.covers(user.text_content or "")
@@ -1502,6 +1581,7 @@ class SarjyAgent(WordleTools, Agent):
                 user_metrics=getattr(user, "metrics", None),
                 assistant_metrics=assistant_metrics(getattr(handle, "chat_items", ())),
                 stages=stages,
+                usage_calls=self.turn_usage.pop(turn_id, ()),
             )
             response = await self.backend.post("/internal/agent/turn/metrics", json=payload, timeout=2.0)
             response.raise_for_status()
@@ -1593,6 +1673,7 @@ class SarjyAgent(WordleTools, Agent):
                             buffered_usage = event
                             continue
                         if event.kind == "completed" and buffered_usage is not None:
+                            self._record_usage(request.turn_id, buffered_usage)
                             yield buffered_usage
                         yield event
             _record_value(
@@ -2044,6 +2125,7 @@ async def entrypoint(ctx: JobContext):
             wordle_active=lambda: reveal.active,
             is_command=lambda text: is_wordle_command(text, reveal_pending=reveal.pending, wordle_active=reveal.active),
             reassurance_seconds=reassurance_seconds(values),
+            global_limits=global_limits_enabled(values),
             preemptive=preemptive_generation(values),
         )
         agent.loop_lag.start()

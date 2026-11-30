@@ -1,0 +1,136 @@
+"""Worker side of the usage window: token counts per model call, the spoken refusal, and the global-limits switch."""
+
+import asyncio
+from types import SimpleNamespace
+
+import httpx
+import pytest
+from generation import GenerationEvent
+from livekit.agents import llm
+from main import SarjyAgent, UsageLimitReached, _usage_refusal, model_usage, usage_limit_line
+from turn_metrics import build_payload
+
+TURN_START = "/internal/agent/turn/start"
+RESERVE = "/internal/development/reserve"
+
+
+@pytest.fixture(autouse=True)
+def fake_session(monkeypatch):
+    monkeypatch.setattr(SarjyAgent, "session", property(lambda _: SimpleNamespace(llm=None)))
+
+
+class Backend:
+    def __init__(self, turn_start=None):
+        self.calls: list[tuple[str, dict]] = []
+        self.turn_start = turn_start
+
+    async def post(self, path, json=None, **_kwargs):
+        self.calls.append((path, dict(json or {})))
+        request = httpx.Request("POST", "http://api" + path)
+        if path == TURN_START and self.turn_start is not None:
+            return httpx.Response(self.turn_start[0], request=request, json=self.turn_start[1])
+        if path == TURN_START:
+            return httpx.Response(200, request=request, json={"turn_id": "turn-1", "context": {}})
+        return httpx.Response(200, request=request, json={})
+
+
+@pytest.mark.parametrize(
+    ("seconds", "line"),
+    [
+        (30, "You've reached your limit for now. You can talk again in about a minute."),
+        (25 * 60, "You've reached your limit for now. You can talk again in about 25 minutes."),
+        (59 * 60 + 1, "You've reached your limit for now. You can talk again in about an hour."),
+        (4 * 3600 + 10, "You've reached your limit for now. You can talk again in about 5 hours."),
+        (None, "You've reached your limit for now. Please try again later."),
+    ],
+)
+def test_the_refusal_says_how_long_not_what_time(seconds, line):
+    assert usage_limit_line(seconds) == line
+
+
+def test_only_a_usage_refusal_becomes_the_spoken_notice():
+    request = httpx.Request("POST", "http://api" + TURN_START)
+
+    def error(status, body):
+        response = httpx.Response(status, request=request, json=body)
+        return httpx.HTTPStatusError("x", request=request, response=response)
+
+    refusal = _usage_refusal(error(429, {"detail": {"code": "USAGE_LIMIT_REACHED", "resets_in_seconds": 120}}))
+    assert isinstance(refusal, UsageLimitReached) and "2 minutes" in refusal.line
+    assert _usage_refusal(error(429, {"detail": {"code": "DAILY_BUDGET_EXHAUSTED"}})) is None
+    assert _usage_refusal(error(500, {"detail": {"code": "USAGE_LIMIT_REACHED"}})) is None
+
+
+def test_a_refused_turn_speaks_the_notice_without_a_model_call_and_tells_the_app():
+    notices: list[str] = []
+    backend = Backend(turn_start=(429, {"detail": {"code": "USAGE_LIMIT_REACHED", "resets_in_seconds": 3 * 3600}}))
+
+    async def notify(code):
+        notices.append(code)
+
+    async def run():
+        agent = SarjyAgent(backend, {"llm": {"provider": "deepseek_direct"}}, "Rules", notify=notify)
+        agent.is_command = lambda text: False
+
+        async def no_model(*args, **kwargs):
+            raise AssertionError("no model call for a refused turn")
+            yield  # pragma: no cover
+
+        agent._stream_reply = no_model
+        message = llm.ChatMessage(id="m1", role="user", content=["Tell me a story"])
+        chat = llm.ChatContext()
+        chat.items.append(message)
+        await agent.on_user_turn_completed(chat, message)
+        chunks = [chunk async for chunk in agent.llm_node(chat, [], None)]
+        return "".join(chunk.delta.content or "" for chunk in chunks), agent
+
+    spoken, agent = asyncio.run(run())
+    assert spoken == "You've reached your limit for now. You can talk again in about 3 hours."
+    assert notices == ["USAGE_LIMIT_REACHED"]
+    assert "m1" not in agent.prepared and agent.usage_refusals == {}
+
+
+def test_global_limits_off_send_no_reservation_request():
+    backend = Backend()
+
+    async def run():
+        agent = SarjyAgent(backend, {"llm": {"provider": "deepseek_direct"}}, "Rules", global_limits=False)
+        await agent._send_reservation("deepgram_tts", 160)
+        await agent._send_reservation("deepseek", 0)
+
+    asyncio.run(run())
+    assert [path for path, _ in backend.calls if path == RESERVE] == []
+
+
+def test_global_limits_on_still_reserve():
+    backend = Backend()
+
+    async def run():
+        agent = SarjyAgent(backend, {"llm": {"provider": "deepseek_direct"}}, "Rules")
+        await agent._send_reservation("deepgram_tts", 160)
+
+    asyncio.run(run())
+    assert backend.calls == [(RESERVE, {"provider": "deepgram_tts", "characters": 160})]
+
+
+def test_each_completed_model_call_is_kept_for_the_turn_metrics():
+    agent = SarjyAgent(Backend(), {"llm": {"provider": "deepseek_direct"}}, "Rules")
+    usage = GenerationEvent(
+        "usage",
+        turn_id="t1",
+        attempt_id="a1",
+        usage=(("prompt_tokens", 2000), ("completion_tokens", 40), ("total_tokens", 2040)),
+    )
+    agent._record_usage("t1", usage)
+    agent._record_usage("t1", usage)
+    agent._record_usage("t1", GenerationEvent("usage", turn_id="t1", attempt_id="a2", usage=()))
+    assert agent.turn_usage == {"t1": [{"prompt": 2000, "completion": 40}] * 2}
+    assert model_usage(SimpleNamespace(usage=(("prompt_tokens", "x"),))) is None
+
+
+def test_the_metrics_payload_carries_usage_only_when_there_is_some():
+    without = build_payload("t1", user_metrics=None, assistant_metrics=None, stages={})
+    assert "usage_calls" not in without
+    calls = [{"prompt": 2000, "completion": 40, "extra": 1}]
+    with_calls = build_payload("t1", user_metrics=None, assistant_metrics=None, stages={}, usage_calls=calls)
+    assert with_calls["usage_calls"] == [{"prompt": 2000, "completion": 40}]

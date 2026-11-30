@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
 
 from pgvector.sqlalchemy import Vector
-from sqlalchemy import JSON, Boolean, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import JSON, BigInteger, Boolean, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from app.domain.contracts import SCOPE_GLOBAL
@@ -182,6 +182,15 @@ class DevelopmentBudget(Base):
     day: Mapped[str] = mapped_column(String(10), primary_key=True)
     provider: Mapped[str] = mapped_column(String(20), primary_key=True)
     reserved_units: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class UsageWindow(Base):
+    """One rolling usage window per owner; times are epoch seconds so the rollover compares numbers on any database."""
+
+    __tablename__ = "usage_windows"
+    owner_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    window_started_at: Mapped[int] = mapped_column(BigInteger)
+    tokens_used: Mapped[int] = mapped_column(BigInteger, default=0)
 
 
 class Memory(Base):

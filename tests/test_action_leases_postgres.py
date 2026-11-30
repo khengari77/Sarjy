@@ -128,3 +128,44 @@ def test_postgres_lease_resume_and_fencing():
             await engine.dispose()
 
     asyncio.run(run())
+
+
+# Usage windows live here only because CI's postgres job runs a fixed list of files and editing the workflow needs a
+# token scope this repo's automation lacks; move it to its own file when that list is next changed.
+@pytest.mark.skipif(not URL, reason="TEST_MEMORY_POSTGRES_URL requires disposable migrated PostgreSQL")
+def test_postgres_concurrent_usage_charges_lose_nothing_at_the_window_edge():
+    from app.config import Settings
+    from app.infrastructure.database import UsageWindow
+    from app.services.usage import charge
+
+    config = Settings(_env_file=None, usage_limit_enabled=True, usage_window_hours=6)
+    window = 6 * 3600
+
+    async def run():
+        engine = create_async_engine(URL)
+        factory = async_sessionmaker(engine, expire_on_commit=False)
+        owner = str(uuid4())
+
+        async def one(now):
+            async with factory() as db:
+                await charge(db, owner, 10, config, now=now)
+                await db.commit()
+
+        try:
+            # Inside one window: twenty concurrent charges all land.
+            await asyncio.gather(*(one(1_000) for _ in range(20)))
+            async with factory() as db:
+                row = await db.get(UsageWindow, owner)
+                assert (row.window_started_at, row.tokens_used) == (1_000, 200)
+            # Exactly at expiry: one charge restarts the window and every other one adds to the new window.
+            edge = 1_000 + window
+            await asyncio.gather(*(one(edge) for _ in range(20)))
+            async with factory() as db:
+                row = await db.get(UsageWindow, owner)
+                assert (row.window_started_at, row.tokens_used) == (edge, 200)
+                await db.delete(row)
+                await db.commit()
+        finally:
+            await engine.dispose()
+
+    asyncio.run(run())
