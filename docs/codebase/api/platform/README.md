@@ -53,6 +53,7 @@ or on every request.
 | [`apps/api/app/services/leases.py`](../../../../apps/api/app/services/leases.py) | [`authorization-leases-and-cleanup.md`](authorization-leases-and-cleanup.md) | Fenced-lease expiry helpers. |
 | [`apps/api/app/services/session_cleanup.py`](../../../../apps/api/app/services/session_cleanup.py) | [`authorization-leases-and-cleanup.md`](authorization-leases-and-cleanup.md) | Retryable LiveKit room deletion and batch reconciliation. |
 | [`apps/api/app/services/intro.py`](../../../../apps/api/app/services/intro.py) | [`authorization-leases-and-cleanup.md`](authorization-leases-and-cleanup.md) | One-time introduction acknowledgement. |
+| [`apps/api/app/services/onboarding.py`](../../../../apps/api/app/services/onboarding.py) | [`authorization-leases-and-cleanup.md`](authorization-leases-and-cleanup.md) | First-run checklist state. |
 | [`apps/api/app/infrastructure/database.py`](../../../../apps/api/app/infrastructure/database.py) | [`database-schema.md`](database-schema.md) | `Base`, `now`, embedding type and every ORM model. |
 | [`apps/api/app/infrastructure/timing.py`](../../../../apps/api/app/infrastructure/timing.py) | [`statement-timing-and-upsert.md`](statement-timing-and-upsert.md) | Per-request statement accumulator, SQLAlchemy listeners, slow-statement log. |
 | [`apps/api/app/infrastructure/upsert.py`](../../../../apps/api/app/infrastructure/upsert.py) | [`statement-timing-and-upsert.md`](statement-timing-and-upsert.md) | Dialect-aware `INSERT … ON CONFLICT`. |

@@ -198,6 +198,20 @@ retried call replays one result.
 | POST | `/v1/settings/actions` | identity | apply one setting action | `update_settings` |
 | POST | `/v1/actions` | identity +owned | apply a UI action or a finalized transcript | `submit` |
 
+### `routes/onboarding.py` — first-run checklist
+
+File: [`routes/onboarding.py`](../../../../apps/api/app/routes/onboarding.py). Factory `onboarding_router` (takes `database` and `identity`).
+Every response is an `OnboardingView` (`steps`, `done`, `skipped`, `show`) built by `_view` from the service state.
+
+| Method | Path | Auth | Purpose | Handler |
+|---|---|---|---|---|
+| GET | `/v1/onboarding` | identity | the owner's checklist state | `get_onboarding` |
+| PUT | `/v1/onboarding/steps/{step}` | identity | tick one step; idempotent; unknown step is 404 `UNKNOWN_ONBOARDING_STEP` | `put_step` |
+| POST | `/v1/onboarding/skip` | identity | hide the checklist for good; idempotent | `post_skip` |
+
+Service and rules: [`onboarding.py` in the platform docs](../platform/authorization-leases-and-cleanup.md#appsapiappservicesonboardingpy--first-run-checklist).
+Tests: `tests/test_onboarding.py`.
+
 ### `routes/accounts.py` — accounts (registered only in account mode)
 
 | Method | Path | Auth | Purpose | Handler |
