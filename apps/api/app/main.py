@@ -396,6 +396,7 @@ def create_app(
         memory_proposal_router,
         memory_router,
     )
+    from app.routes.onboarding import onboarding_router
     from app.routes.usage import usage_router
 
     app.include_router(memory_router(database, identity, embedder))
@@ -417,6 +418,7 @@ def create_app(
     )
     app.include_router(changes_router(database, identity))
     app.include_router(usage_router(database, identity, config=config))
+    app.include_router(onboarding_router(database, identity))
 
     from app.routes.context import register_context_routes, register_exclusion_routes
     from app.routes.system import register_system_routes
