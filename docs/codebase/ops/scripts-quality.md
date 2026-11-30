@@ -101,8 +101,7 @@ adds test selection through `scripts/select_tests.py`. `scripts/docs_coverage.py
 - **Money / hosted services**: none; it runs ordinary pytest modules only (the PostgreSQL
   twins are excluded by the selector).
 - **Who runs it**: `.githooks/pre-push`. Pinned by `tests/test_quality_hooks.py`.
-- **Not run by it**: `*_postgres.py`, `tests/test_web_access.py`,
-  `tests/test_web_accounts.py`, Playwright suites and the full pytest suite (excluded by
+- **Not run by it**: `*_postgres.py`, `tests/test_web_accounts.py`, Playwright suites and the full pytest suite (excluded by
   `scripts/select_tests.py` or never selected); "those run only in CI" per
   `CONTRIBUTING.md`.
 
@@ -123,8 +122,7 @@ adds test selection through `scripts/select_tests.py`. `scripts/docs_coverage.py
 - **Money / hosted services**: none.
 - **Who runs it**: `scripts/run_push_tests.sh`. Pinned by `tests/test_select_tests.py`.
 - **Selection rules** (constants at the top of the file):
-  - excluded from selection entirely: `tests/test_web_access.py`,
-    `tests/test_web_accounts.py`, and any path ending `_postgres.py`;
+  - excluded from selection entirely: `tests/test_web_accounts.py` and any path ending `_postgres.py`;
   - `ALWAYS_TESTS` (`tests/test_architecture.py`,
     `tests/test_test_configuration.py`) are added whenever anything is selected or any
     Python/config path changed;

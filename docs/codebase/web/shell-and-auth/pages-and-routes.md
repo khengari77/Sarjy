@@ -1,10 +1,10 @@
 # Pages and routes
 
 `apps/web/src/routes/` contains the whole SvelteKit route tree of the studio
-app: one root layout, the studio page, the token door action, the account entry
-pages, the OAuth start and callback, the reviewer landing page, the proxy and a
-health endpoint. Every page is wrapped by the root layout, which decides
-whether to render the token door or the page; there is no custom error page.
+app: one root layout, the studio page, the account entry
+pages, the OAuth start and callback, the proxy and a
+health endpoint. Every page is wrapped by the root layout, which renders the page
+with a skip link; the gate itself lives in `hooks.server.ts`. There is no custom error page.
 This page is the map — what each route renders, which module owns the work, and
 which behaviours the tests pin.
 
@@ -12,16 +12,14 @@ which behaviours the tests pin.
 
 ```text
 src/routes/
-  +layout.server.ts        gate decision + ?token= exchange
-  +layout.svelte           EntryGate or the page, skip link, description
-  +page.server.ts          default action: the no-JS token form
+  +layout.server.ts        returns { protectedMode }
+  +layout.svelte           the page, skip link, description
   +page.svelte             the studio, binds every AppShell snippet
   api/[...path]/+server.ts GET/POST/PUT/DELETE proxy
   auth/[provider]/+server.ts   OAuth start (PKCE)
   auth/callback/+server.ts     OAuth finish
   healthz/+server.ts       readiness JSON
   logout/+server.ts        GET/POST sign-out
-  review/+page.svelte      reviewer invitation exchange
   sign-in/+page.server.ts  accountEntry('sign-in')
   sign-in/+page.svelte     AccountForm
   sign-up/+page.server.ts  accountEntry('sign-up')
@@ -35,51 +33,18 @@ src/routes/
 File: [`routes/+layout.server.ts`](../../../../apps/web/src/routes/+layout.server.ts).
 Export: `load` (a `LayoutServerLoad`).
 
-It returns `{entry, error, blocked, next, protectedMode}` for every page.
-
-- Unprotected, or account mode: `{entry:false, error:false, blocked:false,
-  next:'/', protectedMode}` immediately. Accounts are checked in
-  `hooks.server.ts`; their pages are ordinary routes.
-- Reviewer mode with the reviewer landing/exchange path or a reviewer cookie:
-  the same `entry:false` result, so the landing page renders and a reviewer
-  never sees the shared-token door.
-- Otherwise `next = safeNextPath(url.searchParams.get('next'))`,
-  `token = url.searchParams.get('token')` and
-  `authenticated = sessionIsValid(cookies)`.
-- Authenticated: a present `?token=` throws `303 next` without consuming a use
-  (and strips the token from the URL); no token returns `entry:false`.
-- No token: returns `entry:true` — the door.
-- A token present: a blocked `(failureKey(request, getClientAddress()),
-  tokenKey(token))` returns `entry:true, error:true, blocked:true`; otherwise
-  `redeem(token)`. A failure other than `unavailable` calls
-  `accessFailures.fail(...)`. A success resets the per-token bucket; a failed
-  `issueSession` returns `entry:true, error:true, blocked:false`; a success
-  throws `303 next`.
+It returns `{protectedMode}` for every page, so the shell knows whether to
+offer sign-out. It does no gating: unprotected development and account mode are
+both handled in `hooks.server.ts`, and account pages are ordinary routes.
 
 ### `+layout.svelte`
 
 File: [`routes/+layout.svelte`](../../../../apps/web/src/routes/+layout.svelte).
 
-Props: `children: Snippet`, `data` (the load shape above) and optional `form`
-(the action data). It imports `app.css` and `EntryGate`, reads `page` from
-`$app/state`, and declares the page description meta. When `data.entry` is true
-it renders `EntryGate` with
-`error={data.error || !!form?.error}`,
-`blocked={data.blocked || !!form?.blocked}` and
-`next={form?.next ?? data.next}`. Otherwise it renders an optional "Skip to
-voice" link (`#voice-stage`, only when the path is `/`) followed by the page.
-It has no events and no custom stores beyond `page`.
-
-### `+page.server.ts`
-
-File: [`routes/+page.server.ts`](../../../../apps/web/src/routes/+page.server.ts).
-Export: `actions` (an `Actions` object with one `default` action).
-
-The no-JavaScript token form, described in detail in
-[`hooks-and-session.md`](hooks-and-session.md): it redirects `303 /` outside
-protected token mode, reads `token` and `next`, applies the failure cap, redeems,
-issues the cookie and redirects, or returns `fail(400|429, {error, blocked,
-next})`.
+Props: `children: Snippet` and `data` (`{protectedMode}`). It imports `app.css`,
+reads `page` from `$app/state`, and declares the page description meta. It
+renders an optional "Skip to voice" link (`#voice-stage`, only when the path is
+`/`) followed by the page. It has no events and no custom stores beyond `page`.
 
 ### `+page.svelte`
 
@@ -230,56 +195,37 @@ mapping `ACCOUNT_ATTEMPT_LIMIT`, `ACCOUNT_SERVICE_UNAVAILABLE` and
 File: [`routes/logout/+server.ts`](../../../../apps/web/src/routes/logout/+server.ts).
 Exports: `GET`, `POST`.
 
-`POST` is the shared logout: optional `leaveAccount` in account mode, then
-`clearSession` and `clearReviewerIdentity`, then `303 /sign-in` (accounts) or
-`303 /` with `no-store`/`no-referrer`. `GET` runs the same in token/reviewer
-mode but answers `303 /` without clearing anything in account mode, because a
-link from another site must not sign the visitor out. The route is in the
+`POST` is the shared logout: `leaveAccount` in account mode, then
+`303 /sign-in` (accounts) or `303 /` with `no-store`/`no-referrer`. `GET` runs
+the same without accounts but answers `303 /` without clearing anything in
+account mode, because a link from another site must not sign the visitor out. The route is in the
 gate's public-path list.
-
-### `review/+page.svelte`
-
-File: [`routes/review/+page.svelte`](../../../../apps/web/src/routes/review/+page.svelte).
-
-Props: none. On mount it calls
-`openInvitation(location.hash, {fetcher: fetch, history, pathname, onBoot})`
-from `lib/reviewer/invite.ts`; `onBoot` navigates to `/` with
-`{replaceState:true}`. It has two states, `exchanging` and `invalid`, and
-renders either "Opening your review session…" or "Invitation unavailable".
-Title "Reviewer access", `noindex`, centred layout with local styles. The
-exchange details are in [`hooks-and-session.md`](hooks-and-session.md).
 
 ## Rendering summary
 
 | route | kind | renders | owner module |
 | --- | --- | --- | --- |
 | `/` | page | `AppShell` with history, stage, controls, memory and right drawer | `routes/+page.svelte`, `lib/ui/AppShell.svelte` |
-| `/` with no session | page | `EntryGate` (through the root layout) | `lib/auth/EntryGate.svelte` |
 | `/sign-in` | page | `AccountForm` (sign-in) | `lib/auth/AccountForm.svelte` |
 | `/sign-up` | page | `AccountForm` (sign-up) | `lib/auth/AccountForm.svelte` |
-| `/review` | page | invitation progress or failure | `lib/reviewer/invite.ts` |
 | `/auth/<provider>` | endpoint | `303` to Supabase | `lib/auth/oauth.ts` |
 | `/auth/callback` | endpoint | `303` back to the app or sign-in | `lib/auth/account.server.ts` |
-| `/logout` | endpoint | `303` to `/` or `/sign-in` | `lib/auth/guard.server.ts` |
+| `/logout` | endpoint | `303` to `/` or `/sign-in` | `routes/logout/+server.ts`, `lib/auth/account.server.ts` |
 | `/api/<path>` | endpoint | proxied API response or `503` | `routes/api/[...path]/+server.ts` |
 | `/healthz` | endpoint | `{"status":"ok"}` | `routes/healthz/+server.ts` |
 
 ## Invariants and gotchas
 
-- The root layout is the gate's second half: `hooks.server.ts` lets an
-  unauthenticated HTML request reach it, and the load renders the door or
-  performs the token exchange. Both entry files must agree on the shape
-  `{entry, error, blocked, next, protectedMode}`.
-- `EntryGate` is rendered by the layout, not by a route, so every page in token
-  mode shows the same door.
+- The root layout does no gating: `hooks.server.ts` decides whether a request
+  reaches a page, so the layout load only reports `protectedMode`.
 - The skip link is rendered only on `/`, because only the studio has the
   `#voice-stage` landmark.
 - `/sign-in`, `/sign-up`, `/auth/callback` and `/auth/<allowlisted provider>`
   are the only account-public pages; the `/api/` proxy is exempt from the
   account-mode page check because the API authorises each data call, and every
   other page needs a session.
-- `/healthz` and `/logout` are public at the gate, but only the form or the
-  token/reviewer `GET` actually signs out.
+- `/healthz` and `/logout` are public at the gate, but only the sign-out form
+  (a POST) signs out in account mode.
 - The OAuth start route answers a raw `303` instead of calling `redirect()`,
   because SvelteKit's helper refuses another origin.
 - There is no `+error.svelte`: an unexpected route error uses SvelteKit's
@@ -289,8 +235,7 @@ exchange details are in [`hooks-and-session.md`](hooks-and-session.md).
 ## Tests
 
 The behaviour of these routes is covered by
-`apps/web/test/auth.spec.ts`, `auth-expired.spec.ts`, `auth-prod.spec.ts`,
-`account-form.spec.ts`, `proxy.security.ts`, `proxy.deadline.ts`,
+`apps/web/test/account-form.spec.ts`, `proxy.security.ts`, `proxy.deadline.ts`,
 `smoke-setup.spec.ts` and `shell-a11y.spec.ts`, and by the unit tests for the
 modules they call. See [`tests-unit.md`](tests-unit.md) and
 [`tests-playwright.md`](tests-playwright.md).

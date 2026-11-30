@@ -13,7 +13,7 @@ the repository; where the repository does not describe something, the page says 
 | [scripts.md](scripts.md) | Index of every root script with one-line purpose and the money/hosted-service flag. |
 | [scripts-quality.md](scripts-quality.md) | `check_quality.sh`, `check_types.sh`, `install_hooks.sh`, `run_push_tests.sh`, `select_tests.py`, `docs_coverage.py`, `diagnose_resources.py`, `diagnostics/`. |
 | [scripts-contracts-and-deploy.md](scripts-contracts-and-deploy.md) | `export_contracts.py`, `check_contracts_drift.py`, `prepare_worker_deployment.py`, `check_regression_env.py`, `fake_api.py`. |
-| [scripts-data-and-operations.md](scripts-data-and-operations.md) | `backfill_memory_terms.py`, `reconcile_voice_sessions.py`, `reviewer_invitations.py`, `turn_latency_report.py`, `turn_timeline.py`, `latency_charts.py`. |
+| [scripts-data-and-operations.md](scripts-data-and-operations.md) | `backfill_memory_terms.py`, `reconcile_voice_sessions.py`, `turn_latency_report.py`, `turn_timeline.py`, `latency_charts.py`. |
 | [scripts-benchmarks-and-evals.md](scripts-benchmarks-and-evals.md) | `generate_greetings.py`, `jev_memory_eval.py`, `jev_ui_eval.py`, `memory_policy_baseline.py`, `profile_turn.py`, `day2_routing_benchmark.py`. |
 | [scripts-voice-latency.md](scripts-voice-latency.md) | `voice_latency_probe.py`, `voice_latency_stats.py`, `voice_latency_phrases.json`. |
 | [tests.md](tests.md) | Test layout, run commands, families, PostgreSQL twins, fixtures, Vitest and Playwright matrices, how the hooks choose tests. |

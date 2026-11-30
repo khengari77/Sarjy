@@ -2,7 +2,7 @@
 
 Vitest covers the pure and server-side modules of this area in Node: the proxy
 path and retry policy, the proxy route handler, the browser API client, the
-admission policy, the signed cookie, the use-counter, the rate limits, the
+admission-mode parsing, the redirect rule, the
 account session and OAuth helpers, the theme and token contract, the toast
 geometry, and the Wordle API, state, command parser, game helpers and voice
 adapter. The suite is deliberately separate from Playwright: these tests import
@@ -35,18 +35,12 @@ modules directly and stub `fetch`, the clock or a fake game.
 | [`src/lib/proxyFetch.post.test.ts`](../../../../apps/web/src/lib/proxyFetch.post.test.ts) | The repeatable-POST allow-list matches the pathname only (query ignored), and a dot segment is normalised away by `URL` before matching, so it cannot reach an allow-listed path. |
 | [`src/routes/api/[...path]/+server.test.ts`](<../../../../apps/web/src/routes/api/[...path]/+server.test.ts>) | A GET timeout becomes `503 API_UNAVAILABLE` with one fetch; a successful response keeps `no-store`; a retried 503→201 passes status, content-type, `set-cookie` and `no-store`; a PUT forwards its body, the web-service secret and the content type and passes the same-origin check; a cross-origin PUT is `403` without a fetch; a PUT 503 is never retried. |
 
-## Admission, sessions and limits
+## Admission modes
 
 | file | what it pins |
 | --- | --- |
 | [`src/lib/auth/config.test.ts`](../../../../apps/web/src/lib/auth/config.test.ts) | `'true'`, `'false'` and unset are accepted; ambiguous values (`TRUE`, `1`, `yes`, `' true'`, `''`, `'false '`) throw; local and unset origins are development, a remote origin is not. |
-| [`src/lib/auth/expiry.test.ts`](../../../../apps/web/src/lib/auth/expiry.test.ts) | The same absolute instant resolves on two consecutive boots and does not move with the clock; missing, empty and invalid values fail. |
 | [`src/lib/auth/redirect.test.ts`](../../../../apps/web/src/lib/auth/redirect.test.ts) | The `safeNextPath` table: same-origin paths and queries survive; absolute, protocol-relative, backslash, `javascript:` and `/logout` destinations become `/`; a `token` query parameter is removed. |
-| [`src/lib/auth/reviewer.test.ts`](../../../../apps/web/src/lib/auth/reviewer.test.ts) | Reviewer mode is enabled only by the literal `'true'`; public paths are exactly `/review`, `/review/` and `/api/v1/reviewer/session`; the cookie name is the one the API sets. |
-| [`src/lib/auth/rate-limit.test.ts`](../../../../apps/web/src/lib/auth/rate-limit.test.ts) | `failureKey` separates forwarded clients behind one socket and falls back to the socket; a limiter blocks only the failing key and resets at the window; 100 scans at one address do not block another; 10 failures on one token do not block another token. |
-| [`src/lib/auth/access.test.ts`](../../../../apps/web/src/lib/auth/access.test.ts) | Exactly N exchanges succeed and N+1 is refused; exactly one exchange wins the last use under concurrency; counters persist across store instances on one file; a corrupt file fails closed; a missing file starts at zero with a warning; expiry is checked before the counter; a wrong token touches no counter; the raw token never appears in the file. |
-| [`src/lib/auth/session.test.ts`](../../../../apps/web/src/lib/auth/session.test.ts) | A four-field round trip; the token is absent from the cookie; a byte-flipped signature, an expired cookie, a future `issued_at`, a cookie issued for a rotated token and a cookie beyond the absolute cap are all rejected; comparison is length-independent. |
-| [`src/lib/reviewer/invite.test.ts`](../../../../apps/web/src/lib/reviewer/invite.test.ts) | Only a well-formed `#invitation=` token is read; a valid token replaces the fragment before the network call (call-order asserted), posts `{invitation_token}`, boots once; a revoked token does not boot; 401, 403 and 429 all look identical and never boot. |
 
 ## Accounts and OAuth
 

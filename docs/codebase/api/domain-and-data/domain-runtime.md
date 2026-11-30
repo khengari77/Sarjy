@@ -9,7 +9,7 @@ request-scoped SQL statement timer.
 | Module | Callers | Hot path | Tables |
 |---|---|---|---|
 | [`apps/api/app/domain/restatement.py`](../../../../apps/api/app/domain/restatement.py) | `services/context_assembly.py`, `services/turn_context_receipt.py` | Turn start when a conversation has forgotten facts | none |
-| [`apps/api/app/infrastructure/upsert.py`](../../../../apps/api/app/infrastructure/upsert.py) | `services/accounts.py`, `services/reviewer_access.py`, `services/memory.py`, `services/memory_capture.py`, `services/tool_operations.py`, `services/intro.py`, `services/wordle.py`, `services/budget.py`, `services/actions.py`, `routes/worker.py` | On every durable claim, reservation and first-row write | the caller's table |
+| [`apps/api/app/infrastructure/upsert.py`](../../../../apps/api/app/infrastructure/upsert.py) | `services/accounts.py`, `services/memory.py`, `services/memory_capture.py`, `services/tool_operations.py`, `services/intro.py`, `services/wordle.py`, `services/budget.py`, `services/actions.py`, `routes/worker.py` | On every durable claim, reservation and first-row write | the caller's table |
 | [`apps/api/app/infrastructure/timing.py`](../../../../apps/api/app/infrastructure/timing.py) | `main.py`, `services/command_classification.py`, `routes/voice.py`, `db_diagnostic.py`, tests | Each internal worker request | none |
 
 ## restatement.py — forgotten-fact leak detection

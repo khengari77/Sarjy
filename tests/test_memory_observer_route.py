@@ -12,7 +12,7 @@ import pytest
 from app.domain.routing import JEV_MODEL
 from app.infrastructure.database import Base, ContextOperation, Conversation, Identity, Memory, Turn
 from app.main import create_app
-from app.services import memory_observer
+from app.services import memory_observer, memory_producer, titles
 from app.services.memory_observer import regex_fact, run_memory_observer, turn_in_wordle
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
@@ -58,6 +58,22 @@ class FakeFact:
     async def __call__(self, user_text, **kwargs):
         self.calls += 1
         return self.fact
+
+
+@pytest.fixture(autouse=True)
+def _no_provider_network(monkeypatch):
+    """These apps carry a fake DeepSeek key, and finalize schedules a title (and possibly a temporary-fact
+    pass) in the background. Without this stub each exchange sent a real request to api.deepseek.com and left
+    its socket for the garbage collector, which pytest reported against whichever test was running."""
+
+    async def no_title(*_args, **_kwargs):
+        return None
+
+    async def no_facts(*_args, **_kwargs):
+        return []
+
+    monkeypatch.setattr(titles, "fetch_title", no_title)
+    monkeypatch.setattr(memory_producer, "fetch_temporary_facts", no_facts)
 
 
 def _fake_fact(monkeypatch, fact):

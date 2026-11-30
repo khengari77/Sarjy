@@ -26,7 +26,6 @@ money or touches a hosted service.
 | `scripts/fake_api.py` | Fake upstream for the proxy Playwright suites. | No | [scripts-contracts-and-deploy.md](scripts-contracts-and-deploy.md) |
 | `scripts/backfill_memory_terms.py` | Idempotent `memory_terms` backfill after the migration. | Writes the configured database | [scripts-data-and-operations.md](scripts-data-and-operations.md) |
 | `scripts/reconcile_voice_sessions.py` | Bounded cleanup/reconciliation of terminal voice sessions. | Deletes LiveKit rooms; no inference spend | [scripts-data-and-operations.md](scripts-data-and-operations.md) |
-| `scripts/reviewer_invitations.py` | Local reviewer-invitation CLI (create/list/revoke). | Writes the configured database | [scripts-data-and-operations.md](scripts-data-and-operations.md) |
 | `scripts/turn_latency_report.py` | Read-only p50/p95/p99 report from `turn_metrics`. | Read-only database access | [scripts-data-and-operations.md](scripts-data-and-operations.md) |
 | `scripts/turn_timeline.py` | ASCII/HTML per-turn latency timelines from JSONL. | No | [scripts-data-and-operations.md](scripts-data-and-operations.md) |
 | `scripts/latency_charts.py` | Self-contained SVG latency charts from the history JSON. | No | [scripts-data-and-operations.md](scripts-data-and-operations.md) |

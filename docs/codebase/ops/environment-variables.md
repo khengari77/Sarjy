@@ -30,9 +30,9 @@ whether the value is secret, and whether it gates a feature.
 | Name | Component | Default | Purpose | Secret? | Gates a feature? |
 |---|---|---|---|---|---|
 | `DATABASE_URL` | API | `sqlite+aiosqlite:///./sarjy.db` | Async SQLAlchemy URL for sessions, memories, budget ledger. | yes (may carry a password) | no |
-| `COOKIE_SECURE` | API | `false` | Secure cookie flag; required by account and reviewer modes. | no | yes (startup validation) |
-| `DEVELOPMENT_PROTECTED` | API | `false` | Protected-development switch; required with reviewer/account access. | no | yes |
-| `WEB_SERVICE_SECRET` | API | `""` | Shared web-to-API service secret; required by both protected modes. | yes | yes |
+| `COOKIE_SECURE` | API | `false` | Secure cookie flag; required by account mode. | no | yes (startup validation) |
+| `DEVELOPMENT_PROTECTED` | API | `false` | Protected-development switch; `true` requires `WEB_SERVICE_SECRET` (`create_app` raises `WEB_SERVICE_SECRET_REQUIRED`); the web app additionally refuses a protected boot without account mode. | no | yes |
+| `WEB_SERVICE_SECRET` | API | `""` | Shared web-to-API service secret; required by protected development and account mode. | yes | yes |
 | `CONTEXT_PROPOSAL_SECRET` | API | `""` | Signs context proposals; falls back to `AGENT_SERVICE_SECRET`. | yes | no |
 | `DEMO_TTL_HOURS` | API | `24` | Demo identity/session lifetime. | no | no |
 | `DEEPGRAM_API_KEY` | API | `""` | Feeds `configured_keys` (`apps/api/app/services/pipeline_settings.py`), so an empty value makes `validate_pipeline` report `MISSING_CREDENTIAL`; the bootstrap response never carries it. The worker process reads its own `DEEPGRAM_API_KEY` from its own environment. | yes | yes |
@@ -65,8 +65,7 @@ whether the value is secret, and whether it gates a feature.
 | `LIVEKIT_API_KEY` | API | `""` | LiveKit token signing. | yes | yes |
 | `LIVEKIT_API_SECRET` | API | `""` | LiveKit token signing. | yes | yes |
 | `AGENT_SERVICE_SECRET` | API | `""` | Authenticates worker-to-API calls (`x-agent-secret`); fallback for the proposal secret. | yes | yes |
-| `REVIEWER_ACCESS_ENABLED` | API | `false` | Reviewer invitation door. | no | yes |
-| `ACCOUNT_ACCESS_ENABLED` | API | `false` | Account door; excludes reviewer mode. | no | yes |
+| `ACCOUNT_ACCESS_ENABLED` | API | `false` | Account door; the only way in to a protected deployment. | no | yes |
 | `SUPABASE_URL` | API | `""` | Account backend URL; must be `https://` in account mode. | no | yes |
 | `SUPABASE_PUBLISHABLE_KEY` | API | `""` | Supabase publishable key; must start `sb_publishable_`. | yes | yes |
 | `WORDLE_ENABLED` | API | `false` | Wordle kill switch; off keeps the external source unreached. | no | yes |
@@ -78,9 +77,8 @@ Startup validation in the same file: `validate_approved_voice_ids` (allow-list p
 `default_deepgram_voice` (non-Aura-2 default falls back), `validate_wordle_timezone` (only
 when enabled), `validate_deepseek_budget` (`DEEPSEEK_BUDGET_CONFIGURATION_INVALID` when the
 request reservation is outside the minimum/daily range), `validate_account_access`
-(excludes reviewer mode, requires secure cookies, API protection, an `https://` Supabase URL
-and a `sb_publishable_` key) and `validate_reviewer_access` (requires secure cookies, API
-protection and `WEB_SERVICE_SECRET`).
+(requires secure cookies, API protection with `WEB_SERVICE_SECRET`, an `https://` Supabase URL
+and a `sb_publishable_` key). `create_app` also raises `WEB_SERVICE_SECRET_REQUIRED` for protection without the secret.
 
 Read outside `Settings`:
 
@@ -125,21 +123,13 @@ not through worker source; the API reads them through `Settings`.
 
 | Name | Component | Default | Purpose | Secret? | Gates a feature? |
 |---|---|---|---|---|---|
-| `DEVELOPMENT_PROTECTED` | web (`env.ts`) | none; must be explicit when `ORIGIN` is not local | Token-door switch; an invalid value fails boot (`DEVELOPMENT_PROTECTED must be set explicitly when ORIGIN is not localhost`). | no | yes |
-| `DEVELOPMENT_USER` | web (`env.ts`) | `""` | Legacy Basic-auth user; declared only, the gate no longer reads it. | no | no |
-| `DEVELOPMENT_PASSWORD` | web (`env.ts`) | `""` | Legacy Basic-auth password; declared only. | yes | no |
-| `REVIEWER_ACCESS_ENABLED` | web (`env.ts`) | `false` | Reviewer invitation mode; the API authorises the cookie. | no | yes |
-| `ACCOUNT_ACCESS_ENABLED` | web (`env.ts`) | none | Account mode; replaces the token and reviewer doors. | no | yes |
+| `DEVELOPMENT_PROTECTED` | web (`env.ts`) | none; must be explicit when `ORIGIN` is not local | Protection switch; `true` without `ACCOUNT_ACCESS_ENABLED=true` refuses to boot (`ACCOUNT_ACCESS_CONFIGURATION_INVALID`), as does an invalid value (`DEVELOPMENT_PROTECTED must be set explicitly when ORIGIN is not localhost`). | no | yes |
+| `ACCOUNT_ACCESS_ENABLED` | web (`env.ts`) | none | Account mode; the only door of a protected deployment. | no | yes |
 | `SUPABASE_URL` | web (`env.ts`) | `""` | Supabase URL for OAuth start and validation; must be https or a local http origin when providers are configured. | no | yes |
 | `OAUTH_PROVIDERS` | web (`env.ts`) | `""` | Comma list validated by `parseOAuthProviders`. | no | yes |
-| `REVIEW_ACCESS_TOKEN` | web (`env.ts`) | `""` | Shared reviewer token. | yes | yes |
-| `REVIEW_ACCESS_MAX_USES` | web (`env.ts`) | `"20"` | Admissions per token. | no | yes |
-| `REVIEW_ACCESS_EXPIRES_AT` | web (`env.ts`) | `""` | Absolute ISO-8601 expiry; required in protected mode (a missing or invalid value refuses to boot). | no | yes |
-| `REVIEW_ACCESS_STATE_PATH` | web (`env.ts`) | `""` -> `<tmpdir>/sarjy-review-access-state.json` | Usage-counter file. | no | no |
-| `SESSION_SECRET` | web (`env.ts`) | `""` | Session-cookie signer; falls back to `WEB_SERVICE_SECRET` with a boot warning. | yes | yes |
-| `WEB_SERVICE_SECRET` | web (`env.ts`) | `""` | Web-to-API service secret; fallback session signer. | yes | yes |
+| `WEB_SERVICE_SECRET` | web (`env.ts`) | `""` | Web-to-API service secret; required in account mode. | yes | yes |
 | `API_INTERNAL_URL` | web (`env.ts`) | `http://localhost:8000` | Proxy target for `/api/v1/*`. | no | yes |
-| `ADDRESS_HEADER` | web (`process.env`, `guard.server.ts`) | none | adapter-node client-address header; required in account mode, warns in protected mode. | no | yes |
+| `ADDRESS_HEADER` | web (`process.env`, `guard.server.ts`) | none | adapter-node client-address header; required in account mode (and so in any protected deployment). | no | yes |
 | `ORIGIN` | web (`process.env`, `guard.server.ts`, `routes/auth/[provider]/+server.ts`) | none | Public origin for the protection check, CSRF/self-origin and OAuth redirects. | no | yes |
 | `PORT` | web (`server.js`) | `3000` | adapter-node listen port. | no | no |
 | `HOST` | web (`server.js`) | `0.0.0.0` | adapter-node bind address. | no | no |
@@ -155,12 +145,12 @@ debug logging.
 
 | Name | Status |
 |---|---|
-| `XFF_DEPTH` | Referenced only in comments (`apps/web/src/lib/auth/rate-limit.ts`) as adapter-node configuration. The repository contains no code that reads it; the framework's handling cannot be verified from this repository. |
+| `XFF_DEPTH` | Read by `@sveltejs/adapter-node` itself (`handler.js`, default 1): how many `x-forwarded-for` hops from the right to take as the client address when `ADDRESS_HEADER=x-forwarded-for`. No repository code reads it. |
 | `DEFAULT_VOICE_LANGUAGE` | Read into `Settings` and constrained to `ar`/`en`, but no production consumer exists. `tests/test_voices.py` asserts that `ar` never reaches the stored pipeline. |
 
-`DEVELOPMENT_PROTECTED` is in `.env.example` and is read; `DEVELOPMENT_USER` and
-`DEVELOPMENT_PASSWORD` are declared in `apps/web/src/env.ts` but are absent from
-`.env.example` and are no longer read by the gate (the comment in `env.ts` says so).
+`DEVELOPMENT_PROTECTED` is in `.env.example` and is read. The shared-token and Basic-auth
+variables (`REVIEWER_ACCESS_ENABLED`, `REVIEW_ACCESS_*`, `DEVELOPMENT_USER`,
+`DEVELOPMENT_PASSWORD`, `SESSION_SECRET`) were removed with the doors they configured.
 
 ### Read by code but absent from `.env.example`
 
@@ -173,12 +163,11 @@ debug logging.
 | `PREEMPTIVE_GENERATION` | worker `config.py`. |
 | `VAD_MIN_SILENCE_SECONDS` | worker `config.py`. |
 | `REASSURANCE_AFTER_SECONDS` | worker `config.py`. |
-| `DEVELOPMENT_USER`, `DEVELOPMENT_PASSWORD` | web `env.ts` (declared, unused gate). |
 | `ORIGIN` | web `guard.server.ts`, `routes/auth/[provider]/+server.ts`. |
 | `PORT`, `HOST` | web `server.js` (container defaults). |
 | `TEST_POSTGRES_URL`, `TEST_MEMORY_POSTGRES_URL` | `tests/conftest.py`, PostgreSQL twin tests, `scripts/check_regression_env.py`. |
 | `REQUIRE_DAY2_INTEGRATION`, `REQUIRE_WORDLE_POSTGRES` | `tests/conftest.py`, `tests/test_wordle_postgres.py`. |
-| `CI` | `tests/test_web_access.py` (`os.environ.get("CI")`); the workflow's pytest step sets it to `true`. |
+| `CI` | `tests/test_web_accounts.py` (`os.environ.get("CI")`); the workflow's pytest step sets it to `true`. |
 | `FAKE_API_DELAY`, `FAKE_API_PORT` | `scripts/fake_api.py` and the proxy Playwright configs. |
 | `PROXY_PORT` | `apps/web/playwright.proxy.config.ts` (default 4175) and `apps/web/test/proxy.security.ts`. |
 | `PLAYWRIGHT_BROWSERS_PATH` | Playwright itself; `apps/web/scripts/live-smoke-setup.test.mjs` points it at a nonexistent path so the offline option test cannot launch a browser. |

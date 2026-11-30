@@ -32,7 +32,7 @@
   import '../lib/chat/chat.css';
 
   // English-first release: Arabic copy and provider plumbing stay in place but
-  // the reviewer-facing interface is fixed to English.
+  // the interface is fixed to English.
   const LANGUAGE_SWITCH_ENABLED = false;
   let arabic = $state(false);
   let catalog = $state(initialCatalogState());
