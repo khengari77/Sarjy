@@ -1634,6 +1634,43 @@
         }
       }
     },
+    "/internal/agent/memory/observe": {
+      "post": {
+        "summary": "Observe Memory Route",
+        "description": "The background Jev observer for one finalized user turn; the worker publishes the returned change.\n\nCalled by the worker after the reply, never on the reply path. Flag off, no Jev, or nothing to save all\nanswer ``{\"change\": null}``; the observer's own failures are quiet, never an error for the worker.",
+        "operationId": "observe_memory_route_internal_agent_memory_observe_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemoryObserveInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/internal/agent/tool/wordle-play": {
       "post": {
         "summary": "Agent Play Wordle",
@@ -3884,6 +3921,21 @@
           "mode"
         ],
         "title": "MemoryModeUpdate"
+      },
+      "MemoryObserveInput": {
+        "properties": {
+          "turn_id": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Turn Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "turn_id"
+        ],
+        "title": "MemoryObserveInput"
       },
       "MemoryOpAnswer": {
         "properties": {

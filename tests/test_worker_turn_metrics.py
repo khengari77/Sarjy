@@ -15,6 +15,7 @@ from main import SarjyAgent
 from turn_metrics import assistant_metrics, build_payload, metric_ms
 
 METRICS_PATH = "/internal/agent/turn/metrics"
+OBSERVE_PATH = "/internal/agent/memory/observe"
 
 
 @pytest.fixture
@@ -237,9 +238,10 @@ def test_worker_sends_once_after_finalize_and_cleans_turn_state():
             assert agent.pending == set()
 
     asyncio.run(run())
-    assert paths[-2:] == ["/internal/agent/turn/finalize", METRICS_PATH]
+    assert paths[-3:] == ["/internal/agent/turn/finalize", METRICS_PATH, OBSERVE_PATH]
     assert paths.count(METRICS_PATH) == 1
-    assert bodies[-1] == {
+    assert bodies[-1] == {"turn_id": "turn-1"}  # the memory observer, after the metrics
+    assert bodies[-2] == {
         "turn_id": "turn-1",
         "stt_ms": 250,
         "eot_ms": 100,
@@ -271,7 +273,8 @@ def test_missing_metrics_are_null_and_a_metrics_failure_does_not_affect_finalize
             assert agent.turn_stages == {}
 
     asyncio.run(run())
-    assert paths == ["/internal/agent/turn/finalize", METRICS_PATH]
+    # A metrics failure affects neither finalize nor the memory observer that follows it.
+    assert paths == ["/internal/agent/turn/finalize", METRICS_PATH, OBSERVE_PATH]
 
 
 def test_second_turn_never_inherits_first_turn_metrics():

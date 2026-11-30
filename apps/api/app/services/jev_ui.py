@@ -70,7 +70,36 @@ class JevUiClient:
         return self._circuit
 
     async def classify(self, *, request_id: str, instruction: str) -> UiClassification | None:
-        if not self._api_key.strip() or not instruction.strip():
+        if not instruction.strip():
+            return None
+        body = await self._request(request_id, build_ui_request(instruction), label="jev ui classification")
+        if body is None:
+            return None
+        try:
+            result = parse_ui_response(body)
+        except ValueError:
+            result = None
+        if result is None:
+            self._circuit.record_failure()
+            logger.warning("jev ui classification failed: INVALID_RESPONSE")
+            return None
+        self._circuit.record_success()
+        return result
+
+    async def ask(self, request_id: str, body: dict) -> dict | None:
+        """Send one validated provider body under the classifier's guards.
+
+        Returns the parsed JSON object, or ``None`` for every ordinary failure.
+        The caller owns semantic validation of the body.
+        """
+        data = await self._request(request_id, body, label="jev memory observer")
+        if data is None:
+            return None
+        self._circuit.record_success()
+        return data
+
+    async def _request(self, request_id: str, body: dict, *, label: str) -> dict | None:
+        if not self._api_key.strip():
             return None
         if self._circuit.is_open():
             return None
@@ -88,35 +117,31 @@ class JevUiClient:
                 except Exception:
                     permitted = False
         except TimeoutError:
-            logger.warning("jev ui classification failed: RESERVATION")
+            logger.warning("%s failed: RESERVATION", label)
             return None
         if not permitted:
             return None
         try:
             async with asyncio.timeout(self._deadline):
-                response = await self._post(instruction)
+                response = await self._post(body)
         except TimeoutError:
             self._circuit.record_failure()
-            logger.warning("jev ui classification failed: TIMEOUT")
+            logger.warning("%s failed: TIMEOUT", label)
             return None
         except httpx.HTTPError:
             self._circuit.record_failure()
-            logger.warning("jev ui classification failed: PROVIDER_FAILURE")
+            logger.warning("%s failed: PROVIDER_FAILURE", label)
             return None
         if response.status_code != 200:
             self._circuit.record_failure()
-            logger.warning("jev ui classification failed: HTTP_%s", response.status_code)
+            logger.warning("%s failed: HTTP_%s", label, response.status_code)
             return None
         try:
-            result = parse_ui_response(response.json())
+            return response.json()
         except ValueError:
-            result = None
-        if result is None:
             self._circuit.record_failure()
-            logger.warning("jev ui classification failed: INVALID_RESPONSE")
+            logger.warning("%s failed: INVALID_RESPONSE", label)
             return None
-        self._circuit.record_success()
-        return result
 
     async def warm(self) -> None:
         """Touch the shared client so the next classification reuses a live connection.
@@ -131,9 +156,8 @@ class JevUiClient:
         except Exception:
             logger.debug("jev ui warm failed", exc_info=True)
 
-    async def _post(self, instruction: str) -> httpx.Response:
+    async def _post(self, body: dict) -> httpx.Response:
         headers = {"Authorization": "Bearer " + self._api_key, "Content-Type": "application/json"}
-        body = build_ui_request(instruction)
         try:
             return await self._connection().post(self._endpoint, headers=headers, json=body)
         except httpx.RemoteProtocolError:
