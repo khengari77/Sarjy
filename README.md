@@ -105,7 +105,9 @@ With the default
 settings, DeepSeek allows 250,000 micro-USD per day and reserves 7,000 micro-USD
 per request; Deepgram TTS allows 50,000 characters per day in the application
 ledger; Jev allows 2,000 requests per day; OpenAI has its own daily ceiling and
-per-request reservation.
+per-request reservation. The default-off background memory observer
+(`MEMORY_OBSERVER_ENABLED`) shares those guards: each observed turn spends at
+most one Jev request and one memory-producer unit.
 
 TTS characters are reserved before text reaches the synthesis provider; when the
 ledger refuses, no text is forwarded. Model reservations are issued in the

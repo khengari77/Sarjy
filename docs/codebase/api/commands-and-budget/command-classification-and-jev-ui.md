@@ -16,6 +16,9 @@ that with the returned decision.
   `jev_commands_enabled` is true and `jev_api_key` is non-empty.
 - `services/commands.py` receives the classifier as `UiClassifier` and calls it only
   after every deterministic path missed.
+- `services/memory_observer.py` calls `JevUiClient.ask` with its own observer body; that
+  path shares the same client, reservation, circuit and deadline but does no UI
+  classification. See [../memory/observer.md](../memory/observer.md).
 - `services/jev_ui.py` imports `JEV_MODEL` and `ReservationRequest` from
   `domain/routing.py`, and `JEV_ENDPOINT`, `JevCircuitBreaker`, `ReservationCallback`
   from `services/jev.py`.
@@ -61,21 +64,31 @@ classifier directly.
 
 ### 3. Ask Jev once
 
-`JevUiClient.classify` guards first: an empty key or empty instruction returns `None`
-without reserving, and an open circuit returns `None`. It builds a `ReservationRequest`
-for provider `jev` with `JEV_MODEL`, a fixed input-token estimate and cost 1, then calls
-the injected reserve callback under a 0.3 s bound. A reservation exception becomes
-`permitted = False`; a reservation timeout logs `RESERVATION` and returns `None` without
-touching the circuit (a database problem is not a provider failure).
+`JevUiClient.classify` rejects an empty instruction, then delegates to the shared
+`JevUiClient._request` helper. `_request` guards first: an empty key or an open circuit
+returns `None` without reserving. It builds a `ReservationRequest` for provider `jev`
+with `JEV_MODEL`, a fixed input-token estimate and cost 1, then calls the injected
+reserve callback under a 0.3 s bound. A reservation exception becomes
+`permitted = False`; a reservation timeout logs `RESERVATION` with the caller's label
+and returns `None` without touching the circuit (a database problem is not a provider
+failure).
 
 With permission it posts through `_post` under the 1.2 s provider deadline. Timeout,
-`httpx.HTTPError`, a non-200 status and an invalid body each record a circuit failure and
-return `None`. A valid body calls `parse_ui_response` and records a circuit success. The
-connection is a single lazily created `AsyncClient` (`_connection`) with keep-alive limits
-and no redirects; `_post` retries exactly once on `httpx.RemoteProtocolError`, which
-means a server closed an idle connection rather than a provider fault. `warm` performs a
-best-effort `HEAD` with no reservation and no circuit effect; `aclose` closes and forgets
-the shared client.
+`httpx.HTTPError`, a non-200 status and an unparseable JSON body each record a circuit
+failure and return `None`, logging the caller's label (`jev ui classification` or
+`jev memory observer`). A parsed JSON body is returned to the caller. `classify` then
+runs `parse_ui_response`, records a circuit failure for a semantically invalid body and
+a success for a valid one. The connection is a single lazily created `AsyncClient`
+(`_connection`) with keep-alive limits and no redirects; `_post` retries exactly once on
+`httpx.RemoteProtocolError`, which means a server closed an idle connection rather than
+a provider fault. `warm` performs a best-effort `HEAD` with no reservation and no
+circuit effect; `aclose` closes and forgets the shared client.
+
+`JevUiClient.ask` reuses exactly the same guards, reservation, deadline and circuit:
+it passes the caller's body and label `jev memory observer` to `_request`, records a
+circuit success when a JSON body comes back, and returns it. It deliberately performs
+no semantic validation, because the observer parses its own answer shape; the caller
+owns request construction and response validation.
 
 ### 4. Turn the answers into a decision
 
@@ -145,9 +158,11 @@ every failure returns `None` so the turn proceeds to the main model.
 | `UiClassifier` | Protocol for the injected classifier: `async classify(*, request_id, instruction)`. | → `UiClassification \| None` |
 | `JevUiClient` | The live HTTP client; requires a callable reserve callback and a positive deadline. | — |
 | `JevUiClient.circuit` | Property exposing the shared `JevCircuitBreaker`. | → `JevCircuitBreaker` |
-| `JevUiClient.classify` | Guards, reserves under 0.3 s, posts under 1.2 s, validates, and records circuit success or failure. | keywords → `UiClassification \| None` |
+| `JevUiClient.classify` | Rejects an empty instruction, calls `_request`, then validates with `parse_ui_response` and records the circuit outcome. | keywords → `UiClassification \| None` |
+| `JevUiClient.ask` | Sends one caller-supplied body through `_request` under label `jev memory observer`; returns the parsed JSON object without semantic validation. | `request_id`, `body` → `dict \| None` |
+| `JevUiClient._request` | Shared guard/reserve/post helper: empty key, open circuit, reservation bound, 1.2 s provider deadline, circuit failures, parsed JSON return. | `request_id`, `body`, `label` → `dict \| None` |
 | `JevUiClient.warm` | Best-effort `HEAD` to reuse a live connection; no reservation and no circuit effect. | → `None` |
-| `JevUiClient._post` | Sends bearer auth and the JSON body; retries once on `httpx.RemoteProtocolError`. | `instruction` → `httpx.Response` |
+| `JevUiClient._post` | Sends bearer auth and the JSON body; retries once on `httpx.RemoteProtocolError`. | `body` → `httpx.Response` |
 | `JevUiClient._connection` | Lazily creates one process-wide `AsyncClient` with keep-alive limits, the provider timeout and no redirects. | → `httpx.AsyncClient` |
 | `JevUiClient.aclose` | Closes and forgets the shared client. | → `None` |
 

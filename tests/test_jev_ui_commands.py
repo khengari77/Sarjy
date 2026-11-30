@@ -662,3 +662,50 @@ def test_wordle_family_does_not_open_through_the_public_actions_route(tmp_path):
     fake = FakeClassifier(classification(family="wordle"))
     body, _ = speak(tmp_path, fake, "could we do today's wordle together", wordle_enabled=True)
     assert body == {"handled": False}
+
+
+# Observer ask ------------------------------------------------------------------------------------------------------
+
+
+def test_ask_returns_the_parsed_json_body_with_the_same_authorization():
+    seen = []
+    body = {"model": JEV_MODEL, "state": {"current_instruction": "My name is Sam"}, "questions": {}}
+
+    def handler(request):
+        seen.append(request)
+        return httpx.Response(200, json=body)
+
+    assert asyncio.run(client_for(handler).ask("memobs:turn", body)) == body
+    assert len(seen) == 1
+    assert seen[0].headers["authorization"] == "Bearer test-key"
+    assert json.loads(seen[0].content) == body
+
+
+def test_ask_failures_return_none_and_count_like_classify():
+    client = client_for(lambda _r: httpx.Response(500))
+    assert asyncio.run(client.ask("memobs:turn", {"model": JEV_MODEL})) is None
+    assert client.circuit.consecutive_failures == 1
+
+    malformed = client_for(lambda _r: httpx.Response(200, content=b"not json"))
+    assert asyncio.run(malformed.ask("memobs:turn", {"model": JEV_MODEL})) is None
+    assert malformed.circuit.consecutive_failures == 1
+
+
+def test_ask_guards_send_nothing_when_key_missing_denied_or_circuit_open():
+    calls = []
+
+    def handler(request):
+        calls.append(1)
+        return httpx.Response(200, json={"model": JEV_MODEL})
+
+    async def deny(_request):
+        return False
+
+    body = {"model": JEV_MODEL}
+    assert asyncio.run(client_for(handler, key="").ask("memobs:turn", body)) is None
+    assert asyncio.run(client_for(handler, reserve=deny).ask("memobs:turn", body)) is None
+    open_client = client_for(handler)
+    for _ in range(3):
+        open_client.circuit.record_failure()
+    assert asyncio.run(open_client.ask("memobs:turn", body)) is None
+    assert calls == []

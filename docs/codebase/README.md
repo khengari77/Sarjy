@@ -19,7 +19,7 @@ one turn; use the question table below when you already know what you need.
 | How does one voice turn work end to end? | [turn-lifecycle.md](turn-lifecycle.md), then the worker detail in [voice-worker/main/turn-lifecycle.md](voice-worker/main/turn-lifecycle.md) |
 | How does a call start, connect and end? | [turn-lifecycle.md](turn-lifecycle.md#call-start), [voice-worker/main/call-lifecycle.md](voice-worker/main/call-lifecycle.md), [api/routes/voice-sessions.md](api/routes/voice-sessions.md), [web/voice-and-chat/call-connection.md](web/voice-and-chat/call-connection.md) |
 | How does the browser turn a press into audio and captions? | [web/voice-and-chat/README.md](web/voice-and-chat/README.md), [web/voice-and-chat/audio-runtime.md](web/voice-and-chat/audio-runtime.md) |
-| Where is memory, and who may write it? | [api/memory/README.md](api/memory/README.md), [web/memory-and-context/README.md](web/memory-and-context/README.md) |
+| Where is memory, and who may write it? | [api/memory/README.md](api/memory/README.md), [api/memory/observer.md](api/memory/observer.md), [web/memory-and-context/README.md](web/memory-and-context/README.md) |
 | Why did the model see, or not see, a memory or turn? | [api/context/README.md](api/context/README.md), [web/memory-and-context/turn-context-receipt.md](web/memory-and-context/turn-context-receipt.md) |
 | How are spoken commands understood and executed? | [api/commands-and-budget/README.md](api/commands-and-budget/README.md) |
 | Which HTTP endpoints exist and what guards them? | [api/routes/README.md](api/routes/README.md) |

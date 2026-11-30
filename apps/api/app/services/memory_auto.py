@@ -73,6 +73,7 @@ async def auto_commit_memory(
     conversation_id: str,
     secret: str,
     mode: MemoryMode,
+    idempotency_key: str | None = None,
 ) -> dict:
     """Commit a signed proposal now. A conflicting earlier fact is replaced, never asked about.
 
@@ -86,7 +87,7 @@ async def auto_commit_memory(
     confirmation_id, text, explicit, negated = proposal_summary(token, secret, owner_id, conversation_id)
     if plan_for_proposal(mode, text, explicit=explicit, negated=negated) is not Decision.SAVE:
         raise MemoryCaptureError("MEMORY_NEEDS_CONSENT", 409)
-    key = f"memauto:{confirmation_id}"[:100]
+    key = (idempotency_key or f"memauto:{confirmation_id}")[:100]
     existing = await _journalled(db, owner_id, key)
     if existing is not None:
         return {"status": "saved", "change": _change_payload(existing)}

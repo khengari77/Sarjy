@@ -372,15 +372,17 @@ the confirm route and the memory tools: it is `context_proposal_secret` when set
 and `agent_service_secret` otherwise, so the token minted at turn/start can be
 verified by the decision routes.
 
-`_save_without_asking` is the auto-mode decision for a model-proposed fact. It
-saves only when `plan_for_proposal("auto", …)` is `SAVE`, the text is
-`_latin_only` (the English keyword safety net cannot judge other scripts), it has
-no long number, it does not conflict with a saved fact, the owner has not hidden
-the same fact, and the mode re-read just before the write is still `auto`. Any
-doubt returns the original proposal. Once a save is attempted, failure returns
+`_save_without_asking` is the reply flow's thin adapter around
+`save_without_asking` in `services/memory_save.py`, the auto-mode decision shared
+with the background observer. It saves only when `plan_for_proposal("auto", …)`
+is `SAVE`, the text is `latin_only` (the English keyword safety net cannot judge
+other scripts), it has no long number, it does not conflict with a saved fact,
+the owner has not hidden the same fact, and the mode re-read just before the
+write is still `auto`. Any doubt returns the original proposal. Once a save is
+attempted, failure returns
 `{"status":"rejected","error":"MEMORY_SAVE_FAILED"}` and a concurrent winner
 returns `MEMORY_ALREADY_SAVED`; neither falls back to asking or to claiming
-success.
+success. See [../memory/observer.md](../memory/observer.md) for the shared gate.
 
 ## Memory decisions
 
@@ -439,14 +441,20 @@ new assistant `Turn` copies `included_record_ids` from the user snapshot into
 `snapshot.derivation = {turn_id, record_ids}` and commits; an `IntegrityError`
 rolls back, re-reads the winner and returns its id.
 
-After the commit (the reply is already durable) two background tasks are queued:
+After the commit (the reply is already durable) background tasks are queued:
 `generate_conversation_title` (conditional write to `conversations.title`, may
-reserve LLM budget) and, when enabled and eligible,
-`_schedule_temporary_memory_producer`. That helper skips anything that is not a
-completed conversational reply — it requires
-`temporary_memory_producer_enabled`, `status == "completed"`, a user turn, and
-neither an exact command nor an unsupported command — then queues
+reserve LLM budget), `_schedule_temporary_memory_producer` when enabled and
+eligible, and `_schedule_memory_observer` when enabled and eligible. The
+producer helper skips anything that is not a completed conversational reply — it
+requires `temporary_memory_producer_enabled`, `status == "completed"`, a user
+turn, and neither an exact command nor an unsupported command — then queues
 `run_temporary_memory_producer` with the DeepSeek key and budget limit.
+`_schedule_memory_observer` applies the same status, role and command checks
+plus `memory_observer_enabled`, a live `app.state.ui_classifier`,
+`turn_armed_memory_proposal` false (no spoken proposal armed at turn start) and
+`turn_has_memory_tool_call` false, then queues `run_memory_observer` with the
+memory-producer budget limit and `_memory_secret`; see
+[../memory/observer.md](../memory/observer.md).
 
 - Tables: `voice_sessions`, `conversations`, `turns`; background
   `conversations`, `development_budgets` and temporary-memory rows.
@@ -520,18 +528,18 @@ failure as a log line and never blocks speech, and the route runs after finalize
 | `_register_warm_route` | warm route | app, config, db, session factory → registers `warm` |
 | `_warm_jev` | background Jev warm | awaitable → None (exceptions logged at debug) |
 | `_register_session_routes` | bootstrap/intro | app, db, guard → registers `bootstrap`, `intro_played` |
-| `_register_turn_routes` | turn routes | app, config, db, guard, session factory → registers `turn_start`, `finalize`, `turn_metrics` |
+| `_register_turn_routes` | turn routes | app, config, db, guard, session factory, embedder → registers `turn_start`, `finalize`, `turn_metrics` |
 | `_register_command_routes` | command route | app, config, db, guard, catalog, approved ids, secret → registers `finalized_command` |
 | `_register_tool_routes` | weather route | app, config, db, guard → registers `agent_weather` |
 | `_register_memory_tool_routes` | memory tools | app, config, db, guard, embedder → registers the three tool handlers |
 | `_register_memory_routes` | confirm route | app, config, db, guard, embedder → registers `confirm_memory_route` |
 | `_register_auto_memory_route` | auto route | app, config, db, guard, embedder → registers `auto_memory_route` |
 | `_schedule_temporary_memory_producer` | post-finalize producer | config, background, factory, voice, user turn, reply turn, body → None |
+| `_schedule_memory_observer` | post-finalize observer | config, background, app, factory, db, voice, user turn, reply turn, body, embedder → None |
 | `_claim_replay` | claim → response/error mapping | claim → result dict, 409 or 503 |
 | `_finish_tool_operation` | terminal-state writer | db, operation key, effect → result dict, 200 error dict or 503 |
 | `_run_memory_tool` | shared memory/Wordle tool body | guard, db, request, body, name, arguments, effect → result dict |
-| `_latin_only` | script check for auto-save | text → bool |
-| `_save_without_asking` | auto-mode save decision | db, config, embedder, proposal, owner/chat → saved/rejected/proposal dict |
+| `_save_without_asking` | reply-flow adapter to `save_without_asking` | db, config, embedder, proposal, owner/chat → saved/rejected/proposal dict |
 | `_RecordingClassifier` | wraps Jev to capture `memory_op` | inner classifier → `classify`, `memory_op` |
 | `_RecordingClassifier.classify` | one Jev call | request id, instruction → result |
 | `_RecordingClassifier.memory_op` | expose the recorded answer | None → `{choice, probability}` or None |

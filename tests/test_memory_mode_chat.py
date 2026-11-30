@@ -228,12 +228,12 @@ def test_the_propose_tool_proposes_nothing_in_a_chat_that_is_off_while_the_accou
 
 
 def test_the_propose_tool_re_reads_the_chat_mode_just_before_it_saves(tmp_path, monkeypatch):
-    from app.routes import worker as worker_module
+    from app.services import memory_save as save_module
 
     cm, client, file, headers = started(tmp_path, "auto")
     try:
         turn_id = turn(client, headers, "hello there", "t1").json()["turn_id"]
-        original = worker_module.proposal_conflicts
+        original = save_module.proposal_conflicts
 
         async def conflicts_then_chat_off(*args, **kwargs):
             result = await original(*args, **kwargs)
@@ -241,7 +241,7 @@ def test_the_propose_tool_re_reads_the_chat_mode_just_before_it_saves(tmp_path, 
                 db.execute("UPDATE conversations SET memory_mode = 'off'")
             return result
 
-        monkeypatch.setattr(worker_module, "proposal_conflicts", conflicts_then_chat_off)
+        monkeypatch.setattr(save_module, "proposal_conflicts", conflicts_then_chat_off)
         body = propose_tool(client, headers, "I live in Benghazi", "p1", turn_id)
         assert body["status"] == "rejected" and body["error"] == "MEMORY_OFF", body
         assert memory_rows(file) == []

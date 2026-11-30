@@ -193,7 +193,7 @@ database and performs no network I/O.
 | `deepseek_request_micro_usd` | `int`, `7_000` | Per-request reservation. |
 | `deepgram_daily_characters` | `int`, `50_000`, `ge=1` | Shared daily Aura-2 character reservation (an application guard, not a provider quota). |
 | `jev_api_key`, `jev_commands_enabled`, `jev_daily_requests` | `str ""`, `bool True`, `int 2000` (`ge=1`) | Jev UI-command classifier; blank key or false flag disables it. |
-| `temporary_memory_producer_enabled`, `memory_producer_daily_units` | `bool False`, `int` (`ge=1`) | Automatic conversation-scoped facts after a reply. |
+| `temporary_memory_producer_enabled`, `memory_observer_enabled`, `memory_producer_daily_units` | `bool False`, `bool False`, `int` (`ge=1`) | Automatic conversation-scoped facts after a reply and the background Jev observer for Automatic mode. |
 | `approved_voice_ids` | `str`, `""` | Comma-separated allow-list. |
 | `default_voice_id` | `str`, `""`, pattern `^$\|^[A-Za-z0-9_-]{1,100}$` | Fallback voice for call admission. |
 | `default_voice_language` | `"ar" \| "en"`, `en` | Language spoken when the resolved voice is the configured default. |

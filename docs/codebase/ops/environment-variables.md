@@ -48,6 +48,7 @@ whether the value is secret, and whether it gates a feature.
 | `JEV_DAILY_REQUESTS` | API | `2000` (`ge=1`) | Jev request guard. | no | no |
 | `TEMPORARY_MEMORY_PRODUCER_ENABLED` | API | `false` | Automatic conversation-scoped facts after each reply. | no | yes |
 | `MEMORY_PRODUCER_DAILY_UNITS` | API | `MEMORY_PRODUCER_DAILY_UNITS` domain constant (`1000`, `ge=1`) | Producer budget units. | no | no |
+| `MEMORY_OBSERVER_ENABLED` | API | `false` | Default-off background Jev memory observer for Automatic mode; a run spends at most one Jev request and one memory-producer unit per observed turn. | no | yes |
 | `APPROVED_VOICE_IDS` | API | `""` | Comma-separated Aura-2 allow-list; malformed values fail startup. | no | no |
 | `DEFAULT_VOICE_ID` | API | `""` | Default voice; a non-Aura-2 value logs a warning and falls back to the built-in Aura-2 voice. | no | no |
 | `DEFAULT_VOICE_LANGUAGE` | API | `en` | `ar`/`en` literal. Parsed and validated only; no production consumer (see the flagged list below). | no | no |

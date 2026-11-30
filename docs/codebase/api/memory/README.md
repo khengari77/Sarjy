@@ -117,6 +117,7 @@ write claim.
 | [policy-and-modes.md](policy-and-modes.md) | `domain/memory_policy.py`, `services/memory_mode.py`, `services/memory_eligibility.py`: sensitivity tiers, the save/ask/skip matrix, `off`/`ask`/`auto`, the per-chat override and blocked-memory lineage. |
 | [scope-visibility-and-erasure.md](scope-visibility-and-erasure.md) | `services/memory_scope.py`, `services/memory_visibility.py`, `services/temporary_memory.py`, `services/memory_erasure_lock.py`, `services/conversation_delete.py`: visibility, hide, delete, scrubbing every stored copy, temporary facts, promotion and chat deletion. |
 | [search-and-tools.md](search-and-tools.md) | `services/memory_terms.py`, `services/memory_tools.py`, recall, `services/memory_producer.py`, `domain/memory_observer.py`, `services/memory_auto.py`, `domain/memory_changes.py`, journal and undo; semantic search entry point. |
+| [observer.md](observer.md) | `services/memory_observer.py`, `services/memory_save.py`: the default-off background Jev observer for Automatic mode, its per-turn `memobs:` key, budgets, failure behaviour and the shared `save_without_asking` gate. |
 | [direct-writes-and-embeddings.md](direct-writes-and-embeddings.md) | `services/memory.py`: `MemoryService`, the durable reserve-before-delivery claim, embedding, list and search. |
 
 ## Reading order
