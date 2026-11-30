@@ -19,7 +19,7 @@ from typing import Any, Literal, cast
 from app.domain.contracts import ContextEntry, ContextSelection
 
 PROVIDER_CAPTURE = "canonical_pre_adapter"
-DEFAULT_MAX_CHARS = 16000
+DEFAULT_MAX_CHARS = 32000
 DEFAULT_ALLOWED_ORIGINS: frozenset[str] = frozenset({"system", "history", "memory", "tool"})
 DEFAULT_PERMITTED_TOOLS: frozenset[str] = frozenset({"get_current_weather"})
 PROVIDER_ROLES = frozenset({"system", "user", "assistant"})

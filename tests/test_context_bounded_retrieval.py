@@ -245,7 +245,7 @@ def test_large_history_and_memory_sets_materialize_bounded_candidates(tmp_path):
             assert len(inputs.history) == HISTORY_LIMIT
             assert len(inputs.tool_results) <= TOOL_RESULT_LIMIT
             assert [candidate.id for candidate in inputs.history] == [
-                f"turn-{index:05d}" for index in range(2980, 3000)
+                f"turn-{index:05d}" for index in range(3000 - HISTORY_LIMIT, 3000)
             ]
             assert inputs.history[-1].id == "turn-02999", "the newest/current turn stays included"
             assert max(counted.counts("memories")) <= MEMORY_CANDIDATE_LIMIT
@@ -633,7 +633,7 @@ def test_equal_timestamp_ties_are_deterministic(tmp_path):
             async with sessions() as db:
                 await seed_memories(db, "alice", "chat", 300)
                 await db.execute(update(Memory).where(Memory.owner_id == "alice").values(updated_at=fixed))
-                await seed_turns(db, "chat", 50)
+                await seed_turns(db, "chat", 30 + HISTORY_LIMIT)
                 await db.execute(update(Turn).where(Turn.conversation_id == "chat").values(created_at=fixed))
                 await db.commit()
             reads = []
@@ -644,7 +644,9 @@ def test_equal_timestamp_ties_are_deterministic(tmp_path):
             memory_ids, history = reads[0]
             assert memory_ids == reads[1][0]
             assert memory_ids == {f"mem-active-{index:05d}" for index in range(100, 300)}
-            assert [candidate.id for candidate in history] == [f"turn-{index:05d}" for index in range(30, 50)]
+            assert [candidate.id for candidate in history] == [
+                f"turn-{index:05d}" for index in range(30, 30 + HISTORY_LIMIT)
+            ]
         finally:
             await engine.dispose()
 

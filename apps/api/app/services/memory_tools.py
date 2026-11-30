@@ -29,7 +29,7 @@ from app.services.voice_exclusions import (
     hide_target,
 )
 
-RECALL_LIMIT = 5
+RECALL_LIMIT = 20
 RECALL_SNIPPET_CHARS = 200
 RECALL_CHAR_BUDGET = 6000
 

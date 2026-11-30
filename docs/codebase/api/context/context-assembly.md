@@ -102,8 +102,8 @@ Signature: `read_context_inputs(db, *, owner_id, conversation_id, memory_reader=
 
 | Constant | Value | Meaning |
 |---|---|---|
-| `HISTORY_LIMIT` | 20 | Model-visible history turns. |
-| `HISTORY_WINDOW_MULTIPLIER` | 5 | Retrieval reads 100 recent turns; older turns load only through the closure. |
+| `HISTORY_LIMIT` | 50 | Model-visible history turns. |
+| `HISTORY_WINDOW_MULTIPLIER` | 2 | Retrieval reads 100 recent turns; older turns load only through the closure. |
 | `DEPENDENCY_CLOSURE_LIMIT` | 200 | Shared cost budget for closure turns and tools. |
 | `MEMORY_CANDIDATE_LIMIT` | 200 | Newest active, visible memories considered for inclusion. |
 | `TOOL_RESULT_LIMIT` | 50 | Completed tool results admitted to consideration. |
