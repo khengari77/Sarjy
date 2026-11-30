@@ -254,17 +254,36 @@ def test_excluded_memory_is_absent_from_request_memories_and_messages(tmp_path):
         assert memory_ids == message_ids == {"mem-0", "mem-2"}
 
 
-def test_with_an_exclusion_the_snapshots_are_loaded_once_and_provenance_still_applies(tmp_path):
+def test_with_an_exclusion_only_the_provenance_keys_are_read_and_provenance_still_applies(tmp_path):
     file, settings = configured(tmp_path)
     with TestClient(create_app(settings)) as client:
         client.post("/v1/demo-session")
         chat = client.post("/v1/conversations").json()["id"]
         headers = seed(file, chat, excluded=True)
+        with closing(sqlite3.connect(file)) as db, db:
+            # A reply generated from the excluded memory: its parent turn's snapshot says so.
+            db.execute(
+                "UPDATE turns SET snapshot=? WHERE id='old-3'",
+                (json.dumps({"included_record_ids": ["system", "mem-1"], "messages": ["prompt " * 2000]}),),
+            )
+            db.execute(
+                "INSERT INTO turns (id,conversation_id,request_id,role,text,status,created_at,snapshot) "
+                "VALUES ('reply-3',?,'reply:old-3','assistant','Derived reply','completed',?,?)",
+                (chat, "2026-01-01T00:00:03.500000+00:00", json.dumps({"derivation": {"turn_id": "old-3"}})),
+            )
         with capture_statements() as statements:
             context = start_turn(client, headers)
-        snapshot_reads = [s for s in statements if s.startswith("SELECT turns.id, turns.snapshot")]
-        assert len(snapshot_reads) == 1
+        reads = [s for s in statements if s.lstrip().upper().startswith("SELECT") and "snapshot" in s]
+        provenance = [s for s in reads if "UNION ALL" not in s and "FROM turns" in s and "voice_sessions" not in s]
+        # One read of the two keys propagation uses; the stored prompt (the rest of the column) is never selected.
+        assert len(provenance) == 1
+        assert provenance[0].count("JSON_EXTRACT(turns.snapshot, ?)") == 2
+        assert "turns.snapshot AS" not in provenance[0] and "turns.snapshot FROM" not in provenance[0]
+        # Lock, combined read, provenance keys, insert: the instruction and memory ids cost no lookups.
+        assert len(statements) == STATEMENTS_AFTER + 1
         assert "mem-1" not in context["included_record_ids"]
+        assert "reply-3" not in context["included_record_ids"]
+        assert "old-3" in context["included_record_ids"]
 
 
 def test_a_reader_that_supplies_no_rows_still_gets_its_memory_records(tmp_path, monkeypatch):
