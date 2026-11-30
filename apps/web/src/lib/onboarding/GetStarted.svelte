@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { setHelpOpen } from '../help/helpOpen.svelte';
   import { onMount } from 'svelte';
   import { STEPS, type OnboardingStep } from './onboarding';
   import { onboarding } from './onboarding.svelte';
@@ -18,6 +19,7 @@
     title: arabic ? 'ابدأ' : 'Get started',
     later: arabic ? 'لاحقاً' : 'Later',
     skip: arabic ? 'تخطَّ' : 'Skip',
+    showMe: arabic ? 'أرني ما يمكنني قوله' : 'Show me what to say',
     done: arabic ? 'تم' : 'done',
     set: arabic ? 'أنت جاهز' : "You're set",
   });
@@ -72,6 +74,7 @@
         <button type="button" class="ghost-button" aria-expanded="true" onclick={() => (collapsed = true)}
           >{copy.later}</button
         >
+        <button type="button" class="ghost-button" onclick={() => setHelpOpen(true)}>{copy.showMe}</button>
         <button type="button" class="ghost-button" onclick={() => void onboarding.skip()}>{copy.skip}</button>
       </div>
     </section>
