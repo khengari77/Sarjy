@@ -28,6 +28,7 @@
   import CommandStatus from '../lib/commands/CommandStatus.svelte';
   import ChangeToast from '../lib/chat/ChangeToast.svelte';
   import WordleLauncher from '../lib/wordle/WordleLauncher.svelte';
+  import GetStarted from '../lib/onboarding/GetStarted.svelte';
   import '../lib/chat/chat.css';
 
   // English-first release: Arabic copy and provider plumbing stay in place but
@@ -192,6 +193,7 @@
 
   {#snippet stage()}
     <WordleLauncher {runtime} />
+    <GetStarted {arabic} />
     <VoiceStage
       {presentation}
       micLevel={voice.micLevel}

@@ -245,9 +245,9 @@ numbers on SQLite and PostgreSQL alike.
 
 ### `user_settings` (`UserSetting`)
 
-Writers: `services/actions.py`, `services/intro.py`. Readers:
+Writers: `services/actions.py`, `services/intro.py`, `services/onboarding.py`. Readers:
 `routes/voice.py`, `routes/worker.py`, `routes/actions.py`,
-`services/memory_mode.py`, `services/intro.py`.
+`services/memory_mode.py`, `services/intro.py`, `services/onboarding.py`.
 
 | Column | Type | Null | Default | Key / notes |
 |---|---|---|---|---|
@@ -260,6 +260,9 @@ Writers: `services/actions.py`, `services/intro.py`. Readers:
 | `revision` | INTEGER | no | 0 | — |
 | `updated_at` | VARCHAR(40) | no | `now` | — |
 | `intro_seen_at` | VARCHAR(40) | yes | — | Not a setting; never bumps `revision` |
+| `onboarding_steps` | JSON | yes | — | Ticked checklist steps (migration `0023_onboarding`); never bumps `revision` |
+| `onboarding_done_at` | VARCHAR(40) | yes | — | Set once when the last step ticks; never bumps `revision` |
+| `onboarding_skipped_at` | VARCHAR(40) | yes | — | Set once on skip; never bumps `revision` |
 
 ### `setting_revisions` (`SettingRevision`)
 

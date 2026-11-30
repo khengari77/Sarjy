@@ -1,4 +1,5 @@
 import { errorCode } from '../voice/errors';
+import { tickOnboarding } from '../onboarding/onboarding.svelte';
 import { friendlyReceiptError, isContextNotFound, loadTurnContext, type FetchLike, type TurnContext } from './context';
 
 export type ReceiptStatus = 'idle' | 'loading' | 'ready' | 'missing' | 'error';
@@ -40,6 +41,7 @@ export class TurnContextReceipts {
   }
 
   async open(turnId: string): Promise<void> {
+    tickOnboarding('inspector');
     const conversationId = this.#conversationId();
     if (!conversationId) return;
     const key = `${conversationId}:${turnId}`;

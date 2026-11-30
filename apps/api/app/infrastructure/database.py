@@ -320,6 +320,10 @@ class UserSetting(Base):
     # Set once the full spoken introduction finished playing uninterrupted. Not a user
     # setting: it never bumps ``revision`` and is not part of UserSettings.
     intro_seen_at: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    # First-run "Get started" checklist (not user settings either: they never bump ``revision``).
+    onboarding_steps: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    onboarding_done_at: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    onboarding_skipped_at: Mapped[str | None] = mapped_column(String(40), nullable=True)
 
 
 class WordlePuzzle(Base):

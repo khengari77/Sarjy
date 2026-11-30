@@ -227,6 +227,19 @@ uses `VOICE_ID_PATTERN` for asset paths.
 `test_parse_voice_ids_rejects_malformed_identifiers`,
 `test_settings_reject_a_malformed_approved_voice_list`).
 
+## onboarding.py — first-run checklist rules
+
+File: [`domain/onboarding.py`](../../../../apps/api/app/domain/onboarding.py). Pure; no I/O.
+
+| Symbol | Behaviour |
+|---|---|
+| `Step` | `Literal["weather", "command", "memory", "inspector"]`. |
+| `STEPS` | The four steps in checklist order. |
+| `ticked` | The steps after ticking one, in checklist order. Unknown, non-string or repeated values change nothing. |
+| `complete` | True when every step in `STEPS` is present. |
+
+Used by `services/onboarding.py` and `routes/onboarding.py`. Tests: `tests/test_onboarding.py`.
+
 ## domain/__init__.py
 
 An empty package marker. Every `domain/*.py` file is still scanned by

@@ -190,3 +190,33 @@ delivery). Reads and writes `user_settings`. Not on the turn path.
 `tests/test_intro_delivery.py`
 (`test_mark_intro_seen_is_race_safe_without_a_settings_row`, worker and browser
 delivery, and the `intro-complete` guards).
+
+## `apps/api/app/services/onboarding.py` — first-run checklist
+
+### Purpose
+
+Stores the "Get started" checklist on the owner's `user_settings` row: ticked steps,
+completion time and skip time. Like the introduction mark, it is not a setting and never
+bumps `revision`.
+
+### Where it sits
+
+Called by `routes/onboarding.py`. Uses the pure rules in `domain/onboarding.py`
+(`ticked`, `complete`). Reads `intro_seen_at` written by `services/intro.py`. Not on the
+turn path.
+
+### Symbol table
+
+| Symbol | Behaviour | Inputs -> outputs | Invariants / errors / side effects |
+|---|---|---|---|
+| `Onboarding` | Frozen state: `steps`, `done`, `skipped`, `intro_seen`. | — | — |
+| `Onboarding.show` | True after the introduction, until every step is ticked or the user skips. | — | Derived, never stored. |
+| `_state` | Builds `Onboarding` from a row; no row means nothing ticked and intro not seen. | row or `None` -> `Onboarding` | Steps are re-normalised through `ticked`, so stored junk is dropped. |
+| `_row` | Insert-ignores the owner's row, then reads it `FOR UPDATE`. | session, owner id -> `UserSetting` | Same race-safe pattern as `mark_intro_seen`. |
+| `read` | Reads the state without creating a row. | session, owner id -> `Onboarding` | No write. |
+| `tick` | Adds one step in checklist order; the last step sets `onboarding_done_at` once. | session, owner id, step -> `Onboarding` | Commits. Repeats and late ticks change nothing. |
+| `skip` | Sets `onboarding_skipped_at` once. | session, owner id -> `Onboarding` | Commits. Idempotent. |
+
+### Tests
+
+`tests/test_onboarding.py`.

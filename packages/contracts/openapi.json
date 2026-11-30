@@ -719,6 +719,83 @@
         }
       }
     },
+    "/v1/onboarding": {
+      "get": {
+        "summary": "Get Onboarding",
+        "operationId": "get_onboarding_v1_onboarding_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OnboardingView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/onboarding/steps/{step}": {
+      "put": {
+        "summary": "Put Step",
+        "description": "Tick one step; idempotent. Unknown steps are 404 so a typo is never silently accepted.",
+        "operationId": "put_step_v1_onboarding_steps__step__put",
+        "parameters": [
+          {
+            "name": "step",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Step"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OnboardingView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/onboarding/skip": {
+      "post": {
+        "summary": "Post Skip",
+        "description": "Hide the checklist for good; idempotent.",
+        "operationId": "post_skip_v1_onboarding_skip_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OnboardingView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/healthz": {
       "get": {
         "summary": "Health",
@@ -4614,6 +4691,37 @@
         },
         "title": "NewConversation",
         "type": "object"
+      },
+      "OnboardingView": {
+        "properties": {
+          "steps": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Steps"
+          },
+          "done": {
+            "type": "boolean",
+            "title": "Done"
+          },
+          "skipped": {
+            "type": "boolean",
+            "title": "Skipped"
+          },
+          "show": {
+            "type": "boolean",
+            "title": "Show"
+          }
+        },
+        "type": "object",
+        "required": [
+          "steps",
+          "done",
+          "skipped",
+          "show"
+        ],
+        "title": "OnboardingView"
       },
       "OpenMemoryExplorer": {
         "additionalProperties": false,
