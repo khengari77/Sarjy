@@ -1,0 +1,203 @@
+# Voice latency plan, December 2026
+
+Tracks #264. Follows the 29 November benchmark in #363.
+
+**Target:** server-clock time to first audio (TTFA) p50 ≤ 1,500 ms and p95 < 2,500 ms, at no cost (code and
+environment variables only).
+
+**Status:** not met. This document says where the time goes today, what was found, and the order of fixes.
+
+Every number below names its source. "Benchmark" means `scripts/voice_latency_probe.py --live --rounds 6`
+(6 calls of 20 scripted turns on a throwaway production account). "Real turns" means production `turn_metrics`
+rows from people using the app.
+
+## 1. Baseline
+
+Benchmark on production, **30 November 2026, 22:51–23:14 UTC**, 121 turns with stage timings, 114 with a TTFA.
+Deployed code: API `deploy/api` a5328be (main through #372, so it includes the memory observer #366/#367 and the
+per-user usage limit #369). **#375 (32,000-character context, 50-turn history) is merged but not deployed**, so
+its effect cannot be measured live yet; section 3 (F6) covers it offline.
+
+| Stage (ms) | n | p50 | p90 | p95 | 29 Nov p50 (#363) |
+|---|---|---|---|---|---|
+| **Time to first audio, server clock** | 114 | **2,171** | 4,263 | **4,819** | 1,769 |
+| End-of-turn wait | 121 | 390 | 1,201 | 1,201 | 391 |
+| Speech to text | 121 | 287 | 335 | 339 | 260 |
+| `turn/start` as the worker sees it | 121 | 745 | 1,020 | 1,231 | 584 |
+| ↳ API handler | 121 | 469 | 700 | 805 | 328 |
+| ↳ of which database statements | 121 | 335 | 535 | 595 | 242 |
+| ↳ outside the handler | 121 | 273 | 339 | 378 | 247 |
+| Model first chunk | 85 | 621 | 946 | 991 | 481 |
+| Model response headers | 121 | 275 | 298 | 333 | 276 |
+| Reply held after it was ready (`release_wait_ms`) | 121 | 63 | 616 | 822 | – |
+| TTS first byte | 114 | 222 | 406 | 481 | 212 |
+| `/command` (parallel with the model) | 121 | 421 | 895 | 1,026 | 394 |
+
+Share of turns: 1% at or under 1.5 s, 34% at or under 2 s, 75% at or under 2.5 s. 18% of turns hit the 1.2 s
+end-of-turn cap.
+
+| Kind of turn | n | p50 | p90 | p95 |
+|---|---|---|---|---|
+| ui_command | 24 | 1,910 | 2,364 | 2,403 |
+| chat | 46 | 2,148 | 2,558 | 3,337 |
+| negative | 11 | 2,259 | 3,756 | 4,000 |
+| memory | 23 | 2,696 | 5,051 | 6,057 |
+| weather | 10 | 3,685 | 5,526 | 7,253 |
+
+Turn kinds are assigned from the transcribed text of the scripted phrases.
+
+**The baseline is 400 ms slower at p50 than on 29 November.** Stage by stage:
+
+- `turn/start` is 161 ms slower: 93 ms of it in database statements. Each statement costs about 84 ms here
+  (335 ms over 4 statements; 242 ms over 3 on 29 November, 81 ms each), so this is the one statement the usage
+  limit added (F2), not a slower database.
+- Model first chunk is 140 ms slower with the same response-header time and the same request size. Real turns
+  show the same swing with no code change (478 ms on 29 Nov 14h, 578 ms an hour later, 634–651 ms on 30 Nov,
+  643 ms on 24–25 Nov). This is the provider's own variation: **a run-to-run p50 difference under about 150 ms
+  proves nothing unless the stage it belongs to moved.** Compare stages, not headlines.
+- The tail is worse because tool turns are (F4): weather p50 3,685 ms against 1,959 ms.
+
+Real turns, for comparison (production, 25–30 November, 1,179 turns): TTFA p50 2,003 ms and p95 4,006 ms without
+an active exclusion, 2,275 and 4,217 ms with one.
+
+## 2. The critical path of one turn
+
+From the user stopping to the first audio byte, in order.
+
+| # | Stage | Waits for | Can it shrink? |
+|---|---|---|---|
+| 1 | End of turn | Voice activity silence (0.30 s) plus the SDK endpointing delay. When the turn detector judges the sentence unfinished it waits `ENDPOINTING_MAX_DELAY_SECONDS` instead. | Yes, for the capped turns (finding F3). |
+| 2 | `POST /internal/agent/turn/start` | The turn hook awaits it before the SDK may call the model. One request; inside it BEGIN, the locked read, the usage read, the combined context read, the insert and COMMIT, each a round trip to the database pooler (a bare `select 1` is 28–67 ms, #362; ours average 84 ms). | Yes: one statement fewer on every turn (F2), four fewer and no megabyte read on accounts with a hidden or deleted memory (F1). |
+| 3 | Model first chunk | Starts when `turn/start` returns. Runs in parallel with `/command`; the reply is held until `/command` answers. | `/command` holds the reply back on 23% of turns, by 98 ms at p95 (F5). |
+| 4 | TTS first byte | Each word is sent to Deepgram as it arrives; the speech budget is prepaid (`tts_reserve_ms` is 0). | Not pursued: 222 ms p50 is close to the published figure for this provider (243 ms). |
+
+Tool and memory turns add a second model call after the tool runs. Those turns are the tail (F4).
+
+## 3. Findings
+
+### F1. One hidden or deleted memory makes every later turn slow (new)
+
+- **Evidence, real turns:** 1,179 production turns from 25 to 30 November. With an exclusion active (123 turns,
+  2 of 7 accounts) the database time of `turn/start` is **462 ms p50 / 1,300 ms p95**. Without (1,056 turns) it
+  is **206 / 345 ms**. In one real call the database time went from about 250 ms to about 750 ms on the turn after
+  a memory was deleted and stayed there for the rest of the call.
+- **Cause:** when any memory is hidden, deleted or excluded, `read_context_inputs` reads the whole stored snapshot
+  of every turn in the window to find which replies were generated from it. A snapshot holds the compiled prompt
+  (15–25 KB per turn). It then looks up the instruction id and the memory ids as if they might be turns.
+- **Offline reproduction** (real handler, 81-turn conversation, one deleted memory): 7 statements and 1,338 KB of
+  snapshots read per turn. The two keys the code uses are 121 KB.
+- **Why the benchmark missed it:** the scripted call forgets a memory and undoes it on the next turn.
+- **Fix:** read only the two keys; skip lookups for ids already known to be memories. 7 statements → 4.
+  Same output on SQLite and Postgres.
+- **Saving:** about 250 ms p50 and 900 ms p95 on affected turns (10% of real turns). None in the benchmark.
+- **Risk:** low. The exclusion suites pass unchanged; one test that pinned the old query text is rewritten.
+
+### F2. The per-user usage limit added a database round trip to every turn (new)
+
+- **Evidence:** #369 reads the owner's usage window with its own statement after the lock. Production has
+  `USAGE_LIMIT_ENABLED` on. Statement count per `turn/start`: 4 with the limit on, 3 with it off.
+- **Fix:** read the window row in the locked statement (one more outer join; only the conversation is locked).
+- **Saving:** one statement on every turn: about 80–90 ms at p50 in this baseline (the 93 ms the stage grew by).
+- **Risk:** low. The window is read at the lock statement instead of just after it. The limit already allows one
+  reply of overshoot, and the charge still happens with the metrics upload.
+
+### F3. One turn in five waits a fixed 1.2 s at end of turn
+
+- **Evidence:** end-of-turn wait is 390 ms p50 and exactly 1,201 ms on 18% of benchmark turns (short commands
+  such as "Undo that"). The SDK waits `ENDPOINTING_MAX_DELAY_SECONDS` when its turn detector scores the
+  utterance as unfinished. These turns are most of the p95: every memory turn above 3 s had the 1.2 s wait.
+- #363 read the client clock as showing no cost. That comparison mixed turn kinds: the capped turns are command
+  turns, which skip the model call, so the two effects cancelled.
+- **Fix:** lower the cap (a LiveKit secret, no deploy). 0.8 s would save 400 ms on those turns.
+- **Risk:** a speaker who pauses mid-sentence for longer than the cap is cut off sooner. This needs a measurement
+  with paused speech before it is changed (section 5).
+
+### F4. Tool and memory turns: two model calls, the first one started late
+
+- **Evidence, real and benchmark turns since 29 November:** turns with a second model call have TTFA p50 4,163 ms
+  (n=17) against 1,860 ms for one call.
+- When the classifier names a memory tool, the early reply is discarded and the model is asked again with the
+  tool forced. The forced call starts when `/command` returns, about 350–450 ms after `turn/start`.
+- The filler phrase is what the user hears first on these turns. It waits for the 1.6 s timer or for the tool
+  call, whichever comes first.
+- Weather turns whose tool fails spoke no filler in the benchmark (6 of 6, TTFA 3.3–4.2 s). Cause not found yet.
+- **Candidate fixes:** keep the early reply when it already made the call the classifier names; speak the filler
+  as soon as the classifier says a tool is coming; find why the failed-weather turn is silent.
+- **Saving:** p95 only. Up to about 400 ms on memory turns, more on the silent weather turns.
+- **Risk:** medium. Command and tool turns must keep speaking deterministic text; the filler is deterministic.
+
+### F5. `/command` rarely holds the reply back
+
+- **Evidence:** over 142 chat turns, `/command` finished after the model's first chunk on 23% of turns. The
+  extra wait was 0 ms at p50 and 98 ms at p95.
+- **Consequence:** asking for the classification earlier is worth at most about 100 ms at p95. Low priority.
+
+### F6. The window slide resends the whole history uncached (after #375)
+
+- **Evidence, simulation with the real `compile_turn_context`:** up to turn 25 each prompt shares 96–99% of its
+  text with the previous one (about 90 new tokens). From turn 26, when the 50-turn window starts to slide, the
+  shared part falls to 22% with no memories, 63% with 60 and 75% with 120: about 2,300 tokens uncached per turn.
+  With long replies the 32,000-character budget also truncates, and 5,000–8,400 tokens are uncached per turn.
+- **Does it cost time?** Not shown. The November probe found no relation at 1,200–1,500 tokens. A sweep from
+  this machine at 1,000–8,000 tokens was dominated by upload time (a rejected request of the same size took as
+  long), so it proves nothing about the provider.
+- **Status:** #375 is merged but not deployed, so production cannot show it yet. Recorded as a risk to check
+  with `provider_headers_ms` against `request_bytes` after #375 is live. No fix proposed without that evidence.
+
+### F7. The 250 ms outside the handler is not distance and not response size
+
+- The worker runs in Frankfurt (LiveKit `eu-central`), the API in Amsterdam behind an edge proxy in Aachen.
+- `/command` returns a small body and has the same gap as `turn/start` (about 220 against 250–270 ms), so the
+  size of the response explains at most 50 ms. This agrees with #363's rejection of trimming the snapshot.
+- HTTP/1.1 and HTTP/2 measure the same from outside. The connection is reused (`api_connect_ms` 0).
+- **Not resolved.** The remaining suspect is the edge proxy's own hop to the origin. Nothing at no cost removes
+  it except making fewer sequential requests, and the critical path already has one.
+
+## 4. Ranked plan
+
+Savings overlap, so they are given per group of turns, not summed.
+
+| Order | Fix | Turns it helps | p50 | p95 | Risk | Guard |
+|---|---|---|---|---|---|---|
+| 1 | F1: provenance keys only | real accounts with a hidden or deleted memory (10% of turns) | −250 ms on those | −900 ms on those | low | exclusion and bounded-retrieval suites, statement test |
+| 2 | F2: usage read in the lock statement | all | −80 to −90 ms | same | low | usage-limit suite, statement test |
+| 3 | F3: end-of-turn cap 1.2 → 0.8 s | 18% (short commands) | 0 | about −400 ms | medium | paused-speech measurement first |
+| 4 | F4: tool turns | memory and weather turns | 0 | −300 to −600 ms on those | medium | command, consent and tool suites |
+| 5 | F5: earlier classification | 23% of chat turns | 0 | up to −100 ms | medium | command-trust suite |
+
+**What this adds up to.** Fix 2 moves the benchmark median by about 85 ms (2,171 → about 2,085 ms). Fix 1 does
+not show in the benchmark; it removes about 250 ms at p50 and 900 ms at p95 for the real turns it affects. Fixes
+3 and 4 act on the tail and could bring the benchmark p95 from 4.8 s to roughly 3.5–4.0 s.
+
+**The targets are not reachable with these fixes.** The median chain today is end of turn 390, `turn/start` 745,
+model 621 and TTS 222 ms. After fix 2, `turn/start` is still five database round trips (BEGIN, lock, read,
+insert, COMMIT) at 45–85 ms each plus the 270 ms outside the handler, and the model's first chunk moves between
+480 and 650 ms by the hour.
+
+### Two larger changes, listed for the owner's decision (not built)
+
+1. **A one-statement `turn/start` when nothing changed since the last turn.** The API keeps the inputs of the
+   previous turn in memory, compiles the next context from them, and writes the turn with a single guarded
+   `INSERT ... WHERE` that succeeds only if the conversation, session, settings, usage window, memories,
+   exclusions and tool results are exactly as cached; anything else takes today's path. Five round trips become
+   one: about −300 ms at p50. Risk is high: the guard has to cover everything the full read sees, or a hidden
+   memory could survive one turn. It needs its own design and review.
+2. **Starting the model before `turn/start` returns**, from the previous turn's snapshot, and using that reply
+   only when the compiled prompt turns out identical. Up to about −600 ms at p50. It sends the previous context
+   to the model provider before the API has confirmed it, which touches data erasure (a memory deleted in the
+   app between turns) and the usage limit. A shadow mode that only compares prompts and sends nothing would
+   measure how often they match, at no risk.
+
+Either one is needed to reach a 1,500 ms median; together with the fixes above they would land near it.
+
+## 5. Measurements still owed
+
+- Paused speech against the end-of-turn cap, before F3.
+- A local trace of the failed-weather turn, for F4.
+- `provider_headers_ms` against `request_bytes` once #375 is deployed, for F6.
+
+## 6. Not redone
+
+The dead ends listed in #363 (merging the lock and history reads, trimming the snapshot for transfer time,
+prefilling the speech budget, `turn/start` on the provisional transcript, a direct database connection, moving
+hosts) were not revisited. F7 adds evidence for the second.
