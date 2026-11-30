@@ -1,0 +1,274 @@
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { expect, test, type Page } from '@playwright/test';
+import { FACTS, mockApi as mockMemoryApi, type Fact } from './memory-harness';
+import { installRuntime, startLive } from './support/layoutHarness';
+import { mockWordle, openWordle, type Mark } from './support/wordleHarness';
+
+// Throwaway deck capture: mocked API + fake LiveKit, dark 1440x900 at 2x.
+const OUT = '/home/khengari77/Programming/Sarjy-worktrees/presentation-claude/presentation/deck/assets/app';
+
+const CHATS = [
+  { id: 'c1', title: 'Trip to Lisbon', revision: 0, memory_mode: null, effective_memory_mode: 'auto' },
+  { id: 'c2', title: 'Dinner ideas', revision: 0, memory_mode: null, effective_memory_mode: 'auto' },
+  { id: 'c3', title: 'Learning Spanish', revision: 0, memory_mode: null, effective_memory_mode: 'auto' },
+  { id: 'c4', title: 'Weekend plans', revision: 0, memory_mode: null, effective_memory_mode: 'auto' },
+];
+
+const LIVE_TURNS = [
+  { id: 't1', role: 'user', text: 'I want to plan a quiet weekend.', status: 'completed' },
+  { id: 't2', role: 'assistant', text: 'Sounds good. What would you like to do?', status: 'completed' },
+];
+
+const REMEMBERED_TURNS = [
+  ...LIVE_TURNS,
+  { id: 't3', role: 'user', text: 'Remember that I like green tea.', status: 'completed' },
+  { id: 't4', role: 'assistant', text: "Got it. I'll remember that.", status: 'completed' },
+];
+
+const LIGHT_TURNS = [
+  { id: 't1', role: 'user', text: 'Could you switch to light mode?', status: 'completed' },
+  { id: 't2', role: 'assistant', text: 'Light mode on.', status: 'completed' },
+];
+
+const TRANSCRIPT_TURNS = [
+  { id: 't1', role: 'user', text: 'Can you plan a weekend in Lisbon?', status: 'completed' },
+  {
+    id: 't2',
+    role: 'assistant',
+    text: "Sure. I'd start with Alfama and a tram ride on day one.",
+    status: 'completed',
+  },
+  { id: 't3', role: 'user', text: 'Add a quiet dinner for Friday.', status: 'completed' },
+  {
+    id: 't4',
+    role: 'assistant',
+    text: 'Found a small restaurant in Bairro Alto for Friday at 8.',
+    status: 'completed',
+  },
+];
+
+function memory(id: string, content: string, status = 'active'): Fact {
+  return { ...FACTS[0], id, content, status, candidate_eligible: status === 'active', included_in_conversation: status === 'active' };
+}
+
+const MEMORIES = [
+  memory('mem-tea', 'Likes green tea'),
+  memory('mem-tripoli', 'Lives in Tripoli'),
+  memory('mem-amal', 'Sister is named Amal'),
+  memory('mem-seat', 'Prefers an aisle seat', 'hidden'),
+];
+
+test.use({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, colorScheme: 'dark' });
+
+test.describe.configure({ mode: 'serial' });
+
+test.beforeAll(() => {
+  mkdirSync(OUT, { recursive: true });
+});
+
+async function mockScenario(page: Page, turns: Record<string, unknown>[] = LIVE_TURNS) {
+  await page.addInitScript(() => {
+    localStorage.setItem('sarjy-language', 'en');
+    localStorage.setItem('sarjy-theme', 'dark');
+  });
+  await installRuntime(page, false, { theme: 'dark' });
+
+  // Memory routes also cover demo-session, turns, tool-calls and voices.
+  await mockMemoryApi(page, MEMORIES);
+
+  // Registered after the memory harness so these conversation rows win.
+  await page.route('**/api/v1/conversations', async (route) => {
+    if (route.request().method() === 'GET') await route.fulfill({ json: CHATS });
+    else await route.fulfill({ json: { id: 'c-new', title: 'New conversation', revision: 0 } });
+  });
+  await page.route('**/api/v1/conversations/*/turns', (route) => route.fulfill({ json: turns }));
+  await page.route('**/api/v1/settings', (route) =>
+    route.fulfill({
+      json: {
+        speaking_speed: 1,
+        captions_visible: true,
+        approved_voice_id: null,
+        response_preference: 'automatic',
+        revision: 0,
+      },
+    }),
+  );
+  await page.route('**/api/v1/voice/sessions', (route) =>
+    route.fulfill({
+      json: {
+        id: 'sess-1',
+        url: 'ws://fake.invalid',
+        token: 'fake',
+        expires_at: new Date(Date.now() + 600_000).toISOString(),
+      },
+    }),
+  );
+  await page.route('**/api/v1/voice/sessions/*/end', (route) => route.fulfill({ json: {} }));
+}
+
+async function boot(page: Page, turns: Record<string, unknown>[] = LIVE_TURNS) {
+  await mockScenario(page, turns);
+  await page.goto('/');
+  await expect(page.locator('.orb-button')).not.toHaveAttribute('data-renderer', 'static', { timeout: 30_000 });
+  await expect(page.locator('#shell-left').getByText('Trip to Lisbon', { exact: true })).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+}
+
+async function freeze(page: Page) {
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    const settle = (el: Element) =>
+      Promise.all(el.getAnimations().map((animation) => animation.finished.catch(() => {})));
+    const nodes = document.querySelectorAll('.change-toast, .caption-bubble, .memory-popup, .wordle-panel');
+    await Promise.all([...nodes].map(settle));
+  });
+  await page.waitForTimeout(250);
+}
+
+async function shot(page: Page, name: string) {
+  await freeze(page);
+  await page.screenshot({ path: join(OUT, name), fullPage: false });
+}
+
+async function simulate(page: Page, event: Record<string, unknown>) {
+  await page.evaluate(
+    (payload) =>
+      (window as unknown as { __layoutRuntime: { simulate: (value: unknown) => void } }).__layoutRuntime.simulate(
+        payload,
+      ),
+    event,
+  );
+}
+
+async function provisional(page: Page, text: string, speaker: 'user' | 'assistant') {
+  await simulate(page, { type: 'transcript', text, final: false, segmentId: 'seg-1', speaker });
+}
+
+test('01-idle', async ({ page }) => {
+  await boot(page, []);
+  await expect(page.locator('.orb-button')).toBeVisible();
+  await expect(page.locator('.caption-bubble')).toHaveCount(0);
+  await shot(page, '01-idle.png');
+});
+
+test('02-listening', async ({ page }) => {
+  await boot(page);
+  await startLive(page);
+  await provisional(page, 'Remember that I like green tea', 'user');
+  await expect(page.locator('.status-line')).toHaveAttribute('data-phase', 'listening');
+  await expect(page.locator('.caption-bubble')).toContainText('Remember that I like green tea');
+  await shot(page, '02-listening.png');
+});
+
+test('03-speaking', async ({ page }) => {
+  await boot(page, REMEMBERED_TURNS);
+  await startLive(page);
+  await simulate(page, { type: 'status', source: 'agent', text: 'speaking' });
+  await expect(page.locator('.status-line')).toHaveAttribute('data-phase', 'speaking');
+  await expect(page.locator('.caption-bubble')).toContainText("Got it. I'll remember that.");
+  await shot(page, '03-speaking.png');
+});
+
+test('04-toast', async ({ page }) => {
+  await boot(page, REMEMBERED_TURNS);
+  await startLive(page);
+  await simulate(page, {
+    type: 'command',
+    command: {
+      request_id: 'change:1',
+      kind: 'executed',
+      action: 'MemoryChange',
+      settings: null,
+      navigation: null,
+      theme: null,
+      changed: true,
+      spoken: 'Remembered: likes green tea.',
+      detail: null,
+      change: {
+        id: 'chg-1',
+        kind: 'memory_saved',
+        label: 'Remembered: likes green tea',
+        undoable: true,
+        memory_id: 'mem-tea',
+      },
+    },
+  });
+  await expect(page.locator('.change-toast')).toContainText('likes green tea');
+  await expect(page.locator('.change-toast').getByRole('button', { name: 'Undo' })).toBeVisible();
+  await shot(page, '04-toast.png');
+});
+
+test('05-memory-window', async ({ page }) => {
+  await boot(page);
+  await page.getByRole('button', { name: 'Memory', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Memory', exact: true });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator('li.memory-row')).toHaveCount(4);
+  await freeze(page);
+
+  // Scroll the popup body to the rows so all memories, including the hidden
+  // row's Restore control, fit in the shot.
+  await page.evaluate(() => {
+    const body = document.querySelector<HTMLElement>('.memory-popup-body');
+    const first = document.querySelector<HTMLElement>('li.memory-row');
+    if (!body || !first) return;
+    body.scrollTop += first.getBoundingClientRect().top - body.getBoundingClientRect().top;
+  });
+  await expect(dialog.getByRole('button', { name: 'Restore memory' })).toBeVisible();
+  await shot(page, '05-memory-window.png');
+});
+
+test('06-light', async ({ page }) => {
+  await boot(page, LIGHT_TURNS);
+  await startLive(page);
+  await simulate(page, {
+    type: 'command',
+    command: {
+      request_id: 'command:theme',
+      kind: 'executed',
+      action: null,
+      settings: null,
+      navigation: null,
+      theme: 'light',
+      changed: true,
+      spoken: 'Light mode on.',
+      detail: null,
+    },
+  });
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await simulate(page, { type: 'status', source: 'agent', text: 'speaking' });
+  await expect(page.locator('.caption-bubble')).toContainText('Light mode on.');
+  await shot(page, '06-light.png');
+});
+
+test('07-wordle', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('sarjy-language', 'en');
+    localStorage.setItem('sarjy-theme', 'dark');
+  });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await mockScenario(page);
+  await mockWordle(page, {
+    status: 'in_progress',
+    answer: 'SHARP',
+    guesses: [
+      { word: 'CRANE', marks: ['absent', 'present', 'present', 'absent', 'absent'] as Mark[] },
+      { word: 'SLATE', marks: ['present', 'absent', 'present', 'absent', 'absent'] as Mark[] },
+      { word: 'MOIST', marks: ['absent', 'absent', 'absent', 'present', 'absent'] as Mark[] },
+    ],
+  });
+  const dialog = await openWordle(page, 'dark');
+  await expect(dialog).toHaveAttribute('data-view', 'playing');
+  await expect(dialog.locator('.wordle-status')).toHaveText('3 guesses left.');
+  await shot(page, '07-wordle.png');
+});
+
+test('08-transcript', async ({ page }) => {
+  await boot(page, TRANSCRIPT_TURNS);
+  await page.locator('.caption-bubble').click();
+  const panel = page.locator('#drawer-panel-transcript');
+  await expect(panel).toBeVisible();
+  await expect(panel.locator('.turn')).toHaveCount(4);
+  await shot(page, '08-transcript.png');
+});

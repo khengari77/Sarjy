@@ -68,7 +68,7 @@ def fit(m, w=None, h=None):
     return m
 
 
-def _wrap_text(text, w, h, size, color, weight, max_lines):
+def _wrap_text(text, w, h, size, color, weight, max_lines, align=LEFT):
     words = str(text).split()
     lines, cur = [], []
     for word in words:
@@ -88,13 +88,13 @@ def _wrap_text(text, w, h, size, color, weight, max_lines):
         return None
     g = VGroup(*[T(line, size, color, weight) for line in lines])
     if len(lines) > 1:
-        g.arrange(DOWN, buff=0.12 * size / 16)
+        g.arrange(DOWN, buff=0.12 * size / 16, aligned_edge=align)
     if g.width > w + 1e-6 or g.height > h + 1e-6:
         return None
     return g.move_to(ORIGIN)
 
 
-def fit_text_in(text, w, h, size=16, color=TEXT, weight=NORMAL, max_lines=2):
+def fit_text_in(text, w, h, size=16, color=TEXT, weight=NORMAL, max_lines=2, align=LEFT):
     """Inter text wrapped at word boundaries, at most `max_lines` lines, fitting `w` x `h`.
 
     Shrinks by at most 2 points under `size`; raises ValueError (never silently
@@ -105,7 +105,7 @@ def fit_text_in(text, w, h, size=16, color=TEXT, weight=NORMAL, max_lines=2):
     low = max(MIN_SIZE, size - 2)
     candidates = [size, *[s for s in np.arange(size - 0.5, low - 1e-9, -0.5)]]
     for s in candidates:
-        g = _wrap_text(text, w, h, s, color, weight, max_lines)
+        g = _wrap_text(text, w, h, s, color, weight, max_lines, align)
         if g is not None:
             return g
     raise ValueError(f"fit_text_in: {text!r} does not fit in {w:g} x {h:g} (minimum size {low:g})")
