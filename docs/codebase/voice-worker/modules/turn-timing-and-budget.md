@@ -384,12 +384,12 @@ not `None`, so an unmeasured stage is omitted rather than sent as null.
 | `MAX_METRIC_MS` | `120_000` | Values above this are dropped because the metrics API rejects them. |
 | `STAGE_FIELDS` | tuple of 34 stage names | Allowlist for the `stages` payload: turn start, command, reserves, model first chunk, release wait, reassurance, first answer, the timestamped `t_*` stages, tool, TTS, prompt-cache counters, request bytes, provider phases, loop lag and prefix prediction. |
 | `TurnStages` | `TypedDict`, `total=False` | The same names, each `int \| None`. |
-| `TurnMetricsPayload` | `TypedDict` | `turn_id`, `stt_ms`, `eot_ms`, `llm_ttft_ms`, `tts_ttfb_ms`, `ttfa_ms`, `stages: dict[str, int]`. |
+| `TurnMetricsPayload` | `TypedDict` | `turn_id`, `stt_ms`, `eot_ms`, `llm_ttft_ms`, `tts_ttfb_ms`, `ttfa_ms`, `stages: dict[str, int]`, optional `usage_calls: list[dict[str, int]]`. |
 | `_seconds_to_ms` | `(value: object) -> int \| None` | Drops `bool`, non-numeric, non-finite, negative and over-cap values; otherwise converts seconds to whole milliseconds. |
 | `elapsed_ms` | `(started: float, ended: float) -> int \| None` | `_seconds_to_ms(ended - started)`. |
 | `metric_ms` | `(metrics: Mapping[str, object], key: str) -> int \| None` | `_seconds_to_ms(metrics.get(key))`. |
 | `assistant_metrics` | `(chat_items: Iterable[object]) -> Mapping[str, object]` | First assistant item with a non-empty mapping `metrics`; otherwise `{}`. |
-| `build_payload` | `(turn_id: str, *, user_metrics, assistant_metrics, stages) -> TurnMetricsPayload` | Maps the five top-level SDK metrics and filters `stages` through `STAGE_FIELDS`, dropping `None`. |
+| `build_payload` | `(turn_id: str, *, user_metrics, assistant_metrics, stages, usage_calls=()) -> TurnMetricsPayload` | Maps the five top-level SDK metrics and filters `stages` through `STAGE_FIELDS`, dropping `None`. Adds `usage_calls` (each reduced to `prompt` and `completion`, at most 16) only when there is at least one. |
 
 ### Callers in `main.py`
 

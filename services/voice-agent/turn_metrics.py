@@ -2,7 +2,7 @@
 
 import math
 from collections.abc import Iterable, Mapping
-from typing import TypedDict
+from typing import NotRequired, TypedDict
 
 MAX_METRIC_MS = 120_000
 
@@ -89,6 +89,7 @@ class TurnMetricsPayload(TypedDict):
     tts_ttfb_ms: int | None
     ttfa_ms: int | None
     stages: dict[str, int]
+    usage_calls: NotRequired[list[dict[str, int]]]
 
 
 def _seconds_to_ms(value: object) -> int | None:
@@ -128,10 +129,11 @@ def build_payload(
     user_metrics: Mapping[str, object] | None,
     assistant_metrics: Mapping[str, object] | None,
     stages: Mapping[str, int | None],
+    usage_calls: Iterable[Mapping[str, int]] = (),
 ) -> TurnMetricsPayload:
     user = user_metrics or {}
     assistant = assistant_metrics or {}
-    return {
+    payload: TurnMetricsPayload = {
         "turn_id": turn_id,
         "stt_ms": metric_ms(user, "transcription_delay"),
         "eot_ms": metric_ms(user, "end_of_turn_delay"),
@@ -140,3 +142,8 @@ def build_payload(
         "ttfa_ms": metric_ms(assistant, "e2e_latency"),
         "stages": {field: value for field in STAGE_FIELDS if (value := stages.get(field)) is not None},
     }
+    calls = [{"prompt": call["prompt"], "completion": call["completion"]} for call in usage_calls][:16]
+    if calls:
+        # Every model call of the turn (tool follow-ups included); the API charges them to the usage window.
+        payload["usage_calls"] = calls
+    return payload

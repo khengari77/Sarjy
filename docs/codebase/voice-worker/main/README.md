@@ -102,6 +102,10 @@ Grouped by where the symbol lives; each row points at the file that explains it.
 | `_playout_result` | function | Wait for a speech handle, return its assistant text and final status. | [`turn-lifecycle.md`](turn-lifecycle.md) |
 | `_header_int` | function | Parse an integer response header, or `None`. | [`turn-lifecycle.md`](turn-lifecycle.md) |
 | `_record_value` | function | Write one metric into a turn's stage map, optionally first-only or second-attempt. | [`turn-lifecycle.md`](turn-lifecycle.md) |
+| `UsageLimitReached` | class | Exception carrying the fixed spoken `line` when the API refuses turn start with `USAGE_LIMIT_REACHED`. | [`turn-lifecycle.md`](turn-lifecycle.md) |
+| `usage_limit_line` | function | The fixed notice; says how long to wait (minutes, then hours, rounded up), never a clock time. | [`turn-lifecycle.md`](turn-lifecycle.md) |
+| `_usage_refusal` | function | Map a 429 `USAGE_LIMIT_REACHED` `HTTPStatusError` to `UsageLimitReached`, else `None`. | [`turn-lifecycle.md`](turn-lifecycle.md) |
+| `model_usage` | function | One model call's `{prompt, completion}` from its usage event, or `None` when unreported. | [`turn-lifecycle.md`](turn-lifecycle.md) |
 | `SarjyAgent` | class | The per-call agent: turn hook, model node, TTS node, tools, budgets, memory consent. | [`turn-lifecycle.md`](turn-lifecycle.md) |
 | `SarjyAgent.on_user_turn_completed` | method | LiveKit turn hook: adopt/cancel an early turn, suppress commands, prepay, compile. | [`turn-lifecycle.md`](turn-lifecycle.md) |
 | `SarjyAgent.compile` | method | Idempotently obtain the turn snapshot and update all per-turn state. | [`turn-lifecycle.md`](turn-lifecycle.md) |

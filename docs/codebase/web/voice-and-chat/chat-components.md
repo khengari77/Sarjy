@@ -16,6 +16,7 @@ Files covered in this doc:
 - `../../../../apps/web/src/lib/chat/ToolTraceChip.svelte`
 - `../../../../apps/web/src/lib/chat/ConversationList.svelte`
 - `../../../../apps/web/src/lib/chat/VoiceSettings.svelte`
+- `../../../../apps/web/src/lib/chat/usage.ts`
 - `../../../../apps/web/src/lib/chat/ChangeToast.svelte`
 - `../../../../apps/web/src/lib/chat/chat.css`
 
@@ -282,8 +283,29 @@ Props: `conversations`, `current`, `arabic`, `busy`, `loading`, `error`,
 
 ### Purpose
 
-The settings panel: voice status and catalog picker, speaking speed, memory
+The settings panel: the usage meter, voice status and catalog picker, speaking speed, memory
 mode and captions.
+
+The usage meter loads `GET /v1/usage` through `loadUsage()` each time the panel mounts (the drawer opening) and
+renders only when the per-user window is enabled. It is a labelled `<meter>` with "62% used, resets at 6:40 PM"
+in the viewer's locale and time zone, and "You're close to your limit." at 80% or more.
+
+### `chat/usage.ts`
+
+| Symbol | Behaviour |
+|---|---|
+| `Usage` | `{enabled, percent_used, resets_at}` as `GET /v1/usage` returns it. |
+| `USAGE_WARN_PERCENT` | `80`: the near-limit notice threshold. |
+| `parseUsage(value)` | Accepts only the documented shape; `percent_used` is clamped to 0-100; anything else is `null`. |
+| `loadUsage()` | `request('usage')` through `parseUsage`; any failure is `null`, so the meter simply does not render. |
+| `nearLimit(usage)` | `percent_used >= USAGE_WARN_PERCENT`. |
+| `resetTime(resetsAt, locale?)` | Local `toLocaleTimeString` with hour and minute. |
+| `usageText(usage, arabic, locale?)` | "N% used" or "N% used, resets at TIME" (Arabic variant). |
+| `limitReachedText(resetsAt, arabic, locale?)` | The full "You can talk again at TIME." sentence; not wired yet (the call-error text is chosen synchronously). |
+
+The worker's `USAGE_LIMIT_REACHED` code on `sarjy.error` is accepted by `audio/controlPayload.ts` with the budget
+codes and shown as "You've reached your limit for now." (`FRIENDLY` in `audio/livekitAdapter.ts`); the call stays
+up and the worker speaks the refusal with how long to wait.
 
 ### Props and callbacks
 

@@ -18,6 +18,7 @@ WORKER_KEYS = (
     "PREEMPTIVE_GENERATION",
     "VAD_MIN_SILENCE_SECONDS",
     "REASSURANCE_AFTER_SECONDS",
+    "GLOBAL_LIMITS_ENABLED",
 )
 
 FIRST_EVENT_SECONDS_DEFAULT = 2.5
@@ -53,6 +54,11 @@ def vad_load_options(values: Mapping[str, str]) -> dict[str, float]:
     if not VAD_MIN_SILENCE_MIN <= seconds <= VAD_MIN_SILENCE_MAX:
         return {}
     return {"min_silence_duration": seconds}
+
+
+def global_limits_enabled(values: Mapping[str, str]) -> bool:
+    """``GLOBAL_LIMITS_ENABLED`` (default on); "false", "0", "no" or "off" skip every global reservation request."""
+    return values.get("GLOBAL_LIMITS_ENABLED", "").strip().lower() not in {"false", "0", "no", "off"}
 
 
 def reassurance_seconds(values: Mapping[str, str]) -> float:

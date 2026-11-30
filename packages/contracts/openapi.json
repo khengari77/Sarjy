@@ -700,6 +700,25 @@
         }
       }
     },
+    "/v1/usage": {
+      "get": {
+        "summary": "Usage",
+        "description": "Percent of the window used and when it resets; a closed or expired window reads 0% with no reset time.",
+        "operationId": "usage_v1_usage_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsageView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/healthz": {
       "get": {
         "summary": "Health",
@@ -4520,6 +4539,30 @@
         ],
         "title": "ModelChoice"
       },
+      "ModelUsage": {
+        "properties": {
+          "prompt": {
+            "type": "integer",
+            "maximum": 1000000.0,
+            "minimum": 0.0,
+            "title": "Prompt"
+          },
+          "completion": {
+            "type": "integer",
+            "maximum": 1000000.0,
+            "minimum": 0.0,
+            "title": "Completion"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "prompt",
+          "completion"
+        ],
+        "title": "ModelUsage",
+        "description": "One model call's token counts, as the provider reported them."
+      },
       "MuteMicrophone": {
         "additionalProperties": false,
         "properties": {
@@ -5369,6 +5412,14 @@
           },
           "stages": {
             "$ref": "#/components/schemas/TurnStageMetrics"
+          },
+          "usage_calls": {
+            "items": {
+              "$ref": "#/components/schemas/ModelUsage"
+            },
+            "type": "array",
+            "maxItems": 16,
+            "title": "Usage Calls"
           }
         },
         "additionalProperties": false,
@@ -5840,6 +5891,36 @@
           "handled"
         ],
         "title": "UnhandledAction"
+      },
+      "UsageView": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "percent_used": {
+            "type": "integer",
+            "title": "Percent Used"
+          },
+          "resets_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resets At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "enabled",
+          "percent_used",
+          "resets_at"
+        ],
+        "title": "UsageView"
       },
       "UserSettings": {
         "additionalProperties": false,

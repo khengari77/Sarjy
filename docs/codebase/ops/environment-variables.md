@@ -15,7 +15,7 @@ whether the value is secret, and whether it gates a feature.
   names; unknown names are ignored; `.env` is the repository-root file. Scripts and tests
   that must not see a developer's `.env` construct it with `_env_file=None`
   (`scripts/export_contracts.py`, `scripts/profile_turn.py`).
-- Worker: `read_worker_environment` reads only the eleven `WORKER_KEYS`, preferring the
+- Worker: `read_worker_environment` reads only the twelve `WORKER_KEYS`, preferring the
   process environment over the repository-root `.env` (two parents above
   `services/voice-agent/config.py`) and never mutating the process environment. `main.py`
   additionally reads `LIVEKIT_AGENT_NAME` directly for the agent registration name.
@@ -43,6 +43,11 @@ whether the value is secret, and whether it gates a feature.
 | `DEEPSEEK_DAILY_MICRO_USD` | API | `250000` | Daily DeepSeek ceiling in micro-USD. | no | no |
 | `DEEPSEEK_REQUEST_MICRO_USD` | API | `7000` | Per-request DeepSeek reservation. | no | no |
 | `DEEPGRAM_DAILY_CHARACTERS` | API | `50000` (`ge=1`) | Shared daily Aura-2 character reservation (application guard, not a provider quota). | no | no |
+| `GLOBAL_LIMITS_ENABLED` | API | `true` | `false` makes `reserve_in_transaction` return early without a ledger write, which turns off every global daily limit (DeepSeek, OpenAI, Deepgram, Jev, producer). | no | yes |
+| `USAGE_LIMIT_ENABLED` | API | `false` | Per-user usage window: turn-start refusal, charge from turn metrics, `GET /v1/usage` meter. | no | yes |
+| `USAGE_TOKENS_PER_WINDOW` | API | `40000` (`ge=1`) | Sarjy tokens allowed per window. | no | no |
+| `USAGE_WINDOW_HOURS` | API | `6` (`ge=1, le=168`) | Window length, counted from the first charged turn. | no | no |
+| `USAGE_INPUT_DIVISOR` | API | `50` (`ge=1`) | Sarjy tokens = completion tokens + prompt tokens divided by this. | no | no |
 | `JEV_API_KEY` | API | `""` | Jev UI-command classifier key; empty disables it. | yes | yes |
 | `JEV_COMMANDS_ENABLED` | API | `true` | Classifier switch. | no | yes |
 | `JEV_DAILY_REQUESTS` | API | `2000` (`ge=1`) | Jev request guard. | no | no |
@@ -86,7 +91,7 @@ Read outside `Settings`:
 `WORKER_KEYS`, in order: `API_INTERNAL_URL`, `AGENT_SERVICE_SECRET`, `DEEPGRAM_API_KEY`,
 `OPENAI_API_KEY`, `DEEPSEEK_API_KEY`, `ENDPOINTING_MIN_DELAY_SECONDS`,
 `ENDPOINTING_MAX_DELAY_SECONDS`, `GENERATION_FIRST_EVENT_SECONDS`, `PREEMPTIVE_GENERATION`,
-`VAD_MIN_SILENCE_SECONDS`, `REASSURANCE_AFTER_SECONDS`.
+`VAD_MIN_SILENCE_SECONDS`, `REASSURANCE_AFTER_SECONDS`, `GLOBAL_LIMITS_ENABLED`.
 
 The API never forwards provider keys: `/internal/agent/bootstrap` returns only `pipeline`,
 `instructions`, `expires_at` and `intro`. The worker process therefore needs its own
@@ -104,6 +109,7 @@ The API never forwards provider keys: `/internal/agent/bootstrap` returns only `
 | `ENDPOINTING_MAX_DELAY_SECONDS` | unset (SDK default) | Maximum endpointing delay; must be set with the minimum, and not below it. | no | no |
 | `GENERATION_FIRST_EVENT_SECONDS` | `2.5` | First-event deadline; invalid values raise, range 0.5-30. | no | no |
 | `PREEMPTIVE_GENERATION` | off; only `1`/`true` (case-insensitive) turns it on | Preemptive generation. | no | yes |
+| `GLOBAL_LIMITS_ENABLED` | on; `false`, `0`, `no` or `off` turn it off | When off, `SarjyAgent._send_reservation` returns without a request. | no | yes |
 | `VAD_MIN_SILENCE_SECONDS` | unset (plugin default) | Silero end-of-turn silence, 0.15-1.0; an unusable value is ignored so a typo cannot stop a call. | no | no |
 | `REASSURANCE_AFTER_SECONDS` | `1.6` | Slow-reply filler threshold; invalid or out-of-range becomes `0`, which disables it. | no | yes (disables when 0) |
 

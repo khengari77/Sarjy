@@ -225,7 +225,21 @@ tests.
 | `ttfa_ms` | INTEGER | yes | — | — |
 | `usage` | JSON | yes | — | — |
 
-Index: unique `ix_turn_metrics_turn_id`.
+Index: unique `ix_turn_metrics_turn_id`. When the worker sends `usage_calls`, `usage` also
+holds `"calls"`: one `{prompt, completion}` per model call.
+
+### `usage_windows` (`UsageWindow`)
+
+One rolling usage window per owner (migration `0022_usage_windows`). Writer:
+`services/usage.charge` (one atomic upsert, called from `_record_turn_metrics`). Readers:
+`services/usage.current` and `check`. Times are epoch seconds so the rollover compares
+numbers on SQLite and PostgreSQL alike.
+
+| Column | Type | Null | Default | Key / notes |
+|---|---|---|---|---|
+| `owner_id` | VARCHAR(36) | no | — | PK |
+| `window_started_at` | BIGINT | no | — | epoch seconds |
+| `tokens_used` | BIGINT | no | `0` | Sarjy tokens in the window |
 
 ## Settings tables
 

@@ -116,6 +116,12 @@ reservation is a charge, not a hold, and is never refunded; the next day starts 
 new ledger row. Set `DEEPSEEK_BUDGET_ENABLED=false` to disable DeepSeek ledger
 charging.
 
+Set `GLOBAL_LIMITS_ENABLED=false` to skip every global daily reservation. The
+per-user usage window (`USAGE_LIMIT_ENABLED`, default off) allows
+`USAGE_TOKENS_PER_WINDOW` (40,000) Sarjy tokens per `USAGE_WINDOW_HOURS` (6) hours, where
+Sarjy tokens are completion tokens plus prompt tokens divided by `USAGE_INPUT_DIVISOR` (50).
+A used-up window refuses the next turn and the worker speaks a fixed notice.
+
 ## Test
 
 ```sh

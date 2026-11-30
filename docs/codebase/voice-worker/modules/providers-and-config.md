@@ -29,9 +29,9 @@ only I/O is an optional read of the repository `.env` file.
 
 ### Environment variables
 
-The worker reads twelve environment names. Eleven are listed in `WORKER_KEYS` and returned by
+The worker reads thirteen environment names. Twelve are listed in `WORKER_KEYS` and returned by
 `read_worker_environment`; `LIVEKIT_AGENT_NAME` is read directly from `os.environ` by the
-`rtc_session` decorator in `main.py` and is not part of the worker mapping. For the eleven mapping
+`rtc_session` decorator in `main.py` and is not part of the worker mapping. For the twelve mapping
 values every value is handled as a string, and an unset key is returned as `""`.
 
 | Variable | Default when unset | Effect and parsing |
@@ -65,13 +65,14 @@ Implementation notes:
 
 | Symbol | Signature | Behavior |
 |---|---|---|
-| `WORKER_KEYS` | tuple of 11 names | The only keys `read_worker_environment` returns: `API_INTERNAL_URL`, `AGENT_SERVICE_SECRET`, `DEEPGRAM_API_KEY`, `OPENAI_API_KEY`, `DEEPSEEK_API_KEY`, `ENDPOINTING_MIN_DELAY_SECONDS`, `ENDPOINTING_MAX_DELAY_SECONDS`, `GENERATION_FIRST_EVENT_SECONDS`, `PREEMPTIVE_GENERATION`, `VAD_MIN_SILENCE_SECONDS`, `REASSURANCE_AFTER_SECONDS`. |
+| `WORKER_KEYS` | tuple of 12 names | The only keys `read_worker_environment` returns: `API_INTERNAL_URL`, `AGENT_SERVICE_SECRET`, `DEEPGRAM_API_KEY`, `OPENAI_API_KEY`, `DEEPSEEK_API_KEY`, `ENDPOINTING_MIN_DELAY_SECONDS`, `ENDPOINTING_MAX_DELAY_SECONDS`, `GENERATION_FIRST_EVENT_SECONDS`, `PREEMPTIVE_GENERATION`, `VAD_MIN_SILENCE_SECONDS`, `REASSURANCE_AFTER_SECONDS`, `GLOBAL_LIMITS_ENABLED`. |
 | `FIRST_EVENT_SECONDS_DEFAULT` | `2.5` | Default first-event deadline. |
 | `FIRST_EVENT_SECONDS_MIN` / `FIRST_EVENT_SECONDS_MAX` | `0.5` / `30.0` | Accepted deadline range. |
 | `VAD_MIN_SILENCE_MIN` / `VAD_MIN_SILENCE_MAX` | `0.15` / `1.0` | Accepted Silero silence range. |
 | `REASSURANCE_SECONDS_DEFAULT` | `1.6` | Default filler threshold. |
 | `REASSURANCE_SECONDS_MAX` | `10.0` | Largest accepted filler threshold. |
 | `preemptive_generation` | `(values: Mapping[str, str]) -> bool` | `values.get("PREEMPTIVE_GENERATION", "").strip().casefold() in {"1", "true"}`. Missing or anything else -> `False`. |
+| `global_limits_enabled` | `(values: Mapping[str, str]) -> bool` | `GLOBAL_LIMITS_ENABLED` stripped and lower-cased; `false`, `0`, `no` or `off` -> `False`, anything else (including missing) -> `True`. |
 | `vad_load_options` | `(values: Mapping[str, str]) -> dict[str, float]` | Returns `{}` or `{"min_silence_duration": seconds}`. Blank -> `{}`; unparseable -> `{}`; outside 0.15–1.0 -> `{}`. |
 | `reassurance_seconds` | `(values: Mapping[str, str]) -> float` | Blank -> `1.6`; non-numeric or outside 0–10 -> `0.0` (disabled); otherwise the parsed value, including `0.0`. |
 | `first_event_seconds` | `(values: Mapping[str, str]) -> float` | Blank -> `2.5`; non-numeric -> `ValueError` mentioning `GENERATION_FIRST_EVENT_SECONDS`; outside 0.5–30 -> `ValueError` with the same name. |
