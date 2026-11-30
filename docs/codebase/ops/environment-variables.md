@@ -1,0 +1,178 @@
+# Environment variables
+
+Three components read configuration: the FastAPI app (`apps/api/app/config.py`, class
+`Settings`), the voice worker (`services/voice-agent/config.py` plus one direct read in
+`services/voice-agent/main.py`) and the web app (`apps/web/src/env.ts` plus a few direct
+`process.env` reads). Values are never reproduced here: name, component, default, meaning,
+whether the value is secret, and whether it gates a feature.
+
+[Back to the ops index](README.md)
+
+## How settings are loaded
+
+- API: `Settings` is a pydantic-settings `BaseSettings` with
+  `SettingsConfigDict(env_file=".env", extra="ignore")`. Names are the uppercase field
+  names; unknown names are ignored; `.env` is the repository-root file. Scripts and tests
+  that must not see a developer's `.env` construct it with `_env_file=None`
+  (`scripts/export_contracts.py`, `scripts/profile_turn.py`).
+- Worker: `read_worker_environment` reads only the eleven `WORKER_KEYS`, preferring the
+  process environment over the repository-root `.env` (two parents above
+  `services/voice-agent/config.py`) and never mutating the process environment. `main.py`
+  additionally reads `LIVEKIT_AGENT_NAME` directly for the agent registration name.
+- Web: `apps/web/src/env.ts` declares server-only variables with `defineEnvVars`; consumers
+  import from `$app/env/private`. `apps/web/server.js` reads `PORT`/`HOST`;
+  `apps/web/src/lib/auth/guard.server.ts` and
+  `apps/web/src/routes/auth/[provider]/+server.ts` read `ADDRESS_HEADER` and `ORIGIN` from
+  `process.env`.
+
+## API (`apps/api/app/config.py`)
+
+| Name | Component | Default | Purpose | Secret? | Gates a feature? |
+|---|---|---|---|---|---|
+| `DATABASE_URL` | API | `sqlite+aiosqlite:///./sarjy.db` | Async SQLAlchemy URL for sessions, memories, budget ledger. | yes (may carry a password) | no |
+| `COOKIE_SECURE` | API | `false` | Secure cookie flag; required by account and reviewer modes. | no | yes (startup validation) |
+| `DEVELOPMENT_PROTECTED` | API | `false` | Protected-development switch; required with reviewer/account access. | no | yes |
+| `WEB_SERVICE_SECRET` | API | `""` | Shared web-to-API service secret; required by both protected modes. | yes | yes |
+| `CONTEXT_PROPOSAL_SECRET` | API | `""` | Signs context proposals; falls back to `AGENT_SERVICE_SECRET`. | yes | no |
+| `DEMO_TTL_HOURS` | API | `24` | Demo identity/session lifetime. | no | no |
+| `DEEPGRAM_API_KEY` | API | `""` | Feeds `configured_keys` (`apps/api/app/services/pipeline_settings.py`), so an empty value makes `validate_pipeline` report `MISSING_CREDENTIAL`; the bootstrap response never carries it. The worker process reads its own `DEEPGRAM_API_KEY` from its own environment. | yes | yes |
+| `DEEPSEEK_API_KEY` | API | `""` | DeepSeek direct generation key. | yes | yes |
+| `OPENAI_API_KEY` | API | `""` | OpenAI generation/embeddings/fallback key. | yes | yes |
+| `DEFAULT_LLM_PROVIDER` | API | `deepseek_direct` | `openai_direct` or `deepseek_direct`. | no | yes |
+| `DEEPSEEK_BUDGET_ENABLED` | API | `true` | Enables the DeepSeek spend guard and its bounds validation. | no | yes |
+| `DEEPSEEK_DAILY_MICRO_USD` | API | `250000` | Daily DeepSeek ceiling in micro-USD. | no | no |
+| `DEEPSEEK_REQUEST_MICRO_USD` | API | `7000` | Per-request DeepSeek reservation. | no | no |
+| `DEEPGRAM_DAILY_CHARACTERS` | API | `50000` (`ge=1`) | Shared daily Aura-2 character reservation (application guard, not a provider quota). | no | no |
+| `JEV_API_KEY` | API | `""` | Jev UI-command classifier key; empty disables it. | yes | yes |
+| `JEV_COMMANDS_ENABLED` | API | `true` | Classifier switch. | no | yes |
+| `JEV_DAILY_REQUESTS` | API | `2000` (`ge=1`) | Jev request guard. | no | no |
+| `TEMPORARY_MEMORY_PRODUCER_ENABLED` | API | `false` | Automatic conversation-scoped facts after each reply. | no | yes |
+| `MEMORY_PRODUCER_DAILY_UNITS` | API | `MEMORY_PRODUCER_DAILY_UNITS` domain constant (`1000`, `ge=1`) | Producer budget units. | no | no |
+| `APPROVED_VOICE_IDS` | API | `""` | Comma-separated Aura-2 allow-list; malformed values fail startup. | no | no |
+| `DEFAULT_VOICE_ID` | API | `""` | Default voice; a non-Aura-2 value logs a warning and falls back to the built-in Aura-2 voice. | no | no |
+| `DEFAULT_VOICE_LANGUAGE` | API | `en` | `ar`/`en` literal. Parsed and validated only; no production consumer (see the flagged list below). | no | no |
+| `LIVEKIT_URL` | API | `""` | LiveKit endpoint for dispatch, session response and cleanup. | no | yes |
+| `LIVEKIT_AGENT_NAME` | API | `sarjy` | Worker registration/dispatch name. | no | no |
+| `LIVEKIT_API_KEY` | API | `""` | LiveKit token signing. | yes | yes |
+| `LIVEKIT_API_SECRET` | API | `""` | LiveKit token signing. | yes | yes |
+| `AGENT_SERVICE_SECRET` | API | `""` | Authenticates worker-to-API calls (`x-agent-secret`); fallback for the proposal secret. | yes | yes |
+| `REVIEWER_ACCESS_ENABLED` | API | `false` | Reviewer invitation door. | no | yes |
+| `ACCOUNT_ACCESS_ENABLED` | API | `false` | Account door; excludes reviewer mode. | no | yes |
+| `SUPABASE_URL` | API | `""` | Account backend URL; must be `https://` in account mode. | no | yes |
+| `SUPABASE_PUBLISHABLE_KEY` | API | `""` | Supabase publishable key; must start `sb_publishable_`. | yes | yes |
+| `WORDLE_ENABLED` | API | `false` | Wordle kill switch; off keeps the external source unreached. | no | yes |
+| `WORDLE_SOURCE_URL` | API | `https://www.nytimes.com/svc/wordle/v2/{date}.json` | Answer source template. | no | no |
+| `WORDLE_TIMEZONE` | API | `America/New_York` | Publisher schedule zone; validated only when the feature is enabled. | no | no |
+| `WORDLE_REFRESH_HOUR` | API | `None` (`ge=0, le=23`) | Optional pre-warm hour in the publisher zone. | no | no |
+
+Startup validation in the same file: `validate_approved_voice_ids` (allow-list parses),
+`default_deepgram_voice` (non-Aura-2 default falls back), `validate_wordle_timezone` (only
+when enabled), `validate_deepseek_budget` (`DEEPSEEK_BUDGET_CONFIGURATION_INVALID` when the
+request reservation is outside the minimum/daily range), `validate_account_access`
+(excludes reviewer mode, requires secure cookies, API protection, an `https://` Supabase URL
+and a `sb_publishable_` key) and `validate_reviewer_access` (requires secure cookies, API
+protection and `WEB_SERVICE_SECRET`).
+
+Read outside `Settings`:
+
+| Name | Read in | Purpose |
+|---|---|---|
+| `SARJY_LOG_STATEMENTS` | `apps/api/app/infrastructure/timing.py` | Logs slow statements when set to `1`. |
+| `DIAG_DIRECT_DATABASE_URL` | `apps/api/app/db_diagnostic.py` (`DIRECT_URL_VARIABLE`) | Enables the one-off pooler-vs-direct latency diagnostic; ignored for SQLite or an invalid URL; only timings and failure classes are logged. |
+
+## Voice worker (`services/voice-agent/config.py`)
+
+`WORKER_KEYS`, in order: `API_INTERNAL_URL`, `AGENT_SERVICE_SECRET`, `DEEPGRAM_API_KEY`,
+`OPENAI_API_KEY`, `DEEPSEEK_API_KEY`, `ENDPOINTING_MIN_DELAY_SECONDS`,
+`ENDPOINTING_MAX_DELAY_SECONDS`, `GENERATION_FIRST_EVENT_SECONDS`, `PREEMPTIVE_GENERATION`,
+`VAD_MIN_SILENCE_SECONDS`, `REASSURANCE_AFTER_SECONDS`.
+
+The API never forwards provider keys: `/internal/agent/bootstrap` returns only `pipeline`,
+`instructions`, `expires_at` and `intro`. The worker process therefore needs its own
+`DEEPGRAM_API_KEY` and the key for the primary LLM in the bootstrapped pipeline
+(`DEEPSEEK_API_KEY` or `OPENAI_API_KEY`, plus `OPENAI_API_KEY` as the optional DeepSeek
+fallback) in its environment.
+
+| Name | Default | Purpose | Secret? | Gates a feature? |
+|---|---|---|---|---|
+| `API_INTERNAL_URL` | unset; required by `require_values` at call start | Worker-to-API base URL. | no | yes (call start fails without it) |
+| `AGENT_SERVICE_SECRET` | unset; required at call start | Worker-to-API authentication. | yes | yes |
+| `DEEPGRAM_API_KEY` | unset; required by `provider_credentials` | Deepgram STT/TTS credentials. | yes | yes |
+| `OPENAI_API_KEY` | optional | OpenAI fallback key when the primary is DeepSeek. | yes | no |
+| `DEEPSEEK_API_KEY` | required when the primary is DeepSeek (`provider_credentials`) | DeepSeek primary key. | yes | yes |
+| `ENDPOINTING_MIN_DELAY_SECONDS` | unset (SDK default) | Minimum endpointing delay; must be set with the maximum, 0.05-6.0. | no | no |
+| `ENDPOINTING_MAX_DELAY_SECONDS` | unset (SDK default) | Maximum endpointing delay; must be set with the minimum, and not below it. | no | no |
+| `GENERATION_FIRST_EVENT_SECONDS` | `2.5` | First-event deadline; invalid values raise, range 0.5-30. | no | no |
+| `PREEMPTIVE_GENERATION` | off; only `1`/`true` (case-insensitive) turns it on | Preemptive generation. | no | yes |
+| `VAD_MIN_SILENCE_SECONDS` | unset (plugin default) | Silero end-of-turn silence, 0.15-1.0; an unusable value is ignored so a typo cannot stop a call. | no | no |
+| `REASSURANCE_AFTER_SECONDS` | `1.6` | Slow-reply filler threshold; invalid or out-of-range becomes `0`, which disables it. | no | yes (disables when 0) |
+
+Read directly in `services/voice-agent/main.py`: `LIVEKIT_AGENT_NAME` (default `sarjy`) as
+the `server.rtc_session(agent_name=...)` registration name. `LIVEKIT_URL`,
+`LIVEKIT_API_KEY` and `LIVEKIT_API_SECRET` reach the worker through the LiveKit CLI/SDK,
+not through worker source; the API reads them through `Settings`.
+
+## Web (`apps/web/src/env.ts` and direct `process.env`)
+
+| Name | Component | Default | Purpose | Secret? | Gates a feature? |
+|---|---|---|---|---|---|
+| `DEVELOPMENT_PROTECTED` | web (`env.ts`) | none; must be explicit when `ORIGIN` is not local | Token-door switch; an invalid value fails boot (`DEVELOPMENT_PROTECTED must be set explicitly when ORIGIN is not localhost`). | no | yes |
+| `DEVELOPMENT_USER` | web (`env.ts`) | `""` | Legacy Basic-auth user; declared only, the gate no longer reads it. | no | no |
+| `DEVELOPMENT_PASSWORD` | web (`env.ts`) | `""` | Legacy Basic-auth password; declared only. | yes | no |
+| `REVIEWER_ACCESS_ENABLED` | web (`env.ts`) | `false` | Reviewer invitation mode; the API authorises the cookie. | no | yes |
+| `ACCOUNT_ACCESS_ENABLED` | web (`env.ts`) | none | Account mode; replaces the token and reviewer doors. | no | yes |
+| `SUPABASE_URL` | web (`env.ts`) | `""` | Supabase URL for OAuth start and validation; must be https or a local http origin when providers are configured. | no | yes |
+| `OAUTH_PROVIDERS` | web (`env.ts`) | `""` | Comma list validated by `parseOAuthProviders`. | no | yes |
+| `REVIEW_ACCESS_TOKEN` | web (`env.ts`) | `""` | Shared reviewer token. | yes | yes |
+| `REVIEW_ACCESS_MAX_USES` | web (`env.ts`) | `"20"` | Admissions per token. | no | yes |
+| `REVIEW_ACCESS_EXPIRES_AT` | web (`env.ts`) | `""` | Absolute ISO-8601 expiry; required in protected mode (a missing or invalid value refuses to boot). | no | yes |
+| `REVIEW_ACCESS_STATE_PATH` | web (`env.ts`) | `""` -> `<tmpdir>/sarjy-review-access-state.json` | Usage-counter file. | no | no |
+| `SESSION_SECRET` | web (`env.ts`) | `""` | Session-cookie signer; falls back to `WEB_SERVICE_SECRET` with a boot warning. | yes | yes |
+| `WEB_SERVICE_SECRET` | web (`env.ts`) | `""` | Web-to-API service secret; fallback session signer. | yes | yes |
+| `API_INTERNAL_URL` | web (`env.ts`) | `http://localhost:8000` | Proxy target for `/api/v1/*`. | no | yes |
+| `ADDRESS_HEADER` | web (`process.env`, `guard.server.ts`) | none | adapter-node client-address header; required in account mode, warns in protected mode. | no | yes |
+| `ORIGIN` | web (`process.env`, `guard.server.ts`, `routes/auth/[provider]/+server.ts`) | none | Public origin for the protection check, CSRF/self-origin and OAuth redirects. | no | yes |
+| `PORT` | web (`server.js`) | `3000` | adapter-node listen port. | no | no |
+| `HOST` | web (`server.js`) | `0.0.0.0` | adapter-node bind address. | no | no |
+| `NODE_ENV` | container (`infra/web.Dockerfile`) | set to `production` there | Framework/build mode; not read by repository source. | no | no |
+
+There are no `PUBLIC_*` environment variables and no custom `$env/static/*` or
+`import.meta.env` variables; `import.meta.env.DEV` (Vite's built-in flag) is used only for
+debug logging.
+
+## Flagged lists
+
+### Present in `.env.example` but with no reader in the repository
+
+| Name | Status |
+|---|---|
+| `XFF_DEPTH` | Referenced only in comments (`apps/web/src/lib/auth/rate-limit.ts`) as adapter-node configuration. The repository contains no code that reads it; the framework's handling cannot be verified from this repository. |
+| `DEFAULT_VOICE_LANGUAGE` | Read into `Settings` and constrained to `ar`/`en`, but no production consumer exists. `tests/test_voices.py` asserts that `ar` never reaches the stored pipeline. |
+
+`DEVELOPMENT_PROTECTED` is in `.env.example` and is read; `DEVELOPMENT_USER` and
+`DEVELOPMENT_PASSWORD` are declared in `apps/web/src/env.ts` but are absent from
+`.env.example` and are no longer read by the gate (the comment in `env.ts` says so).
+
+### Read by code but absent from `.env.example`
+
+| Name | Read by |
+|---|---|
+| `LIVEKIT_AGENT_NAME` | API `Settings`; worker `main.py`. |
+| `SARJY_LOG_STATEMENTS` | `apps/api/app/infrastructure/timing.py`. |
+| `DIAG_DIRECT_DATABASE_URL` | `apps/api/app/db_diagnostic.py`. |
+| `GENERATION_FIRST_EVENT_SECONDS` | worker `config.py`. |
+| `PREEMPTIVE_GENERATION` | worker `config.py`. |
+| `VAD_MIN_SILENCE_SECONDS` | worker `config.py`. |
+| `REASSURANCE_AFTER_SECONDS` | worker `config.py`. |
+| `DEVELOPMENT_USER`, `DEVELOPMENT_PASSWORD` | web `env.ts` (declared, unused gate). |
+| `ORIGIN` | web `guard.server.ts`, `routes/auth/[provider]/+server.ts`. |
+| `PORT`, `HOST` | web `server.js` (container defaults). |
+| `TEST_POSTGRES_URL`, `TEST_MEMORY_POSTGRES_URL` | `tests/conftest.py`, PostgreSQL twin tests, `scripts/check_regression_env.py`. |
+| `REQUIRE_DAY2_INTEGRATION`, `REQUIRE_WORDLE_POSTGRES` | `tests/conftest.py`, `tests/test_wordle_postgres.py`. |
+| `CI` | `tests/test_web_access.py` (`os.environ.get("CI")`); the workflow's pytest step sets it to `true`. |
+| `FAKE_API_DELAY`, `FAKE_API_PORT` | `scripts/fake_api.py` and the proxy Playwright configs. |
+| `PROXY_PORT` | `apps/web/playwright.proxy.config.ts` (default 4175) and `apps/web/test/proxy.security.ts`. |
+| `PLAYWRIGHT_BROWSERS_PATH` | Playwright itself; `apps/web/scripts/live-smoke-setup.test.mjs` points it at a nonexistent path so the offline option test cannot launch a browser. |
+
+`.env.example` is the only `*.example` file and documents the API/web names that operators
+set first; the worker-only tuning names and the test/CI names above are not listed there.
