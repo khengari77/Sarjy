@@ -6,7 +6,6 @@ persistence, providers and middleware together.
 
 import asyncio
 import logging
-import re
 import time
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
@@ -18,7 +17,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.config import Settings
 from app.db_diagnostic import diagnostic_task
-from app.dependencies import ACCOUNT_COOKIE, COOKIE, build_dependencies
+from app.dependencies import ACCOUNT_COOKIE, build_dependencies
 from app.domain.context_operations import MemoryCandidate, classify
 from app.domain.secrets import secret_matches
 from app.infrastructure.database import Base, SessionGate
@@ -30,11 +29,6 @@ from app.services.command_classification import ClassificationStore
 from app.services.context_actions import build_context_action_handlers
 from app.services.jev_ui import JevUiClient
 from app.services.memory import MemoryService, OpenAIEmbedder
-from app.services.reviewer_access import (
-    ReviewerAccessDenied,
-    ReviewerSessionRequired,
-    authorize,
-)
 from app.services.voices import DeepgramVoices, VoiceProvider, approved_voice_ids
 from app.services.weather import close_weather_client
 from app.services.wordle import HttpWordleSource, wordle_refresh_loop
@@ -96,14 +90,6 @@ async def _shutdown(
                     await engine.dispose()
 
 
-REVIEWER_CLEANUP_PATH = re.compile(r"^/v1/voice/sessions/[^/]+/end$")
-REVIEWER_PUBLIC_PATHS = {"/v1/reviewer/session"}
-
-
-def _reviewer_gate_exempt(path: str) -> bool:
-    return path in REVIEWER_PUBLIC_PATHS or REVIEWER_CLEANUP_PATH.fullmatch(path) is not None
-
-
 def _route_path(scope) -> str:
     """Return the router-relative path, stripping any ASGI ``root_path``.
 
@@ -149,28 +135,6 @@ class InternalTimingMiddleware:
             await self.app(scope, receive, send_with_timing)
         finally:
             current_statement_timing.reset(token)
-
-
-def _reviewer_gate(config: Settings, sessions, now):
-    async def gate(request, call_next):
-        # Only reviewer mode gates routes; development behavior is unchanged.
-        if not config.reviewer_access_enabled:
-            return await call_next(request)
-        path = _route_path(request.scope)
-        if not path.startswith("/v1/") or _reviewer_gate_exempt(path):
-            return await call_next(request)
-        try:
-            async with sessions() as db:
-                await authorize(db, request.cookies.get(COOKIE, ""), now())
-        except ReviewerSessionRequired:
-            return JSONResponse({"detail": {"code": "REVIEWER_SESSION_REQUIRED"}}, status_code=401)
-        except ReviewerAccessDenied:
-            return JSONResponse({"detail": {"code": "REVIEWER_ACCESS_DENIED"}}, status_code=403)
-        except Exception:
-            return JSONResponse({"detail": {"code": "REVIEWER_UNAVAILABLE"}}, status_code=503)
-        return await call_next(request)
-
-    return gate
 
 
 ACCOUNT_PUBLIC_PATHS = {"/v1/auth/sign-up", "/v1/auth/sign-in", "/v1/auth/sign-out", "/v1/auth/oauth/exchange"}
@@ -281,10 +245,6 @@ def create_app(
     # create_app never leaves a connection pool behind.
     if config.development_protected and not config.web_service_secret:
         raise ValueError("WEB_SERVICE_SECRET_REQUIRED")
-    if config.reviewer_access_enabled and not (
-        config.cookie_secure and config.development_protected and config.web_service_secret
-    ):
-        raise ValueError("REVIEWER_ACCESS_CONFIGURATION_INVALID")
     catalog = voice_catalog or DeepgramVoices()
     source = wordle_source or HttpWordleSource(config.wordle_source_url)
     engine = create_async_engine(config.database_url, **engine_options(config.database_url))
@@ -339,10 +299,9 @@ def create_app(
     )
 
     # Middleware runs in reverse registration order: the web-service gate is
-    # registered last and stays outermost, then the account and reviewer gates,
+    # registered last and stays outermost, then the account gate,
     # with the timing middleware (registered first) innermost.
     app.add_middleware(InternalTimingMiddleware)
-    app.middleware("http")(_reviewer_gate(config, sessions, now))
     app.middleware("http")(_account_gate(config, sessions, now))
     app.middleware("http")(_web_service_gate(config))
 
@@ -453,10 +412,6 @@ def create_app(
     register_context_routes(app, config=config, database=database, identity=identity, semantic_search=semantic_search)
     register_exclusion_routes(app, config=config, database=database, identity=identity)
     register_wordle_routes(app, config=config, database=database, identity=identity, source=source)
-    if config.reviewer_access_enabled:
-        from app.routes.reviewer import register_reviewer_routes
-
-        register_reviewer_routes(app, config=config, database=database, clock=now)
     if config.account_access_enabled:
         from app.routes.accounts import register_account_routes
 

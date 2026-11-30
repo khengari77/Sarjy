@@ -11,7 +11,7 @@ client; the services and routes own the I/O.
 |---|---|---|---|
 | [`apps/api/app/domain/accounts.py`](../../../../apps/api/app/domain/accounts.py) | `services/accounts.py`, `routes/accounts.py`, `tests/test_accounts.py` | No | none |
 | [`apps/api/app/domain/contracts.py`](../../../../apps/api/app/domain/contracts.py) | routes, services, the voice worker, `infrastructure/database.py`, the contract exporter | Indirectly, on call start and each turn payload | none |
-| [`apps/api/app/domain/secrets.py`](../../../../apps/api/app/domain/secrets.py) | `main.py`, `routes/worker.py`, `routes/wordle.py`, `routes/reviewer.py`, `domain/context_operations.py` | At the start of protected requests | none |
+| [`apps/api/app/domain/secrets.py`](../../../../apps/api/app/domain/secrets.py) | `main.py`, `routes/worker.py`, `routes/wordle.py`, `routes/accounts.py`, `domain/context_operations.py` | At the start of protected requests | none |
 | [`apps/api/app/domain/sessions.py`](../../../../apps/api/app/domain/sessions.py) | `routes/voice.py`, `routes/worker.py`, `services/conversation_delete.py` | Call start and each worker request | none |
 | [`apps/api/app/domain/voices.py`](../../../../apps/api/app/domain/voices.py) | `config.py`, `services/voices.py`, `routes/voice.py` | No | none |
 | [`apps/api/app/domain/__init__.py`](../../../../apps/api/app/domain/__init__.py) | package marker only | No | none |
@@ -165,7 +165,7 @@ secret. It compares UTF-8 bytes so a malformed non-ASCII credential is denied
 instead of raising `TypeError` from `hmac.compare_digest` on two strings.
 
 **Walkthrough.** `secret_matches` is called by the web access check in
-`main.py`, the worker and Wordle guards, the reviewer guard and the proposal
+`main.py`, the worker and Wordle guards, the account source check and the proposal
 signature check in `domain/context_operations.py`. It rejects non-strings, an
 empty configured secret and unencodable text before calling
 `hmac.compare_digest`.

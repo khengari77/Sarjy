@@ -36,7 +36,15 @@ def test_initial_migration_matches_models(tmp_path):
     run_alembic(f"sqlite+aiosqlite:///{tmp_path}/migration.db", "check")
 
 
-def test_reviewer_migration_is_additive_and_has_one_head(tmp_path):
+REVIEWER_TABLES = {
+    "reviewer_invitations",
+    "reviewer_attempt_windows",
+    "reviewer_source_attempt_windows",
+    "reviewer_creation_windows",
+}
+
+
+def test_reviewer_drop_keeps_identities_and_has_one_head(tmp_path):
     url = f"sqlite+aiosqlite:///{tmp_path}/reviewer.db"
     heads = subprocess.run(
         [sys.executable, "-m", "alembic", "heads"],
@@ -47,39 +55,27 @@ def test_reviewer_migration_is_additive_and_has_one_head(tmp_path):
         check=True,
     )
     assert len(heads.stdout.strip().splitlines()) == 1
-    run_alembic(url, "upgrade", "0009_dispatcher_leases")
+    run_alembic(url, "upgrade", "0023_onboarding")
     with closing(sqlite3.connect(tmp_path / "reviewer.db")) as connection, connection:
-        seed(connection)
-        before = snapshot(connection)
+        connection.execute(
+            "INSERT INTO reviewer_invitations VALUES ('inv', 'h', '2026-11-14T00:00:00+00:00', "
+            "'2026-11-21T00:00:00+00:00', NULL, 8, 1, 24)"
+        )
+        connection.execute("INSERT INTO identities VALUES ('ada', 'token-hash', '2099-01-01T00:00:00+00:00', 'inv')")
     run_alembic(url, "upgrade", "head")
     with closing(sqlite3.connect(tmp_path / "reviewer.db")) as connection, connection:
-        assert snapshot(connection) == before
-        assert connection.execute("SELECT invitation_id FROM identities").fetchall() == [(None,)]
-        columns = {row[1] for row in connection.execute("PRAGMA table_info(reviewer_invitations)")}
-        assert columns == {
-            "id",
-            "token_hash",
-            "created_at",
-            "expires_at",
-            "revoked_at",
-            "max_identities",
-            "identities_created",
-            "max_calls",
-        }
         tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        assert {
-            "reviewer_invitations",
-            "reviewer_attempt_windows",
-            "reviewer_source_attempt_windows",
-            "reviewer_creation_windows",
-        } <= tables
+        assert not REVIEWER_TABLES & tables
+        assert connection.execute("SELECT * FROM identities").fetchall() == [
+            ("ada", "token-hash", "2099-01-01T00:00:00+00:00")
+        ]
     run_alembic(url, "check")
-    run_alembic(url, "downgrade", "0009_dispatcher_leases")
+    run_alembic(url, "downgrade", "0023_onboarding")
     with closing(sqlite3.connect(tmp_path / "reviewer.db")) as connection, connection:
-        assert snapshot(connection) == before
-        assert "invitation_id" not in {row[1] for row in connection.execute("PRAGMA table_info(identities)")}
         tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        assert "reviewer_invitations" not in tables
+        assert tables >= REVIEWER_TABLES
+        assert connection.execute("SELECT id, invitation_id FROM identities").fetchall() == [("ada", None)]
+        assert connection.execute("SELECT count(*) FROM reviewer_invitations").fetchone() == (0,)
 
 
 def test_day2_migration_is_additive_on_existing_sqlite_database(tmp_path):
@@ -167,10 +163,6 @@ async def _postgres_migration():
             "setting_revisions",
             "memory_write_requests",
             "memory_terms",
-            "reviewer_invitations",
-            "reviewer_attempt_windows",
-            "reviewer_source_attempt_windows",
-            "reviewer_creation_windows",
         ):
             rls = await connection.fetchval("SELECT relrowsecurity FROM pg_class WHERE relname=$1", table)
             assert rls is True, table
@@ -187,40 +179,12 @@ async def _postgres_migration():
             "SELECT is_nullable FROM information_schema.columns "
             "WHERE table_name='identities' AND column_name='invitation_id'"
         )
-        invitation_links = await connection.fetch("SELECT invitation_id FROM identities")
         reviewer_tables = await connection.fetch("SELECT tablename FROM pg_tables WHERE tablename LIKE 'reviewer_%'")
-        invitation_columns = {
-            row["column_name"]: row["is_nullable"]
-            for row in await connection.fetch(
-                "SELECT column_name, is_nullable FROM information_schema.columns "
-                "WHERE table_name='reviewer_invitations'"
-            )
-        }
-        source_columns = {
-            row["column_name"]: row["is_nullable"]
-            for row in await connection.fetch(
-                "SELECT column_name, is_nullable FROM information_schema.columns "
-                "WHERE table_name='reviewer_source_attempt_windows'"
-            )
-        }
     finally:
         await connection.close()
-    assert invitation_column["is_nullable"] == "YES"
-    assert [row["invitation_id"] for row in invitation_links] == [None]
-    # Order mirrors TABLES in the migration so the next table is obvious.
-    assert {row["tablename"] for row in reviewer_tables} == {
-        "reviewer_invitations",
-        "reviewer_attempt_windows",
-        "reviewer_source_attempt_windows",
-        "reviewer_creation_windows",
-    }
-    # The lifetime cap and mandatory expiry are schema guarantees, not just
-    # service checks: a future migration that drops them must fail here.
-    assert invitation_columns["expires_at"] == "NO"
-    assert invitation_columns["revoked_at"] == "YES"
-    for column in ("max_identities", "identities_created", "max_calls"):
-        assert invitation_columns[column] == "NO", column
-    assert source_columns == {"source": "NO", "minute": "NO", "attempts": "NO"}
+    # Reviewer invitations were dropped in 0024 (#211 and #220 replaced them).
+    assert invitation_column is None
+    assert reviewer_tables == []
     assert embedding == "vector(1536)"
     assert extension
     assert after == before

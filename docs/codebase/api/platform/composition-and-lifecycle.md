@@ -35,11 +35,9 @@ the SQLite bootstrap.
 `create_app` runs in this order:
 
 1. `config = settings or Settings()` and `now = clock or (lambda: datetime.now(UTC))`.
-2. Two configuration refusals fire **before** the engine is allocated:
+2. One configuration refusal fires **before** the engine is allocated:
    `development_protected` without `web_service_secret` raises
-   `ValueError("WEB_SERVICE_SECRET_REQUIRED")`, and reviewer access without
-   `cookie_secure`, `development_protected` and a secret raises
-   `ValueError("REVIEWER_ACCESS_CONFIGURATION_INVALID")`. The code comment
+   `ValueError("WEB_SERVICE_SECRET_REQUIRED")`. The code comment
    states the reason: a failed `create_app` must never leave a connection pool
    behind.
 3. `catalog = voice_catalog or DeepgramVoices()` and
@@ -59,7 +57,7 @@ the SQLite bootstrap.
    `redoc_url` and `openapi_url` are all `None`, so the documentation endpoints
    are not served.
 8. Middleware registration: `add_middleware(InternalTimingMiddleware)` first,
-   then `app.middleware("http")` for the reviewer gate, the account gate and the
+   then `app.middleware("http")` for the account gate and the
    web-service gate. Starlette runs middleware in reverse registration order, so
    the web-service gate is outermost and timing is innermost; the code comment
    spells this out.
@@ -73,8 +71,8 @@ the SQLite bootstrap.
     it from the same settings when it resolves a call.
 11. Route registration, in order: actions (which also sets
     `app.state.action_handlers = {}`), the four memory routers, system, voice,
-    worker, context, exclusions, Wordle, then — only when their flags are on —
-    reviewer and account routes. `LiveKitClients()` is created just before voice
+    worker, context, exclusions, Wordle, then — only when its flag is on —
+    the account routes. `LiveKitClients()` is created just before voice
     registration.
 12. `embedder = embedding_adapter or OpenAIEmbedder(config.openai_api_key)`; the
     local `semantic_search` wraps `MemoryService.search_memories`, mapping
@@ -108,11 +106,9 @@ weather client and finally the engine.
 | `_wordle_refresh_task` | Starts the optional daily Wordle pre-warm task. | `Settings`, session factory, source -> `asyncio.Task` or `None` | Returns `None` unless `wordle_enabled` and `wordle_refresh_hour is not None`. |
 | `_stop_refresh_task` | Cancels and awaits one background task under a 5 s bound. | task or `None` -> `None` | No-op for `None`. Swallows `CancelledError` and `TimeoutError`; logs and swallows any other exception ("a failed refresh task must not block shutdown"). |
 | `_shutdown` | Stops both background tasks and closes every long-lived resource in nested `finally` blocks. | refresh task, engine, classifier, keep-alive task, LiveKit clients -> `None` | Order: refresh, keep-alive, classifier `aclose`, LiveKit `aclose`, `close_weather_client`, `engine.dispose`. The engine is always disposed. |
-| `_reviewer_gate_exempt` | Decides whether a path skips the reviewer gate. | path `str` -> `bool` | True only for `/v1/reviewer/session` and `^/v1/voice/sessions/[^/]+/end$`. |
 | `_route_path` | Returns the router-relative path by stripping an ASGI `root_path`. | scope -> `str` | Middleware sees `root_path + path` while routing matches the relative path; without this a `--root-path` deployment would skip both gates. Returns `"/"` when stripping leaves nothing. |
 | `InternalTimingMiddleware` | ASGI middleware that adds timing headers to `/internal/*` responses. | app -> instance | Non-HTTP and non-`/internal/` requests pass straight through. |
 | `InternalTimingMiddleware.__call__` | Sets a `StatementTiming` for the request, appends `x-server-ms`, `x-db-ms` and `x-db-statements` at `http.response.start`, resets the context token in `finally`. | ASGI triple -> `None` | Headers are integer milliseconds (server and DB) and a statement count; the DB figure is truncated, not rounded. |
-| `_reviewer_gate` | Returns the HTTP middleware that admits reviewer cookies. | `Settings`, session factory, clock -> middleware | Does nothing when `reviewer_access_enabled` is false, outside `/v1/`, or on exempt paths. Opens one short session per request. Maps `ReviewerSessionRequired` → 401 `REVIEWER_SESSION_REQUIRED`, `ReviewerAccessDenied` → 403 `REVIEWER_ACCESS_DENIED`, anything else → 503 `REVIEWER_UNAVAILABLE`. |
 | `_account_gate` | Returns the HTTP middleware that requires an account session. | `Settings`, session factory, clock -> middleware | "Deny by default: a route added without its own dependency is still closed." Skips when account access is off, outside `/v1/`, or for `ACCOUNT_PUBLIC_PATHS`. `AccountSessionRequired` → 401 `ACCOUNT_SESSION_REQUIRED`; any other exception → 503 `ACCOUNT_SERVICE_UNAVAILABLE`. On success stores the `Identity` on `request.state._account_identity` so the dependency does not query twice. |
 | `_web_service_gate` | Returns the outermost `/v1/` gate that requires the proxy secret. | `Settings` -> middleware | Only when `development_protected` and the path starts with `/v1/`; compares `x-web-service-secret` with `secret_matches` (constant-time) and returns 401 `WEB_AUTH_REQUIRED` on mismatch. `/internal/` and `/healthz` are outside it. |
 | `_jev_ui_classifier` | Builds the in-process Jev UI-command classifier. | `Settings`, session factory -> `JevUiClient` or `None` | `None` when `jev_commands_enabled` is false or `jev_api_key` is blank after `strip()`. The reserve callback calls `reserve_jev_request(sessions, limit=config.jev_daily_requests)`. |
@@ -121,21 +117,19 @@ weather client and finally the engine.
 | `_pool_keepalive_tick` | One keep-alive iteration. | engine -> `None` | Delegates to `_warm_pool` at `DEBUG`. |
 | `_keep_pool_warm` | Sleeps, ticks, and repeats forever. | engine, interval (default 120 s) -> never returns | Catches and debug-logs any failure "so a keep-alive failure must never stop the loop". |
 | `_pool_keepalive_task` | Starts the keep-alive loop for non-SQLite databases. | `Settings`, engine -> task or `None` | `None` for SQLite URLs. |
-| `create_app` | Composition root described above. | optional `Settings` plus keyword-only `voice_catalog`, `embedding_adapter`, `clock`, `wordle_source`, `ui_classifier`, `credentials` -> `FastAPI` | Configuration failures raise before the engine exists; all collaborators are test seams. Registering reviewer/account routers is conditional on their flags. |
+| `create_app` | Composition root described above. | optional `Settings` plus keyword-only `voice_catalog`, `embedding_adapter`, `clock`, `wordle_source`, `ui_classifier`, `credentials` -> `FastAPI` | Configuration failures raise before the engine exists; all collaborators are test seams. Registering the account router is conditional on its flag. |
 
 ### Module constants
 
 `REFRESH_TASK_SHUTDOWN_TIMEOUT_SECONDS = 5`, `POOL_WARM_TIMEOUT_SECONDS = 3`,
 `POOL_SIZE = 5`, `POOL_KEEPALIVE_INTERVAL_SECONDS = 120`,
-`REVIEWER_CLEANUP_PATH` (the end-session regex), `REVIEWER_PUBLIC_PATHS`
-(`{"/v1/reviewer/session"}`) and `ACCOUNT_PUBLIC_PATHS` (`/v1/auth/sign-up`,
+and `ACCOUNT_PUBLIC_PATHS` (`/v1/auth/sign-up`,
 `/v1/auth/sign-in`, `/v1/auth/sign-out`, `/v1/auth/oauth/exchange`).
 
 ### Invariants and gotchas
 
-- Configuration is checked twice: `Settings` already refuses account+reviewer
-  and reviewer access without secure cookies, API protection and a secret, and
-  `create_app` repeats the reviewer combination so a hand-built or patched
+- Configuration is checked before the engine exists: `create_app` refuses
+  `development_protected` without a web-service secret so a hand-built or patched
   `Settings` cannot create an engine it should not. Pinned by
   `tests/test_resource_lifetimes.py::test_invalid_configuration_is_rejected_before_engine_creation`.
 - Middleware order is reverse-registration order; changing the registration
@@ -143,8 +137,8 @@ weather client and finally the engine.
 - The account gate's identity stash is what makes account mode one query per
   request rather than two; a route reached without the gate (a public path)
   still authorizes in the dependency.
-- `_route_path` is the anti-bypass measure for `--root-path` deployments; both
-  the account and reviewer gates use it.
+- `_route_path` is the anti-bypass measure for `--root-path` deployments; the
+  account gate uses it.
 - The engine is disposed exactly once on every exit path; pinned by
   `tests/test_resource_lifetimes.py` (startup failure, normal shutdown,
   shutdown exception, shared lifespan).
@@ -155,8 +149,8 @@ weather client and finally the engine.
 
 `tests/test_development_access.py`, `tests/test_resource_lifetimes.py`,
 `tests/test_server_timing.py`, `tests/test_wordle_lifecycle.py`,
-`tests/test_reviewer_access.py`, `tests/test_accounts.py`,
-`tests/test_web_access.py`, `tests/test_worker_warm.py`,
+`tests/test_accounts.py`,
+`tests/test_web_accounts.py`, `tests/test_worker_warm.py`,
 `tests/test_intro_delivery.py`.
 
 ---
@@ -200,7 +194,6 @@ database and performs no network I/O.
 | `livekit_url`, `livekit_api_key`, `livekit_api_secret` | `str`, `""` | LiveKit control-plane credentials for dispatch and room cleanup. |
 | `livekit_agent_name` | `str`, `sarjy` | Worker name the API dispatches to. |
 | `agent_service_secret` | `str`, `""` | Shared secret for `/internal/agent/*`. |
-| `reviewer_access_enabled` | `bool`, `False` | Reviewer mode. |
 | `account_access_enabled` | `bool`, `False` | Account mode. |
 | `supabase_url`, `supabase_publishable_key` | `str`, `""` | Supabase Auth endpoint and publishable key. |
 | `wordle_enabled` | `bool`, `False` | Daily Wordle kill switch. |
@@ -218,17 +211,16 @@ database and performs no network I/O.
 | `Settings.default_deepgram_voice` | Replaces a `default_voice_id` that is not an Aura-2 voice with `DEFAULT_DEEPGRAM_VOICE_ID`; an empty value is replaced silently, a non-empty one logs a warning first. | Never raises. The comment: Aura-2 is the only TTS, so its model string is the only valid default. |
 | `Settings.validate_wordle_timezone` | When Wordle is enabled, resolves `wordle_timezone` with `ZoneInfo`. | `ValueError("WORDLE_TIMEZONE_INVALID")`. Returns immediately when the feature is off, so a disabled feature or an empty compose interpolation cannot block boot. |
 | `Settings.validate_deepseek_budget` | When the budget is enabled, requires `DEEPSEEK_MINIMUM_REQUEST_MICRO_USD <= deepseek_request_micro_usd <= deepseek_daily_micro_usd`. | `ValueError("DEEPSEEK_BUDGET_CONFIGURATION_INVALID")`. |
-| `Settings.validate_account_access` | When account access is on: refuses reviewer access too, requires secure cookies, API protection (`development_protected` and a secret), an `https://` Supabase URL and a publishable key with the `sb_publishable_` prefix. | `ACCOUNT_ACCESS_EXCLUDES_REVIEWER_ACCESS`, `ACCOUNT_ACCESS_REQUIRES_SECURE_COOKIES`, `ACCOUNT_ACCESS_REQUIRES_API_PROTECTION`, `ACCOUNT_ACCESS_REQUIRES_SUPABASE`, `ACCOUNT_ACCESS_REQUIRES_PUBLISHABLE_KEY`. The prefix check is explicitly there to refuse secret keys and legacy JWT keys, "which may carry the service role". |
-| `Settings.validate_reviewer_access` | When reviewer access is on: requires secure cookies, `development_protected` and a web-service secret. | `REVIEWER_ACCESS_REQUIRES_SECURE_COOKIES`, `REVIEWER_ACCESS_REQUIRES_API_PROTECTION`, `REVIEWER_ACCESS_REQUIRES_WEB_SERVICE_SECRET`. |
+| `Settings.validate_account_access` | When account access is on: requires secure cookies, API protection (`development_protected` and a secret), an `https://` Supabase URL and a publishable key with the `sb_publishable_` prefix. | `ACCOUNT_ACCESS_REQUIRES_SECURE_COOKIES`, `ACCOUNT_ACCESS_REQUIRES_API_PROTECTION`, `ACCOUNT_ACCESS_REQUIRES_SUPABASE`, `ACCOUNT_ACCESS_REQUIRES_PUBLISHABLE_KEY`. The prefix check is explicitly there to refuse secret keys and legacy JWT keys, "which may carry the service role". |
 
 `Settings` is the class; the validators above are field and model validators
 that run during model construction, in definition order.
 
 ### Invariants and gotchas
 
-- Account and reviewer modes are mutually exclusive, and this is enforced here,
-  not in the gates: if both flags could be on, the gates would both run and
-  demand two unrelated cookies.
+- Account mode needs secure cookies, API protection and Supabase settings, and this
+  is enforced here, not in the gates. `Settings` does not itself refuse
+  `development_protected` without account access; the web app does that at boot.
 - Validators run for every `Settings()` call, including tests and scripts, so a
   malformed allow-list or budget ratio fails everywhere the object is built.
 - The Wordle timezone check is skipped entirely when the feature is off, so an
@@ -240,7 +232,7 @@ that run during model construction, in definition order.
 
 `tests/test_voices.py`, `tests/test_wordle_lifecycle.py`,
 `tests/test_accounts.py`, `tests/test_web_accounts.py`,
-`tests/test_reviewer_access.py`, `tests/test_deepseek_budget.py`,
+`tests/test_deepseek_budget.py`,
 `tests/test_development_access.py`.
 
 ---

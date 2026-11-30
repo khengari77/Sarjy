@@ -9,7 +9,6 @@ from fastapi import Depends, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select
-from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings
@@ -22,7 +21,6 @@ from app.services.authorization import owned_conversation
 from app.services.conversation_delete import delete_conversation
 from app.services.memory_mode import effective_memory_mode
 from app.services.pipeline_settings import configured_keys, default_llm, default_tts, tts_credential_key
-from app.services.reviewer_access import ReviewerAccessDenied, ReviewerSessionRequired, authorize
 from app.services.voices import VoiceCatalog, VoiceCatalogError, VoiceProvider
 from app.services.weather import WeatherError, get_current_weather
 
@@ -47,18 +45,6 @@ def _register_identity_routes(app, *, config: Settings, database, clock):
                 user = await authorize_account(db, request.cookies.get(ACCOUNT_COOKIE, ""), clock())
             except AccountSessionRequired:
                 raise HTTPException(401, detail={"code": "ACCOUNT_SESSION_REQUIRED"}) from None
-            return JSONResponse({"id": user.id}, headers={"Cache-Control": "no-store"})
-        if config.reviewer_access_enabled:
-            # Compatibility initialization may echo an existing reviewer
-            # identity but never creates or renews one.
-            try:
-                user = await authorize(db, token, clock())
-            except ReviewerSessionRequired:
-                raise HTTPException(401, detail={"code": "REVIEWER_SESSION_REQUIRED"}) from None
-            except ReviewerAccessDenied:
-                raise HTTPException(403, detail={"code": "REVIEWER_ACCESS_DENIED"}) from None
-            except SQLAlchemyError:
-                raise HTTPException(503, detail={"code": "REVIEWER_UNAVAILABLE"}) from None
             return JSONResponse({"id": user.id}, headers={"Cache-Control": "no-store"})
         existing = await db.scalar(
             select(Identity).where(Identity.token_hash == hashlib.sha256(token.encode()).hexdigest())

@@ -1,8 +1,10 @@
 # Accounts
 
 Email and password sign-up and sign-in (#205). Off by default; `ACCOUNT_ACCESS_ENABLED=true` on **both** the
-API and the web app turns it on and replaces the shared token and the reviewer invitations. The two are
-mutually exclusive: either process refuses to start with `REVIEWER_ACCESS_ENABLED=true`.
+API and the web app turns it on. It is the only way in to a protected deployment: the shared token and the reviewer invitations
+(#211, #220) are gone. Without it only unprotected local development (the demo cookie) remains, and
+`DEVELOPMENT_PROTECTED=true` without `ACCOUNT_ACCESS_ENABLED=true` makes the web app refuse to start; the API only requires
+`WEB_SERVICE_SECRET` with protection, so keep the two processes' settings in step.
 
 ## Who does what
 

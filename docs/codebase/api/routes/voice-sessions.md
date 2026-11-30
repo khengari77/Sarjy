@@ -18,8 +18,7 @@ through `POST /v1/voice/sessions/{id}/end`, which uses
 `cleanup_room` ([`apps/api/app/services/session_cleanup.py`](../../../../apps/api/app/services/session_cleanup.py))
 to delete the room. Start is behind the `/v1/` middleware gates and its own
 identity dependency. End uses the cleanup identity and is still behind the
-web-service and account gates, but the reviewer gate exempts its exact path
-(described under Ending a call). Neither involves an `/internal/` secret.
+web-service and account gates. Neither involves an `/internal/` secret.
 
 ## Starting a call
 
@@ -125,12 +124,9 @@ verified.
 
 ### `POST /v1/voice/sessions/{session_id}/end` — `end_voice`
 
-Auth is the `cleanup_identity` dependency: the account session in account mode,
-a reviewer identity even when the invitation has been revoked in reviewer mode,
-and the demo cookie otherwise. The reviewer middleware exempts this exact path
-(`^/v1/voice/sessions/[^/]+/end$`) so a revoked reviewer can still clean up; the
-account gate has no matching exemption, so in account mode a live account
-session is required.
+Auth is the `cleanup_identity` dependency: the account session in account mode and
+the demo cookie otherwise. The account gate has no exemption for this path, so in
+account mode a live account session is required.
 
 The handler loads the session, requires `owner_id == user.id` (else 404), and if
 the status is `starting` or `active` performs a conditional update to `ended`

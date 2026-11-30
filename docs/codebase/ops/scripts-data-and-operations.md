@@ -1,7 +1,7 @@
 # Data, session and reporting scripts
 
 These scripts read or write the application database, the LiveKit control plane, or local
-report files: a memory-term backfill, voice-session reconciliation, reviewer invitations,
+report files: a memory-term backfill, voice-session reconciliation
 and three latency-reporting tools. Only `reconcile_voice_sessions.py` calls a hosted API
 (the LiveKit control plane); the database tools read or write whichever database
 `DATABASE_URL` names, which may be hosted. None of them calls an inference provider.
@@ -69,51 +69,6 @@ and three latency-reporting tools. Only `reconcile_voice_sessions.py` calls a ho
 | Symbol | What it does |
 |---|---|
 | `main` | Async argparse front end: parse `--apply`/`--limit`, open one session, call `reconcile`, print JSON, return whether errors remain. |
-
-## `scripts/reviewer_invitations.py`
-
-- **Purpose**: local operator CLI for reviewer invitations, because no public admin HTTP
-  route exists. The raw token is written only to an explicitly supplied new file, never
-  printed and never passed as an argument (module docstring).
-- **Usage**:
-  - `uv run python scripts/reviewer_invitations.py create --base-url https://host
-    --link-file /secure/link [--expires-at ISO8601] [--max-identities N]`;
-  - `uv run python scripts/reviewer_invitations.py list`;
-  - `uv run python scripts/reviewer_invitations.py revoke --invitation-id ID`.
-- **Behaviour**:
-  - `--base-url` must be an HTTPS origin with a netloc and no credentials, query or
-    fragment; a trailing slash is stripped;
-  - `--expires-at` must be ISO-8601 with a UTC offset; default is `now + 72 hours`
-    (the parser help text, implemented in `app.services.reviewer_access.create_invitation`);
-  - `--max-identities` defaults to `DEFAULT_MAX_IDENTITIES` from
-    `app.services.reviewer_access`; `--link-file` is required and must not already exist;
-  - the invitation link is `<base-url>/review#invitation=<token>`, written with
-    `O_CREAT | O_EXCL` and mode `0600`;
-  - `create` prints invitation id, link file, expiry, max identities, remaining
-    identities; `list` prints sanitized invitation metadata as indented JSON; `revoke`
-    prints `revoked: <id>`;
-  - exit codes: 0 success, 1 operational failure (including an existing link file), 2
-    invalid arguments or an unknown invitation id. Exceptions are never echoed: the
-    handler prints `reviewer-cli: operation failed` because the text can carry database
-    details or URLs.
-- **Inputs/outputs**: `Settings.database_url` -> invitation rows and one link file.
-- **Env vars**: via `Settings` (notably `DATABASE_URL`).
-- **Money / hosted services**: no paid calls; writes to the configured database.
-- **Who runs it**: an operator (`docs/reviewer-access.md`). Pinned by
-  `tests/test_reviewer_access.py`.
-- **Symbols**:
-
-| Symbol | What it does |
-|---|---|
-| `parse_expiry` | ISO-8601 with a required UTC offset -> aware UTC datetime, else `ValueError`. |
-| `validate_base_url` | HTTPS origin without credentials/query/fragment, trailing slash removed. |
-| `write_link` | Creates the link file exclusively with mode 0600. |
-| `_session_factory` | `Settings()` -> engine and `async_sessionmaker`. |
-| `_create` | Validates arguments, refuses an existing link file, creates the invitation, writes the link, prints the metadata. |
-| `_list` | Prints `list_invitations` output as JSON. |
-| `_revoke` | Calls `revoke_invitation`; exit 2 when the id is unknown. |
-| `build_parser` | Subparsers and flags described above, each with its handler. |
-| `main` | Dispatch, translating `ValueError` to exit 2 and any other exception to exit 1. |
 
 ## `scripts/turn_latency_report.py`
 

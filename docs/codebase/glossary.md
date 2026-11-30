@@ -8,16 +8,6 @@ explains it in context; identifiers are written exactly as the code names them.
 replacing the live phase colour; confirming and memory work are accents.
 ([orb-state.md](web/voice-and-chat/orb-state.md))
 
-**access expiry** — The absolute instant parsed from `REVIEW_ACCESS_EXPIRES_AT`;
-the access token and every signed session become invalid at or after it, with no
-clock-relative fallback.
-([hooks-and-session.md](web/shell-and-auth/hooks-and-session.md))
-
-**access token** — The shared secret in `REVIEW_ACCESS_TOKEN`; a visitor
-exchanges it for a signed session cookie, and each successful exchange spends
-one use. Also called the shared access token.
-([hooks-and-session.md](web/shell-and-auth/hooks-and-session.md))
-
 **account cookie** — The `sarjy_account` cookie the web server adopts from the
 API after sign-in, sign-up or an OAuth exchange; it carries an opaque token and
 the API's max-age.
@@ -38,9 +28,8 @@ reports a status that is neither `disconnected` nor `reconnecting`.
 slot until it is released.
 ([session-attempt.md](web/voice-and-chat/session-attempt.md))
 
-**admission mode** — One of unprotected development, shared access token
-(optionally with reviewer invitations), or accounts; exactly one applies per
-deployment. ([hooks-and-session.md](web/shell-and-auth/hooks-and-session.md))
+**admission mode** — One of unprotected development (the demo cookie) or
+accounts; exactly one applies per deployment, and a protected deployment must use accounts. ([hooks-and-session.md](web/shell-and-auth/hooks-and-session.md))
 
 **API_INTERNAL_URL** — The origin the SvelteKit server uses to reach the Python
 API; the browser never uses it directly.
@@ -106,9 +95,8 @@ provider and Tripoli day; there is no settle, refund or release path.
 because an active fact of the same subject exists; the user must say replace or
 keep, and the revision binds the target id and version. ([capture-consent-and-ledger.md](api/memory/capture-consent-and-ledger.md#clarification-revisions))
 
-**cleanup identity** — The `cleanup_user` dependency: like `identity`, but a
-reviewer whose invitation was revoked still passes, and only the end-call route
-uses it. ([README.md](api/routes/README.md))
+**cleanup identity** — The `cleanup_user` dependency: resolves the owner like `identity`
+(account session or demo cookie); only the end-call route uses it. ([README.md](api/routes/README.md))
 
 **combined read** — The single `UNION ALL` statement that fetches blocked
 memories, active candidates, tool results and the turn window in one round trip
@@ -206,10 +194,6 @@ compilation. ([command-classification-and-jev-ui.md](api/commands-and-budget/com
 before the SDK turn hook runs, so the model can start sooner; the hook adopts it
 or it is retired. ([voice-worker/main/README.md](voice-worker/main/README.md))
 
-**entry door** — The access-token form rendered by `EntryGate` when no valid
-session exists.
-([hooks-and-session.md](web/shell-and-auth/hooks-and-session.md))
-
 **envelope meter** — The local microphone amplitude analyser feeding `micLevel`;
 it measures only and records nothing.
 ([orb-state.md](web/voice-and-chat/orb-state.md))
@@ -226,19 +210,6 @@ that supersedes it. ([context-assembly.md](api/context/context-assembly.md))
 exhausted closure blocks derived content while an exclusion exists; fail open
 means an ordinary turn with nothing forgotten does no traversal and keeps
 independent history. ([context-assembly.md](api/context/context-assembly.md))
-
-**failure key** — The rate-limit key built from the socket address plus the
-first `X-Forwarded-For` value, so clients behind one proxy socket get separate
-buckets. ([hooks-and-session.md](web/shell-and-auth/hooks-and-session.md))
-
-**failure trackers** — The two in-memory failure caps for the token door: by
-default 100 failures per address and 10 per address and token in a 15-minute
-window. ([hooks-and-session.md](web/shell-and-auth/hooks-and-session.md))
-
-**fingerprint (session)** — A keyed HMAC of the access token embedded in the
-session HMAC input, so rotating the access token invalidates every outstanding
-session without storing the token.
-([hooks-and-session.md](web/shell-and-auth/hooks-and-session.md))
 
 **fixpoint (blocking)** — The loop that keeps adding derived assistant turns and
 tool results to the blocked set until neither grows, so a reply derived from a
@@ -275,7 +246,7 @@ different request under the same key is rejected.
 ([context-operations.md](api/context/context-operations.md))
 
 **identity dependency** — The `identity` FastAPI dependency that resolves the
-current owner from an account session, reviewer invitation or demo cookie, or
+current owner from an account session or demo cookie, or
 raises a coded 401/403/503. ([README.md](api/routes/README.md))
 
 **in-place promotion** — Turning an active temporary memory into a permanent one
@@ -333,7 +304,7 @@ separate from a context proposal. ([capture-and-proposals.md](api/memory/capture
 `current:turns.length:undoRevision` value recomputed when a turn finalises so an
 open memory panel refreshes in place. ([commands-and-undo.md](web/memory-and-context/commands-and-undo.md))
 
-**middleware gate** — One of the `/v1` gates installed in `create_app` (web-service secret, account session, reviewer identity); `/internal` is outside
+**middleware gate** — One of the `/v1` gates installed in `create_app` (web-service secret, account session); `/internal` is outside
 them. ([README.md](api/routes/README.md))
 
 **migration revision** — One Alembic file under `migrations/versions/`; the
@@ -480,7 +451,7 @@ DELETE, or a POST whose exact path is on the retry allow-list.
 ([proxy-fetch.md](web/voice-and-chat/proxy-fetch.md))
 
 **request gate** — The `handle` hook in `hooks.server.ts` that decides whether a
-request reaches a page, redirects to the entry door, or is refused.
+request reaches a page, redirects to `/sign-in`, or is refused.
 ([hooks-and-session.md](web/shell-and-auth/hooks-and-session.md))
 
 **reservation** — One request to charge the shared development-budget ledger for
@@ -510,20 +481,6 @@ inclusion. ([memory-explorer.md](web/memory-and-context/memory-explorer.md))
 **retry budget** — The single per-request deadline shared by all proxy attempts;
 a retry starts only with enough time remaining.
 ([proxy-fetch.md](web/voice-and-chat/proxy-fetch.md))
-
-**review session cookie** — `sarjy_review_session`, the HMAC-signed cookie
-issued after a token exchange; its format is
-`<nonce>.<issued_at>.<expires_at>.<hmac>`.
-([hooks-and-session.md](web/shell-and-auth/hooks-and-session.md))
-
-**reviewer cookie** — `sarjy_demo`, the API-owned session cookie set by the
-reviewer invitation exchange and forwarded to the browser by the proxy.
-([hooks-and-session.md](web/shell-and-auth/hooks-and-session.md))
-
-**reviewer mode** — The additive admission door enabled by
-`REVIEWER_ACCESS_ENABLED=true`; invitations are exchanged at `/review` and every
-`/v1/*` call is still authorised by the API.
-([hooks-and-session.md](web/shell-and-auth/hooks-and-session.md))
 
 **runtime epoch** — The voice runtime's own counter, bumped on `connect` and
 `disconnect` and stamped on every event so an old room cannot deliver events
@@ -574,10 +531,6 @@ automatically for one chat, never embedded, and erased with that chat.
 `OrbTierState.demoted` so a canvas remount starts one step down.
 ([orb-render.md](web/voice-and-chat/orb-render.md))
 
-**token door** — The entry form that accepts a shared access token and performs
-the exchange server-side, or through a no-JavaScript form POST.
-([hooks-and-session.md](web/shell-and-auth/hooks-and-session.md))
-
 **token estimate** — A coarse characters-divided-by-four estimate reported by
 the block list and used in the manifest; it is not a real tokenizer count.
 ([context-blocks-and-receipts.md](api/context/context-blocks-and-receipts.md))
@@ -622,8 +575,7 @@ evidence (included and excluded memory ids and locations) stored in the turn
 snapshot. ([context-assembly.md](api/context/context-assembly.md))
 
 **web-service secret** — `WEB_SERVICE_SECRET`, sent by the web server to the API
-as `x-web-service-secret`; it is also the fallback signing secret when
-`SESSION_SECRET` is unset.
+as `x-web-service-secret`; the API compares it in constant time.
 ([hooks-and-session.md](web/shell-and-auth/hooks-and-session.md))
 
 **withheld** — The receipt marker for an included record whose text is blanked
@@ -651,7 +603,7 @@ matches `VoiceSession` by `x-session-id` and `x-room-name`, and applies
 key before delivery (`reserved → embedded → completed`, or `failed`/`unknown`).
 ([direct-writes-and-embeddings.md](api/memory/direct-writes-and-embeddings.md))
 
-**x-reviewer-source** — The header carrying the client address to the API, set
-by the proxy only for reviewer and account session paths and trusted only
+**x-client-source** — The header carrying the client address to the API, set
+by the proxy only for account (`/v1/auth/`) paths and trusted only
 alongside the web-service secret.
 ([accounts-and-oauth.md](web/shell-and-auth/accounts-and-oauth.md))

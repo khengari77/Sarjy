@@ -16,8 +16,7 @@ The route is the only HTTP door from the browser to the Python API, so every
 data call passes through it, including the call-start token mint
 (`POST /api/v1/voice/sessions`) and the session end. The proxy is therefore on the
 path to the first audio of a voice call; the rest of this area is not. The
-route reads and writes no database table. It also carries the reviewer
-exchange (`/api/v1/reviewer/session`). The account modules do not use it: they
+route reads and writes no database table. The account modules do not use it: they
 call the API directly with the web-service secret.
 
 ## The proxy route
@@ -41,8 +40,7 @@ handler. The order of decisions matters:
    string to the upstream unchanged.
 5. **Header build.** A fresh `Headers` object, never a pass-through:
    - `x-web-service-secret` when `WEB_SERVICE_SECRET` is configured;
-   - `x-reviewer-source: getClientAddress()` for exactly
-     `/v1/reviewer/session` and any path under `/v1/auth/`. The header is set,
+   - `x-client-source: getClientAddress()` for any path under `/v1/auth/`. The header is set,
      never appended, because the API trusts it only alongside the web-service
      secret; adapter-node's `ADDRESS_HEADER` must be configured behind another
      proxy;
@@ -71,7 +69,7 @@ flowchart TD
   O -- no --> E403[403 INVALID_ORIGIN]
   O -- yes --> T{resolveProxyTarget}
   T -- null --> E404[404 empty]
-  T -- URL --> H[headers: secret, reviewer source, content-type, cookie, idempotency-key]
+  T -- URL --> H[headers: secret, client source, content-type, cookie, idempotency-key]
   H --> B{POST or PUT?}
   B -- yes --> AB[read ArrayBuffer]
   B -- no --> NB[no body]
@@ -148,7 +146,7 @@ allow-list — `v1/memories/<id>/hide`, `v1/memories/<id>/unhide`,
 `v1/voice/sessions/<id>/end`, `v1/voice/sessions/<id>/intro-complete` and
 `v1/changes/<id>/undo`. Those API endpoints are implemented idempotently.
 Everything else, including conversations, voice-session creation, auth,
-reviewer, context confirm/undo, memory writes and Wordle, is not retried; an
+context confirm/undo, memory writes and Wordle, is not retried; an
 `Idempotency-Key` header never widens the list.
 
 A thrown connection error is retried (the first retry immediately, later ones
@@ -226,16 +224,13 @@ Declares the server environment with `defineEnvVars` from
 
 | symbol | what it does | inputs -> outputs | notes |
 | --- | --- | --- | --- |
-| `variables` | The env registry. | process env -> typed values | `DEVELOPMENT_PROTECTED` and `ACCOUNT_ACCESS_ENABLED` are returned raw so unset stays `undefined` and a typo reaches the strict parsers; the rest default to an empty string, `'false'` or `'20'`; `API_INTERNAL_URL` defaults to `http://localhost:8000`. |
+| `variables` | The env registry. | process env -> typed values | `DEVELOPMENT_PROTECTED` and `ACCOUNT_ACCESS_ENABLED` are returned raw so unset stays `undefined` and a typo reaches the strict parsers; the rest default to an empty string; `API_INTERNAL_URL` defaults to `http://localhost:8000`. |
 
-Declared names: `DEVELOPMENT_PROTECTED`, `DEVELOPMENT_USER`,
-`DEVELOPMENT_PASSWORD`, `REVIEWER_ACCESS_ENABLED` (default `false`),
-`ACCOUNT_ACCESS_ENABLED`, `SUPABASE_URL`, `OAUTH_PROVIDERS`,
-`REVIEW_ACCESS_TOKEN`, `REVIEW_ACCESS_MAX_USES` (default `20`),
-`REVIEW_ACCESS_EXPIRES_AT`, `REVIEW_ACCESS_STATE_PATH`, `SESSION_SECRET`,
-`WEB_SERVICE_SECRET`, `API_INTERNAL_URL`. `DEVELOPMENT_USER` and
-`DEVELOPMENT_PASSWORD` are declared for deployments that still carry them but
-are not read by the gate, as the file comment says.
+Declared names: `DEVELOPMENT_PROTECTED`, `ACCOUNT_ACCESS_ENABLED`,
+`SUPABASE_URL`, `OAUTH_PROVIDERS`, `WEB_SERVICE_SECRET`, `API_INTERNAL_URL`. The
+shared-token, reviewer and Basic-auth names (`REVIEW_ACCESS_*`,
+`REVIEWER_ACCESS_ENABLED`, `DEVELOPMENT_USER`, `DEVELOPMENT_PASSWORD`,
+`SESSION_SECRET`) were removed with those doors.
 
 ## Invariants and gotchas
 
@@ -244,8 +239,8 @@ are not read by the gate, as the file comment says.
   origin or every non-GET proxy call fails the check.
 - The proxy is an allow-list, not a pass-through: a header the browser sends
   is forwarded only if it is `content-type`, `cookie` or `idempotency-key`.
-- `x-reviewer-source` is overwritten, never appended, and only for the
-  reviewer-session and `/v1/auth/*` paths.
+- `x-client-source` is overwritten, never appended, and only for the
+  `/v1/auth/*` paths.
 - `DELETE` never forwards a body, but like `GET` it is repeatable and may be
   retried; `PUT` calls are never retried.
 - Unsafe paths are `404`, unsupported methods `405`, cross-origin mutations
