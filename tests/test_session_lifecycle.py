@@ -1,5 +1,5 @@
 import sqlite3
-from contextlib import closing
+from contextlib import closing, contextmanager
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
@@ -9,6 +9,8 @@ from app.main import create_app
 from app.services.voices import VoiceOption
 from fastapi.testclient import TestClient
 from livekit import api as livekit_api
+from sqlalchemy import event
+from sqlalchemy.engine import Engine
 
 AGENT_SECRET = "test-agent-secret"
 
@@ -22,9 +24,11 @@ class FakeLiveKitAPI:
     """Records dispatch/room-deletion calls and can fail either boundary."""
 
     state: dict | None = None
+    constructions: list["FakeLiveKitAPI"] = []
 
     def __init__(self, *args, **kwargs):
         assert FakeLiveKitAPI.state is not None
+        FakeLiveKitAPI.constructions.append(self)
         self.state = FakeLiveKitAPI.state
         self.agent_dispatch = SimpleNamespace(create_dispatch=self.dispatch)
         self.room = SimpleNamespace(delete_room=self.delete)
@@ -40,6 +44,9 @@ class FakeLiveKitAPI:
         if self.state["dispatch_fails"]:
             raise RuntimeError("dispatch unavailable")
 
+    async def aclose(self):
+        self.closed = True
+
     async def delete(self, request):
         self.state["deleted"].append(request.room)
         if self.state["delete_fails"]:
@@ -49,6 +56,7 @@ class FakeLiveKitAPI:
 def build(tmp_path, monkeypatch, **overrides):
     state = {"dispatched": [], "deleted": [], "dispatch_fails": False, "delete_fails": False}
     FakeLiveKitAPI.state = state
+    FakeLiveKitAPI.constructions = []
     monkeypatch.setattr(livekit_api, "LiveKitAPI", FakeLiveKitAPI)
     settings = Settings(
         database_url=f"sqlite+aiosqlite:///{tmp_path}/lifecycle.db",
@@ -56,13 +64,11 @@ def build(tmp_path, monkeypatch, **overrides):
         deepseek_api_key=overrides.pop("deepseek_api_key", ""),
         default_llm_provider=overrides.pop("default_llm_provider", "openai_direct"),
         deepgram_api_key="test-deepgram",
-        eleven_api_key="test-eleven",
         approved_voice_ids="test-voice",
         livekit_url="https://fake.livekit",
         livekit_api_key="key" * 8,
         livekit_api_secret="secret" * 8,
         agent_service_secret=AGENT_SECRET,
-        demo_calls_per_identity=10,
         _env_file=None,
         **overrides,
     )
@@ -77,6 +83,34 @@ def conversation(client):
 
 def start(client, conversation_id):
     return client.post("/v1/voice/sessions", json={"conversation_id": conversation_id, "voice_id": "test-voice"})
+
+
+@contextmanager
+def capture_statements():
+    statements: list[str] = []
+
+    def capture(connection, cursor, statement, parameters, context, executemany):
+        statements.append(statement)
+
+    event.listen(Engine, "before_cursor_execute", capture)
+    try:
+        yield statements
+    finally:
+        event.remove(Engine, "before_cursor_execute", capture)
+
+
+def test_start_writes_the_serialization_marker_once_before_the_scan(tmp_path, monkeypatch):
+    _, client, _, _ = build(tmp_path, monkeypatch)
+    with client:
+        chat = conversation(client)
+        with capture_statements() as statements:
+            assert start(client, chat).status_code == 201
+    gate_writes = [
+        statement
+        for statement in statements
+        if statement.lstrip().upper().startswith("UPDATE") and "session_gate" in statement.lower()
+    ]
+    assert len(gate_writes) == 1
 
 
 def reserve_ledger(client):
@@ -109,8 +143,20 @@ def expire(db_path, session_id):
         )
 
 
+def test_two_session_starts_reuse_one_livekit_client(tmp_path, monkeypatch):
+    app, client, state, db_path = build(tmp_path, monkeypatch)
+    with client:
+        first = start(client, conversation(client))
+        assert first.status_code == 201
+        expire(db_path, first.json()["id"])
+        second = start(client, conversation(client))
+        assert second.status_code == 201
+    assert len(FakeLiveKitAPI.constructions) == 1
+    assert FakeLiveKitAPI.constructions[0].closed is True
+
+
 def test_failed_dispatch_releases_capacity_without_resetting_ledger(tmp_path, monkeypatch):
-    app, alice, state, db_path = build(tmp_path, monkeypatch, demo_session_budget=10)
+    app, alice, state, db_path = build(tmp_path, monkeypatch)
     with alice, closing(TestClient(app)) as bob:
         chat_a = conversation(alice)
         chat_b = conversation(bob)
@@ -140,7 +186,7 @@ def test_failed_dispatch_releases_capacity_without_resetting_ledger(tmp_path, mo
 
 
 def test_expired_session_is_reaped_and_frees_capacity(tmp_path, monkeypatch):
-    app, alice, state, db_path = build(tmp_path, monkeypatch, demo_session_budget=10)
+    app, alice, state, db_path = build(tmp_path, monkeypatch)
     with alice, closing(TestClient(app)) as bob:
         chat_a = conversation(alice)
         chat_b = conversation(bob)
@@ -163,6 +209,40 @@ def test_expired_session_is_reaped_and_frees_capacity(tmp_path, monkeypatch):
             assert session_row(db_path, first.json()["id"])["room_cleanup_completed_at"] is None
         with closing(sqlite3.connect(db_path)) as connection, connection:
             assert connection.execute("SELECT reserved_units FROM development_budgets").fetchone()[0] == reserved
+
+
+def test_second_simultaneous_call_by_the_same_owner_is_refused(tmp_path, monkeypatch):
+    app, alice, state, db_path = build(tmp_path, monkeypatch)
+    with alice:
+        assert start(alice, conversation(alice)).status_code == 201
+        refused = start(alice, conversation(alice))
+        assert refused.status_code == 429
+        assert refused.json()["detail"]["code"] == "CALL_LIMIT_REACHED"
+
+
+def test_past_calls_and_legacy_limits_never_block_a_new_call(tmp_path, monkeypatch):
+    # Old deployments exported these; Settings must ignore them.
+    monkeypatch.setenv("DEMO_CALLS_PER_IDENTITY", "1")
+    monkeypatch.setenv("DEMO_SESSION_BUDGET", "1")
+    app, alice, state, db_path = build(tmp_path, monkeypatch)
+    with alice:
+        owner = alice.post("/v1/demo-session").json()["id"]
+        chat = conversation(alice)
+        stamp = datetime.now(UTC).isoformat()
+        with closing(sqlite3.connect(db_path)) as connection, connection:
+            connection.executemany(
+                "INSERT INTO voice_sessions VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                [(f"past-{i}", chat, owner, f"room-{i}", "ended", stamp, "{}", stamp) for i in range(85)],
+            )
+        assert start(alice, conversation(alice)).status_code == 201
+
+
+def test_legacy_limits_in_a_dotenv_file_are_ignored(tmp_path):
+    env_file = tmp_path / "legacy.env"
+    env_file.write_text("DEMO_CALLS_PER_IDENTITY=1\nDEMO_SESSION_BUDGET=1\n")
+    settings = Settings(database_url=f"sqlite+aiosqlite:///{tmp_path}/legacy.db", _env_file=env_file)
+    assert not hasattr(settings, "demo_calls_per_identity")
+    assert not hasattr(settings, "demo_session_budget")
 
 
 def test_ending_twice_is_safe_and_cleans_room_once(tmp_path, monkeypatch):

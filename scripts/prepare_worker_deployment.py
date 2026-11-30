@@ -6,6 +6,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 DEST = ROOT / "artifacts/deployment/worker"
+# The worker loads the same authoritative Wordle allowlist as the web app.
+CONTRACT_FILES = ("packages/contracts/wordle_commands.json",)
 
 
 def _copy_file(source: Path, target: Path) -> None:
@@ -19,6 +21,8 @@ def _populate(root: Path, staging: Path) -> None:
     for name in ("pyproject.toml", "uv.lock"):
         _copy_file(root / name, staging / name)
     _copy_file(root / "infra/agent.Dockerfile", staging / "Dockerfile")
+    for relative in CONTRACT_FILES:
+        _copy_file(root / relative, staging / relative)
     for directory in ("services/voice-agent", "apps/api/app/domain"):
         sources = tuple(
             source

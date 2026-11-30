@@ -5,8 +5,18 @@ from typing import Annotated, Literal
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator, model_validator
 
-from app.domain.commands import CommandResult
-from app.domain.contracts import Action, SelectApprovedVoice, UserSettings, parse_action
+from app.domain.commands import CommandResult, command_result
+from app.domain.contracts import (
+    Action,
+    EndCall,
+    MuteMicrophone,
+    NewConversation,
+    SelectApprovedVoice,
+    SetTheme,
+    ShowHelp,
+    UserSettings,
+    parse_action,
+)
 from app.infrastructure.database import UserSetting
 from app.services.actions import dispatch_action, dispatch_setting, settings_value
 from app.services.commands import handle_finalized_utterance
@@ -61,7 +71,9 @@ class SettingsSubmission(BaseModel):
 
 
 class SettingsActionResult(BaseModel):
-    kind: Literal["AdjustSpeakingSpeed", "SetSpeakingSpeed", "SelectApprovedVoice", "SetCaptionsVisible"]
+    kind: Literal[
+        "AdjustSpeakingSpeed", "SetSpeakingSpeed", "SelectApprovedVoice", "SetCaptionsVisible", "SetMemoryMode"
+    ]
     settings: UserSettings
     changed: bool
 
@@ -123,11 +135,20 @@ def register_action_routes(app, database, identity, owned, catalog, approved_voi
                 catalog=catalog,
                 approved_voice_ids=approved_voice_ids,
                 handlers=app.state.action_handlers,
+                secret=app.state.settings.context_proposal_secret or app.state.settings.agent_service_secret,
+                ui_classifier=getattr(app.state, "ui_classifier", None),
+                temporary_memory_producer=app.state.settings.temporary_memory_producer_enabled,
             )
             if command is None:
                 return {"handled": False}
             return {"handled": True, "result": command}
         action = body.action
+        if isinstance(action, SetTheme):
+            # Browser-local presentation: no conversation dispatch and no write.
+            return {
+                "handled": True,
+                "result": command_result(request_id=body.request_id, action=action, theme=action.theme),
+            }
         try:
             if isinstance(action, SelectApprovedVoice):
                 # Preferences have exactly one writer, even when submitted from a conversation.
@@ -148,10 +169,10 @@ def register_action_routes(app, database, identity, owned, catalog, approved_voi
                 request_id=body.request_id,
                 expected_revision=body.expected_revision,
                 action=action,
-                catalog=catalog,
                 handlers=app.state.action_handlers,
-                approved_voice_ids=approved_voice_ids,
             )
+            if isinstance(action, (EndCall, MuteMicrophone, NewConversation, ShowHelp)):
+                result = command_result(request_id=body.request_id, action=action)
         except (VoiceCatalogError, ContextOperationError) as exc:
             raise HTTPException(exc.status, detail={"code": exc.code}) from exc
         return {"handled": True, "result": result}

@@ -14,11 +14,17 @@ from typing import Any
 from fastapi import HTTPException
 
 from app.domain.commands import (
+    TEMPORARY_MEMORY_OFF_COPY,
     CommandKind,
     CommandResult,
     command_result,
     failed_result,
+    memory_forget_everything_requested,
+    memory_restore_requested,
+    memory_undo_requested,
     parse_exact_command,
+    parse_exclusion_confirmation,
+    parse_voice_gender,
     parse_voice_selection,
     unknown_result,
     unsupported_command,
@@ -27,13 +33,36 @@ from app.domain.commands import (
 from app.domain.contracts import (
     Action,
     AdjustSpeakingSpeed,
+    EndCall,
+    MuteMicrophone,
+    NewConversation,
     SelectApprovedVoice,
     SetCaptionsVisible,
+    SetMemoryMode,
     SetSpeakingSpeed,
+    SetTheme,
     UserSettings,
 )
+from app.domain.ui_routing import (
+    WORDLE_OPEN_DETAIL,
+    WORDLE_OPEN_SPOKEN,
+    UiActionDecision,
+    UiClarificationDecision,
+    UiVoiceGenderDecision,
+    UiWordleOpenDecision,
+    evaluate_ui_classification,
+    ui_text_is_eligible,
+)
 from app.services.actions import dispatch_action, dispatch_setting
-from app.services.context_operations import ContextOperationError
+from app.services.context_operations import ContextOperationError, MemorySearcher
+from app.services.jev_ui import UiClassifier
+from app.services.voice_exclusions import (
+    discard_pending,
+    global_retraction_refusal,
+    propose_restore,
+    resolve_confirmation,
+    undo_last_hide,
+)
 from app.services.voices import VoiceCatalogError
 
 
@@ -55,6 +84,11 @@ async def handle_finalized_utterance(
     catalog,
     approved_voice_ids: frozenset[str] | None = None,
     handlers,
+    secret: str = "",
+    search: MemorySearcher | None = None,
+    ui_classifier: UiClassifier | None = None,
+    wordle_enabled: bool = False,
+    temporary_memory_producer: bool = False,
 ) -> CommandResult | None:
     """Interpret and, when deterministic, execute exactly one action.
 
@@ -63,51 +97,94 @@ async def handle_finalized_utterance(
     explicit unsupported/failed/unknown outcome.  One call never applies more
     than one effect.
     """
-    action = parse_exact_command(text)
-    voice_name: str | None = None
-    if action is None:
-        voice_name = parse_voice_selection(text)
-        if voice_name is not None:
-            resolved = await _resolve_voice(catalog, voice_name)
-            if resolved is None:
-                return unsupported_result(
-                    request_id=request_id,
-                    detail="VOICE_NOT_FOUND",
-                    spoken=f"I couldn't find an approved voice called {voice_name}.",
-                )
-            if approved_voice_ids is not None and resolved.id not in approved_voice_ids:
-                return unsupported_result(
-                    request_id=request_id,
-                    detail="VOICE_NOT_APPROVED",
-                    spoken=f"The voice called {resolved.name} isn't approved.",
-                )
-            voice_name = resolved.name
-            action = SelectApprovedVoice(voice_id=resolved.id)
-    if action is None:
-        unsupported = unsupported_command(text)
-        if unsupported is not None:
-            detail, spoken = unsupported
-            return unsupported_result(request_id=request_id, detail=detail, spoken=spoken)
-        return None
-
-    # Truthful routing for an effect that is not wired end-to-end yet. Speed is
-    # stored but never reaches the TTS voice settings (#44), so no success is
-    # claimed and nothing is mutated.
-    if isinstance(action, (AdjustSpeakingSpeed, SetSpeakingSpeed)):
-        return unsupported_result(
+    memory_result = await _handle_memory_confirmation(
+        db,
+        owner_id=owner_id,
+        conversation_id=conversation_id,
+        request_id=request_id,
+        text=text,
+        secret=secret,
+    )
+    if memory_result is None:
+        memory_result = await _handle_memory_mutation(
+            db,
+            owner_id=owner_id,
+            conversation_id=conversation_id,
             request_id=request_id,
-            detail="SPEED_APPLICATION_UNAVAILABLE",
-            spoken="I can't change speaking speed in the call yet. Nothing was changed.",
+            text=text,
+            secret=secret,
+        )
+    if memory_result is not None:
+        return memory_result
+    # Consent is one-shot: a pending proposal answers only the very next turn, so a
+    # later "yes" to some other question can never apply it.
+    await discard_pending(db, owner_id=owner_id, conversation_id=conversation_id)
+
+    resolved = await _resolve_action(text, request_id, catalog, approved_voice_ids, ui_classifier, wordle_enabled)
+    if isinstance(resolved, CommandResult):
+        return resolved
+    action, voice_name = resolved
+    if action is None:
+        return await _unsupported_result(
+            db,
+            owner_id=owner_id,
+            conversation_id=conversation_id,
+            request_id=request_id,
+            text=text,
         )
 
-    # Captions and voice are owner-scoped preferences: exactly one writer,
-    # POST /v1/settings/actions, never the conversation-scoped dispatcher.
+    # Theme is presentation-only and belongs to one browser, so there is nothing
+    # to persist server-side. The result carries the hint; the client applies it
+    # once through the shell's theme session, which owns storage and resolution.
+    if isinstance(action, SetTheme):
+        return command_result(request_id=request_id, action=action, theme=action.theme)
+
+    # Speed, captions and voice are owner-scoped preferences: exactly one writer,
+    # POST /v1/settings/actions, never the conversation-scoped dispatcher. The
+    # worker reads the frozen snapshot at the next turn, so a committed speed is
+    # heard from the next reply, not mid-sentence.
+    if isinstance(action, (AdjustSpeakingSpeed, SetSpeakingSpeed)):
+        amount = f"{action.delta:+.1f}" if isinstance(action, AdjustSpeakingSpeed) else f"{action.speed:.1f}"
+        return await _run_setting(
+            db,
+            owner_id=owner_id,
+            request_id=f"speed:{settings_revision}:{amount}",
+            settings_revision=settings_revision,
+            action=action,
+            catalog=catalog,
+            approved_voice_ids=approved_voice_ids,
+            spoken=None,
+        )
     if isinstance(action, SetCaptionsVisible):
         setting_request = f"captions:{settings_revision}:{'on' if action.visible else 'off'}"
         return await _run_setting(
             db,
             owner_id=owner_id,
             request_id=setting_request,
+            settings_revision=settings_revision,
+            action=action,
+            catalog=catalog,
+            approved_voice_ids=approved_voice_ids,
+            spoken=None,
+        )
+    if isinstance(action, SetMemoryMode):
+        if action.scope == "chat":
+            # The dispatch key is (owner, request_id): the caller's per-turn id is unique across conversations, so two
+            # chats at the same revision never collide, and a replay of this turn returns the recorded outcome.
+            return await _run_conversation_memory_mode(
+                db,
+                owner_id=owner_id,
+                conversation_id=conversation_id,
+                request_id=request_id,
+                expected_revision=expected_revision,
+                action=action,
+                handlers=handlers,
+                temporary_memory_producer=temporary_memory_producer,
+            )
+        return await _run_setting(
+            db,
+            owner_id=owner_id,
+            request_id=f"memory_mode:{settings_revision}:{action.mode}",
             settings_revision=settings_revision,
             action=action,
             catalog=catalog,
@@ -137,6 +214,128 @@ async def handle_finalized_utterance(
         catalog=catalog,
         handlers=handlers,
     )
+
+
+async def _resolve_action(
+    text: str,
+    request_id: str,
+    catalog,
+    approved: frozenset[str] | None,
+    ui_classifier: UiClassifier | None,
+    wordle_enabled: bool = False,
+) -> tuple[Action | None, str | None] | CommandResult:
+    """Exact grammar first, then voice names, then Jev (only on a full miss)."""
+    action = parse_exact_command(text)
+    if action is not None:
+        return action, None
+    voice = await _voice_selection(text, request_id, catalog, approved)
+    if voice is None and ui_classifier is not None:
+        voice = await _jev_ui_action(ui_classifier, text, request_id, catalog, approved, wordle_enabled)
+    if voice is None or isinstance(voice, CommandResult):
+        return voice if voice is not None else (None, None)
+    return voice
+
+
+async def _jev_ui_action(
+    classifier: UiClassifier,
+    text: str,
+    request_id: str,
+    catalog,
+    approved: frozenset[str] | None,
+    wordle_enabled: bool = False,
+) -> tuple[Action, str | None] | CommandResult | None:
+    """Ask Jev only after every deterministic path missed; any failure is a miss."""
+    if not ui_text_is_eligible(text) or parse_exclusion_confirmation(text) is not None:
+        return None
+    try:
+        classification = await classifier.classify(request_id=request_id, instruction=text)
+    except Exception:
+        return None
+    if classification is None:
+        return None
+    decision = evaluate_ui_classification(classification)
+    if isinstance(decision, UiClarificationDecision):
+        return unsupported_result(request_id=request_id, detail="UI_MULTIPLE_COMMANDS", spoken=decision.spoken)
+    if isinstance(decision, UiActionDecision):
+        return decision.action, None
+    if isinstance(decision, UiVoiceGenderDecision):
+        return await _gendered_voice(decision.gender, request_id, catalog, approved)
+    if isinstance(decision, UiWordleOpenDecision) and wordle_enabled:
+        # The worker intercepts WORDLE_OPEN and runs the real play; an older worker just speaks the hint.
+        return unsupported_result(request_id=request_id, detail=WORDLE_OPEN_DETAIL, spoken=WORDLE_OPEN_SPOKEN)
+    return None
+
+
+async def _unsupported_result(
+    db, *, owner_id: str, conversation_id: str, request_id: str, text: str
+) -> CommandResult | None:
+    unsupported = unsupported_command(text)
+    if unsupported is None:
+        return None
+    detail, spoken = unsupported
+    if detail.startswith("MEMORY_"):
+        await discard_pending(db, owner_id=owner_id, conversation_id=conversation_id)
+    return unsupported_result(request_id=request_id, detail=detail, spoken=spoken)
+
+
+async def _handle_memory_confirmation(
+    db, *, owner_id: str, conversation_id: str, request_id: str, text: str, secret: str
+) -> CommandResult | None:
+    confirmation = parse_exclusion_confirmation(text)
+    if confirmation is None:
+        return None
+    try:
+        return await resolve_confirmation(
+            db,
+            owner_id=owner_id,
+            conversation_id=conversation_id,
+            confirmed=confirmation,
+            request_id=request_id,
+            secret=secret,
+        )
+    except ContextOperationError as exc:
+        return failed_result(request_id=request_id, detail=exc.code)
+    except Exception:
+        return unknown_result(request_id=request_id, detail="MEMORY_DECISION_DELIVERY_UNKNOWN")
+
+
+async def _handle_memory_mutation(
+    db,
+    *,
+    owner_id: str,
+    conversation_id: str,
+    request_id: str,
+    text: str,
+    secret: str,
+) -> CommandResult | None:
+    if memory_forget_everything_requested(text):
+        return global_retraction_refusal(request_id)
+    if memory_restore_requested(text):
+        return await _run_memory_command(
+            propose_restore(
+                db,
+                owner_id=owner_id,
+                conversation_id=conversation_id,
+                request_id=request_id,
+                secret=secret,
+            ),
+            request_id=request_id,
+        )
+    if memory_undo_requested(text):
+        return await _run_memory_command(
+            undo_last_hide(db, owner_id=owner_id, conversation_id=conversation_id, request_id=request_id),
+            request_id=request_id,
+        )
+    return None
+
+
+async def _run_memory_command(operation, *, request_id: str) -> CommandResult:
+    try:
+        return await operation
+    except ContextOperationError as exc:
+        return failed_result(request_id=request_id, detail=exc.code)
+    except Exception:
+        return unknown_result(request_id=request_id, detail="MEMORY_COMMAND_DELIVERY_UNKNOWN")
 
 
 async def _run_setting(
@@ -169,6 +368,44 @@ async def _run_setting(
     return _describe(request_id=request_id, action=action, raw=raw, spoken=spoken)
 
 
+async def _run_conversation_memory_mode(
+    db,
+    *,
+    owner_id: str,
+    conversation_id: str,
+    request_id: str,
+    expected_revision: int,
+    action: Action,
+    handlers,
+    temporary_memory_producer: bool = False,
+) -> CommandResult:
+    try:
+        raw = await dispatch_action(
+            db,
+            owner_id=owner_id,
+            conversation_id=conversation_id,
+            request_id=request_id,
+            expected_revision=expected_revision,
+            action=action,
+            handlers=handlers,
+        )
+    except (VoiceCatalogError, ContextOperationError) as exc:
+        return failed_result(request_id=request_id, detail=exc.code, action=action)
+    except HTTPException as exc:
+        return _http_failure(request_id=request_id, action=action, exc=exc)
+    except Exception:
+        return unknown_result(request_id=request_id, detail="SETTING_DELIVERY_UNKNOWN", action=action)
+    spoken = (
+        TEMPORARY_MEMORY_OFF_COPY
+        if temporary_memory_producer
+        and isinstance(action, SetMemoryMode)
+        and action.scope == "chat"
+        and action.mode == "off"
+        else None
+    )
+    return _describe(request_id=request_id, action=action, raw=raw, spoken=spoken)
+
+
 async def _run_navigation(
     db,
     *,
@@ -188,7 +425,6 @@ async def _run_navigation(
             request_id=request_id,
             expected_revision=expected_revision,
             action=action,
-            catalog=catalog,
             handlers=handlers,
         )
     except (VoiceCatalogError, ContextOperationError) as exc:
@@ -207,6 +443,63 @@ def _http_failure(*, request_id: str, action: Action, exc: HTTPException) -> Com
     if exc.status_code < 500:
         return failed_result(request_id=request_id, detail=detail, action=action)
     return unknown_result(request_id=request_id, detail=detail, action=action)
+
+
+async def _voice_selection(
+    text: str, request_id: str, catalog, approved: frozenset[str] | None
+) -> tuple[SelectApprovedVoice, str] | CommandResult | None:
+    """Resolve a spoken voice request to an approved id, or an honest refusal.
+
+    ``None`` means the text names no voice. A gender request is checked before a
+    name so "a male" is never searched as a voice called "a male".
+    """
+    gender = parse_voice_gender(text)
+    if gender is not None:
+        return await _gendered_voice(gender, request_id, catalog, approved)
+    name = parse_voice_selection(text)
+    if name is None:
+        return None
+    resolved = await _resolve_voice(catalog, name)
+    if resolved is None:
+        return unsupported_result(
+            request_id=request_id,
+            detail="VOICE_NOT_FOUND",
+            spoken=f"I couldn't find an approved voice called {name}.",
+        )
+    if approved is not None and resolved.id not in approved:
+        return unsupported_result(
+            request_id=request_id,
+            detail="VOICE_NOT_APPROVED",
+            spoken=f"The voice called {resolved.name} isn't approved.",
+        )
+    return SelectApprovedVoice(voice_id=resolved.id), resolved.name
+
+
+async def _gendered_voice(
+    gender: str, request_id: str, catalog, approved: frozenset[str] | None
+) -> tuple[SelectApprovedVoice, str] | CommandResult:
+    found = await _resolve_gendered_voice(catalog, gender, approved)
+    if found is None:
+        return unsupported_result(
+            request_id=request_id,
+            detail="VOICE_GENDER_NOT_FOUND",
+            spoken=f"I don't have an approved {gender} voice, so nothing was changed.",
+        )
+    return SelectApprovedVoice(voice_id=found.id), found.name
+
+
+async def _resolve_gendered_voice(catalog, gender: str, approved: frozenset[str] | None):
+    find = getattr(catalog, "find_by_trait", None)
+    if find is None or not approved:
+        return None
+    try:
+        voice = await find("gender", gender, approved)
+    except VoiceCatalogError:
+        return None
+    # Defence in depth: the id must be approved and carry the requested label.
+    if voice is None or voice.id not in approved or voice.gender != gender:
+        return None
+    return voice
 
 
 async def _resolve_voice(catalog, name: str):
@@ -234,6 +527,8 @@ def _describe(*, request_id: str, action: Action, raw: Any, spoken: str | None) 
     navigation = raw.get("navigation")
     if navigation in {"history", "memory_explorer"}:
         return command_result(request_id=request_id, action=action, navigation=navigation)
+    if isinstance(action, (EndCall, MuteMicrophone, NewConversation)):
+        return command_result(request_id=request_id, action=action, spoken=spoken)
     confirmed = raw.get("confirmed")
     return command_result(
         request_id=request_id,

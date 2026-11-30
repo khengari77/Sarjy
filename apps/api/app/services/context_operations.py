@@ -19,6 +19,7 @@ Wire format and authorization
 import hashlib
 import re
 from collections.abc import Sequence
+from datetime import UTC, datetime
 from typing import Protocol
 from uuid import uuid4
 
@@ -47,6 +48,8 @@ from app.infrastructure.database import (
 )
 from app.services.authorization import owned_conversation
 from app.services.memory_eligibility import blocked_memory_ids
+from app.services.memory_scope import visible_in
+from app.services.memory_terms import REFERENTIAL, STOPWORDS
 
 SCOPE = "conversation"
 EXCLUDE = "exclude"
@@ -54,57 +57,7 @@ RESTORE = "restore"
 # Preview scoring is bounded at the database boundary.  This cap is larger than
 # the proposal result limit but prevents a lifetime owner-memory load.
 PREVIEW_SEARCH_ROW_LIMIT = 500
-STOPWORDS = frozenset(
-    [
-        "a",
-        "an",
-        "and",
-        "about",
-        "all",
-        "anything",
-        "are",
-        "as",
-        "at",
-        "be",
-        "but",
-        "by",
-        "chat",
-        "conversation",
-        "do",
-        "does",
-        "everything",
-        "for",
-        "from",
-        "get",
-        "has",
-        "have",
-        "i",
-        "in",
-        "is",
-        "it",
-        "its",
-        "me",
-        "my",
-        "of",
-        "on",
-        "or",
-        "please",
-        "remember",
-        "that",
-        "the",
-        "this",
-        "to",
-        "was",
-        "what",
-        "when",
-        "where",
-        "which",
-        "with",
-        "you",
-        "your",
-    ]
-)
-TOKEN = re.compile(r"[0-9A-Za-z\u0600-\u06ff]+")
+TOKEN = re.compile(r"\d+(?:\.\d+)+|[0-9A-Za-z\u0600-\u06ff]+")
 
 
 class ContextOperationError(Exception):
@@ -130,8 +83,31 @@ class MemorySearcher(Protocol):
     ) -> Sequence[MemoryCandidate]: ...
 
 
+_CONTRACTION_SUFFIX = re.compile(r"['\u2019](?:s|t|d|m|re|ve|ll)\b", re.IGNORECASE)
+
+
 def _tokens(text: str) -> set[str]:
-    return {token for token in TOKEN.findall(text.casefold()) if token not in STOPWORDS}
+    # One tokenizer for the guard and the search: contraction suffixes are removed ("it's" -> "it"), so a
+    # stray "s" can never match every possessive memory, and "3.5" stays one token.
+    cleaned = _CONTRACTION_SUFFIX.sub("", text.casefold())
+    return {token for token in TOKEN.findall(cleaned) if token not in STOPWORDS}
+
+
+def query_tokens(query: str) -> set[str]:
+    """Tokens a keyword search may match on: the guard's content rule applied to the query itself.
+
+    A single character never elects a memory next to other words ("vitamin D" must not match "got a D in
+    math" on the "d"); it is a search term only when it is the whole query ("X").
+    """
+    tokens = _tokens(query) - REFERENTIAL
+    if len(query.strip()) == 1:
+        return tokens
+    return {token for token in tokens if len(token) > 1}
+
+
+def has_content_words(text: str) -> bool:
+    """Whether ``text`` names anything a search could match on ("all of them" and "it's" do not)."""
+    return bool(query_tokens(text))
 
 
 async def keyword_search(
@@ -147,21 +123,25 @@ async def keyword_search(
     Applies the same owner-scoped correction-lineage exclusions as semantic
     retrieval so injected/test adapters cannot drift from production policy.
     """
+    wanted = query_tokens(query)
+    if not wanted:
+        # A query that names nothing matches nothing. "Browse everything" is not a keyword search, and
+        # recall, preview and exclusion proposals must never present arbitrary memories as matches.
+        return ()
     rows = (
         await db.scalars(
             select(Memory)
-            .where(Memory.owner_id == owner_id, Memory.status == "active")
+            .where(Memory.owner_id == owner_id, Memory.status == "active", visible_in(conversation_id))
             .order_by(Memory.created_at.desc(), Memory.id.desc())
             .limit(PREVIEW_SEARCH_ROW_LIMIT)
         )
     ).all()
-    wanted = _tokens(query)
     scored: list[MemoryCandidate] = []
     for row in rows:
         content_tokens = _tokens(row.content)
         overlap = len(wanted & content_tokens)
-        if not wanted or overlap:
-            score = float(overlap) if wanted else 0.0
+        if overlap:
+            score = float(overlap)
             scored.append(
                 MemoryCandidate(
                     id=row.id,
@@ -174,6 +154,36 @@ async def keyword_search(
     scored.sort(key=lambda candidate: (-candidate.score, candidate.id))
     excluded = await blocked_memory_ids(db, owner_id, conversation_id)
     return tuple(item for item in scored if item.id not in excluded)[:limit]
+
+
+async def recent_memories(
+    db: AsyncSession, *, owner_id: str, conversation_id: str, limit: int
+) -> Sequence[MemoryCandidate]:
+    """The newest active, visible memories: a bounded "what do you remember" listing.
+
+    Read-only on purpose. Anything that hides, excludes or deletes must use ``keyword_search`` and its strict
+    matching; only the recall tool, which hands data to the model, may browse.
+    """
+    rows = (
+        await db.scalars(
+            select(Memory)
+            .where(Memory.owner_id == owner_id, Memory.status == "active", visible_in(conversation_id))
+            .order_by(Memory.created_at.desc(), Memory.id.desc())
+            .limit(PREVIEW_SEARCH_ROW_LIMIT)
+        )
+    ).all()
+    excluded = await blocked_memory_ids(db, owner_id, conversation_id)
+    return tuple(
+        MemoryCandidate(
+            id=row.id,
+            content=row.content,
+            source_turn_id=row.source_turn_id,
+            score=0.0,
+            kind=classify(row.content),
+        )
+        for row in rows
+        if row.id not in excluded
+    )[:limit]
 
 
 def _digest(*parts: str) -> str:
@@ -236,6 +246,7 @@ async def create_exclusion_proposal(
     conversation_id: str,
     memory_ids: tuple[str, ...],
     secret: str,
+    expires_at: int | None = None,
 ) -> dict:
     """Preview exclusion of exact stored-fact ids without any mutation.
 
@@ -254,7 +265,12 @@ async def create_exclusion_proposal(
     rows = (
         await db.scalars(
             select(Memory)
-            .where(Memory.id.in_(ids), Memory.owner_id == owner_id, Memory.status == "active")
+            .where(
+                Memory.id.in_(ids),
+                Memory.owner_id == owner_id,
+                Memory.status == "active",
+                visible_in(conversation_id),
+            )
             .order_by(Memory.id)
         )
     ).all()
@@ -286,6 +302,7 @@ async def create_exclusion_proposal(
             "exclude": list(ids),
             "excluded_ids": sorted(selection.excluded_ids),
             "kept_ids": sorted(selection.kept_ids),
+            **({"exp": expires_at} if expires_at is not None else {}),
         },
         secret,
     )
@@ -344,6 +361,7 @@ async def create_proposal(
                 Memory.id.in_([candidate.id for candidate in candidates] or ["-"]),
                 Memory.owner_id == owner_id,
                 Memory.status == "active",
+                visible_in(conversation_id),
             )
         )
     ).all()
@@ -420,6 +438,7 @@ async def confirm_proposal(
     await _authorize_exclusion_rows(
         db,
         owner_id,
+        conversation_id,
         excluded_ids,
         kept_ids,
         keep=keep_authority,
@@ -536,6 +555,12 @@ def _validate_exclusion(
         raise ContextOperationError("PROPOSAL_INVALID", 400)
     if payload.get("revision") != expected_revision or conversation.revision != expected_revision:
         raise ContextOperationError("REVISION_CONFLICT")
+    expires_at = payload.get("exp")
+    if expires_at is not None:
+        if not isinstance(expires_at, int):
+            raise ContextOperationError("PROPOSAL_INVALID", 400)
+        if expires_at < int(datetime.now(UTC).timestamp()):
+            raise ContextOperationError("PROPOSAL_EXPIRED")
     if not excluded_ids:
         raise ContextOperationError("NO_CONTEXT_CHANGE")
     if excluded_ids & kept_ids:
@@ -547,6 +572,7 @@ def _validate_exclusion(
 async def _authorize_exclusion_rows(
     db: AsyncSession,
     owner_id: str,
+    conversation_id: str,
     excluded_ids,
     kept_ids,
     *,
@@ -560,6 +586,7 @@ async def _authorize_exclusion_rows(
                     Memory.id.in_(list(kept_ids)),
                     Memory.owner_id == owner_id,
                     Memory.status == "active",
+                    visible_in(conversation_id),
                 )
             )
         ).all()
@@ -571,6 +598,7 @@ async def _authorize_exclusion_rows(
                 Memory.id.in_(list(excluded_ids) or ["-"]),
                 Memory.owner_id == owner_id,
                 Memory.status == "active",
+                visible_in(conversation_id),
             )
         )
     ).all()

@@ -138,17 +138,18 @@ test('two activations in the same tick create only one session', async ({ page }
     button?.click();
   });
 
-  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(page.locator('[data-code="PIPELINE_NOT_CONFIGURED"]')).toContainText('Voice is not configured');
   expect(sessionPosts).toBe(1);
 });
 
-test('reduced-motion orb shows a state glyph and label, not just colour', async ({ page }) => {
+test('reduced-motion orb shows a state glyph and one quiet status line', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/');
   const orb = page.getByRole('button', { name: 'Start voice conversation' });
   await expect(orb).toHaveAttribute('data-renderer', 'static');
   await expect(orb.locator('.orb-glyph')).toHaveText('●');
-  await expect(orb.locator('.orb-state-text')).toHaveText('Ready');
+  await expect(orb.locator('.orb-state-text')).toHaveCount(0);
+  await expect(page.locator('.status-line')).toHaveText('Ready');
 });
 
 test('a lost WebGL context falls back to Canvas2D without breaking the session', async ({ page }) => {
@@ -208,8 +209,8 @@ test('a lost WebGL context falls back to Canvas2D without breaking the session',
   await page.route('**/api/v1/conversations/*/tool-calls', (route) => route.fulfill({ json: [] }));
 
   await page.goto('/');
-  await expect(page.getByText('No conversations yet.')).toBeVisible();
-  await page.getByRole('button', { name: 'Start call', exact: true }).click();
+  await expect(page.getByText('No conversations yet')).toBeVisible();
+  await page.locator('.orb-button').click();
   await expect(page.getByRole('button', { name: 'End call', exact: true })).toBeVisible();
   const orb = page.locator('.orb-button');
   // This scenario only exists on the WebGL tier. When the probe or the first

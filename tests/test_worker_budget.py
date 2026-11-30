@@ -3,7 +3,7 @@ import asyncio
 import httpx
 import pytest
 from livekit.agents import Agent
-from main import SarjyAgent, deepseek_request_within_bounds, openai_request_within_bounds
+from main import MAX_TOOLS, SarjyAgent, deepseek_request_within_bounds, openai_request_within_bounds
 
 
 def agent_for(client, max_output_tokens=128, notify=None, instructions="Authoritative instructions."):
@@ -79,7 +79,8 @@ def test_request_bounds_accept_every_published_tier_and_reject_the_rest():
         assert openai_request_within_bounds(b"{}", [], cap)
     assert not openai_request_within_bounds(b"{}", [], 1025)
     assert not openai_request_within_bounds(b"x" * 64001, [], 128)
-    assert not openai_request_within_bounds(b"{}", [object(), object()], 128)
+    assert openai_request_within_bounds(b"{}", [object()] * MAX_TOOLS, 128)
+    assert not openai_request_within_bounds(b"{}", [object()] * (MAX_TOOLS + 1), 128)
 
 
 def test_agent_uses_the_backend_instructions_without_rewriting_them():
@@ -106,7 +107,7 @@ def test_oversized_deepseek_continuation_stops_before_reservation_or_provider():
 
     calls = []
 
-    async def reserve(provider):
+    async def reserve(provider, report=None):
         calls.append("reserve")
 
     async def stream(*args):
@@ -125,7 +126,7 @@ def test_oversized_deepseek_continuation_stops_before_reservation_or_provider():
 
     async def run():
         with pytest.raises(ValueError, match="DEEPSEEK_REQUEST_EXCEEDS_DEVELOPMENT_BOUNDS"):
-            _ = [chunk async for chunk in SarjyAgent._stream_with_fallback(agent, oversized, [], None)]
+            _ = [chunk async for chunk in SarjyAgent._stream_reply(agent, oversized, [], None)]
 
     asyncio.run(run())
     assert calls == []

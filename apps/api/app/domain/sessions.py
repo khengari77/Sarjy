@@ -1,16 +1,14 @@
 """Pure admission policy; database transactions serialize its inputs."""
 
+ACTIVE_CALL_STATUSES: tuple[str, ...] = ("starting", "active")
 
-def admission_error(
-    active_owner_ids: tuple[str, ...],
-    owner_id: str,
-    month_calls: int,
-    identity_calls: int,
-    month_budget: int = 80,
-    identity_budget: int = 3,
-) -> str | None:
+
+def call_is_live(status: str, expires_at: str, now: str, *, statuses: tuple[str, ...] = ACTIVE_CALL_STATUSES) -> bool:
+    """True while a voice session may still write for its conversation."""
+    return status in statuses and expires_at > now
+
+
+def admission_error(active_owner_ids: tuple[str, ...], owner_id: str) -> str | None:
     if owner_id in active_owner_ids or len(active_owner_ids) >= 2:
         return "CALL_LIMIT_REACHED"
-    if month_calls >= month_budget or identity_calls >= identity_budget:
-        return "DEMO_BUDGET_REACHED"
     return None

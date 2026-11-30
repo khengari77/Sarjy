@@ -3,7 +3,6 @@
 import asyncio
 import hashlib
 import json
-from collections.abc import Awaitable, Callable
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from math import isfinite, sqrt
@@ -15,10 +14,11 @@ from fastapi import HTTPException
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession, async_sessionmaker
+from sqlalchemy.orm import undefer
 from sqlalchemy.pool import StaticPool
 
 from app.domain.context_operations import classify as _classify
-from app.domain.contracts import EMBEDDING_DIMENSIONS, EMBEDDING_MODEL
+from app.domain.contracts import EMBEDDING_DIMENSIONS, EMBEDDING_MODEL, SCOPE_CONVERSATION, SCOPE_GLOBAL
 from app.domain.memory_capture import is_referential, resolve_subject
 from app.infrastructure.database import Memory, MemoryWriteRequest, Turn, now
 from app.infrastructure.upsert import insert_ignore
@@ -26,6 +26,9 @@ from app.services.authorization import owned_conversation, owned_memory
 from app.services.budget import guarded_openai_request, reserve_in_transaction
 from app.services.context_assembly import orm_memory_candidates
 from app.services.memory_eligibility import blocked_memory_ids
+from app.services.memory_erasure_lock import lock_owner_memories
+from app.services.memory_scope import visible_in
+from app.services.memory_terms import write_terms
 
 EMBEDDING_TIMEOUT_SECONDS = 20
 CLAIM_TIMEOUT_SECONDS = 30
@@ -58,9 +61,6 @@ def cosine_distance(left, right):
 
 class Embedder(Protocol):
     async def embed(self, db: AsyncSession, text: str) -> tuple[float, ...]: ...
-
-
-LeaseGuard = Callable[[AsyncSession], Awaitable[None]]
 
 
 class EmbeddingFailure(HTTPException):
@@ -153,6 +153,7 @@ class MemoryListItem:
     kind: str
     version: int
     status: str
+    scope: str
     source_conversation_id: str
     source_turn_id: str | None
     supersedes_id: str | None
@@ -170,7 +171,16 @@ class MemoryListPage:
     next_offset: int | None
 
 
-def _fingerprint(conversation_id, source_turn_id, content, previous_id, expected_version):
+def _fingerprint(
+    conversation_id,
+    source_turn_id,
+    content,
+    previous_id,
+    expected_version,
+    *,
+    scope=SCOPE_GLOBAL,
+    embed=True,
+):
     payload = {
         "kind": "correct" if previous_id else "create",
         "conversation_id": conversation_id,
@@ -181,14 +191,35 @@ def _fingerprint(conversation_id, source_turn_id, content, previous_id, expected
         "embedding_model": EMBEDDING_MODEL,
         "embedding_dimensions": EMBEDDING_DIMENSIONS,
     }
+    # Keep the pre-temporary-memory hash for permanent claims: an idempotent retry across the deploy must replay, not
+    # 409. Only a non-default scope or a non-embedded row changes the hash.
+    if scope != SCOPE_GLOBAL:
+        payload["scope"] = scope
+    if not embed:
+        payload["embed"] = False
     return hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
 def _claim_value(row):
     return {
         name: getattr(row, name)
-        for name in ("id", "fingerprint", "state", "embedding", "result", "error_code", "error_status", "created_at")
+        for name in (
+            "id",
+            "fingerprint",
+            "scope",
+            "state",
+            "embedding",
+            "result",
+            "error_code",
+            "error_status",
+            "created_at",
+        )
     }
+
+
+def _require_scope(scope: str) -> None:
+    if scope not in {SCOPE_GLOBAL, SCOPE_CONVERSATION}:
+        raise HTTPException(422, detail={"code": "INVALID_MEMORY_SCOPE"})
 
 
 def _validate_write(content, key, previous_id, expected_version) -> None:
@@ -248,10 +279,33 @@ class MemoryService:
         async with self.sessions() as db:
             return await owned_memory(db, owner_id, memory_id)
 
-    async def create_memory(self, owner_id, conversation_id, source_turn_id, content, idempotency_key, *, guard=None):
+    async def create_memory(
+        self,
+        owner_id,
+        conversation_id,
+        source_turn_id,
+        content,
+        idempotency_key,
+        *,
+        scope=SCOPE_GLOBAL,
+        subject=None,
+        embed=True,
+        guard=None,
+    ):
         self._require_isolated_caller()
+        _require_scope(scope)
         return await self._write(
-            owner_id, conversation_id, source_turn_id, content, idempotency_key, None, None, guard=guard
+            owner_id,
+            conversation_id,
+            source_turn_id,
+            content,
+            idempotency_key,
+            None,
+            None,
+            scope=scope,
+            subject=subject,
+            embed=embed,
+            guard=guard,
         )
 
     async def correct_memory(
@@ -264,10 +318,21 @@ class MemoryService:
         *,
         source_turn_id=None,
         conversation_id=None,
+        scope=None,
+        subject=None,
+        embed=None,
         guard=None,
     ):
+        """Correct one fact; ``scope=None`` keeps the scope the fact already has.
+
+        An explicit permanent save promotes a temporary row in place; this method is the fallback that creates a new
+        permanent row when promotion cannot run.
+        """
         self._require_isolated_caller()
         previous = await self.get_memory(owner_id, memory_id)
+        effective_scope = previous.scope if scope is None else scope
+        _require_scope(effective_scope)
+        effective_embed = (effective_scope != SCOPE_CONVERSATION) if embed is None else embed
         return await self._write(
             owner_id,
             conversation_id or previous.source_conversation_id,
@@ -276,11 +341,24 @@ class MemoryService:
             idempotency_key,
             memory_id,
             expected_version,
+            scope=effective_scope,
+            subject=subject,
+            embed=effective_embed,
             guard=guard,
         )
 
     async def _claim(
-        self, owner_id, conversation_id, source_turn_id, content, key, previous_id, expected_version, fingerprint
+        self,
+        owner_id,
+        conversation_id,
+        source_turn_id,
+        key,
+        previous_id,
+        expected_version,
+        fingerprint,
+        *,
+        scope=SCOPE_GLOBAL,
+        embed=True,
     ):
         # The claim transaction owns authorization and source reads as well as
         # the reservation, so no caller transaction is touched.
@@ -292,7 +370,10 @@ class MemoryService:
             )
             if existing is not None:
                 return _claim_value(existing), False
-            await owned_conversation(db, owner_id, conversation_id)
+            # A global fact outlives its source chat; a temporary fact dies with it.
+            await owned_conversation(
+                db, owner_id, conversation_id, include_deleted=previous_id is not None and scope == SCOPE_GLOBAL
+            )
             await _require_source_turn(db, source_turn_id, conversation_id)
             legacy = await db.scalar(select(Memory).where(Memory.owner_id == owner_id, Memory.request_key == key))
             if legacy is not None:
@@ -302,6 +383,8 @@ class MemoryService:
                     legacy.content,
                     legacy.supersedes_id,
                     legacy.version - 1 if legacy.supersedes_id else None,
+                    scope=legacy.scope,
+                    embed=legacy.scope != SCOPE_CONVERSATION,
                 )
                 if legacy_fingerprint != fingerprint:
                     raise HTTPException(409, detail={"code": "IDEMPOTENCY_CONFLICT"})
@@ -312,7 +395,8 @@ class MemoryService:
                 conversation_id=conversation_id,
                 request_key=key,
                 fingerprint=fingerprint,
-                state="completed" if legacy else "reserved",
+                scope=scope,
+                state="completed" if legacy else ("embedded" if not embed else "reserved"),
                 result=asdict(memory_result(legacy)) if legacy else None,
                 created_at=now(),
                 updated_at=now(),
@@ -326,8 +410,6 @@ class MemoryService:
                 )
                 return _claim_value(existing), False
             if legacy is None:
-                if hasattr(self.embedder, "require_configuration"):
-                    self.embedder.require_configuration()
                 if previous_id is not None:
                     previous = await db.get(Memory, previous_id)
                     if (
@@ -337,8 +419,11 @@ class MemoryService:
                         or previous.version != expected_version
                     ):
                         raise HTTPException(409, detail={"code": "MEMORY_VERSION_CONFLICT"})
-                # This helper never commits: claim and allowance become durable together.
-                await reserve_in_transaction(db, "openai")
+                if embed:
+                    if hasattr(self.embedder, "require_configuration"):
+                        self.embedder.require_configuration()
+                    # This helper never commits: claim and allowance become durable together.
+                    await reserve_in_transaction(db, "openai")
             row = await db.get(MemoryWriteRequest, identifier)
             return _claim_value(row), legacy is None
 
@@ -346,6 +431,8 @@ class MemoryService:
         if claim["fingerprint"] != fingerprint:
             raise HTTPException(409, detail={"code": "IDEMPOTENCY_CONFLICT"})
         if claim["state"] == "completed":
+            if claim["result"] is None:  # the memory was permanently deleted, which wipes the ledger result
+                raise HTTPException(409, detail={"code": "MEMORY_ERASED"})
             return MemoryResult(**claim["result"])
         if claim["state"] in {"failed", "unknown"}:
             raise HTTPException(
@@ -384,9 +471,18 @@ class MemoryService:
         previous_id,
         expected_version,
         *,
+        scope=SCOPE_GLOBAL,
+        subject=None,
+        embed=True,
         guard=None,
     ):
         async with self.sessions() as db, db.begin():
+            if scope == SCOPE_CONVERSATION:
+                # Same order as every erase path: the conversation row first (shared), then the owner lock. A delete
+                # that won the race has tombstoned the row, so this select returns nothing and no text is written.
+                await owned_conversation(db, owner_id, conversation_id, lock=True, key_share=True)
+            # A delete of this owner's memories cannot interleave with this write.
+            await lock_owner_memories(db, owner_id)
             # Short row-local write lock (also effective on SQLite), never held across inference.
             await db.execute(
                 update(MemoryWriteRequest).where(MemoryWriteRequest.id == identifier).values(updated_at=now())
@@ -400,7 +496,10 @@ class MemoryService:
                 raise HTTPException(503, detail={"code": "MEMORY_REQUEST_UNKNOWN"})
             if claim["fingerprint"] != fingerprint:
                 raise HTTPException(409, detail={"code": "IDEMPOTENCY_CONFLICT"})
-            await owned_conversation(db, owner_id, conversation_id)
+            # A global fact outlives its source chat; a temporary fact dies with it.
+            await owned_conversation(
+                db, owner_id, conversation_id, include_deleted=previous_id is not None and scope == SCOPE_GLOBAL
+            )
             if source_turn_id is not None:
                 source = await db.scalar(
                     select(Turn).where(Turn.id == source_turn_id, Turn.conversation_id == conversation_id)
@@ -412,7 +511,9 @@ class MemoryService:
                 # over cannot commit the memory row it protects.
                 await guard(db)
             version = 1
+            previous = None
             if previous_id is not None:
+                previous = await db.get(Memory, previous_id)
                 changed = await db.execute(
                     update(Memory)
                     .where(
@@ -426,16 +527,23 @@ class MemoryService:
                 if changed.rowcount != 1:
                     raise HTTPException(409, detail={"code": "MEMORY_VERSION_CONFLICT"})
                 version = expected_version + 1
+            # ``scope`` is decided by the caller: a plain correction keeps the fact's scope. Explicit permanent
+            # saves normally promote in place through ``promote_temporary_memory``.
+            source_conversation_id = conversation_id
+            if previous is not None and previous.scope == SCOPE_CONVERSATION:
+                source_conversation_id = previous.source_conversation_id
+            embedding = list(validate_embedding(claim["embedding"])) if embed else None
             memory = Memory(
                 id=str(uuid4()),
                 owner_id=owner_id,
                 # New rows always resolve a subject; only pre-migration rows stay NULL.
-                subject=resolve_subject(content),
+                subject=subject or resolve_subject(content),
                 content=content,
-                embedding=list(validate_embedding(claim["embedding"])),
+                embedding=embedding,
                 embedding_model=EMBEDDING_MODEL,
                 source_turn_id=source_turn_id,
-                source_conversation_id=conversation_id,
+                source_conversation_id=source_conversation_id,
+                scope=scope,
                 version=version,
                 status="active",
                 supersedes_id=previous_id,
@@ -443,12 +551,25 @@ class MemoryService:
             )
             db.add(memory)
             await db.flush()
+            await write_terms(db, memory_id=memory.id, owner_id=owner_id, content=content)
             result = memory_result(memory)
             row.state, row.result, row.updated_at = "completed", asdict(result), now()
             return result
 
     async def _write(
-        self, owner_id, conversation_id, source_turn_id, content, key, previous_id, expected_version, *, guard=None
+        self,
+        owner_id,
+        conversation_id,
+        source_turn_id,
+        content,
+        key,
+        previous_id,
+        expected_version,
+        *,
+        scope=SCOPE_GLOBAL,
+        subject=None,
+        embed=True,
+        guard=None,
     ):
         self._require_isolated_caller()
         _validate_write(content, key, previous_id, expected_version)
@@ -460,10 +581,20 @@ class MemoryService:
             # SQLite cannot co-exist with an independent writer. Never autoflush
             # or roll back caller work; reject before touching any ledger row.
             raise HTTPException(409, detail={"code": "MEMORY_CALLER_TRANSACTION_ACTIVE"})
-        fingerprint = _fingerprint(conversation_id, source_turn_id, content, previous_id, expected_version)
+        fingerprint = _fingerprint(
+            conversation_id, source_turn_id, content, previous_id, expected_version, scope=scope, embed=embed
+        )
         try:
             claim, winner = await self._claim(
-                owner_id, conversation_id, source_turn_id, content, key, previous_id, expected_version, fingerprint
+                owner_id,
+                conversation_id,
+                source_turn_id,
+                key,
+                previous_id,
+                expected_version,
+                fingerprint,
+                scope=scope,
+                embed=embed,
             )
         except OperationalError as exc:
             # SQLite cannot open an independent writer while the caller holds a
@@ -476,7 +607,7 @@ class MemoryService:
             result = self._replay(claim, fingerprint)
             if result is not None:
                 return result
-        else:
+        elif embed:
             await self._embed_claim(claim, content)
         try:
             return await self._finalize(
@@ -489,6 +620,9 @@ class MemoryService:
                 key,
                 previous_id,
                 expected_version,
+                scope=scope,
+                subject=subject,
+                embed=embed,
                 guard=guard,
             )
         except HTTPException as exc:
@@ -533,6 +667,8 @@ class MemoryService:
         limit: int = 50,
         offset: int = 0,
         conversation_id: str | None = None,
+        status: str | None = None,
+        scope: str | None = None,
     ) -> MemoryListPage:
         """Owner-scoped stored-fact page; never scans another owner's rows.
 
@@ -545,16 +681,28 @@ class MemoryService:
         """
         if not isinstance(limit, int) or not 1 <= limit <= 100 or not isinstance(offset, int) or offset < 0:
             raise HTTPException(422, detail={"code": "INVALID_MEMORY_QUERY"})
+        if scope is not None and scope not in {SCOPE_GLOBAL, SCOPE_CONVERSATION}:
+            raise HTTPException(422, detail={"code": "INVALID_MEMORY_QUERY"})
         self._require_isolated_caller()
         async with self.sessions() as db:
             if conversation_id is not None:
                 await owned_conversation(db, owner_id, conversation_id)
-            total = await db.scalar(select(func.count()).select_from(Memory).where(Memory.owner_id == owner_id))
+            # Deleted tombstones never surface; ``status`` narrows to e.g. hidden memories.
+            visible = (Memory.owner_id == owner_id, Memory.status != "deleted")
+            if status is not None:
+                visible = (*visible, Memory.status == status)
+            if scope is not None:
+                visible = (*visible, Memory.scope == scope)
+            if scope == SCOPE_CONVERSATION and conversation_id is not None:
+                # The panel may list every chat's temporary facts, but a scoped
+                # request must never reveal another chat's temporary memory.
+                visible = (*visible, Memory.source_conversation_id == conversation_id)
+            total = await db.scalar(select(func.count()).select_from(Memory).where(*visible))
             rows = list(
                 (
                     await db.scalars(
                         select(Memory)
-                        .where(Memory.owner_id == owner_id)
+                        .where(*visible)
                         .order_by(Memory.updated_at.desc(), Memory.id.desc())
                         .offset(offset)
                         .limit(limit + 1)
@@ -579,6 +727,7 @@ class MemoryService:
                     kind="budget" if _classify(row.content) == "budget" else "memory",
                     version=row.version,
                     status=row.status,
+                    scope=row.scope,
                     source_conversation_id=row.source_conversation_id,
                     source_turn_id=row.source_turn_id,
                     supersedes_id=row.supersedes_id,
@@ -613,6 +762,7 @@ class MemoryService:
                 Memory.status == "active",
                 Memory.embedding.is_not(None),
                 Memory.id.not_in(excluded),
+                visible_in(conversation_id),
             )
             if db.bind.dialect.name == "postgresql":
                 distance = Memory.embedding.cosine_distance(list(vector)).label("distance")
@@ -620,7 +770,11 @@ class MemoryService:
                     await db.execute(statement.add_columns(distance).order_by(distance, Memory.id).limit(limit))
                 ).all()
                 return tuple(memory_result(row, float(score)) for row, score in rows)
-            rows = (await db.scalars(statement.order_by(Memory.id).limit(SEARCH_CANDIDATE_LIMIT))).all()
+            rows = (
+                await db.scalars(
+                    statement.options(undefer(Memory.embedding)).order_by(Memory.id).limit(SEARCH_CANDIDATE_LIMIT)
+                )
+            ).all()
             ranked = sorted(
                 ((cosine_distance(vector, validate_embedding(row.embedding)), row) for row in rows),
                 key=lambda pair: (pair[0], pair[1].id),

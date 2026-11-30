@@ -23,6 +23,7 @@ describe('room control payloads', () => {
           revision: 1,
         },
         navigation: null,
+        theme: null,
         changed: true,
         spoken: 'Captions hidden.',
         detail: null,
@@ -35,5 +36,25 @@ describe('room control payloads', () => {
     expect(controlEvent('sarjy.command', encode({ nope: 1 }))).toBeNull();
     expect(controlEvent('sarjy.command', new TextEncoder().encode('not json'))).toBeNull();
     expect(controlEvent('sarjy.error', encode({ resync: true }))).toBeNull();
+  });
+});
+
+describe('sarjy.wordle control events', () => {
+  const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
+
+  it('accepts only the three signal actions', () => {
+    expect(controlEvent('sarjy.wordle', bytes({ action: 'open' }))).toEqual({ type: 'wordle', action: 'open' });
+    expect(controlEvent('sarjy.wordle', bytes({ action: 'refresh' }))).toEqual({ type: 'wordle', action: 'refresh' });
+    expect(controlEvent('sarjy.wordle', bytes({ action: 'close' }))).toEqual({ type: 'wordle', action: 'close' });
+    expect(controlEvent('sarjy.wordle', bytes({ action: 'reveal' }))).toBeNull();
+    expect(controlEvent('sarjy.wordle', bytes({ action: 'confirm_guess', word: 'CRANE' }))).toEqual({
+      type: 'wordle',
+      action: 'confirm_guess',
+      word: 'CRANE',
+    });
+    // Only a five-letter uppercase word is accepted; anything else is dropped.
+    expect(controlEvent('sarjy.wordle', bytes({ action: 'confirm_guess', word: 'crane!' }))).toBeNull();
+    expect(controlEvent('sarjy.wordle', bytes({ action: 'confirm_guess' }))).toBeNull();
+    expect(controlEvent('sarjy.wordle', bytes([]))).toBeNull();
   });
 });

@@ -3,10 +3,13 @@
 import asyncio
 import json
 import logging
+import os
+import time
 from collections.abc import Mapping
+from contextlib import aclosing
 from datetime import UTC, datetime
 from functools import partial
-from typing import Any
+from typing import Any, Literal
 from uuid import uuid4
 
 import httpx
@@ -14,10 +17,21 @@ from app.domain.budget import DEEPSEEK_MAX_REQUEST_BYTES
 from app.domain.contracts import AssistantContinuation, ModelRequest, ModelToolItem, ToolSpec
 from app.domain.memory_capture import is_referential
 from app.domain.tool_operations import operation_key
-from config import provider_credentials, read_worker_environment, require_values
+from app.domain.ui_routing import FORCED_MEMORY_THRESHOLDS, FORCED_MEMORY_TOOLS
+from config import (
+    first_event_seconds,
+    global_limits_enabled,
+    preemptive_generation,
+    provider_credentials,
+    read_worker_environment,
+    reassurance_seconds,
+    require_values,
+    vad_load_options,
+)
 from dotenv import load_dotenv
-from fallback import fallback_decision, next_attempt
-from generation import GenerationEvent, GenerationFailure, adapter_for, livekit_chunk
+from endpointing import endpointing_kwargs
+from generation import GenerationCancelled, GenerationEvent, GenerationFailure, adapter_for, livekit_chunk
+from held_stream import EarlyReply
 from livekit import rtc
 from livekit.agents import (
     Agent,
@@ -34,17 +48,136 @@ from livekit.agents import (
 )
 from livekit.agents.llm.utils import build_legacy_openai_schema
 from livekit.plugins import silero
-from provider_factory import SpeakingSpeedController, build_providers
+from loop_lag import LoopLagMonitor
+from preempt import EarlyTurn, RecentFinals, transcripts_equivalent
+from prefix_stability import canonical_prompt, predicted_prefix_hit_pct
+from provider_factory import build_providers, speed_controller_for, tts_budget_provider
+from reassurance import PHRASES, ReassuranceTimer, with_reassurance
 from snapshot_request import snapshot_request
+from speech_budget import SpeechBudget
+from stream_completion import KEEPALIVE_LIMITS, CompletionState, TracedTransport, api_phase_state
+from turn_metrics import assistant_metrics, build_payload, elapsed_ms
+from warm import ConnectionWarmup
+from wordle_commands import is_wordle_command, parse_say_payload
+from wordle_tools import (
+    WORDLE_ALREADY_OPEN,
+    WORDLE_GAME_TOOLS,
+    WORDLE_MODE_NUDGE,
+    WORDLE_OPEN_DETAIL,
+    WordleTools,
+    claims_game_state,
+    extract_guess,
+    has_guess_candidate,
+    is_close_request,
+    publish_wordle,
+    spelled_out,
+)
 
-server = AgentServer()
+
+def prewarm(process) -> None:
+    """Load the voice activity model before a call needs it."""
+    try:
+        process.userdata["vad"] = silero.VAD.load(**vad_load_options(read_worker_environment()))
+    except Exception:
+        # The call loads it then, and fails alone; a worker that cannot start serves nobody.
+        logging.exception("Voice activity model could not be loaded ahead of calls")
+
+
+server = AgentServer(setup_fnc=prewarm)
 
 # D2.9 tier 5 ceiling. The worker refuses anything above the published caps even
 # if a stale or tampered backend payload asks for it.
 MAX_TIER_OUTPUT_TOKENS = 1024
 MAX_CONTEXT_BYTES = 64000
-MAX_TOOLS = 1
+MODEL_RESERVATION_PROVIDERS = frozenset({"openai", "deepseek"})
+# The agent defines 9 tools (weather, three memory, five Wordle); raise this with the tool list.
+MAX_TOOLS = 9
 GENERATION_ATTEMPT_SECONDS = 30.0
+FIRST_EVENT_SECONDS = 2.5
+STALE_CONNECTION_ERRORS = (httpx.RemoteProtocolError, httpx.ReadError, httpx.WriteError)
+DECISION_TURN_NOTE = "The user is answering the previous confirmation; do not propose anything this turn."
+# Spoken when the model fails before saying anything: there is no second provider, and silence is worse.
+GENERATION_FAILED_LINE = "I couldn't answer that. Please try again."
+FAILED_NOTE = "The memory tool failed. Nothing was saved, excluded or changed; do not claim otherwise."
+
+
+OBSERVE_TIMEOUT_SECONDS = 15.0
+USAGE_LIMIT_REACHED = "USAGE_LIMIT_REACHED"
+
+
+class UsageLimitReached(Exception):
+    """The API refused turn start: the owner's usage window is used up."""
+
+    def __init__(self, line: str):
+        super().__init__(USAGE_LIMIT_REACHED)
+        self.line = line
+
+
+def usage_limit_line(resets_in_seconds: object) -> str:
+    """The fixed spoken notice; the worker does not know the user's clock, so it says how long, not what time."""
+    seconds = resets_in_seconds if isinstance(resets_in_seconds, int) and resets_in_seconds > 0 else 0
+    if seconds <= 0:
+        return "You've reached your limit for now. Please try again later."
+    minutes = -(-seconds // 60)
+    if minutes < 60:
+        wait = "a minute" if minutes == 1 else f"{minutes} minutes"
+    else:
+        hours = -(-minutes // 60)
+        wait = "an hour" if hours == 1 else f"{hours} hours"
+    return f"You've reached your limit for now. You can talk again in about {wait}."
+
+
+def _usage_refusal(exc: httpx.HTTPStatusError) -> UsageLimitReached | None:
+    if exc.response.status_code != 429:
+        return None
+    try:
+        detail = exc.response.json().get("detail")
+    except (ValueError, AttributeError):
+        return None
+    if not isinstance(detail, dict) or detail.get("code") != USAGE_LIMIT_REACHED:
+        return None
+    return UsageLimitReached(usage_limit_line(detail.get("resets_in_seconds")))
+
+
+def model_usage(event) -> dict[str, int] | None:
+    """One model call's prompt and completion tokens from its usage event, or ``None`` when unreported."""
+    values = dict(getattr(event, "usage", ()) or ())
+    prompt, completion = values.get("prompt_tokens"), values.get("completion_tokens")
+    if not isinstance(prompt, int) or not isinstance(completion, int):
+        return None
+    return {"prompt": max(0, prompt), "completion": max(0, completion)}
+
+
+_MEMORY_CHANGE_KINDS = frozenset({"memory_saved", "memory_updated"})
+
+
+def memory_change_command(change: object) -> dict | None:
+    """The ``MemoryChange`` result the app shows as "Remembered: ... · Undo"; ``None`` for anything malformed.
+
+    The server's journalled change is the only input; the shape matches the web parser (``commandStore.ts``).
+    """
+    if not isinstance(change, Mapping):
+        return None
+    change_id, kind, label = change.get("id"), change.get("kind"), change.get("label")
+    memory_id, undoable = change.get("memory_id"), change.get("undoable")
+    if not (isinstance(change_id, str) and change_id and kind in _MEMORY_CHANGE_KINDS):
+        return None
+    if not (isinstance(label, str) and label and isinstance(undoable, bool)):
+        return None
+    if memory_id is not None and not isinstance(memory_id, str):
+        return None
+    return {
+        "request_id": f"memchange:{change_id}",
+        "kind": "executed",
+        "action": "MemoryChange",
+        "settings": None,
+        "navigation": None,
+        "theme": None,
+        "changed": True,
+        "spoken": label,
+        "detail": None,
+        "change": {"id": change_id, "kind": kind, "label": label, "undoable": undoable, "memory_id": memory_id},
+    }
 
 
 def deepseek_request_within_bounds(serialized: bytes) -> bool:
@@ -52,7 +185,7 @@ def deepseek_request_within_bounds(serialized: bytes) -> bool:
 
 
 def openai_request_within_bounds(serialized: bytes, tools: list, max_output_tokens: int) -> bool:
-    """Pure budget guard: 64KB context, one fixed tool and at most the tier-5 cap."""
+    """Pure budget guard: 64KB context, fixed tools and at most the tier-5 cap."""
     return (
         len(serialized) <= MAX_CONTEXT_BYTES and len(tools) <= MAX_TOOLS and max_output_tokens <= MAX_TIER_OUTPUT_TOKENS
     )
@@ -146,11 +279,22 @@ def _user_message(chat_ctx):
     )
 
 
-def _continuation(chat_ctx, user):
+def _without_leading_filler(text: str, filler: str | None) -> str:
+    if not filler or not text.startswith(filler):
+        return text
+    return text[len(filler) :].lstrip()
+
+
+def _continuation(chat_ctx, user, filler: str | None = None):
     continuation = []
     for item in chat_ctx.items[chat_ctx.items.index(user) + 1 :]:
         if isinstance(item, llm.ChatMessage) and item.role == "assistant":
-            continuation.append(AssistantContinuation(content=item.text_content, interrupted=item.interrupted))
+            continuation.append(
+                AssistantContinuation(
+                    content=_without_leading_filler(item.text_content or "", filler),
+                    interrupted=item.interrupted,
+                )
+            )
         elif isinstance(item, llm.FunctionCall):
             continuation.append(
                 ModelToolItem(kind="call", call_id=item.call_id, name=item.name, content=item.arguments)
@@ -185,12 +329,11 @@ def _with_memory_note(request: ModelRequest, note: str) -> ModelRequest:
 
     ``instructions`` mirrors ``messages[0]``; adapters build the provider
     request from ``messages``. Updating only ``instructions`` (and bypassing
-    validation with ``model_copy``) makes the note dead data.
+    validation with ``model_copy``) makes the note dead data. The note is a new
+    trailing system message so the cached start of the prompt stays intact.
     """
     payload = request.model_dump(mode="json")
-    messages = payload["messages"]
-    messages[0]["content"] = f"{messages[0]['content']}\n\n{note}"
-    payload["instructions"] = messages[0]["content"]
+    payload["messages"].append({"role": "system", "content": note})
     return ModelRequest.model_validate(payload)
 
 
@@ -202,28 +345,102 @@ async def _playout_result(handle) -> tuple[str, str]:
     return text, status
 
 
-class SarjyAgent(Agent):
+def _header_int(response: httpx.Response, name: str) -> int | None:
+    value = response.headers.get(name)
+    if value is None:
+        return None
+    try:
+        return int(value)
+    except ValueError:
+        return None
+
+
+# Only these tools hand their result back to the model; the others (Wordle, memory proposals) answer with
+# deterministic speech, so a continuation reservation for them would be charged and never used.
+MODEL_CONTINUATION_TOOLS = frozenset({"get_current_weather", "recall"})
+
+
+def _record_value(
+    agent,
+    turn_id: str | None,
+    name: str,
+    value: int | None,
+    *,
+    first_only: bool = False,
+    second_name: str | None = None,
+) -> None:
+    stages = getattr(agent, "turn_stages", {}).get(turn_id) if turn_id is not None else None
+    if stages is None or value is None:
+        return
+    if first_only and name in stages:
+        if second_name is None or second_name in stages:
+            return
+        name = second_name
+    stages[name] = value
+
+
+class SarjyAgent(WordleTools, Agent):
     def __init__(
         self,
         backend: httpx.AsyncClient,
         pipeline: Mapping[str, Any],
         instructions: str,
         notify=None,
-        fallback_llm=None,
         publish=None,
+        is_command=None,
+        publish_wordle=None,
+        wordle_active=None,
+        reassurance_seconds: float = 1.6,
+        preemptive: bool = False,
+        global_limits: bool = True,
     ):
         super().__init__(instructions=instructions)
+        # False: the global daily ledgers are off, so no reservation request is sent at all.
+        self.global_limits = global_limits
+        self.turn_usage: dict[str, list[dict[str, int]]] = {}
+        self.usage_refusals: dict[str, str] = {}
+        self.publish_wordle = publish_wordle
+        self.wordle_active = wordle_active or (lambda: False)
+        self.reassurance = ReassuranceTimer(reassurance_seconds)
+        self.reassurance_fillers: dict[str, str] = {}
+        self.preemptive = preemptive
+        self.preempt: EarlyTurn | None = None
+        self.persisting: set[str] = set()  # turns whose playout is already being finalized
+        self.retired_turns: set[str] = set()  # early turns closed as failed; never finalized again
+        self.recent_finals = RecentFinals()
+        self.wordle_spoken: dict[str, list[str]] = {}
+        self.wordle_calls: set[str] = set()
+        self.current_text = ""
         self.backend = backend
         self.pipeline = pipeline
         self.notify = notify
-        self.fallback_llm = fallback_llm
         self.publish = publish
+        self.is_command = is_command or (lambda _text: False)
         self.prepared: dict[str, dict] = {}
         self.commands: dict[str, dict | None] = {}
+        # Jev's memory_op answer per user message, shared from the single command call; forced at most once.
+        self.memory_ops: dict[str, dict] = {}
+        self.memory_forced: set[str] = set()
         self.current_turn: str | None = None
+        self.turn_stages: dict[str, dict[str, int | None]] = {}
+        # Per-turn reference point for the timeline stages: the start of on_user_turn_completed.
+        self.turn_anchor: dict[str, float] = {}
+        self.turn_anchor_pending: dict[str, float] = {}
+        self.previous_prompt: str | None = None
         self.pending: set[asyncio.Task] = set()
         self.speeches: set[str] = set()
-        self.speaking_speed_control = SpeakingSpeedController()
+        self.speaking_speed_control = speed_controller_for(pipeline)
+        self.tts_budget_provider = tts_budget_provider(pipeline)
+        # Prepayments in flight. Cancelled at shutdown, after which none may start.
+        self.speech_stopped = False
+        self.speech_refills: set[asyncio.Task] = set()
+        # The next model call's budget reservation, started with the turn rather than after it.
+        self.prepaid_generation: tuple[str, str, asyncio.Task[None]] | None = None
+        self.prepayments: set[asyncio.Task[None]] = set()
+        # A background model reservation refused since the last model call; reported by the next one.
+        self.reservation_refusal: httpx.HTTPStatusError | None = None
+        self.reserving_message: str | None = None
+        self.speech_budget = SpeechBudget(self._reserve_speech, self._report_reservation, self._spawn_refill)
         self.memory_proposal: dict | None = None
         self.memory_outcome: str | None = None
         self.memory_message: str | None = None
@@ -239,6 +456,17 @@ class SarjyAgent(Agent):
         self.command_blocked_turn: str | None = None
         # Set when a committed command result could not be published to the UI.
         self.command_resync_required = False
+        # Typed memory tools. A tool-armed turn owns the consent state: the turn/start
+        # proposal for the same turn must not be re-armed over it. ``forced_speech`` is
+        # the deterministic question the next llm_node yields instead of model prose.
+        self.tool_armed_turn: str | None = None
+        # The turn that answered a pending confirmation may not start another proposal.
+        self.decision_turn: str | None = None
+        self.forced_speech: tuple[str, str] | None = None
+        # Exact Wordle commands are answered by the web client through
+        # sarjy.say; the conversational LLM must stay silent for those turns.
+        self.suppressed: set[str] = set()
+        self.loop_lag = LoopLagMonitor()
 
     @staticmethod
     def _proposal_key(proposal: Mapping[str, Any] | None) -> tuple[Any, Any]:
@@ -246,15 +474,100 @@ class SarjyAgent(Agent):
             return (None, None)
         return (proposal.get("confirmation_id"), proposal.get("confirmation_revision"))
 
-    async def compile(self, message):
+    def _record_stage(
+        self,
+        turn_id: str | None,
+        name: str,
+        started: float,
+        *,
+        first_only: bool = False,
+        second_name: str | None = None,
+    ) -> None:
+        # Only the turn/start of a turn opens its entry; a late timing must not reopen a sent one.
+        stages = self.turn_stages.get(turn_id) if turn_id is not None else None
+        if stages is None:
+            return
+        if first_only and name in stages:
+            if second_name is None or second_name in stages:
+                return
+            name = second_name
+        stages[name] = elapsed_ms(started, time.perf_counter())
+
+    def _bind_turn_anchor(self, message_id: str, turn_id: str) -> None:
+        anchor = self.turn_anchor_pending.get(message_id)
+        if anchor is not None:
+            self.turn_anchor[turn_id] = anchor
+
+    def _record_offset(self, turn_id: str | None, name: str, at: float, *, first_only: bool = False) -> None:
+        """Record an instant relative to the turn's hook anchor; a turn without one records nothing."""
+        anchor = self.turn_anchor.get(turn_id) if turn_id is not None else None
+        if anchor is None:
+            return
+        _record_value(self, turn_id, name, elapsed_ms(anchor, at), first_only=first_only)
+
+    async def _post_turn_start(self, message):
+        phase = None
+        response = None
+        for attempt in range(2):
+            attempt_phase = CompletionState()
+            token = api_phase_state.set(attempt_phase)
+            try:
+                response = await self.backend.post(
+                    "/internal/agent/turn/start",
+                    # The API includes the Wordle rules only while the popup is open (the tools follow the same flag).
+                    json={"request_id": message.id, "text": message.text_content, "wordle_open": self.wordle_active()},
+                )
+                response.raise_for_status()
+            except httpx.HTTPStatusError as exc:
+                refusal = _usage_refusal(exc)
+                if refusal is not None:
+                    raise refusal from exc
+                raise
+            except STALE_CONNECTION_ERRORS:
+                # A reused connection the other end already closed; a timeout is not retried.
+                if attempt == 0:
+                    continue
+                raise
+            finally:
+                api_phase_state.reset(token)
+            phase = attempt_phase
+            break
+        return response, phase
+
+    async def compile(self, message, live=None):
+        self.loop_lag.take()  # this turn's window starts here, not at the end of the last reply
         if message.id not in self.prepared:
-            response = await self.backend.post(
-                "/internal/agent/turn/start", json={"request_id": message.id, "text": message.text_content}
-            )
-            response.raise_for_status()
+            started = time.perf_counter()
+            turn_start_begin = started
+            response, phase = await self._post_turn_start(message)
             self.prepared[message.id] = response.json()
+            turn_id = self.prepared[message.id]["turn_id"]
+            self._bind_turn_anchor(message.id, turn_id)
+            self.turn_stages[turn_id] = {}
+            self._record_stage(turn_id, "turn_start_ms", started)
+            self._record_offset(turn_id, "t_turn_start_begin_ms", turn_start_begin, first_only=True)
+            self._record_offset(turn_id, "t_turn_start_end_ms", time.perf_counter(), first_only=True)
+            _record_value(self, turn_id, "turn_start_server_ms", _header_int(response, "x-server-ms"), first_only=True)
+            _record_value(self, turn_id, "turn_start_db_ms", _header_int(response, "x-db-ms"), first_only=True)
+            _record_value(
+                self, turn_id, "api_connect_ms", phase.provider_connect_ms if phase else None, first_only=True
+            )
+            _record_value(
+                self, turn_id, "api_headers_ms", phase.provider_headers_ms if phase else None, first_only=True
+            )
+            _record_value(self, turn_id, "api_body_ms", phase.provider_body_ms if phase else None, first_only=True)
+        if live is not None and not live():
+            return None  # an abandoned early turn must not touch the state the live turn owns
+        # Typed input never ran the turn hook: an earlier turn's prepayment is not this one's.
+        self._discard_prepaid(keep=message.id)
+        self.reserving_message = message.id
         result = self.prepared[message.id]
+        previous_turn = self.current_turn
         self.current_turn = result["turn_id"]
+        if previous_turn is not None and previous_turn != self.current_turn:
+            # The filler phrase stays until that turn's playout is persisted; a fast next turn must not lose it.
+            self.reassurance.finish(previous_turn)
+        self.current_text = message.text_content or ""
         await self._publish_resync()
         self._apply_speaking_speed(result["context"])
         decided = False
@@ -289,6 +602,7 @@ class SarjyAgent(Agent):
                         # capture candidate, nor reclassified as a command.
                         decided = True
                         self.command_blocked_turn = message.id
+                        self.decision_turn = result["turn_id"]
                     else:
                         # A proposal is a one-shot for the next user turn; never stay armed
                         # across unrelated acknowledgements.
@@ -301,6 +615,7 @@ class SarjyAgent(Agent):
         if (
             not decided
             and not decision_utterance
+            and self.tool_armed_turn != result["turn_id"]
             and proposal is not None
             and not is_referential(proposal.get("text") or "")
         ):
@@ -392,40 +707,312 @@ class SarjyAgent(Agent):
             self.memory_question_key = None
             self.memory_outcome = "failed"
 
-    async def reserve(self, provider: str, characters: int = 0):
-        if provider == "elevenlabs" and characters > 500:
+    async def reserve(self, provider: str, characters: int = 0, report=None):
+        if provider == "deepgram_tts" and characters > 500:
             if self.notify:
                 await self.notify("DAILY_BUDGET_EXHAUSTED")
             raise ValueError("DAILY_BUDGET_EXHAUSTED")
+        try:
+            await self._post_reservation(provider, characters)
+        except httpx.HTTPStatusError as exc:
+            await (report or self._report_reservation)(exc)
+            raise
+
+    async def _post_reservation(self, provider: str, characters: int) -> None:
+        turn_id, started = self.current_turn, time.perf_counter()
+        try:
+            if provider in MODEL_RESERVATION_PROVIDERS:
+                # The model call never waits for the ledger: a refusal is raised by the next call.
+                refusal = self.reservation_refusal
+                if refusal is not None:
+                    self.reservation_refusal = None
+                    raise refusal
+                if self._take_prepaid(provider) is None:
+                    self._start_background_reservation(provider, characters)
+            else:
+                paid = self._take_prepaid(provider)
+                if paid is not None:
+                    await paid
+                else:
+                    await self._send_reservation(provider, characters)
+        finally:
+            if provider in MODEL_RESERVATION_PROVIDERS:
+                self._record_stage(turn_id, "llm_reserve_ms", started, first_only=True)
+
+    async def _send_reservation(self, provider: str, characters: int) -> None:
+        if not self.global_limits:
+            return
         response = await self.backend.post(
             "/internal/development/reserve", json={"provider": provider, "characters": characters}
         )
-        if not response.is_success:
-            if self.notify:
-                await self.notify(
-                    "DAILY_BUDGET_EXHAUSTED" if response.status_code == 429 else "BUDGET_SERVICE_UNAVAILABLE"
-                )
-            response.raise_for_status()
+        response.raise_for_status()
+
+    def _record_usage(self, turn_id: str | None, event) -> None:
+        """Keep each completed model call's token counts for this turn's metrics (charged to the usage window)."""
+        usage = model_usage(event)
+        if turn_id and usage is not None:
+            self.turn_usage.setdefault(turn_id, []).append(usage)
+
+    def _take_prepaid(self, provider: str) -> asyncio.Task[None] | None:
+        """The reservation started for this turn's first model call; once, and only for that provider."""
+        prepaid = self.prepaid_generation
+        if prepaid is None or prepaid[0] != provider or prepaid[1] != self.reserving_message:
+            return None
+        self.prepaid_generation = None
+        return prepaid[2]
+
+    def _prepay_generation(self, message_id: str) -> None:
+        """Start the model reservation now; it does not depend on the turn's context.
+
+        A turn that ends without a model call (a memory question, an interruption, a request over the
+        provider's size bound) leaves this one request charged, and a prepayment already sent when a newer
+        turn replaces it stays charged too: the daily cap counts both, as it counts a dropped early reply.
+        """
+        provider = {"openai_direct": "openai", "deepseek_direct": "deepseek"}.get(self.pipeline["llm"]["provider"])
+        if provider is None or self.speech_stopped:
+            return
+        self._discard_prepaid()
+        self._start_prepayment(provider, message_id)
+
+    def _prepay_continuation(self, provider_kind: str) -> None:
+        """Start the continuation's reservation once this model call returns a tool call.
+
+        The continuation asks for a model call only after the tool result exists, so waiting until then
+        puts the reservation round trip on that path. One reservation per call: a second tool call in the
+        same response is served by the same continuation.
+        """
+        provider = {"openai_direct": "openai", "deepseek_direct": "deepseek"}.get(provider_kind)
+        if provider is None or self.speech_stopped or self.reserving_message is None:
+            return
+        if self.prepaid_generation is not None:
+            return
+        self._start_prepayment(provider, self.reserving_message)
+
+    def _start_prepayment(self, provider: str, message_id: str) -> None:
+        task = self._start_background_reservation(provider, 0)
+        self.prepaid_generation = (provider, message_id, task)
+
+    def _start_background_reservation(self, provider: str, characters: int) -> asyncio.Task[None]:
+        task = asyncio.create_task(self._send_reservation(provider, characters))
+        self.prepayments.add(task)
+        task.add_done_callback(self._settle_reservation)
+        return task
+
+    def _settle_reservation(self, done: asyncio.Task[None]) -> None:
+        self.prepayments.discard(done)
+        if done.cancelled():
+            return
+        exc = done.exception()
+        if exc is None:
+            return
+        # A failed prepayment is no longer the next model call's reservation.
+        if self.prepaid_generation is not None and self.prepaid_generation[2] is done:
+            self.prepaid_generation = None
+        if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 429:
+            # The daily cap: the call this paid for has already gone out; the next one reports the refusal.
+            self.reservation_refusal = exc
+        else:
+            # Any other failure (transport error, an unavailable ledger) must never fail or delay a turn.
+            logging.warning("Background budget reservation failed", exc_info=exc)
+
+    def _discard_prepaid(self, keep: str | None = None) -> None:
+        """Drop a prepayment that belongs to another turn."""
+        prepaid = self.prepaid_generation
+        if prepaid is not None and prepaid[1] != keep:
+            self.prepaid_generation = None
+            prepaid[2].cancel()
+
+    async def _report_reservation(self, exc: httpx.HTTPStatusError) -> None:
+        if self.notify:
+            await self.notify(
+                "DAILY_BUDGET_EXHAUSTED" if exc.response.status_code == 429 else "BUDGET_SERVICE_UNAVAILABLE"
+            )
+
+    async def _reserve_speech(self, characters: int) -> None:
+        await self._post_reservation(self.tts_budget_provider, characters)
+
+    def _spawn_refill(self, refill) -> asyncio.Task[None]:
+        if self.speech_stopped:
+            refill.close()
+            raise RuntimeError("SPEECH_STOPPED")
+        task = asyncio.create_task(refill)
+        self.speech_refills.add(task)
+
+        def settled(done: asyncio.Task[None]) -> None:
+            self.speech_refills.discard(done)
+            if not done.cancelled():
+                # Retrieved here: a refused refill matters only if its text is needed.
+                done.exception()
+
+        task.add_done_callback(settled)
+        return task
+
+    async def stop_speech_refills(self) -> None:
+        self.speech_stopped = True
+        refills = list(self.speech_refills)
+        self.prepaid_generation = None
+        self.reservation_refusal = None
+        refills.extend(self.prepayments)
+        for prepayment in self.prepayments:
+            prepayment.cancel()
+        for refill in refills:
+            refill.cancel()
+        await asyncio.gather(*refills, return_exceptions=True)
 
     async def tts_node(self, text, model_settings):
+        turn_id = self.current_turn
+        first_take = True
+
         async def budgeted_text():
-            buffer = ""
+            # tts_reserve_ms is how long the first words waited for paid characters.
+            nonlocal first_take
             async for part in text:
-                buffer += part
-                if len(buffer) >= 64:
+                while part:
                     # Charge before forwarding text. Interrupted/failed reservations are retained.
-                    await self.reserve("elevenlabs", len(buffer))
-                    yield buffer
-                    buffer = ""
-            if buffer:
-                await self.reserve("elevenlabs", len(buffer))
-                yield buffer
+                    filler = part.strip() in PHRASES
+                    started = time.perf_counter()
+                    try:
+                        covered = await self.speech_budget.take(len(part), report=not filler)
+                    except Exception:
+                        # A refused reassurance is dropped silently; the real answer still reports.
+                        if filler:
+                            break
+                        raise
+                    if first_take:
+                        first_take = False
+                        self._record_stage(turn_id, "tts_reserve_ms", started, first_only=True)
+                        self._record_offset(turn_id, "t_tts_first_ms", time.perf_counter(), first_only=True)
+                    yield part[:covered]
+                    part = part[covered:]
 
         async for frame in Agent.default.tts_node(self, budgeted_text(), model_settings):
             yield frame
 
+    def _speech_handle(self):
+        """The speech this reply belongs to; an early reply is not scheduled yet, so it is not ``current_speech``."""
+        try:
+            from livekit.agents.voice.agent_activity import _SpeechHandleContextVar
+
+            handle = _SpeechHandleContextVar.get(None)
+        except ImportError:
+            handle = None
+        return handle if handle is not None else self.session.current_speech
+
+    def note_transcript(self, event) -> None:
+        if self.preemptive and getattr(event, "is_final", False):
+            logging.debug("preempt: final segment noted")
+            self.recent_finals.add(getattr(event, "transcript", "") or "")
+
+    def _cancel_preemption(self) -> None:
+        """Tell the SDK not to adopt its early reply (it then answers the finalized turn afresh)."""
+        try:
+            activity = getattr(self.session, "_activity", None)
+        except RuntimeError:  # not running inside a session
+            return
+        cancel = getattr(activity, "_cancel_preemptive_generation", None)
+        if callable(cancel):
+            cancel()
+
+    def _retire_preempt(self) -> None:
+        """Drop an early turn nobody adopted: close it as failed so no later prompt can read it."""
+        entry, self.preempt = self.preempt, None
+        if entry is None or entry.adopted or entry.retired:
+            return
+        entry.retired = True
+        logging.debug("preempt: retired %s turn=%s", entry.message_id[-6:], entry.turn_id)
+        if not entry.decided.done():
+            entry.decided.set_result(False)
+        if not entry.ready.done():
+            entry.ready.set_result(False)
+        # Memory state the discarded interim compile armed must not reach the next real turn.
+        if entry.saved and (self.memory_message == entry.message_id or self.current_turn == entry.turn_id):
+            for name, value in entry.saved.items():
+                setattr(self, name, value)
+        self._finalize_retired(entry)
+
+    def _close_orphan(self, entry: EarlyTurn, user, task) -> None:
+        """Finalize the turn an abandoned early open created after all."""
+        if task.cancelled() or task.exception() is not None or user.id not in self.prepared:
+            return
+        entry.turn_id = self.prepared[user.id]["turn_id"]
+        self._finalize_retired(entry)
+
+    def _finalize_retired(self, entry: EarlyTurn) -> None:
+        turn_id = entry.turn_id
+        # ``prepared`` keeps the entry: the cancelled reply may still be unwinding and reads it.
+        if turn_id is None or turn_id in self.persisting or turn_id in self.retired_turns:
+            return  # a started playout finalizes the turn (interrupted) by itself
+        self.retired_turns.add(turn_id)
+        self.turn_stages.pop(turn_id, None)
+        self.turn_anchor.pop(turn_id, None)
+        self.reassurance.finish(turn_id)
+        task = asyncio.create_task(self._finalize_turn(turn_id, "", "failed"))
+        self.pending.add(task)
+
+        def settled(done: asyncio.Task) -> None:
+            self.pending.discard(done)
+            if not done.cancelled() and done.exception() is not None:
+                logging.warning("Closing an abandoned early turn failed", exc_info=done.exception())
+
+        task.add_done_callback(settled)
+
+    async def _adopt_preempt(self, text: str) -> bool:
+        """Let the finalized turn take over the early reply, which already opened its turn."""
+        entry = self.preempt
+        if (
+            entry is None
+            or entry.mode != "early"
+            or self.is_command(text)
+            or not transcripts_equivalent(entry.text, text)
+        ):
+            return False
+        try:
+            opened = await asyncio.wait_for(asyncio.shield(entry.ready), timeout=3.0)
+        except Exception:
+            return False
+        except BaseException:
+            self._retire_preempt()  # the hook itself is being cancelled: never leave the gate hanging
+            raise
+        if not opened or entry.retired or self.preempt is not entry or entry.turn_id is None:
+            return False
+        logging.debug("preempt: adopted %s", entry.message_id[-6:])
+        entry.adopted = True
+        self.preempt = None
+        if not entry.decided.done():
+            entry.decided.set_result(True)
+        return True
+
     async def on_user_turn_completed(self, turn_ctx, new_message):
-        await self.compile(new_message)
+        started = time.perf_counter()
+        if self.preemptive:
+            logging.debug("preempt: hook %s early=%s", new_message.id[-6:], self.preempt is not None)
+        self.recent_finals.clear()
+        if self.preempt is not None:
+            if await self._adopt_preempt(new_message.text_content or ""):
+                return
+            self._cancel_preemption()
+            self._retire_preempt()
+        if self.is_command(new_message.text_content or ""):
+            self.suppressed.add(new_message.id)
+            return
+        self._prepay_generation(new_message.id)
+        self.turn_anchor_pending[new_message.id] = started
+        try:
+            await self.compile(new_message)
+        except UsageLimitReached as refusal:
+            await self._refuse_for_usage(new_message.id, refusal)
+            return
+        finally:
+            self.turn_anchor_pending.pop(new_message.id, None)
+        self.reassurance.begin(self.prepared[new_message.id]["turn_id"], started)
+
+    async def _refuse_for_usage(self, message_id: str, refusal: UsageLimitReached) -> None:
+        """No turn was recorded: drop the prepayment, tell the app, and let the reply speak the fixed notice."""
+        self._discard_prepaid()
+        # At most one pending notice: an early reply that already spoke it leaves nothing behind for later turns.
+        self.usage_refusals = {message_id: refusal.line}
+        if self.notify:
+            await self.notify(USAGE_LIMIT_REACHED)
 
     async def command_for(self, message) -> dict | None:
         """Ask the API to interpret one finalized turn, once per turn.
@@ -436,14 +1023,28 @@ class SarjyAgent(Agent):
         the guarded conversational path; no success is spoken for it.
         """
         if message.id not in self.commands:
+            started = time.perf_counter()
+            command_begin = started
             result = None
             for attempt in range(2):
+                phase = CompletionState()
+                token = api_phase_state.set(phase)
                 try:
                     response = await self.backend.post(
                         "/internal/agent/command", json={"turn_id": self.prepared[message.id]["turn_id"]}
                     )
                     response.raise_for_status()
-                    result = response.json().get("command")
+                    turn_id = self.prepared[message.id]["turn_id"]
+                    _record_value(
+                        self, turn_id, "command_server_ms", _header_int(response, "x-server-ms"), first_only=True
+                    )
+                    _record_value(self, turn_id, "command_db_ms", _header_int(response, "x-db-ms"), first_only=True)
+                    body = response.json()
+                    _record_value(self, turn_id, "command_api_headers_ms", phase.provider_headers_ms, first_only=True)
+                    result = body.get("command")
+                    memory_op = body.get("memory_op")
+                    if isinstance(memory_op, dict):
+                        self.memory_ops[message.id] = memory_op
                     break
                 except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError) as exc:
                     retryable = isinstance(exc, httpx.TransportError) or (
@@ -453,8 +1054,48 @@ class SarjyAgent(Agent):
                         continue
                     logging.error("Finalized command resolution failed; continuing conversationally")
                     break
+                finally:
+                    api_phase_state.reset(token)
             self.commands[message.id] = result if isinstance(result, dict) else None
+            turn_id = self.prepared[message.id]["turn_id"]
+            self._record_stage(turn_id, "command_ms", started, first_only=True)
+            self._record_offset(turn_id, "t_command_begin_ms", command_begin, first_only=True)
+            self._record_offset(turn_id, "t_command_end_ms", time.perf_counter(), first_only=True)
         return self.commands[message.id]
+
+    def _fixed_reply(self, user, turn_id: str) -> str | None:
+        """A deterministic line that replaces the model this turn, if any.
+
+        A forced question is delivered once. In Wordle mode an utterance with no guess candidate is
+        unrelated to the game and gets the nudge back to it, with no model call.
+        """
+        if self.forced_speech is not None and self.forced_speech[0] == turn_id:
+            _, forced = self.forced_speech
+            self.forced_speech = None
+            return forced
+        # A consent question armed before the popup opened is still asked; the nudge never swallows it.
+        if (
+            self.wordle_active()
+            and not self._question_due()
+            and self.memory_outcome is None  # the answer to a consent question is still spoken
+            and not has_guess_candidate(user.text_content or "")
+        ):
+            return WORDLE_MODE_NUDGE
+        return None
+
+    async def _command_speech(self, command: Mapping[str, Any], turn_id: str) -> str:
+        """Apply a command result for ``turn_id`` and return the line to speak.
+
+        WORDLE_OPEN (Jev heard a loose "let's play Wordle") runs the same server play as the play_wordle
+        tool, which opens the popup; the command is not published and its spoken hint covers a failed play.
+        With the popup already open it reads the board instead, so the user is never told to open it.
+        """
+        if command.get("detail") == WORDLE_OPEN_DETAIL:
+            if self.wordle_active():
+                return await self._wordle_direct("wordle-status", turn=turn_id) or WORDLE_ALREADY_OPEN
+            return await self._wordle_direct("wordle-play", turn=turn_id) or command["spoken"]
+        await self._publish_command(command)
+        return command["spoken"]
 
     async def _publish_command(self, command: Mapping[str, Any]) -> None:
         if self.publish is None:
@@ -483,42 +1124,252 @@ class SarjyAgent(Agent):
         self.command_resync_required = False
 
     async def llm_node(self, chat_ctx, tools, model_settings):
-        # Also covers typed input and repeated inference after tool calls.
+        # Also covers typed input, repeated inference after tool calls and early (preemptive) replies.
         user = _user_message(chat_ctx)
         if user is None:
             return
+        if user.id in self.suppressed:
+            self.suppressed.discard(user.id)
+            return
+        refused = self.usage_refusals.pop(user.id, None)
+        if refused is not None:
+            yield llm.ChatChunk(id=str(uuid4()), delta=llm.ChoiceDelta(content=refused))
+            return
+        try:
+            reply = self._turn_reply(user, chat_ctx, tools, model_settings)
+            async with aclosing(reply):
+                async for chunk in reply:
+                    yield chunk
+        except UsageLimitReached as refusal:
+            # Typed input and early (preemptive) replies open the turn here, not in the turn hook: refuse the same way.
+            await self._refuse_for_usage(user.id, refusal)
+            self.usage_refusals.pop(user.id, None)
+            yield llm.ChatChunk(id=str(uuid4()), delta=llm.ChoiceDelta(content=refusal.line))
+
+    async def _turn_reply(self, user, chat_ctx, tools, model_settings):
+        """Open the turn (early when the final transcript is already covered) and serve its reply."""
+        early_turn = None
+        covered = self.preemptive and self.recent_finals.covers(user.text_content or "")
+        if self.preemptive and user.id not in self.prepared:
+            logging.debug(
+                "preempt: llm_node for unseen %s covered=%s finals=%s",
+                user.id[-6:],
+                covered,
+                self.recent_finals.size(),
+            )
+        if covered and user.id not in self.prepared:
+            logging.debug("preempt: early reply requested for %s", user.id[-6:])
+            early_turn = await self._open_early_turn(user)
+            logging.debug("preempt: opened %s mode=%s retired=%s", user.id[-6:], early_turn.mode, early_turn.retired)
+            if early_turn.mode == "wait" or early_turn.retired:
+                return
+        try:
+            served = self._serve(user, chat_ctx, tools, model_settings, filler=early_turn is None, gate=early_turn)
+            async with aclosing(served):
+                async for chunk in served:
+                    yield chunk
+        finally:
+            if early_turn is not None and not early_turn.adopted:
+                self._retire_preempt_entry(early_turn)
+
+    async def _open_early_turn(self, user) -> EarlyTurn:
+        """Open the turn for an early reply, unless state the real turn would change is in play."""
+        self._retire_preempt()
+        text = user.text_content or ""
+        entry = EarlyTurn(user.id, text, asyncio.get_running_loop().create_future())
+        self.preempt = entry
+        if (
+            self.memory_proposal is not None
+            or self._question_due()
+            or self.wordle_active()
+            or self.is_command(text)
+            or self.forced_speech is not None
+            or self.memory_outcome is not None
+        ):
+            # The turn hook must run first; it cancels this reply and the SDK answers afresh.
+            entry.mode = "wait"
+            return entry
+        entry.saved = {
+            name: getattr(self, name)
+            for name in (
+                "memory_proposal",
+                "memory_question_turn",
+                "memory_prompted_key",
+                "memory_question_key",
+                "memory_clarify",
+                "memory_outcome",
+                "memory_message",
+                "current_turn",
+                "current_text",
+            )
+        }
+        opening = asyncio.ensure_future(self.compile(user, live=lambda: not entry.retired))
+        try:
+            await asyncio.shield(opening)
+        except BaseException:
+            # Never store the error: a waiting hook would re-raise it (a CancelledError would cancel the hook).
+            if not entry.ready.done():
+                entry.ready.set_result(False)
+            self._retire_preempt_entry(entry)
+            if not opening.done():  # the backend may still create the turn: close it when it does
+                opening.add_done_callback(lambda task: self._close_orphan(entry, user, task))
+            else:
+                self._close_orphan(entry, user, opening)
+            raise
+        if user.id not in self.prepared:
+            return entry
+        entry.turn_id = self.prepared[user.id]["turn_id"]
+        if entry.retired:  # retired while the turn was still opening: close it now
+            self._finalize_retired(entry)
+        elif not entry.ready.done():
+            entry.ready.set_result(True)
+        return entry
+
+    def _retire_preempt_entry(self, entry: EarlyTurn) -> None:
+        if not entry.retired and not entry.adopted:
+            self.preempt = entry
+            self._retire_preempt()
+
+    async def _serve(self, user, chat_ctx, tools, model_settings, *, filler: bool, gate=None):
         snapshot = await self.compile(user)
-        command = None if self.command_blocked_turn == user.id else await self.command_for(user)
+        turn_id = self.prepared[user.id]["turn_id"]
+        self.reassurance.begin_if_missing(turn_id, time.perf_counter())
+        started = self.reassurance.started_at(turn_id)
+        direct = await self._wordle_turn_speech(user)
+        if direct is not None:
+            # The application owns Wordle speech; an armed memory question must not follow it.
+            self._disarm_memory_proposal()
+            if started is not None:
+                self._record_stage(turn_id, "first_answer_ms", started, first_only=True)
+            yield llm.ChatChunk(id=str(uuid4()), delta=llm.ChoiceDelta(content=direct))
+            self._schedule_persistence(user, self._speech_handle())
+            return
+        early = self._start_reply_early(user, snapshot, chat_ctx, tools, model_settings)
+        try:
+            if gate is not None:
+                logging.debug("preempt: waiting for adoption of %s", user.id[-6:])
+                decided = await asyncio.shield(gate.decided)
+                logging.debug("preempt: gate decided=%s for %s", decided, user.id[-6:])
+                if not decided:
+                    return  # an early reply never acts on a transcript the turn may still replace
+            command = None if self.command_blocked_turn == user.id else await self.command_for(user)
+
+            def on_filler(phrase: str) -> None:
+                if started is not None:
+                    self._record_stage(turn_id, "reassurance_ms", started, first_only=True)
+                self.reassurance_fillers[turn_id] = phrase
+
+            def on_answer() -> None:
+                if started is not None:
+                    self._record_stage(turn_id, "first_answer_ms", started, first_only=True)
+
+            reply = self._reply(user, snapshot, chat_ctx, tools, model_settings, command, early)
+            chunks = with_reassurance(
+                reply,
+                self.reassurance,
+                turn_id,
+                allowed=filler and self._reassurance_allowed(user, command, turn_id),
+                on_filler=on_filler,
+                on_answer=on_answer,
+            )
+            async with aclosing(chunks):
+                async for chunk in chunks:
+                    yield chunk
+        finally:
+            if early is not None:
+                await early.discard()
+
+    def _reassurance_allowed(self, user, command, turn_id: str) -> bool:
+        """Turns the model or application already owns speak deterministically, so never add a filler."""
+        return (
+            command is None
+            and self.command_blocked_turn != user.id
+            and self.decision_turn != turn_id
+            and self.memory_outcome is None
+            and not self._question_due()
+            and not (self.forced_speech is not None and self.forced_speech[0] == turn_id)
+            and not self.wordle_active()
+        )
+
+    def _start_reply_early(self, user, snapshot, chat_ctx, tools, model_settings) -> EarlyReply | None:
+        """Start the reply this turn gets if it turns out not to be a command.
+
+        Only for a turn whose request the command answer cannot change, except by
+        forcing a memory tool; the reply is then thrown away and asked for again.
+        Nothing it produces, tool calls and failures included, is seen before that.
+        """
+        if (
+            user.id in self.commands
+            or self.command_blocked_turn == user.id
+            or self.memory_outcome is not None
+            or (self.forced_speech is not None and self.forced_speech[0] == self.current_turn)
+            or self._question_due()
+            or self.wordle_active()
+        ):
+            return None
+        request, tools, _ = self._reply_request(user, snapshot, chat_ctx, tools)
+        choice = model_settings.tool_choice if model_settings else None
+        # Not in ``pending``: its owner stops it, and shutdown must not wait for a provider that will not close.
+        return EarlyReply(lambda report: self._stream_reply(request, tools, choice, report))
+
+    def _question_due(self) -> bool:
+        proposal = self.memory_proposal
+        return proposal is not None and self.memory_question_key != self._proposal_key(proposal)
+
+    def _reply_request(self, user, snapshot, chat_ctx, tools):
+        # The turn this snapshot was compiled for, not the newest turn: a later utterance may
+        # already have moved ``current_turn`` while this reply is still being built.
+        turn_id = self.prepared[user.id]["turn_id"]
+        request = snapshot_request(snapshot, turn_id)
+        tools = self._wordle_tools(tools)
+        schemas = [build_legacy_openai_schema(tool)["function"] for tool in tools]
+        continuation = _continuation(chat_ctx, user, self.reassurance_fillers.get(turn_id))
+        return _with_continuation(request, continuation, schemas), tools, schemas
+
+    async def _reply(self, user, snapshot, chat_ctx, tools, model_settings, command, early):
+        reply_started = time.perf_counter()
+        # This reply's own turn: a later utterance may already have moved ``current_turn``.
+        turn_id = self.prepared[user.id]["turn_id"]
         if command is not None:
-            await self._publish_command(command)
-            # Exact commands bypass conversational generation entirely; TTS
-            # remains budgeted and the deterministic spoken line is the whole
-            # assistant turn.
-            yield llm.ChatChunk(id=str(uuid4()), delta=llm.ChoiceDelta(content=command["spoken"]))
-            handle = self.session.current_speech
+            if early is not None:
+                early.cancel()
+            spoken = await self._command_speech(command, turn_id)
+            # Nothing the model says is heard on a command turn; TTS remains budgeted
+            # and the deterministic spoken line is the whole assistant turn.
+            self._record_stage(turn_id, "release_wait_ms", reply_started, first_only=True)
+            yield llm.ChatChunk(id=str(uuid4()), delta=llm.ChoiceDelta(content=spoken))
+            handle = self._speech_handle()
+            self._schedule_persistence(user, handle)
+            return
+        fixed = self._fixed_reply(user, turn_id)
+        if fixed is not None:
+            self._record_stage(turn_id, "release_wait_ms", reply_started, first_only=True)
+            yield llm.ChatChunk(id=str(uuid4()), delta=llm.ChoiceDelta(content=fixed))
+            handle = self._speech_handle()
             self._schedule_persistence(user, handle)
             return
         proposal = self.memory_proposal
         key = self._proposal_key(proposal)
-        if proposal is not None and self.memory_question_key != key:
+        if proposal is not None and self._question_due():
             # Deliver the exact confirmation question deterministically. Merely
             # yielding the text proves nothing: consent is armed only once the
             # resulting speech has fully played out.
             question = proposal.get("question") or f"Should I remember this: {proposal.get('text', '')}?"
             self.memory_question_key = key
+            self._record_stage(turn_id, "release_wait_ms", reply_started, first_only=True)
             yield llm.ChatChunk(id=str(uuid4()), delta=llm.ChoiceDelta(content=question))
-            handle = self.session.current_speech
+            handle = self._speech_handle()
             if handle is not None:
                 self._schedule_prompt_confirmation(key, handle)
                 # The deterministic question is the turn's spoken answer, so it
                 # must still be persisted like any other assistant turn.
                 self._schedule_persistence(user, handle)
             return
-        handle = self.session.current_speech
+        handle = self._speech_handle()
         self._schedule_persistence(user, handle)
-        request = snapshot_request(snapshot, self.current_turn)
-        schemas = [build_legacy_openai_schema(tool)["function"] for tool in tools]
-        request = _with_continuation(request, _continuation(chat_ctx, user), schemas)
+        request, tools, schemas = self._reply_request(user, snapshot, chat_ctx, tools)
+        # The held reply was asked for before these could be known.
+        usable = self.memory_outcome is None and not self.wordle_active()
         if self.memory_outcome is not None:
             outcome, self.memory_outcome = self.memory_outcome, None
             note = {
@@ -533,10 +1384,154 @@ class SarjyAgent(Agent):
                 "not_saved": "The pending memory was not saved; do not claim it was saved.",
             }[outcome]
             request = _with_memory_note(request, note)
-        async for chunk in self._stream_with_fallback(
-            request, tools, model_settings.tool_choice if model_settings else None
-        ):
+        tool_choice = model_settings.tool_choice if model_settings else None
+        forced = self._forced_memory_choice(user.id, {schema["name"] for schema in schemas})
+        if forced is not None:
+            tool_choice = forced
+        used_early = early is not None and usable and forced is None
+        model_started = None
+        if used_early:
+            self._record_offset(turn_id, "t_model_request_ms", early.started, first_only=True)
+            stream = early.released(self._report_reservation)
+        else:
+            if early is not None:
+                early.cancel()
+            model_started = time.perf_counter()
+            self._record_offset(turn_id, "t_model_request_ms", model_started, first_only=True)
+            stream = self._stream_reply(request, tools, tool_choice)
+        delivered = self._delivered(stream, turn_id, reply_started, model_started, early, used_early)
+        async with aclosing(self._or_failure_line(delivered)) as spoken:
+            async for chunk in spoken:
+                yield chunk
+
+    async def _or_failure_line(self, chunks):
+        """Pass the reply through; a model failure before any word speaks the honest line instead of silence."""
+        spoke = False
+        try:
+            async with aclosing(chunks):
+                async for chunk in chunks:
+                    spoke = True
+                    yield chunk
+        except GenerationFailure as failure:
+            logging.warning("Generation failed: %s", failure.event.error_code)
+            if self.notify:
+                await self.notify("GENERATION_FAILED")
+            if not spoke:
+                yield llm.ChatChunk(id=str(uuid4()), delta=llm.ChoiceDelta(content=GENERATION_FAILED_LINE))
+
+    async def _delivered(self, stream, turn_id, reply_started, model_started, early, used_early):
+        """The model's chunks through the Wordle guard, with first-chunk timing."""
+        async with aclosing(stream), aclosing(self._guard_wordle_prose(stream)) as guarded:
+            async for chunk in guarded:
+                self._record_stage(turn_id, "release_wait_ms", reply_started, first_only=True)
+                if model_started is not None:
+                    # A Wordle game buffers prose, so there this is when the guarded text is released.
+                    self._record_stage(
+                        turn_id,
+                        "model_first_chunk_ms",
+                        model_started,
+                        first_only=True,
+                    )
+                    self._record_offset(turn_id, "t_model_first_chunk_ms", time.perf_counter(), first_only=True)
+                self._record_early_chunk(turn_id, early, used_early)
+                yield chunk
+
+    def _record_early_chunk(self, turn_id: str | None, early, used_early: bool) -> None:
+        if not used_early or early.first_item_at is None:
+            return
+        _record_value(
+            self,
+            turn_id,
+            "model_first_chunk_ms",
+            elapsed_ms(early.started, early.first_item_at),
+            first_only=True,
+        )
+        self._record_offset(turn_id, "t_model_first_chunk_ms", early.first_item_at, first_only=True)
+
+    async def _guard_wordle_prose(self, stream):
+        """While a Wordle game is open, prose may not state marks, attempts or outcomes.
+
+        The reply is buffered; if it holds such a claim and no tool ran, the server's real status is spoken.
+        """
+        if not self.wordle_active():
+            async for chunk in stream:
+                yield chunk
+            return
+        chunks = [chunk async for chunk in stream]
+        said = "".join(c.delta.content or "" for c in chunks if c.delta)
+        called = any(c.delta and c.delta.tool_calls for c in chunks)
+        if not called and claims_game_state(said):
+            spoken = await self._wordle_direct("wordle-status")
+            if spoken:
+                yield llm.ChatChunk(id=str(uuid4()), delta=llm.ChoiceDelta(content=spoken))
+                return
+        for chunk in chunks:
             yield chunk
+
+    async def _wordle_turn_speech(self, user) -> str | None:
+        """Deterministic Wordle speech: the reply after a Wordle tool, or a bare guess while a game is open.
+
+        A whole-utterance guess ("crane", "my word is crane", "uh, C R A N E") is recorded straight away
+        (no model call can skip it); every Wordle reply is the server's own line, never model prose.
+        """
+        turn = self.current_turn or ""
+        spoken = self.wordle_spoken.pop(turn, None)
+        if spoken:
+            return " ".join(spoken)
+        if not self.wordle_active():
+            return None
+        text = user.text_content or ""
+        if is_close_request(text):
+            return await self._wordle_direct("wordle-close")
+        word = extract_guess(text)
+        if word is None:
+            return None
+        # Spelled letters count straight away; a spoken word is read back and counts only after a yes.
+        return await self._wordle_direct("wordle-guess", word=word, confirm=not spelled_out(text))
+
+    def _wordle_tools(self, tools):
+        """Offer Wordle tools only while the popup is open, and then only the ones that fit.
+
+        With the popup closed no Wordle tool is sent at all: opening the game belongs to the exact "play
+        Wordle" grammar and the Jev UI classifier. While it is open play_wordle is withdrawn. The offered
+        list depends only on the popup state rather than the utterance, so the provider's cached prefix
+        survives between transitions. The shared guard still refuses a guess that was not said. A tool
+        already called this turn stays listed so the continuation request remains valid.
+        """
+        if self.current_turn in self.wordle_calls:
+            return tools
+        if self.wordle_active():
+            # Wordle mode: the game tools only (memory and weather wait until the popup closes).
+            keep = WORDLE_GAME_TOOLS - {"play_wordle"}
+            return [tool for tool in tools if getattr(getattr(tool, "info", None), "name", "") in keep]
+        return [tool for tool in tools if getattr(getattr(tool, "info", None), "name", "") not in WORDLE_GAME_TOOLS]
+
+    def _forced_memory_choice(self, message_id: str, available: set[str]) -> dict | None:
+        """Force the memory tool Jev named for the FIRST inference of a turn only.
+
+        The continuation inference after the tool result is never forced, so a
+        forced call cannot loop. Anything missing or below threshold is not forced.
+        """
+        if message_id in self.memory_forced or self.current_turn == self.decision_turn:
+            return None
+        answer = self.memory_ops.get(message_id)
+        if not isinstance(answer, dict):
+            return None
+        choice = str(answer.get("choice"))
+        tool = FORCED_MEMORY_TOOLS.get(choice)
+        threshold = FORCED_MEMORY_THRESHOLDS.get(choice)
+        probability = answer.get("probability")
+        if (
+            tool is None
+            or threshold is None
+            or tool not in available
+            or isinstance(probability, bool)
+            or not isinstance(probability, (int, float))
+            or probability < threshold
+        ):
+            return None
+        self.memory_forced.add(message_id)
+        return {"type": "function", "function": {"name": tool}}
 
     def _schedule_prompt_confirmation(self, key: tuple[Any, Any], handle) -> None:
         async def mark_after_playout():
@@ -554,27 +1549,76 @@ class SarjyAgent(Agent):
         self.pending.add(task)
         task.add_done_callback(self.pending.discard)
 
+    async def _finalize_turn(self, turn_id, text, status) -> bool:
+        for attempt in range(3):
+            try:
+                response = await self.backend.post(
+                    "/internal/agent/turn/finalize", json={"turn_id": turn_id, "text": text, "status": status}
+                )
+                response.raise_for_status()
+                return True
+            except httpx.HTTPError:
+                if attempt == 2:
+                    logging.error("Turn persistence failed after three attempts")
+                    return False
+                await asyncio.sleep(0.25 * (attempt + 1))
+        return False
+
+    async def _publish_memory_change(self, change: object) -> None:
+        command = memory_change_command(change)
+        if command is not None:
+            await self._publish_command(command)
+
+    async def _observe_memory(self, turn_id: str) -> None:
+        """After the reply: the server's background memory observer, then its change for the app.
+
+        Never on the reply path, and every failure is quiet: the turn is already persisted and spoken.
+        """
+        try:
+            response = await self.backend.post(
+                "/internal/agent/memory/observe", json={"turn_id": turn_id}, timeout=OBSERVE_TIMEOUT_SECONDS
+            )
+            response.raise_for_status()
+            body = response.json()
+        except (httpx.HTTPError, ValueError):
+            logging.warning("Memory observer request failed")
+            return
+        if isinstance(body, dict):
+            await self._publish_memory_change(body.get("change"))
+
+    async def _send_turn_metrics(self, turn_id, user, handle) -> None:
+        stages = self.turn_stages.pop(turn_id, {})
+        self.turn_anchor.pop(turn_id, None)
+        try:
+            payload = build_payload(
+                turn_id,
+                user_metrics=getattr(user, "metrics", None),
+                assistant_metrics=assistant_metrics(getattr(handle, "chat_items", ())),
+                stages=stages,
+                usage_calls=self.turn_usage.pop(turn_id, ()),
+            )
+            response = await self.backend.post("/internal/agent/turn/metrics", json=payload, timeout=2.0)
+            response.raise_for_status()
+        except Exception:
+            logging.warning("Turn metrics submission failed")
+
     def _schedule_persistence(self, user, handle):
         if handle is None or handle.id in self.speeches:
             # One finalize per spoken handle, even across repeated inference.
             return
-        self.speeches.add(handle.id)
         turn_id = self.prepared[user.id]["turn_id"]
+        if turn_id in self.retired_turns:
+            return
+        self.speeches.add(handle.id)
+        self.persisting.add(turn_id)
 
         async def persist_playout():
             text, status = await _playout_result(handle)
-            for attempt in range(3):
-                try:
-                    response = await self.backend.post(
-                        "/internal/agent/turn/finalize", json={"turn_id": turn_id, "text": text, "status": status}
-                    )
-                    response.raise_for_status()
-                    return
-                except httpx.HTTPError:
-                    if attempt == 2:
-                        logging.error("Turn persistence failed after three attempts")
-                        return
-                    await asyncio.sleep(0.25 * (attempt + 1))
+            text = _without_leading_filler(text, self.reassurance_fillers.pop(turn_id, None))
+            finalized = await self._finalize_turn(turn_id, text, status)
+            await self._send_turn_metrics(turn_id, user, handle)
+            if finalized and status == "completed":
+                await self._observe_memory(turn_id)
 
         task = asyncio.create_task(persist_playout())
         self.pending.add(task)
@@ -589,6 +1633,7 @@ class SarjyAgent(Agent):
             },
             ensure_ascii=False,
         ).encode()
+        _record_value(self, request.turn_id, "request_bytes", len(serialized), first_only=True)
         if not deepseek_request_within_bounds(serialized):
             raise ValueError("DEEPSEEK_REQUEST_EXCEEDS_DEVELOPMENT_BOUNDS")
 
@@ -601,6 +1646,7 @@ class SarjyAgent(Agent):
             },
             ensure_ascii=False,
         ).encode()
+        _record_value(self, request.turn_id, "request_bytes", len(serialized), first_only=True)
         if not openai_request_within_bounds(serialized, tools, request.response_policy.max_output_tokens):
             raise ValueError("OPENAI_REQUEST_EXCEEDS_DEVELOPMENT_BOUNDS")
 
@@ -609,17 +1655,57 @@ class SarjyAgent(Agent):
         adapter = adapter_for(provider, provider_kind)
         buffered_usage = None
         emitted = False
+        continuation_prepaid = False
+        prepay_continuation = getattr(self, "_prepay_continuation", None)
+        overall_deadline = asyncio.get_running_loop().time() + GENERATION_ATTEMPT_SECONDS
+        deadline: asyncio.Timeout | None = None
         try:
-            async with asyncio.timeout(GENERATION_ATTEMPT_SECONDS):
-                async for event in adapter.stream(request, tools, tool_choice):
-                    if event.kind in {"text", "tool"}:
-                        emitted = True
-                    if event.kind == "usage":
-                        buffered_usage = event
-                        continue
-                    if event.kind == "completed" and buffered_usage is not None:
-                        yield buffered_usage
-                    yield event
+            async with asyncio.timeout(min(FIRST_EVENT_SECONDS, GENERATION_ATTEMPT_SECONDS)) as deadline:
+
+                def answering() -> None:
+                    # A provider that started answering earns the whole-attempt deadline.
+                    deadline.reschedule(overall_deadline)
+
+                adapter.on_first_chunk = answering
+                # Close the provider stream in this task, the one that set its context (#236).
+                stream = adapter.stream(request, tools, tool_choice)
+                async with aclosing(stream):
+                    async for event in stream:
+                        if event.kind in {"text", "tool"}:
+                            emitted = True
+                            answering()  # adapters that do not report their first chunk
+                        if (
+                            event.kind == "tool"
+                            and event.name in MODEL_CONTINUATION_TOOLS
+                            and not continuation_prepaid
+                            and prepay_continuation is not None
+                        ):
+                            # The next inference is now certain; reserve it while the tool runs.
+                            prepay_continuation(provider_kind)
+                            continuation_prepaid = True
+                        if event.kind == "usage":
+                            buffered_usage = event
+                            continue
+                        if event.kind == "completed" and buffered_usage is not None:
+                            self._record_usage(request.turn_id, buffered_usage)
+                            yield buffered_usage
+                        yield event
+            _record_value(
+                self,
+                request.turn_id,
+                "prompt_cache_hit_tokens",
+                adapter.prompt_cache_hit_tokens,
+                first_only=True,
+                second_name="prompt_cache_hit_tokens_2",
+            )
+            _record_value(
+                self,
+                request.turn_id,
+                "prompt_cache_miss_tokens",
+                adapter.prompt_cache_miss_tokens,
+                first_only=True,
+                second_name="prompt_cache_miss_tokens_2",
+            )
         except TimeoutError as exc:
             raise GenerationFailure(
                 GenerationEvent(
@@ -630,41 +1716,73 @@ class SarjyAgent(Agent):
                     error_code="timeout",
                 )
             ) from exc
+        except GenerationCancelled as exc:
+            # Python 3.12's asyncio.timeout converts only a bare CancelledError into TimeoutError; the adapter
+            # re-raises our deadline's cancellation as this subclass, which would otherwise end the turn
+            # silently instead of falling back.
+            if deadline is None or not deadline.expired():
+                raise
+            raise GenerationFailure(
+                GenerationEvent(
+                    "error",
+                    turn_id=request.turn_id,
+                    attempt_id=request.attempt_id,
+                    partial=emitted,
+                    error_code="timeout",
+                )
+            ) from exc
+        finally:
+            # Also on failure: a timed-out attempt is where these numbers explain the most.
+            _record_value(
+                self,
+                request.turn_id,
+                "provider_connect_ms",
+                getattr(adapter, "provider_connect_ms", None),
+                first_only=True,
+            )
+            _record_value(
+                self,
+                request.turn_id,
+                "provider_headers_ms",
+                getattr(adapter, "provider_headers_ms", None),
+                first_only=True,
+            )
+            lag = getattr(self, "loop_lag", None)
+            _record_value(self, request.turn_id, "loop_lag_ms", lag.worst_ms() if lag else None, first_only=True)
+            # Computed after the attempt, not before it: the prediction must not delay the request.
+            try:
+                prompt = canonical_prompt(request, request.tools)
+            except Exception:  # a metric must never replace the attempt's own outcome
+                logging.debug("prefix prediction skipped", exc_info=True)
+            else:
+                _record_value(
+                    self,
+                    request.turn_id,
+                    "predicted_prefix_hit_pct",
+                    predicted_prefix_hit_pct(getattr(self, "previous_prompt", None), prompt),
+                    first_only=True,
+                )
+                self.previous_prompt = prompt
 
-    async def _stream_with_fallback(self, request, tools, tool_choice):
+    async def _stream_reply(self, request, tools, tool_choice, report=None):
+        """Reserve and stream the one configured model; ``report`` replaces the notice of a refused reservation.
+
+        There is no second provider: a failed attempt raises ``GenerationFailure`` and the reply path speaks the
+        honest failure line (``GENERATION_FAILED_LINE``).
+        """
         primary_kind = self.pipeline["llm"]["provider"]
-        emitted = False
         if primary_kind == "openai_direct":
             self._require_openai_bounds(request, tools)
-            await self.reserve("openai")
+            await self.reserve("openai", report=report)
         elif primary_kind == "deepseek_direct":
             self._require_deepseek_bounds(request)
-            await self.reserve("deepseek")
+            await self.reserve("deepseek", report=report)
         else:
             raise ValueError("UNSUPPORTED_GENERATION_PROVIDER")
-        try:
-            async for event in self._stream_attempt(self.session.llm, primary_kind, request, tools, tool_choice):
-                if event.kind in {"text", "tool"}:
-                    emitted = True
-                chunk = livekit_chunk(event)
-                if chunk is not None:
-                    yield chunk
-            return
-        except GenerationFailure as failure:
-            decision = fallback_decision(
-                failure.event,
-                emitted_output=emitted,
-                fallback_configured=self.fallback_llm is not None,
-            )
-            if not decision.allowed:
-                raise
-            fallback_request = next_attempt(request, str(uuid4()))
-            self._require_openai_bounds(fallback_request, tools)
-            # Reserve before delivery. A denial forwards nothing.
-            await self.reserve("openai")
-            async for event in self._stream_attempt(
-                self.fallback_llm, "openai_direct", fallback_request, tools, tool_choice
-            ):
+        # Close the attempt in this task, the one that set its context (#236).
+        attempt = self._stream_attempt(self.session.llm, primary_kind, request, tools, tool_choice)
+        async with aclosing(attempt):
+            async for event in attempt:
                 chunk = livekit_chunk(event)
                 if chunk is not None:
                     yield chunk
@@ -674,14 +1792,100 @@ class SarjyAgent(Agent):
         """Get current weather for an explicitly identified city. Use an ISO 3166-1 alpha-2 country code such as LY when a country is known. Ask for city if missing."""
         if not self.current_turn:
             raise ValueError("TOOL_TURN_REQUIRED")
+        turn_id = self.current_turn
         call_id = getattr(ctx.function_call, "call_id", "")
-        key = operation_key(self.current_turn, call_id)
-        result = await self.backend.post(
-            "/internal/agent/tool/weather",
-            json={"city": city, "country": country, "turn_id": self.current_turn, "request_id": key},
-        )
-        result.raise_for_status()
-        return result.json()
+        key = operation_key(turn_id, call_id)
+        self._record_offset(turn_id, "t_tool_start_ms", time.perf_counter(), first_only=True)
+        try:
+            result = await self.backend.post(
+                "/internal/agent/tool/weather",
+                json={"city": city, "country": country, "turn_id": turn_id, "request_id": key},
+            )
+            result.raise_for_status()
+            return result.json()
+        finally:
+            self._record_offset(turn_id, "t_tool_end_ms", time.perf_counter(), first_only=True)
+
+    def _disarm_memory_proposal(self) -> None:
+        self.memory_proposal = None
+        self.memory_clarify = False
+        self.memory_question_turn = None
+        self.memory_prompted_key = None
+        self.memory_question_key = None
+
+    async def _memory_tool(self, path: str, ctx: RunContext, **arguments: str) -> dict:
+        """POST one memory tool call; a failure is reported as not-done, never raised as success."""
+        if not self.current_turn:
+            raise ValueError("TOOL_TURN_REQUIRED")
+        turn_id = self.current_turn
+        call_id = getattr(ctx.function_call, "call_id", "")
+        self._record_offset(turn_id, "t_tool_start_ms", time.perf_counter(), first_only=True)
+        try:
+            try:
+                response = await self.backend.post(
+                    f"/internal/agent/tool/{path}",
+                    json={
+                        **arguments,
+                        "turn_id": turn_id,
+                        "request_id": operation_key(turn_id, call_id),
+                    },
+                )
+                response.raise_for_status()
+                body = response.json()
+            except (httpx.HTTPError, ValueError):
+                return {"error": "MEMORY_TOOL_FAILED", "message": FAILED_NOTE}
+            if not isinstance(body, dict) or "error" in body and body.get("status") != "rejected":
+                return {"error": "MEMORY_TOOL_FAILED", "message": FAILED_NOTE}
+            return body
+        finally:
+            self._record_offset(turn_id, "t_tool_end_ms", time.perf_counter(), first_only=True)
+
+    @function_tool()
+    async def propose_memory(self, ctx: RunContext, fact: str):
+        """Propose remembering a lasting fact the user stated about themselves, written in first person (for example "I live in Benghazi"). This only proposes: the user is asked to confirm and nothing is saved until they do."""
+        if self.current_turn is not None and self.current_turn == self.decision_turn:
+            return DECISION_TURN_NOTE
+        body = await self._memory_tool("memory-propose", ctx, fact=fact)
+        proposal = body.get("proposal")
+        if body.get("status") == "proposed" and isinstance(proposal, dict) and isinstance(proposal.get("token"), str):
+            self._disarm_memory_proposal()
+            self.memory_proposal = proposal
+            self.memory_question_turn = self.current_turn
+            self.tool_armed_turn = self.current_turn
+            self.forced_speech = None
+        elif body.get("status") == "saved" and memory_change_command(body.get("change")) is not None:
+            # Saved without a question (auto mode): show it with Undo, off the reply path.
+            task = asyncio.create_task(self._publish_memory_change(body.get("change")))
+            self.pending.add(task)
+            task.add_done_callback(self.pending.discard)
+        return str(body.get("message") or FAILED_NOTE)
+
+    @function_tool()
+    async def propose_forget(
+        self, ctx: RunContext, topic: str = "", scope: Literal["topic", "this_chat", "everything"] = "topic"
+    ):
+        """Forget memories. topic = the short noun phrase naming WHAT to forget ("tea", "my trip to Paris"), never the whole sentence and never words like said, told or everything. scope="this_chat" = the user wants to drop what they just said or told you in THIS conversation (clears this chat's temporary memories). scope="everything" = the user asks to erase all memories or everything you know about them. This only previews: the app says how many it found and asks once before hiding anything."""
+        if self.current_turn is not None and self.current_turn == self.decision_turn:
+            return DECISION_TURN_NOTE
+        body = await self._memory_tool("memory-forget", ctx, topic=topic, scope=scope)
+        spoken = body.get("spoken")
+        if (
+            isinstance(spoken, str)
+            and spoken
+            and "error" not in body
+            and body.get("status") in {"hidden", "not_hidden", "proposed"}
+        ):
+            # A forget request retires any remember proposal; only one may be armed.
+            self._disarm_memory_proposal()
+            self.tool_armed_turn = self.current_turn
+            self.forced_speech = (self.current_turn or "", spoken)
+        return str(body.get("message") or FAILED_NOTE)
+
+    @function_tool()
+    async def recall(self, ctx: RunContext, query: str):
+        """Look up what is saved about the user for a topic (for example "my job"). Read-only."""
+        body = await self._memory_tool("memory-recall", ctx, query=query)
+        return json.dumps(body, ensure_ascii=False)
 
 
 async def publish_command(room, command: Mapping[str, Any]) -> None:
@@ -689,9 +1893,219 @@ async def publish_command(room, command: Mapping[str, Any]) -> None:
     await room.local_participant.publish_data(json.dumps(dict(command)).encode(), reliable=True, topic="sarjy.command")
 
 
-@server.rtc_session(agent_name="sarjy")
+# The client clears its pending yes/no the moment it handles the user's "yes", which can land (about 0.1 s
+# in a live call) before the worker classifies that same turn. For this long after a clear, and only while
+# the popup is open, yes/no still belongs to the client. Short enough that a second spoken yes/no (speech
+# plus end-of-turn) cannot fall inside it.
+PENDING_GRACE_SECONDS = 1.5
+
+
+class RevealState:
+    """Whether the client is waiting for a spoken yes/no (reveal, reset or a guess) and the popup is open."""
+
+    def __init__(self) -> None:
+        self._pending = False
+        self._kind: str | None = None
+        self._active = False
+        self._cleared_at: float | None = None
+
+    @property
+    def active(self) -> bool:
+        return self._active
+
+    @active.setter
+    def active(self, value: bool) -> None:
+        self._active = value
+        if not value:
+            # A closed popup ends every Wordle yes/no at once, grace included.
+            self._pending = False
+            self._kind = None
+            self._cleared_at = None
+
+    @property
+    def pending(self) -> bool:
+        if self._pending:
+            # A spoken-guess confirmation only exists inside the open game; reveal/reset may be asked without it.
+            return self._active or self._kind != "guess"
+        return (
+            self._active
+            and self._cleared_at is not None
+            and time.monotonic() - self._cleared_at < PENDING_GRACE_SECONDS
+        )
+
+    @pending.setter
+    def pending(self, value: bool) -> None:
+        if self._pending and not value:
+            self._cleared_at = time.monotonic()
+        self._pending = value
+        if not value:
+            self._kind = None
+
+    def pending_kind(self, kind: str | None) -> None:
+        """Record which yes/no the client is waiting for (None clears it).
+
+        A guess confirmation only exists inside the open game, so one arriving while the popup is closed is
+        stale and is not kept (otherwise reopening the popup would revive it).
+        """
+        if kind == "guess" and not self._active:
+            kind = None
+        self.pending = kind is not None
+        self._kind = kind
+
+
+def resolve_say_request(data, participants) -> tuple[str | None, str | None]:
+    """Authenticate a sarjy.say RPC and validate its payload."""
+    caller = participants.get(data.caller_identity)
+    if caller is None or caller.kind == rtc.ParticipantKind.PARTICIPANT_KIND_AGENT:
+        return None, "SARJY_SAY_FORBIDDEN"
+    try:
+        return parse_say_payload(data.payload), None
+    except ValueError:
+        return None, "SARJY_SAY_PAYLOAD_INVALID"
+
+
+async def perform_say(session, data, participants) -> str:
+    """Speak a validated reply without adding it to conversation history."""
+    text, error = resolve_say_request(data, participants)
+    if error is not None or text is None:
+        return json.dumps({"ok": False, "code": error})
+    try:
+        await session.say(text, allow_interruptions=True, add_to_chat_ctx=False)
+    except RuntimeError:
+        return json.dumps({"ok": False, "code": "SARJY_SAY_UNAVAILABLE"})
+    return json.dumps({"ok": True})
+
+
+def register_voice_controls(ctx, session, reveal: RevealState) -> None:
+    """Expose the client-owned speech RPC and the reveal-pending control flag."""
+
+    @ctx.room.local_participant.register_rpc_method("sarjy.say")
+    async def say(data: rtc.RpcInvocationData):
+        # Client-owned, non-LLM speech for exact commands. add_to_chat_ctx is
+        # false so game replies never become conversation history.
+        return await perform_say(session, data, ctx.room.remote_participants)
+
+    @ctx.room.on("data_received")
+    def on_data(packet: rtc.DataPacket):
+        apply_control(packet, reveal)
+
+
+def apply_control(packet, reveal: RevealState) -> None:
+    """Accept only human control messages, and only the supported flags."""
+    if packet.topic != "sarjy.control" or packet.participant is None:
+        return
+    if packet.participant.kind == rtc.ParticipantKind.PARTICIPANT_KIND_AGENT:
+        return
+    try:
+        value = json.loads(packet.data)
+    except (TypeError, ValueError):
+        return
+    if not isinstance(value, dict):
+        return
+    if value.get("type") == "wordle.reveal_pending":
+        reveal.pending_kind("reveal" if value.get("value") is True else None)
+    elif value.get("type") == "wordle.pending":
+        # A spoken yes/no is awaited for a pending action ("reveal" or "reset"); null clears it.
+        kind = value.get("value")
+        reveal.pending_kind(kind if kind in {"reveal", "reset", "guess"} else None)
+    elif value.get("type") == "wordle.active":
+        reveal.active = value.get("value") is True
+
+
+INTRO_WAIT_SECONDS = 15
+
+
+def _record_call_stage(stages: dict[str, int | None] | None, name: str, call_started: float | None) -> None:
+    if stages is None or call_started is None:
+        return
+    stages[name] = elapsed_ms(call_started, time.perf_counter())
+
+
+def _log_call_start_stages(stages: dict[str, int | None] | None) -> None:
+    if stages is None:
+        return
+    logging.info("call_start_stages %s", json.dumps(stages, sort_keys=True), extra=stages)
+
+
+async def play_greeting(
+    session,
+    backend,
+    intro: Mapping[str, Any] | None,
+    wait_for_user,
+    *,
+    stages: dict[str, int | None] | None = None,
+    call_started: float | None = None,
+) -> str:
+    """Speak the deterministic greeting once the user is in the room; no model turn is started.
+
+    Rule: the full introduction is marked seen on the API only when it played to the end. If
+    the user interrupts it, or speech fails (budget, TTS), it is not marked and plays again
+    next call. The one-line greeting is never marked. Spoken text goes through the agent's
+    tts_node, so characters are reserved in the shared speech budget like any other reply, and
+    LiveKit transcription shows it in captions. Returns what happened, for tests and logs.
+    """
+    if not intro or not isinstance(intro.get("text"), str) or not intro["text"]:
+        _log_call_start_stages(stages)
+        return "skipped"
+    try:
+        await asyncio.wait_for(wait_for_user(), timeout=INTRO_WAIT_SECONDS)
+        _record_call_stage(stages, "participant_joined", call_started)
+        handle = session.say(intro["text"], allow_interruptions=True, add_to_chat_ctx=False)
+        _record_call_stage(stages, "greeting_say_called", call_started)
+        await handle.wait_for_playout()
+        _record_call_stage(stages, "greeting_done", call_started)
+    except (TimeoutError, RuntimeError, ValueError, httpx.HTTPError):
+        return "not_played"
+    finally:
+        _log_call_start_stages(stages)
+    if handle.interrupted or handle.exception():
+        return "interrupted"
+    if intro.get("kind") == "full":
+        try:
+            (await backend.post("/internal/agent/intro-played")).raise_for_status()
+        except httpx.HTTPError:
+            return "mark_failed"
+    return "played"
+
+
+def backend_client(base_url: str, headers: dict[str, str]) -> httpx.AsyncClient:
+    return httpx.AsyncClient(
+        base_url=base_url,
+        headers=headers,
+        timeout=httpx.Timeout(15, connect=5),
+        transport=TracedTransport(httpx.AsyncHTTPTransport(retries=0, limits=KEEPALIVE_LIMITS)),
+    )
+
+
+async def bootstrap_with_connection(ctx, backend, stages, call_started):
+    """Send the API bootstrap and connect the room together: neither waits on the other."""
+
+    async def bootstrap_call():
+        response = await backend.post("/internal/agent/bootstrap")
+        response.raise_for_status()
+        _record_call_stage(stages, "bootstrap_done", call_started)
+        return response
+
+    bootstrap_task = asyncio.create_task(bootstrap_call())
+    try:
+        await ctx.connect()
+        return await bootstrap_task
+    except BaseException:
+        bootstrap_task.cancel()
+        await asyncio.gather(bootstrap_task, return_exceptions=True)
+        ctx.shutdown()
+        raise
+
+
+# A local test worker registers under its own name (LIVEKIT_AGENT_NAME) so hosted calls never reach it.
+@server.rtc_session(agent_name=os.environ.get("LIVEKIT_AGENT_NAME", "sarjy"))
 async def entrypoint(ctx: JobContext):
+    global FIRST_EVENT_SECONDS
+    job_accepted_epoch_ms = int(time.time() * 1000)
+    call_started = time.perf_counter()
+    stages: dict[str, int | None] = {"job_accepted_epoch_ms": job_accepted_epoch_ms}
     values = read_worker_environment()
+    FIRST_EVENT_SECONDS = first_event_seconds(values)
     require_values(values, "API_INTERNAL_URL", "AGENT_SERVICE_SECRET")
     session_id = json.loads(ctx.job.metadata)["session_id"]
     headers = {
@@ -699,9 +2113,9 @@ async def entrypoint(ctx: JobContext):
         "x-session-id": session_id,
         "x-room-name": ctx.job.room.name,
     }
-    async with httpx.AsyncClient(base_url=values["API_INTERNAL_URL"], headers=headers, timeout=15) as backend:
-        response = await backend.post("/internal/agent/bootstrap")
-        response.raise_for_status()
+    reveal = RevealState()
+    async with backend_client(values["API_INTERNAL_URL"], headers) as backend:
+        response = await bootstrap_with_connection(ctx, backend, stages, call_started)
         bootstrap = response.json()
         config = bootstrap["pipeline"]
 
@@ -711,29 +2125,44 @@ async def entrypoint(ctx: JobContext):
             )
 
         providers = build_providers(config, provider_credentials(values, config["llm"]["provider"]))
-        fallback_llm = providers.pop("fallback_llm", None)
+        warmup = ConnectionWarmup(backend, providers.get("llm"))
+        # Warm before the first turn rather than racing it; shutdown cancels it with the rest.
+        ctx.add_shutdown_callback(warmup.aclose)
+        warmup.start()
         agent = SarjyAgent(
             backend,
             config,
             instructions=bootstrap["instructions"],
             notify=notify,
-            fallback_llm=fallback_llm,
             publish=partial(publish_command, ctx.room),
+            publish_wordle=partial(publish_wordle, ctx.room),
+            wordle_active=lambda: reveal.active,
+            is_command=lambda text: is_wordle_command(text, reveal_pending=reveal.pending, wordle_active=reveal.active),
+            reassurance_seconds=reassurance_seconds(values),
+            global_limits=global_limits_enabled(values),
+            preemptive=preemptive_generation(values),
         )
+        agent.loop_lag.start()
+        # Pay for the greeting's speech now, so its first words do not wait for a reserve round trip.
+        agent.speech_budget.prefill()
         session = AgentSession(
             **providers,
-            vad=silero.VAD.load(),
-            preemptive_generation=False,
+            **endpointing_kwargs(values),
+            vad=ctx.proc.userdata.get("vad") or silero.VAD.load(**vad_load_options(values)),
             conn_options=SessionConnectOptions(
                 llm_conn_options=APIConnectOptions(max_retry=0), tts_conn_options=APIConnectOptions(max_retry=0)
             ),
         )
-        await ctx.connect()
+
+        session.on("user_input_transcribed", agent.note_transcript)
+        session.on("user_state_changed", warmup.user_state_changed)
 
         @ctx.room.local_participant.register_rpc_method("sarjy.interrupt")
         async def interrupt(data: rtc.RpcInvocationData):
             await session.interrupt()
             return "ok"
+
+        register_voice_controls(ctx, session, reveal)
 
         gone = asyncio.Event()
 
@@ -764,6 +2193,19 @@ async def entrypoint(ctx: JobContext):
         await session.start(
             agent, room=ctx.room, record=False, room_options=room_io.RoomOptions(close_on_disconnect=False)
         )
+        _record_call_stage(stages, "session_started", call_started)
+        greeting = asyncio.create_task(
+            play_greeting(
+                session,
+                backend,
+                bootstrap.get("intro"),
+                lambda: ctx.wait_for_participant(),
+                stages=stages,
+                call_started=call_started,
+            )
+        )
+        agent.pending.add(greeting)
+        greeting.add_done_callback(agent.pending.discard)
         expiry = datetime.fromisoformat(bootstrap["expires_at"])
         remaining = max(0, (expiry - datetime.now(UTC)).total_seconds())
         try:
@@ -776,11 +2218,15 @@ async def entrypoint(ctx: JobContext):
                 monitor.cancel()
                 await asyncio.gather(monitor, return_exceptions=True)
         finally:
-            await session.aclose()
+            try:
+                await session.aclose()
+            finally:
+                greeting.cancel()
+                agent.loop_lag.stop()
+                await agent.stop_speech_refills()
+                await warmup.aclose()
             if agent.pending:
                 await asyncio.gather(*agent.pending, return_exceptions=True)
-            if fallback_llm is not None and hasattr(fallback_llm, "aclose"):
-                await fallback_llm.aclose()
             ctx.shutdown()
 
 

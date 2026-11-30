@@ -1,32 +1,74 @@
 """Voice-session admission, dispatch and cleanup endpoints."""
 
+import asyncio
+import contextlib
 import json
+import time
+import weakref
 from datetime import UTC, datetime, timedelta
 from typing import Literal
 from uuid import uuid4
 
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select, update
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings
 from app.domain.contracts import TIER_CAPS, ResponsePreference, resolve_response_policy
+from app.domain.intro import intro_for
 from app.domain.pipeline import PipelineConfig, validate_pipeline
-from app.domain.sessions import admission_error
+from app.domain.sessions import admission_error, call_is_live
+from app.domain.voices import VOICE_ID_PATTERN
 from app.infrastructure.database import SessionGate, UserSetting, VoiceSession
+from app.infrastructure.timing import timing_logger
 from app.services.actions import clear_saved_voice
-from app.services.pipeline_settings import configured_keys, default_llm
+from app.services.intro import mark_intro_seen
+from app.services.pipeline_settings import configured_keys, default_llm, default_tts
 from app.services.session_cleanup import cleanup_room
 from app.services.voices import (
-    ElevenLabsVoices,
     VoiceCatalogError,
+    VoiceProvider,
     approved_voice_ids,
     require_approved,
     resolve_voice,
     saved_voice_outcome,
-    spoken_voice_language,
 )
+
+logger = timing_logger("sarjy.voice")
+
+
+class LiveKitClients:
+    """One LiveKit control-plane client per event loop, reused across dispatches.
+
+    ``api.LiveKitAPI`` owns an ``aiohttp`` session, which is bound to the loop
+    that created it. Production serves every request on one loop, so a single
+    client keeps the TLS connection warm; test clients that run the app on a
+    fresh loop keep their own client instead of reusing one from a dead loop.
+    """
+
+    def __init__(self) -> None:
+        self._clients: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
+
+    def get(self, factory):
+        loop = asyncio.get_running_loop()
+        client = self._clients.get(loop)
+        if client is None:
+            client = factory()
+            self._clients[loop] = client
+        return client
+
+    async def aclose(self) -> None:
+        client = self._clients.pop(asyncio.get_running_loop(), None)
+        close = getattr(client, "aclose", None)
+        if close is not None:
+            await close()
+
+
+def _log_session_created(fields: dict[str, int]) -> None:
+    # Timing must never affect the response, whatever a logging handler does.
+    with contextlib.suppress(Exception):
+        logger.info("voice_session_created %s", json.dumps(fields, sort_keys=True, separators=(",", ":")))
 
 
 class StartVoice(BaseModel):
@@ -35,6 +77,18 @@ class StartVoice(BaseModel):
     voice_id: str | None = Field(default=None, min_length=1, max_length=100, pattern=r"^[A-Za-z0-9_-]+$")
     response_tier: int | None = Field(default=None, ge=1, le=len(TIER_CAPS))
     response_preference: ResponsePreference = ResponsePreference.AUTOMATIC
+    intro_delivery: Literal["worker", "browser"] = "worker"
+
+
+async def _admission_rejection(db: AsyncSession, user, now: datetime) -> str | None:
+    # The caller writes the serialization marker in this same transaction before the scan.
+    await db.execute(
+        update(VoiceSession)
+        .where(VoiceSession.expires_at <= now.isoformat(), VoiceSession.status.in_(["starting", "active"]))
+        .values(status="ended")
+    )
+    active = (await db.scalars(select(VoiceSession).where(VoiceSession.status.in_(["starting", "active"])))).all()
+    return admission_error(tuple(v.owner_id for v in active), user.id)
 
 
 def _voice_error(exc: VoiceCatalogError, source: str | None) -> HTTPException:
@@ -42,7 +96,7 @@ def _voice_error(exc: VoiceCatalogError, source: str | None) -> HTTPException:
     return HTTPException(exc.status, detail={"code": code})
 
 
-async def _resolve_call_voice(config: Settings, catalog: ElevenLabsVoices, requested: str | None, saved: str | None):
+async def _resolve_call_voice(config: Settings, catalog: VoiceProvider, requested: str | None, saved: str | None):
     """Resolve, approve and catalog-check the call voice.
 
     A saved voice that the catalog calls unusable (or a transient catalog failure)
@@ -67,10 +121,54 @@ async def _resolve_call_voice(config: Settings, catalog: ElevenLabsVoices, reque
         raise _voice_error(fallback, "default") from fallback
 
 
-def register_voice_routes(app, *, config: Settings, catalog: ElevenLabsVoices, database, identity, owned):
+def _plan_intro(body: StartVoice, *, seen: bool, tts_provider: str, voice_id: str):
+    """Stored pipeline keys and the browser response fields for a delivered greeting."""
+    if body.intro_delivery != "browser":
+        return {}, {}
+    intro = intro_for(body.language, seen=seen, tts_provider=tts_provider)
+    if intro is None or VOICE_ID_PATTERN.fullmatch(voice_id) is None:
+        return {}, {"intro": None}
+    return (
+        {"intro_delivery": "browser", "intro_kind": intro["kind"]},
+        {"intro": {**intro, "asset": f"{voice_id}/{intro['kind']}.mp3"}},
+    )
+
+
+def _browser_intro_is_complete(voice: VoiceSession) -> bool:
+    """The full browser greeting may be marked seen only for a live, bootstrapped call."""
+    pipeline = voice.pipeline
+    return (
+        call_is_live(voice.status, voice.expires_at, datetime.now(UTC).isoformat())
+        and pipeline.get("intro_delivery") == "browser"
+        and pipeline.get("intro_kind") == "full"
+        and pipeline.get("bootstrapped") is True
+    )
+
+
+def _register_intro_complete_route(app, *, database, identity):
+    @app.post("/v1/voice/sessions/{session_id}/intro-complete", status_code=204)
+    async def intro_complete(session_id: str, user=Depends(identity), db: AsyncSession = Depends(database)):
+        """Browser confirmation that the full introduction played. Idempotent."""
+        voice = await db.get(VoiceSession, session_id)
+        if not voice or voice.owner_id != user.id:
+            raise HTTPException(404)
+        if _browser_intro_is_complete(voice):
+            await mark_intro_seen(db, voice.owner_id)
+        return None
+
+
+def register_voice_routes(
+    app, *, config: Settings, catalog: VoiceProvider, database, identity, cleanup_identity, owned, livekit_clients=None
+):
+    livekit_clients = livekit_clients or LiveKitClients()
+
     @app.post("/v1/voice/sessions", status_code=201)
     async def start_voice(body: StartVoice, user=Depends(identity), db: AsyncSession = Depends(database)):
+        started = time.perf_counter()
         await owned(body.conversation_id, user, db)
+        if body.language != "en":
+            # Aura-2 has no Arabic; never fall back to an English voice silently.
+            raise HTTPException(422, detail={"code": "TTS_LANGUAGE_UNSUPPORTED"})
         required = ["livekit_url", "livekit_api_key", "livekit_api_secret", "agent_service_secret"]
         missing = [name.upper() for name in required if not getattr(config, name)]
         policy = resolve_response_policy(body.response_preference, body.response_tier)
@@ -78,8 +176,8 @@ def register_voice_routes(app, *, config: Settings, catalog: ElevenLabsVoices, d
             stt={"provider": "deepgram_direct", "model": "nova-3", "language": body.language},
             llm={"provider": default_llm(config)[0], "model": default_llm(config)[1], "language": body.language},
             tts={
-                "provider": "elevenlabs_direct",
-                "model": "eleven_flash_v2_5",
+                "provider": default_tts()[0],
+                "model": default_tts()[1],
                 "voice_id": body.voice_id,
                 "language": body.language,
             },
@@ -98,9 +196,9 @@ def register_voice_routes(app, *, config: Settings, catalog: ElevenLabsVoices, d
             config, catalog, body.voice_id, saved_voice_id
         )
         voice_id = selected_voice.id
-        voice_language = spoken_voice_language(
-            voice_source, body.language, selected_voice, config.default_voice_language
-        )
+        # Aura-2 speaks English only (non-English requests were rejected above), so a configured default
+        # language of "ar" must never reach the stored pipeline: the worker would refuse to build the voice.
+        voice_language = "en"
         pipeline = pipeline.model_copy(
             update={"tts": pipeline.tts.model_copy(update={"voice_id": voice_id, "language": voice_language})}
         )
@@ -109,29 +207,18 @@ def register_voice_routes(app, *, config: Settings, catalog: ElevenLabsVoices, d
         if saved_voice_unavailable == "removed":
             await clear_saved_voice(db, user.id)
         now = datetime.now(UTC)
-        await db.execute(
-            update(VoiceSession)
-            .where(VoiceSession.expires_at <= now.isoformat(), VoiceSession.status.in_(["starting", "active"]))
-            .values(status="ended")
-        )
-        active = (await db.scalars(select(VoiceSession).where(VoiceSession.status.in_(["starting", "active"])))).all()
-        month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0).isoformat()
-        month_calls = await db.scalar(
-            select(func.count()).select_from(VoiceSession).where(VoiceSession.expires_at >= month_start)
-        )
-        identity_calls = await db.scalar(
-            select(func.count()).select_from(VoiceSession).where(VoiceSession.owner_id == user.id)
-        )
-        rejection = admission_error(
-            tuple(v.owner_id for v in active),
-            user.id,
-            month_calls,
-            identity_calls,
-            config.demo_session_budget,
-            config.demo_calls_per_identity,
-        )
+        rejection = await _admission_rejection(db, user, now)
+        pre_commit_ms = round((time.perf_counter() - started) * 1000)
         if rejection:
             raise HTTPException(429, detail={"code": rejection})
+        stored_pipeline = pipeline.model_dump()
+        intro_extra, intro_response = _plan_intro(
+            body,
+            seen=settings_row is not None and settings_row.intro_seen_at is not None,
+            tts_provider=pipeline.tts.provider,
+            voice_id=voice_id,
+        )
+        stored_pipeline.update(intro_extra)
         voice = VoiceSession(
             id=str(uuid4()),
             owner_id=user.id,
@@ -139,19 +226,29 @@ def register_voice_routes(app, *, config: Settings, catalog: ElevenLabsVoices, d
             room_name="sarjy-" + str(uuid4()),
             status="starting",
             expires_at=(now + timedelta(minutes=10)).isoformat(),
-            pipeline=pipeline.model_dump(),
+            pipeline=stored_pipeline,
         )
         db.add(voice)
+        commit_started = time.perf_counter()
         await db.commit()
+        commit_ms = round((time.perf_counter() - commit_started) * 1000)
+        log_fields = {"pre_commit_ms": pre_commit_ms, "commit_ms": commit_ms}
         from livekit import api
 
         try:
-            async with api.LiveKitAPI(config.livekit_url, config.livekit_api_key, config.livekit_api_secret) as lk:
-                await lk.agent_dispatch.create_dispatch(
-                    api.CreateAgentDispatchRequest(
-                        agent_name="sarjy", room=voice.room_name, metadata=json.dumps({"session_id": voice.id})
-                    )
+            dispatch_started = time.perf_counter()
+            lk = livekit_clients.get(
+                lambda: api.LiveKitAPI(config.livekit_url, config.livekit_api_key, config.livekit_api_secret)
+            )
+            await lk.agent_dispatch.create_dispatch(
+                api.CreateAgentDispatchRequest(
+                    agent_name=config.livekit_agent_name,
+                    room=voice.room_name,
+                    metadata=json.dumps({"session_id": voice.id}),
                 )
+            )
+            dispatch_epoch_ms = int(time.time() * 1000)
+            dispatch_ms = round((time.perf_counter() - dispatch_started) * 1000)
             token = (
                 api.AccessToken(config.livekit_api_key, config.livekit_api_secret)
                 .with_identity(user.id)
@@ -167,16 +264,6 @@ def register_voice_routes(app, *, config: Settings, catalog: ElevenLabsVoices, d
                 )
                 .to_jwt()
             )
-            return {
-                "id": voice.id,
-                "url": config.livekit_url,
-                "token": token,
-                "expires_at": voice.expires_at,
-                "voice": selected_voice.model_dump(),
-                "voice_language": voice_language,
-                "voice_source": voice_source,
-                "saved_voice_unavailable": saved_voice_unavailable,
-            }
         except Exception:
             await db.execute(update(VoiceSession).where(VoiceSession.id == voice.id).values(status="failed"))
             await db.commit()
@@ -186,9 +273,28 @@ def register_voice_routes(app, *, config: Settings, catalog: ElevenLabsVoices, d
             except ValueError:
                 await db.rollback()
             raise HTTPException(503, detail={"code": "VOICE_DISPATCH_FAILED"}) from None
+        _log_session_created(
+            {
+                **log_fields,
+                "server_ms": round((time.perf_counter() - started) * 1000),
+                "dispatch_ms": dispatch_ms,
+                "dispatch_epoch_ms": dispatch_epoch_ms,
+            }
+        )
+        return {
+            "id": voice.id,
+            "url": config.livekit_url,
+            "token": token,
+            "expires_at": voice.expires_at,
+            "voice": selected_voice.model_dump(),
+            "voice_language": voice_language,
+            "voice_source": voice_source,
+            "saved_voice_unavailable": saved_voice_unavailable,
+            **intro_response,
+        }
 
     @app.post("/v1/voice/sessions/{session_id}/end")
-    async def end_voice(session_id: str, user=Depends(identity), db: AsyncSession = Depends(database)):
+    async def end_voice(session_id: str, user=Depends(cleanup_identity), db: AsyncSession = Depends(database)):
         voice = await db.get(VoiceSession, session_id)
         if not voice or voice.owner_id != user.id:
             raise HTTPException(404)
@@ -205,3 +311,5 @@ def register_voice_routes(app, *, config: Settings, catalog: ElevenLabsVoices, d
         except ValueError as exc:
             raise HTTPException(503, detail={"code": str(exc), "cleanup": "pending"}) from exc
         return {"status": voice.status, "cleanup": outcome}
+
+    _register_intro_complete_route(app, database=database, identity=identity)

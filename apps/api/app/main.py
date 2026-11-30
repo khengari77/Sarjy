@@ -6,21 +6,43 @@ persistence, providers and middleware together.
 
 import asyncio
 import logging
+import re
+import time
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 
 from fastapi import FastAPI, HTTPException
-from sqlalchemy import event
+from fastapi.responses import JSONResponse
+from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.config import Settings
-from app.dependencies import build_dependencies
+from app.db_diagnostic import diagnostic_task
+from app.dependencies import ACCOUNT_COOKIE, COOKIE, build_dependencies
 from app.domain.context_operations import MemoryCandidate, classify
 from app.domain.secrets import secret_matches
 from app.infrastructure.database import Base, SessionGate
+from app.infrastructure.timing import StatementTiming, current_statement_timing, install_statement_timing
+from app.services.account_auth import CredentialProvider, SupabaseCredentials
+from app.services.accounts import AccountSessionRequired, authorize_account
+from app.services.budget import reserve_jev_request, set_global_limits
+from app.services.command_classification import ClassificationStore
 from app.services.context_actions import build_context_action_handlers
+from app.services.jev_ui import JevUiClient
 from app.services.memory import MemoryService, OpenAIEmbedder
-from app.services.voices import ElevenLabsVoices, approved_voice_ids
+from app.services.reviewer_access import (
+    ReviewerAccessDenied,
+    ReviewerSessionRequired,
+    authorize,
+)
+from app.services.voices import DeepgramVoices, VoiceProvider, approved_voice_ids
+from app.services.weather import close_weather_client
 from app.services.wordle import HttpWordleSource, wordle_refresh_loop
+
+REFRESH_TASK_SHUTDOWN_TIMEOUT_SECONDS = 5
+POOL_WARM_TIMEOUT_SECONDS = 3
+POOL_SIZE = 5
+POOL_KEEPALIVE_INTERVAL_SECONDS = 120
 
 
 def _wordle_refresh_task(config: Settings, sessions, source):
@@ -41,36 +63,232 @@ async def _stop_refresh_task(task) -> None:
         return
     task.cancel()
     try:
-        await asyncio.wait_for(task, timeout=5)
+        await asyncio.wait_for(task, timeout=REFRESH_TASK_SHUTDOWN_TIMEOUT_SECONDS)
     except (asyncio.CancelledError, TimeoutError):
         pass
     except Exception:  # noqa: BLE001 - a failed refresh task must not block shutdown
         logging.getLogger(__name__).exception("wordle refresh task failed")
 
 
-async def _shutdown(refresh_task, engine) -> None:
-    """Always dispose the engine, whatever the refresh task did."""
+async def _shutdown(
+    refresh_task,
+    engine,
+    classifier: JevUiClient | None = None,
+    keepalive_task=None,
+    livekit_clients=None,
+) -> None:
+    """Always dispose the engine, whatever the refresh task or the classifier did."""
     try:
         await _stop_refresh_task(refresh_task)
+        await _stop_refresh_task(keepalive_task)
     finally:
-        await engine.dispose()
+        try:
+            if classifier is not None:
+                await classifier.aclose()
+        finally:
+            try:
+                if livekit_clients is not None:
+                    await livekit_clients.aclose()
+            finally:
+                try:
+                    await close_weather_client()
+                finally:
+                    await engine.dispose()
+
+
+REVIEWER_CLEANUP_PATH = re.compile(r"^/v1/voice/sessions/[^/]+/end$")
+REVIEWER_PUBLIC_PATHS = {"/v1/reviewer/session"}
+
+
+def _reviewer_gate_exempt(path: str) -> bool:
+    return path in REVIEWER_PUBLIC_PATHS or REVIEWER_CLEANUP_PATH.fullmatch(path) is not None
+
+
+def _route_path(scope) -> str:
+    """Return the router-relative path, stripping any ASGI ``root_path``.
+
+    Middleware sees ``root_path + path`` while routing matches the relative
+    path. Without this adjustment a deployment mounted under ``--root-path``
+    would skip both gates while the router still served ``/v1/*``.
+    """
+    path = scope.get("path", "")
+    root_path = scope.get("root_path", "")
+    if root_path and path.startswith(root_path):
+        return path[len(root_path) :] or "/"
+    return path
+
+
+class InternalTimingMiddleware:
+    """Add request and database timings to internal worker responses."""
+
+    def __init__(self, app) -> None:
+        self.app = app
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope["type"] != "http" or not _route_path(scope).startswith("/internal/"):
+            await self.app(scope, receive, send)
+            return
+        started = time.perf_counter()
+        timing = StatementTiming()
+        token = current_statement_timing.set(timing)
+
+        async def send_with_timing(message):
+            if message["type"] == "http.response.start":
+                headers = list(message.get("headers", []))
+                headers.extend(
+                    [
+                        (b"x-server-ms", str(int((time.perf_counter() - started) * 1000)).encode()),
+                        (b"x-db-ms", str(int(timing.ms)).encode()),
+                        (b"x-db-statements", str(timing.count).encode()),
+                    ]
+                )
+                message = {**message, "headers": headers}
+            await send(message)
+
+        try:
+            await self.app(scope, receive, send_with_timing)
+        finally:
+            current_statement_timing.reset(token)
+
+
+def _reviewer_gate(config: Settings, sessions, now):
+    async def gate(request, call_next):
+        # Only reviewer mode gates routes; development behavior is unchanged.
+        if not config.reviewer_access_enabled:
+            return await call_next(request)
+        path = _route_path(request.scope)
+        if not path.startswith("/v1/") or _reviewer_gate_exempt(path):
+            return await call_next(request)
+        try:
+            async with sessions() as db:
+                await authorize(db, request.cookies.get(COOKIE, ""), now())
+        except ReviewerSessionRequired:
+            return JSONResponse({"detail": {"code": "REVIEWER_SESSION_REQUIRED"}}, status_code=401)
+        except ReviewerAccessDenied:
+            return JSONResponse({"detail": {"code": "REVIEWER_ACCESS_DENIED"}}, status_code=403)
+        except Exception:
+            return JSONResponse({"detail": {"code": "REVIEWER_UNAVAILABLE"}}, status_code=503)
+        return await call_next(request)
+
+    return gate
+
+
+ACCOUNT_PUBLIC_PATHS = {"/v1/auth/sign-up", "/v1/auth/sign-in", "/v1/auth/sign-out", "/v1/auth/oauth/exchange"}
+
+
+def _account_gate(config: Settings, sessions, now):
+    async def gate(request, call_next):
+        # Deny by default: a route added without its own dependency is still closed.
+        path = _route_path(request.scope)
+        if not config.account_access_enabled or not path.startswith("/v1/") or path in ACCOUNT_PUBLIC_PATHS:
+            return await call_next(request)
+        try:
+            async with sessions() as db:
+                identity = await authorize_account(db, request.cookies.get(ACCOUNT_COOKIE, ""), now())
+        except AccountSessionRequired:
+            return JSONResponse({"detail": {"code": "ACCOUNT_SESSION_REQUIRED"}}, status_code=401)
+        except Exception:
+            return JSONResponse({"detail": {"code": "ACCOUNT_SERVICE_UNAVAILABLE"}}, status_code=503)
+        # The request dependency reuses this identity instead of authorizing the account again.
+        request.state._account_identity = identity
+        return await call_next(request)
+
+    return gate
+
+
+def _web_service_gate(config: Settings):
+    async def protect(request, call_next):
+        if config.development_protected and _route_path(request.scope).startswith("/v1/"):
+            supplied = request.headers.get("x-web-service-secret", "")
+            if not secret_matches(supplied, config.web_service_secret):
+                return JSONResponse({"detail": {"code": "WEB_AUTH_REQUIRED"}}, status_code=401)
+        return await call_next(request)
+
+    return protect
+
+
+def _jev_ui_classifier(config: Settings, sessions) -> JevUiClient | None:
+    """In-process classifier, or ``None`` when the flag is off or no key is set."""
+    if not config.jev_commands_enabled or not config.jev_api_key.strip():
+        return None
+
+    async def reserve(_request) -> bool:
+        return await reserve_jev_request(sessions, limit=config.jev_daily_requests)
+
+    return JevUiClient(config.jev_api_key, reserve)
+
+
+def engine_options(url: str) -> dict:
+    if url.startswith("sqlite"):
+        return {}
+    # The DATABASE_URL must be the session-mode pooler, whose client limit the pool size (5 + 10 overflow)
+    # already respects; recycle before the pooler or the network drops an idle connection. LIFO reuse keeps
+    # recently used connections hot, so idle ones are the first to age out.
+    return {"pool_recycle": 240, "pool_size": POOL_SIZE, "pool_use_lifo": True}
+
+
+async def _warm_pool(engine, *, log_level: int = logging.WARNING) -> None:
+    """Open a few connections before the first request; best effort and bounded, never a reason to start late."""
+
+    async def warm():
+        async with engine.connect() as connection:
+            await connection.execute(text("SELECT 1"))
+
+    try:
+        outcomes = await asyncio.wait_for(
+            asyncio.gather(*(warm() for _ in range(3)), return_exceptions=True),
+            POOL_WARM_TIMEOUT_SECONDS,
+        )
+    except TimeoutError:
+        logging.getLogger(__name__).log(log_level, "Database pool warm-up timed out")
+        return
+    if any(isinstance(outcome, Exception) for outcome in outcomes):
+        logging.getLogger(__name__).log(log_level, "Database pool warm-up failed")
+
+
+async def _pool_keepalive_tick(engine) -> None:
+    await _warm_pool(engine, log_level=logging.DEBUG)
+
+
+async def _keep_pool_warm(engine, interval: float = POOL_KEEPALIVE_INTERVAL_SECONDS) -> None:
+    while True:
+        await asyncio.sleep(interval)
+        try:
+            await _pool_keepalive_tick(engine)
+        except Exception:  # noqa: BLE001 - a keep-alive failure must never stop the loop
+            logging.getLogger(__name__).debug("Database pool keep-alive failed", exc_info=True)
+
+
+def _pool_keepalive_task(config: Settings, engine):
+    if config.database_url.startswith("sqlite"):
+        return None
+    return asyncio.create_task(_keep_pool_warm(engine))
 
 
 def create_app(
     settings: Settings | None = None,
     *,
-    voice_catalog: ElevenLabsVoices | None = None,
+    voice_catalog: VoiceProvider | None = None,
     embedding_adapter=None,
+    clock=None,
     wordle_source=None,
+    ui_classifier=None,
+    credentials: CredentialProvider | None = None,
 ):
     config = settings or Settings()
+    now = clock or (lambda: datetime.now(UTC))
     # Reject invalid configuration before allocating the engine so a failed
     # create_app never leaves a connection pool behind.
     if config.development_protected and not config.web_service_secret:
         raise ValueError("WEB_SERVICE_SECRET_REQUIRED")
-    catalog = voice_catalog or ElevenLabsVoices(config.eleven_api_key)
+    if config.reviewer_access_enabled and not (
+        config.cookie_secure and config.development_protected and config.web_service_secret
+    ):
+        raise ValueError("REVIEWER_ACCESS_CONFIGURATION_INVALID")
+    catalog = voice_catalog or DeepgramVoices()
     source = wordle_source or HttpWordleSource(config.wordle_source_url)
-    engine = create_async_engine(config.database_url)
+    engine = create_async_engine(config.database_url, **engine_options(config.database_url))
+    install_statement_timing(engine.sync_engine)
     if config.database_url.startswith("sqlite"):
 
         @event.listens_for(engine.sync_engine, "connect")
@@ -81,11 +299,16 @@ def create_app(
 
     sessions = async_sessionmaker(engine, expire_on_commit=False)
 
+    classifier = _jev_ui_classifier(config, sessions)
+    livekit_clients = None
+
     @asynccontextmanager
     async def lifespan(app):
         # Dispose on every exit path: startup failure, normal shutdown and an
         # exception raised while the application is serving requests.
         refresh_task = _wordle_refresh_task(config, sessions, source)
+        keepalive_task = None
+        diagnostic = None
         try:
             # Local bootstrap only. Production uses Alembic before application startup.
             if config.database_url.startswith("sqlite"):
@@ -95,9 +318,16 @@ def create_app(
                     if not await db.get(SessionGate, 1):
                         db.add(SessionGate(id=1, marker=1))
                         await db.commit()
+            else:
+                await _warm_pool(engine)
+                keepalive_task = _pool_keepalive_task(config, engine)
+                diagnostic = diagnostic_task(engine)
             yield
         finally:
-            await _shutdown(refresh_task, engine)
+            try:
+                await _stop_refresh_task(diagnostic)
+            finally:
+                await _shutdown(refresh_task, engine, classifier, keepalive_task, livekit_clients)
 
     app = FastAPI(
         title="Sarjy API",
@@ -108,18 +338,19 @@ def create_app(
         openapi_url=None if config.development_protected else "/openapi.json",
     )
 
-    @app.middleware("http")
-    async def protect_web_api(request, call_next):
-        if config.development_protected and request.url.path.startswith("/v1/"):
-            supplied = request.headers.get("x-web-service-secret", "")
-            if not secret_matches(supplied, config.web_service_secret):
-                from fastapi.responses import JSONResponse
-
-                return JSONResponse({"detail": {"code": "WEB_AUTH_REQUIRED"}}, status_code=401)
-        return await call_next(request)
+    # Middleware runs in reverse registration order: the web-service gate is
+    # registered last and stays outermost, then the account and reviewer gates,
+    # with the timing middleware (registered first) innermost.
+    app.add_middleware(InternalTimingMiddleware)
+    app.middleware("http")(_reviewer_gate(config, sessions, now))
+    app.middleware("http")(_account_gate(config, sessions, now))
+    app.middleware("http")(_web_service_gate(config))
 
     app.state.settings = config
-    database, identity, owned = build_dependencies(sessions)
+    set_global_limits(config.global_limits_enabled)
+    app.state.ui_classifier = ui_classifier or classifier
+    app.state.classification_store = ClassificationStore()
+    database, identity, cleanup_user, owned = build_dependencies(sessions, settings=config, clock=now)
 
     from app.routes.actions import register_action_routes
 
@@ -159,23 +390,82 @@ def create_app(
         )
     )
 
-    from app.routes.memory import memory_router
+    from app.routes.memory import (
+        changes_router,
+        memory_proposal_card_router,
+        memory_proposal_router,
+        memory_router,
+    )
+    from app.routes.onboarding import onboarding_router
+    from app.routes.usage import usage_router
 
     app.include_router(memory_router(database, identity, embedder))
+    app.include_router(
+        memory_proposal_router(
+            database,
+            identity,
+            embedder,
+            secret=config.context_proposal_secret or config.agent_service_secret,
+        )
+    )
+    app.include_router(
+        memory_proposal_card_router(
+            database,
+            identity,
+            embedder,
+            secret=config.context_proposal_secret or config.agent_service_secret,
+        )
+    )
+    app.include_router(changes_router(database, identity))
+    app.include_router(usage_router(database, identity, config=config))
+    app.include_router(onboarding_router(database, identity))
 
     from app.routes.context import register_context_routes, register_exclusion_routes
     from app.routes.system import register_system_routes
-    from app.routes.voice import register_voice_routes
+    from app.routes.voice import LiveKitClients, register_voice_routes
     from app.routes.wordle import register_wordle_routes
     from app.routes.worker import register_worker_routes
 
-    register_system_routes(app, config=config, catalog=catalog, database=database, identity=identity, owned=owned)
-    register_voice_routes(app, config=config, catalog=catalog, database=database, identity=identity, owned=owned)
+    livekit_clients = LiveKitClients()
+    register_system_routes(
+        app, config=config, catalog=catalog, database=database, identity=identity, owned=owned, clock=now
+    )
+    register_voice_routes(
+        app,
+        config=config,
+        catalog=catalog,
+        database=database,
+        identity=identity,
+        cleanup_identity=cleanup_user,
+        owned=owned,
+        livekit_clients=livekit_clients,
+    )
     register_worker_routes(
-        app, config=config, database=database, embedder=embedder, catalog=catalog, approved_voice_ids=approved
+        app,
+        config=config,
+        database=database,
+        sessions=sessions,
+        embedder=embedder,
+        catalog=catalog,
+        approved_voice_ids=approved,
+        wordle_source=source,
     )
     register_context_routes(app, config=config, database=database, identity=identity, semantic_search=semantic_search)
     register_exclusion_routes(app, config=config, database=database, identity=identity)
     register_wordle_routes(app, config=config, database=database, identity=identity, source=source)
+    if config.reviewer_access_enabled:
+        from app.routes.reviewer import register_reviewer_routes
+
+        register_reviewer_routes(app, config=config, database=database, clock=now)
+    if config.account_access_enabled:
+        from app.routes.accounts import register_account_routes
+
+        register_account_routes(
+            app,
+            config=config,
+            database=database,
+            clock=now,
+            credentials=credentials or SupabaseCredentials(config.supabase_url, config.supabase_publishable_key),
+        )
 
     return app

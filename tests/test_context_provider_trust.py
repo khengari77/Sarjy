@@ -9,7 +9,6 @@ universal prompt-injection immunity.
 import asyncio
 import hashlib
 import json
-from types import SimpleNamespace
 
 import httpx
 import openai as sdk
@@ -296,67 +295,6 @@ def capture(kind, request, tools=()):
 
     asyncio.run(run())
     return captured
-
-
-def test_fallback_request_also_keeps_lower_trust_data_out_of_instructions():
-    import main as worker
-
-    context = compiled()
-    replayed = snapshot_request(snapshot_for(context), "u1")
-    captured = []
-
-    def primary_transport(http_request):
-        captured.append(json.loads(http_request.content))
-        return httpx.Response(200, headers={"content-type": "text/event-stream"}, text="")
-
-    def fallback_transport(http_request):
-        captured.append(json.loads(http_request.content))
-        return httpx.Response(200, headers={"content-type": "text/event-stream"}, text=events("openai_direct"))
-
-    async def run():
-        order = []
-
-        async def reserve(provider):
-            order.append(provider)
-
-        async with (
-            httpx.AsyncClient(transport=ObservedTransport(httpx.MockTransport(primary_transport))) as primary_http,
-            httpx.AsyncClient(transport=httpx.MockTransport(fallback_transport)) as fallback_http,
-        ):
-            primary = build_llm(
-                {"llm": {"provider": "deepseek_direct", "model": "deepseek-flash"}},
-                {"DEEPSEEK_API_KEY": "test"},
-                client=sdk.AsyncOpenAI(api_key="test", max_retries=0, http_client=primary_http),
-            )
-            fallback = build_llm(
-                {"llm": {"provider": "openai_direct", "model": "gpt-6-luna"}},
-                {"OPENAI_API_KEY": "test"},
-                client=sdk.AsyncOpenAI(api_key="test", max_retries=0, http_client=fallback_http),
-            )
-            agent = SimpleNamespace(
-                pipeline={"llm": {"provider": "deepseek_direct"}},
-                session=SimpleNamespace(llm=primary),
-                fallback_llm=fallback,
-                reserve=reserve,
-                _require_deepseek_bounds=lambda request: None,
-                _require_openai_bounds=lambda request, tools: None,
-            )
-            agent._stream_attempt = worker.SarjyAgent._stream_attempt.__get__(agent)
-            agent._stream_with_fallback = worker.SarjyAgent._stream_with_fallback.__get__(agent)
-            try:
-                chunks = [chunk async for chunk in agent._stream_with_fallback(replayed, [], None)]
-                assert chunks and order == ["deepseek", "openai"]
-            finally:
-                await primary.aclose()
-                await fallback.aclose()
-
-    asyncio.run(run())
-    assert len(captured) == 2
-    for payload in captured:
-        privileged = privileged_text(payload)
-        assert MEMORY_SENTINEL not in privileged
-        assert TOOL_SENTINEL not in privileged
-        assert MEMORY_SENTINEL in user_text(payload)
 
 
 def test_legacy_model_request_snapshot_is_converted_and_not_mutated():

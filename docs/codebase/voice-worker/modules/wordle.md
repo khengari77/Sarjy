@@ -1,0 +1,249 @@
+# Wordle
+
+This area covers the two Wordle modules:
+[`wordle_tools.py`](../../../../services/voice-agent/wordle_tools.py) supplies the model-facing
+function tools and the pure text helpers that decide whether speech contains a guess, a close
+request, spelled letters or an illegal game-state claim; and
+[`wordle_commands.py`](../../../../services/voice-agent/wordle_commands.py) classifies a finalized
+transcript as a Wordle voice command so the worker can suppress the conversational reply. The API
+owns the game and the answer, the web client owns argument parsing and spoken results, and the
+worker only decides what to call and whether to stay silent. Neither module opens a database
+connection.
+
+## `wordle_tools.py`
+
+### Purpose
+
+`wordle_tools.py` mixes five `@function_tool` methods into `SarjyAgent` and adds pure helpers for
+recognizing guesses and close requests. Every tool call goes to `/internal/agent/tool/wordle-*`,
+which owns the game, and then tells the web client to open or refresh the popup over the
+`sarjy.wordle` data topic.
+
+The module docstring records the privacy rule: "The data message carries no game state: the client
+refetches the authoritative board, so the answer can never leak through it."
+
+### Where it sits
+
+`SarjyAgent` inherits `WordleTools` and offers the model four of the five tools while the popup is
+open — `WORDLE_GAME_TOOLS - {"play_wordle"}` — and none at all while it is closed
+(`SarjyAgent._wordle_tools`). `play_wordle` is therefore never offered to the model in normal
+operation; opening the game belongs to the exact "play Wordle" grammar and the Jev UI classifier.
+Each tool posts through the agent's `backend` client and publishes through the `publish_wordle`
+callback injected by `entrypoint`. The pure helpers run per turn in
+`SarjyAgent._fixed_reply`, `SarjyAgent._wordle_turn_speech` and `SarjyAgent._guard_wordle_prose`. The module has no
+database access; the API route applies the game state transactionally.
+
+### Walkthrough
+
+`_wordle_tool` is the single core. It resolves the turn from the explicit argument or
+`current_turn`, raises `ValueError("TOOL_TURN_REQUIRED")` when neither exists, and applies the
+guess guard: a `wordle-guess` call that carries a word is refused with `NOT_SAID` when the latest
+utterance has no guess candidate, does not literally contain the word, or the word is an everyday
+`NOT_GUESSES` word. It adds the turn to `wordle_calls` before posting, so a tool already called
+this turn stays offered for a continuation. It then posts `/internal/agent/tool/{path}` with the arguments plus
+`turn_id` and `request_id=operation_key(turn, call_id)`, calls `raise_for_status`, and parses the
+JSON body. Any `httpx.HTTPError` or `ValueError`, or a non-dict body, returns `WORDLE_FAILED`.
+
+When the body has a non-empty string `spoken`, the line is appended to `wordle_spoken[turn]` so the
+worker can speak the server's exact words instead of model prose. When `ui` is one of
+`WORDLE_UI_ACTIONS` and a publisher exists, it publishes the action; `confirm_guess` also passes
+the word. A publish exception appends `POPUP_FAILED` to the spoken lines when the server supplied
+one, and returns `f"{message} ({POPUP_FAILED})"`, because "The spoken line must not claim a popup
+the user cannot see." The method returns `body["message"]` or `WORDLE_FAILED`.
+
+`_wordle_direct` runs the same core without the model. It builds a stub run context whose
+`call_id` is `direct-<path>`, passes the turn explicitly when the caller knows it, then pops and
+joins `wordle_spoken[turn]`. It returns that line, or `None` when the tool produced no spoken line
+(for example after a failed POST). Callers that know their turn pass it because a later utterance
+may already have moved `current_turn`.
+
+The five tool methods are thin wrappers: `play_wordle` refuses when a game is already active;
+`submit_wordle_guess` passes `confirm = not spelled_out(current_text)` so a spoken word is read
+back for a yes while spelled letters count immediately; `wordle_status` reads the board;
+`reset_wordle` only asks the API to arm a confirmation; `close_wordle` closes the popup and leaves
+the game saved.
+
+### Symbols
+
+| Symbol | Signature | Behavior |
+|---|---|---|
+| `NOT_GUESSES` | frozenset of five-letter words | Ordinary speech words (`about`, `close`, `board`, `start`, `hello`, `wordle`, `guess`, and others) that are never treated as guesses. |
+| `NOT_SAID` | string | Instruction returned when the model guessed a word the user did not say: ignore the tool, answer normally, and do not mention guesses, marks or counts. |
+| `CLOSE_REQUEST` | compiled regex | Whole-utterance request to close, hide, dismiss, exit, leave or quit the Wordle/game/popup/board/window, or go back to chat. |
+| `WORDLE_FAILED` | string | Spoken line on tool failure: tell the user the action could not be done and do not guess the outcome. |
+| `WORDLE_GAME_TOOLS` | frozenset | `play_wordle`, `submit_wordle_guess`, `wordle_status`, `reset_wordle`, `close_wordle`. |
+| `WORDLE_OPEN_DETAIL` | `"WORDLE_OPEN"` | Command detail that `SarjyAgent._command_speech` treats as a loose "play Wordle". |
+| `POPUP_FAILED` | `"The popup could not be updated; the game state is saved."` | Appended to the spoken line when publishing fails after a committed tool call. |
+| `WORDLE_ALREADY_OPEN` | string | Spoken when the popup is open and the board cannot be read. |
+| `WORDLE_MODE_NUDGE` | string | Spoken without a model call for unrelated speech while the popup is open. |
+| `WORDLE_UI_ACTIONS` | frozenset | `open`, `refresh`, `close`, `confirm_reset`, `confirm_guess`. |
+| `publish_wordle` | `async (room, action: str, word: str \| None = None) -> None` | Publishes `{"action": action}`, or `{"action", "word"}`, as reliable data on topic `sarjy.wordle`. |
+| `WordleTools` | mixin class | Declares the host attributes it expects: `backend`, `current_turn`, `publish_wordle`, `wordle_spoken`, `wordle_calls`, `current_text`, `wordle_active`. |
+| `WordleTools._wordle_direct` | `async (path: str, *, turn: str \| None = None, **arguments) -> str \| None` | Runs a tool without the model using a stub `RunContext` whose `call_id` is `direct-<path>`; pops and joins `wordle_spoken[turn]`; returns `None` when there is no spoken line. |
+| `WordleTools._wordle_tool` | `async (path: str, ctx: RunContext, *, turn: str \| None = None, **arguments) -> str` | Core implementation: turn resolution, guess guard, `wordle_calls` bookkeeping, idempotent POST, spoken-line capture, UI publish and failure honesty. |
+| `WordleTools.play_wordle` | `async (ctx: RunContext)` | Refuses when `wordle_active()`; otherwise posts `wordle-play`. |
+| `WordleTools.submit_wordle_guess` | `async (ctx: RunContext, word: str)` | Posts `wordle-guess` with `confirm = not spelled_out(current_text)`. |
+| `WordleTools.wordle_status` | `async (ctx: RunContext)` | Posts `wordle-status` and returns the server's line. |
+| `WordleTools.reset_wordle` | `async (ctx: RunContext)` | Posts `wordle-reset`; it only asks the user to confirm by voice. |
+| `WordleTools.close_wordle` | `async (ctx: RunContext)` | Posts `wordle-close`. |
+| `FILLER` | frozenset | Tokens ignored when deciding whether the whole utterance is a guess (`uh`, `um`, `my`, `word`, `is`, `i`, `think`, `guess`, `the`, `a`, and others). |
+| `STATE_CLAIM` | compiled regex | Prose claims about marks (`green`, `yellow`, `gray`, `correct position`, `wrong position`, `not in the word`), outcomes (`you won`, `you lost`, `out of guesses`) or counts (`N guesses`, `zero … five/six attempts`). |
+| `extract_guess` | `(text: str) -> str \| None` | Whole-utterance guess only: five single letters, or one five-letter word after removing fillers; returns uppercase. A leading `i` is dropped in "I think it's c r a n e". |
+| `is_close_request` | `(text: str) -> bool` | `CLOSE_REQUEST` match after replacing non-letter characters with spaces. |
+| `spelled_out` | `(text: str) -> bool` | True when five single-letter tokens occur in a row. |
+| `has_guess_candidate` | `(text: str) -> bool` | True when the utterance holds five single-letter tokens or any five-letter non-`NOT_GUESSES` word. |
+| `said_word` | `(utterance: str, word: str) -> bool` | True when the word's letters occur literally in the utterance after removing non-letters. |
+| `claims_game_state` | `(text: str) -> bool` | `bool(STATE_CLAIM.search(text))`. |
+
+### Callers in `main.py`
+
+- `SarjyAgent(WordleTools, Agent)` mixes the class in.
+- `_wordle_tools` filters the offered tool list: while a turn has already called a Wordle tool it
+  keeps the whole list; while the popup is open it keeps `WORDLE_GAME_TOOLS - {"play_wordle"}`;
+  while the popup is closed it removes every `WORDLE_GAME_TOOLS` entry.
+- `_wordle_turn_speech` pops `wordle_spoken`, calls `_wordle_direct("wordle-close")` for a close
+  request, and calls `_wordle_direct("wordle-guess", word=..., confirm=not spelled_out(text))` for
+  an extracted guess.
+- `_guard_wordle_prose` calls `claims_game_state` on buffered prose and, when a claim exists and no
+  tool ran, speaks the server's real status from `_wordle_direct("wordle-status")`.
+- `_command_speech` compares `command["detail"]` with `WORDLE_OPEN_DETAIL`, then calls
+  `_wordle_direct("wordle-status", turn=turn_id)` or `_wordle_direct("wordle-play", turn=turn_id)`
+  and falls back to `WORDLE_ALREADY_OPEN` or the command's spoken hint.
+- `_fixed_reply` returns `WORDLE_MODE_NUDGE` for unrelated speech while the popup is open, no
+  consent question is due, no memory outcome is pending, and the utterance has no guess candidate.
+- `entrypoint` passes `publish_wordle=partial(publish_wordle, ctx.room)` and
+  `wordle_active=lambda: reveal.active` into the agent.
+- LiveKit invokes the tool methods through the decorators; tests call the underlying functions
+  directly.
+
+### Invariants and failure handling
+
+- The client data message never carries the board or the answer; it carries an action, plus the
+  guessed word only for `confirm_guess`.
+- A spoken guess is read back for a yes before it is recorded; spelled letters count at once,
+  because there is nothing for speech-to-text to mishear.
+- `play_wordle` is never offered to the model in normal operation, and it refuses if called anyway
+  while a game is already active.
+- A failed POST returns `WORDLE_FAILED` and never updates the popup; a failed publish after a
+  successful POST returns a message carrying `POPUP_FAILED` and, when the server supplied a spoken
+  line, also queues `POPUP_FAILED` for speech, so the model's line and the persisted turn agree with
+  what the user can see.
+- Every tool call is idempotent through `request_id = operation_key(turn, call_id)`; a direct call
+  uses `direct-<path>` as the call id.
+- The turn is added to `wordle_calls` before the POST, so a continuation keeps the tools offered
+  even when the call fails.
+- The prose guard buffers only while the popup is open, and replaces a state claim with the
+  server's status only when no tool ran in that reply.
+
+### Tests
+
+`tests/test_wordle_worker_tools.py` pins tool registration, routes, request ids, popup
+synchronization, failure honesty, extraction/spelling/state-claim helpers, tool filtering, the
+nudge and the prose guard. `tests/test_worker_early_reply.py` covers the nudge interaction, and
+`tests/test_wordle_voice_worker.py` covers the command side.
+
+## `wordle_commands.py`
+
+### Purpose
+
+`wordle_commands.py` classifies a finalized transcript as a Wordle voice command and validates the
+authenticated `sarjy.say` payload. The worker only needs to know whether a transcript is a command
+so it can suppress the conversational reply; argument parsing and spoken results stay in the web
+client.
+
+The module docstring explains the shared source: "The allowlist is not duplicated here: it is
+loaded from `packages/contracts/wordle_commands.json`, the same file the web client parses, and
+both sides execute `wordle_command_fixtures.json` in their test suites."
+
+### Where it sits
+
+`main.entrypoint` builds the `is_command` lambda from `is_wordle_command` with the live
+`RevealState` (`reveal.pending`, `reveal.active`) and passes it into `SarjyAgent`.
+`main.resolve_say_request` calls `parse_say_payload` for the authenticated `sarjy.say` RPC. The
+classifier therefore runs on the turn path and on the RPC surface. The spec is read at import time;
+there is no API or database access.
+
+### Walkthrough
+
+At import, `SPEC_PATH` is read into `_SPEC`, and the module compiles the shared patterns:
+`_CONVERSATIONAL`, `_GUESS_PATTERNS`, `_SPELLED`, `_EXACT` (eight kinds), `_RESET_ACTIVE`,
+`_AMBIGUOUS_PLAY` and `_AMBIGUOUS_ACTION`. A missing or invalid spec file fails the import rather
+than silently degrading the grammar.
+
+`normalize_utterance` lowercases, replaces curly single and double quotes with straight ones,
+replaces commas and semicolons with spaces, strips a trailing `.!?:`, collapses whitespace and
+strips. Its docstring says it must "Match the web client's normalization exactly."
+
+`command_kind` applies the rules in order:
+
+1. Normalize; an empty string is `None`.
+2. When `reveal_pending` is true, an exact `confirm` or `cancel` wins.
+3. When `wordle_active` is true, `_open_game_kind` may return `guess`, `ambiguous` or `reset`.
+4. The exact patterns are tested in the order `play`, `remaining`, `guesses`, `quit`, `reveal`,
+   `reset`.
+5. `_AMBIGUOUS_ACTION` returns `"ambiguous"`.
+6. `_AMBIGUOUS_PLAY` returns `"ambiguous"` only while a game is active or the whole utterance is
+   exactly `"wordle"`.
+7. Otherwise `None` for ordinary speech.
+
+`_open_game_kind` is the gate for intents that match everyday speech. It returns a guess intent
+when `_guess_intent` recognizes one (including the malformed `"ambiguous"` case), a guess when
+`_SPELLED` matches after an optional `please`/`for me`, and `reset` when `_RESET_ACTIVE` matches.
+`_guess_intent` drops trailing `please`, `for me` or `now`, drops a leading `the`, `a` or `word`,
+returns `"ambiguous"` for an empty tail, returns `None` when the first word is one of
+`_CONVERSATIONAL`, and otherwise returns `"guess"`. The code comment explains why a malformed
+guess is still a command: "the client speaks the re-prompt and nothing must reach the
+conversational LLM."
+
+`is_wordle_command` is `command_kind(...) is not None`. `parse_say_payload` parses JSON into a
+dict with a string `text`, strips it, and rejects an empty value, more than `MAX_SAY_CHARS`
+characters, or any control character (`ord < 32`) with
+`ValueError("SARJY_SAY_PAYLOAD_INVALID")`.
+
+### Symbols
+
+| Symbol | Signature | Behavior |
+|---|---|---|
+| `SPEC_PATH` | `Path` | `<repo>/packages/contracts/wordle_commands.json`; read with `json.loads` at import, so a missing or invalid file fails the import. |
+| `MAX_SAY_CHARS` | `300` | Largest accepted `sarjy.say` text. |
+| `_CONVERSATIONAL` | frozenset | The spec's conversational first words; a guess phrase starting with one is not a command. |
+| `_GUESS_PATTERNS` | tuple of compiled regexes | The spec's `guess_intent_patterns`. |
+| `_SPELLED` | compiled regex | The spec's `spelled_pattern`. |
+| `_EXACT` | dict of compiled regexes | Eight kinds: `confirm`, `cancel`, `play`, `remaining`, `guesses`, `quit`, `reveal`, `reset`. |
+| `_RESET_ACTIVE` | compiled regex | Reset wording that counts only while a game is active. |
+| `_AMBIGUOUS_PLAY` | compiled regex | Bare play/open/start/game wording. |
+| `_AMBIGUOUS_ACTION` | compiled regex | Action verb followed by `wordle`, reported as ambiguous. |
+| `normalize_utterance` | `(text: str) -> str` | Lowercase; curly quotes to straight; commas/semicolons to spaces; strip trailing `.!?:`; collapse whitespace; strip. |
+| `_guess_tail` | `(normalized: str) -> str \| None` | First guess-pattern match; returns the text after it. |
+| `_guess_intent` | `(normalized: str) -> str \| None` | Strips trailing `please`/`for me`/`now` and leading `the`/`a`/`word`; empty -> `"ambiguous"`; a conversational first word -> `None`; otherwise `"guess"`. |
+| `_open_game_kind` | `(normalized: str) -> str \| None` | Guess intent -> guess; spelled pattern (after optional please/for me) -> guess; `_RESET_ACTIVE` -> reset. |
+| `command_kind` | `(text: str, *, reveal_pending: bool = False, wordle_active: bool = False) -> str \| None` | Returns the command kind or `None` for ordinary speech, using the order above. |
+| `is_wordle_command` | `(text: str, *, reveal_pending: bool = False, wordle_active: bool = False) -> bool` | `command_kind(...) is not None`. |
+| `parse_say_payload` | `(payload: str) -> str` | Parses JSON; requires a dict with a string `text`; strips; rejects empty, over 300 characters, or any control character with `SARJY_SAY_PAYLOAD_INVALID`. |
+
+### Callers in `main.py`
+
+- `entrypoint` passes `is_command=lambda text: is_wordle_command(text, reveal_pending=reveal.pending, wordle_active=reveal.active)`
+  into `SarjyAgent`, after the agent exposes the command and Wordle hooks.
+- `resolve_say_request` calls `parse_say_payload(data.payload)` for the authenticated
+  `sarjy.say` RPC and returns the parsed text with the RPC result.
+
+### Invariants and failure handling
+
+- Guess-style intents are commands only while `wordle_active` is true, because they match everyday
+  speech. Explicit Wordle phrases work whether or not a game is open.
+- A malformed guess intent is still a command, so the client can re-prompt and the conversational
+  LLM never sees it.
+- An exact `confirm`/`cancel` while a reveal is pending wins over every other rule.
+- The shared JSON spec keeps the worker and the web client aligned; the worker does not carry a
+  private copy of the allowlist.
+- `parse_say_payload` accepts only a dict with a string `text`; control characters are rejected so
+  a payload cannot inject terminal or separator characters into speech.
+- Import-time spec loading makes a broken contract a start-up failure rather than a partial
+  grammar.
+
+### Tests
+
+`tests/test_wordle_voice_worker.py` runs the shared fixture corpus, command kinds, `sarjy.say`
+authentication and payload validation, active gating and suppression.
+`tests/sim/wordle_sim.py` exercises the flow in simulation.

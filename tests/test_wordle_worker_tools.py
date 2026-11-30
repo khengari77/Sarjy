@@ -1,0 +1,474 @@
+"""Worker Wordle function tools: backend call, popup sync and failure honesty."""
+
+import asyncio
+import json
+from types import SimpleNamespace
+
+import httpx
+from livekit.agents import llm
+from main import SarjyAgent
+from wordle_tools import (
+    POPUP_FAILED,
+    WORDLE_ALREADY_OPEN,
+    WORDLE_FAILED,
+    WORDLE_GAME_TOOLS,
+    WORDLE_MODE_NUDGE,
+    WORDLE_OPEN_DETAIL,
+    claims_game_state,
+    extract_guess,
+    has_guess_candidate,
+    is_close_request,
+    publish_wordle,
+    spelled_out,
+)
+
+
+def build(handler, published, active=False):
+    async def publish(action, word=None):
+        published.append(action if word is None else (action, word))
+
+    client = httpx.AsyncClient(base_url="http://test", transport=httpx.MockTransport(handler))
+    agent = SarjyAgent(
+        client,
+        {"llm": {"provider": "openai_direct"}, "max_output_tokens": 128},
+        instructions="Authoritative instructions.",
+        publish_wordle=publish,
+        wordle_active=lambda: active,
+    )
+    return client, agent
+
+
+def ctx(call_id="call-1"):
+    return SimpleNamespace(function_call=SimpleNamespace(call_id=call_id))
+
+
+def test_tools_are_registered_on_the_agent():
+    _, agent = build(lambda request: httpx.Response(200, json={}), [])
+    names = {tool.info.name for tool in agent.tools}
+    assert {"play_wordle", "submit_wordle_guess", "wordle_status", "close_wordle"} <= names
+
+
+def test_play_posts_the_tool_route_and_opens_the_popup():
+    seen: list[tuple[str, dict]] = []
+    published: list[str] = []
+
+    def handler(request):
+        if request.url.path == "/internal/agent/turn/start":
+            return httpx.Response(200, json={"turn_id": "turn-1", "context": {}})
+        seen.append((request.url.path, json.loads(request.content)))
+        return httpx.Response(200, json={"status": "in_progress", "ui": "open", "message": "Ready, 6 guesses left."})
+
+    async def run():
+        client, agent = build(handler, published)
+        async with client:
+            message = llm.ChatMessage(id="m1", role="user", content=["Can we play the daily Wordle?"])
+            await agent.on_user_turn_completed(None, message)
+            reply = await agent.play_wordle._func(agent, ctx())
+            assert reply == "Ready, 6 guesses left."
+            assert "did not say" in await agent.submit_wordle_guess._func(agent, ctx("call-2"), word="crane")
+            agent.current_text = "Crane."
+            await agent.submit_wordle_guess._func(agent, ctx("call-3"), word="crane")
+
+    asyncio.run(run())
+    assert [path for path, _ in seen] == ["/internal/agent/tool/wordle-play", "/internal/agent/tool/wordle-guess"]
+    assert seen[1][1]["word"] == "crane" and seen[1][1]["turn_id"] == "turn-1"
+    assert seen[0][1]["request_id"] != seen[1][1]["request_id"]
+    assert published == ["open", "open"]
+
+
+def test_backend_failure_is_reported_honestly_and_never_opens_the_popup():
+    published: list[str] = []
+
+    def handler(request):
+        if request.url.path == "/internal/agent/turn/start":
+            return httpx.Response(200, json={"turn_id": "turn-1", "context": {}})
+        return httpx.Response(503, json={})
+
+    async def run():
+        client, agent = build(handler, published)
+        async with client:
+            message = llm.ChatMessage(id="m1", role="user", content=["play wordle please"])
+            await agent.on_user_turn_completed(None, message)
+            assert await agent.wordle_status._func(agent, ctx()) == WORDLE_FAILED
+
+    asyncio.run(run())
+    assert published == []
+
+
+def test_disabled_result_does_not_touch_the_popup():
+    published: list[str] = []
+
+    def handler(request):
+        if request.url.path == "/internal/agent/turn/start":
+            return httpx.Response(200, json={"turn_id": "turn-1", "context": {}})
+        return httpx.Response(200, json={"status": "disabled", "message": "Wordle is switched off."})
+
+    async def run():
+        client, agent = build(handler, published)
+        async with client:
+            await agent.on_user_turn_completed(
+                None, llm.ChatMessage(id="m1", role="user", content=["let's play wordle"])
+            )
+            assert await agent.play_wordle._func(agent, ctx()) == "Wordle is switched off."
+
+    asyncio.run(run())
+    assert published == []
+
+
+def test_publish_wordle_uses_the_sarjy_wordle_topic():
+    calls: list[tuple] = []
+
+    class Participant:
+        async def publish_data(self, payload, *, reliable, topic):
+            calls.append((json.loads(payload), reliable, topic))
+
+    asyncio.run(publish_wordle(SimpleNamespace(local_participant=Participant()), "open"))
+    assert calls == [({"action": "open"}, True, "sarjy.wordle")]
+
+
+def test_only_whole_utterance_guesses_are_extracted():
+    for text, word in (
+        ("Snake.", "SNAKE"),
+        ("No. My word my word is false.", "FALSE"),
+        ("S N A K E.", "SNAKE"),
+        ("Uh... crane.", "CRANE"),
+        ("Crane. Crane.", "CRANE"),
+        ("I think it's c-r-a-n-e", "CRANE"),
+    ):
+        assert extract_guess(text) == word, text
+    for text in (
+        "Be quick.",
+        "Be quick.",
+        "Is there a vowel in it?",
+        "R.",
+        "Fals.",
+        "Where am I at in this game?",
+        "Make your voice a lady",
+        "",
+    ):
+        assert extract_guess(text) is None, text
+
+
+def test_state_claims_are_detected():
+    for text in ("N is yellow and A is green.", "You have three guesses left.", "You won!", "Out of attempts."):
+        assert claims_game_state(text), text
+    for text in ("Sure, give me a five-letter word.", "Tell me a joke."):
+        assert not claims_game_state(text), text
+
+
+def test_open_game_withdraws_play_unless_it_was_called_this_turn():
+    _, agent = build(lambda request: httpx.Response(200, json={}), [], active=True)
+    agent.current_turn = "t1"
+    agent.current_text = "Crane."
+    names = {tool.info.name for tool in agent._wordle_tools(agent.tools)}
+    assert "play_wordle" not in names and "submit_wordle_guess" in names
+    agent.wordle_calls.add("t1")
+    assert "play_wordle" in {tool.info.name for tool in agent._wordle_tools(agent.tools)}
+
+
+def test_bare_guess_is_recorded_and_spoken_without_the_model():
+    seen: list[str] = []
+
+    def handler(request):
+        if request.url.path == "/internal/agent/turn/start":
+            return httpx.Response(200, json={"turn_id": "turn-1", "context": {}})
+        seen.append(request.url.path)
+        return httpx.Response(
+            200, json={"status": "in_progress", "ui": "open", "spoken": "CRANE: C gray. 5 guesses left."}
+        )
+
+    async def run():
+        client, agent = build(handler, [], active=True)
+        async with client:
+            message = llm.ChatMessage(id="m1", role="user", content=["Crane."])
+            await agent.on_user_turn_completed(None, message)
+            agent.prepared["m1"] = {"turn_id": "turn-1", "context": {}}
+            agent.current_turn = "turn-1"
+            assert await agent._wordle_turn_speech(message) == "CRANE: C gray. 5 guesses left."
+            other = llm.ChatMessage(id="m2", role="user", content=["Be quick."])
+            assert await agent._wordle_turn_speech(other) is None
+
+    asyncio.run(run())
+    assert seen == ["/internal/agent/tool/wordle-guess"]
+
+
+def test_closed_popup_offers_no_wordle_tool_and_never_records_a_bare_word():
+    _, agent = build(lambda request: httpx.Response(200, json={}), [], active=False)
+    agent.current_turn = "t1"
+    names = {tool.info.name for tool in agent._wordle_tools(agent.tools)}
+    assert names.isdisjoint(WORDLE_GAME_TOOLS)
+    # Non-Wordle tools are untouched.
+    assert {"propose_memory", "recall"} <= names
+    assert {tool.info.name for tool in agent.tools} >= WORDLE_GAME_TOOLS
+    message = llm.ChatMessage(id="m1", role="user", content=["false"])
+    assert asyncio.run(agent._wordle_turn_speech(message)) is None
+
+
+def test_close_requests_and_guess_candidates():
+    for text in ("Close the popup.", "back to chat please", "Please close the game", "Hide the board."):
+        assert is_close_request(text), text
+    for text in ("Close the door", "I closed the popup", "Tell me a joke"):
+        assert not is_close_request(text), text
+    assert has_guess_candidate("I think it might be crane") and has_guess_candidate("s n a k e")
+    assert not has_guess_candidate("How are you?") and not has_guess_candidate("Close the popup.")
+
+
+def test_submit_tool_is_offered_for_every_turn_while_a_game_is_open():
+    _, agent = build(lambda request: httpx.Response(200, json={}), [], active=True)
+    agent.current_turn = "t9"
+    agent.current_text = "Tell me a joke."
+    names = {tool.info.name for tool in agent._wordle_tools(agent.tools)}
+    assert "submit_wordle_guess" in names and "play_wordle" not in names
+    agent.current_text = "maybe the word is crane"
+    assert {tool.info.name for tool in agent._wordle_tools(agent.tools)} == names
+    agent.wordle_active = lambda: False
+    assert "submit_wordle_guess" not in {tool.info.name for tool in agent._wordle_tools(agent.tools)}
+
+
+def test_submit_without_a_guess_in_the_utterance_is_refused():
+    """A refused submit touches nothing: no backend call, no popup, no attempt, and the turn is not marked called."""
+    paths: list[str] = []
+    published: list[str] = []
+
+    def handler(request):
+        paths.append(request.url.path)
+        return httpx.Response(200, json={})
+
+    _, agent = build(handler, published, active=True)
+    agent.current_turn = "t1"
+    for text, word in (("Tell me a joke.", "joke"), ("I will close this later", "close"), ("Tell me a joke.", "crane")):
+        agent.current_text = text
+        assert "did not say" in asyncio.run(agent.submit_wordle_guess._func(agent, ctx(), word=word))
+    assert paths == [] and published == []
+    assert "t1" not in agent.wordle_calls
+
+
+def _guard(active: bool, reply: str):
+    """Run the prose guard over a model reply with no tool call."""
+    from livekit.agents import llm as _llm
+
+    async def stream():
+        yield _llm.ChatChunk(id="c", delta=_llm.ChoiceDelta(content=reply))
+
+    async def run():
+        _, agent = build(lambda request: httpx.Response(200, json={"spoken": "Real board."}), [], active=active)
+        agent.current_turn = "turn-1"
+        return "".join([c.delta.content or "" async for c in agent._guard_wordle_prose(stream())])
+
+    return asyncio.run(run())
+
+
+def test_prose_guard_only_applies_while_a_game_is_open():
+    # Open game: a claimed state is replaced by the server's real status.
+    assert _guard(True, "You got it in three tries, the tiles are green.") == "Real board."
+    # Game closed (even though Wordle was used earlier in the call): ordinary replies pass through untouched.
+    assert _guard(False, "Grass is green, and it took me three tries.") == "Grass is green, and it took me three tries."
+
+
+def test_reset_tool_asks_for_confirmation_through_the_client_and_never_resets():
+    seen: list[str] = []
+    published: list[str] = []
+
+    def handler(request):
+        if request.url.path == "/internal/agent/turn/start":
+            return httpx.Response(200, json={"turn_id": "turn-1", "context": {}})
+        seen.append(request.url.path)
+        return httpx.Response(
+            200,
+            json={
+                "status": "confirm_required",
+                "ui": "confirm_reset",
+                "spoken": "Reset today's game? Say yes to confirm.",
+                "message": "Nothing was reset.",
+            },
+        )
+
+    async def run():
+        client, agent = build(handler, published)
+        async with client:
+            await agent.on_user_turn_completed(
+                None, llm.ChatMessage(id="m1", role="user", content=["Can we start Wordle over?"])
+            )
+            assert "reset_wordle" in {tool.info.name for tool in agent.tools}
+            reply = await agent.reset_wordle._func(agent, ctx())
+            assert reply == "Nothing was reset."
+            assert agent.wordle_spoken["turn-1"] == ["Reset today's game? Say yes to confirm."]
+
+    asyncio.run(run())
+    assert seen == ["/internal/agent/tool/wordle-reset"] and published == ["confirm_reset"]
+
+
+def test_turn_start_reports_the_popup_state():
+    bodies: list[dict] = []
+
+    def handler(request):
+        if request.url.path == "/internal/agent/turn/start":
+            bodies.append(json.loads(request.content))
+            return httpx.Response(200, json={"turn_id": f"turn-{len(bodies)}", "context": {}})
+        return httpx.Response(200, json={})
+
+    async def run():
+        state = {"open": False}
+        client, agent = build(handler, [])
+        agent.wordle_active = lambda: state["open"]
+        async with client:
+            await agent.on_user_turn_completed(None, llm.ChatMessage(id="m1", role="user", content=["Hi there."]))
+            state["open"] = True
+            await agent.on_user_turn_completed(None, llm.ChatMessage(id="m2", role="user", content=["Crane."]))
+
+    asyncio.run(run())
+    assert [body["wordle_open"] for body in bodies] == [False, True]
+
+
+def test_jev_wordle_open_command_runs_the_real_play_for_the_answered_turn():
+    seen: list[tuple[str, dict]] = []
+    published: list[str] = []
+
+    def handler(request):
+        seen.append((request.url.path, json.loads(request.content)))
+        if request.url.path.endswith("wordle-status"):
+            return httpx.Response(200, json={"status": "in_progress", "spoken": "Two guesses so far, four left."})
+        return httpx.Response(200, json={"status": "in_progress", "ui": "open", "spoken": "Today's Wordle is open."})
+
+    command = {"detail": WORDLE_OPEN_DETAIL, "kind": "unsupported", "spoken": 'Say "play Wordle".'}
+
+    async def run():
+        client, agent = build(handler, published)
+        async with client:
+            # A later utterance has already moved current_turn; the play belongs to turn A.
+            agent.current_turn = "turn-B"
+            assert await agent._command_speech(command, "turn-A") == "Today's Wordle is open."
+            assert "turn-B" not in agent.wordle_spoken
+            # Already open: the board is read back instead of telling the user to open it.
+            agent.wordle_active = lambda: True
+            assert await agent._command_speech(command, "turn-C") == "Two guesses so far, four left."
+
+    asyncio.run(run())
+    assert [path for path, _ in seen] == ["/internal/agent/tool/wordle-play", "/internal/agent/tool/wordle-status"]
+    assert seen[0][1]["turn_id"] == "turn-A" and seen[1][1]["turn_id"] == "turn-C"
+    assert published == ["open"]
+
+
+def test_already_open_falls_back_to_an_honest_line_when_the_board_cannot_be_read():
+    def handler(request):
+        return httpx.Response(503)
+
+    command = {"detail": WORDLE_OPEN_DETAIL, "kind": "unsupported", "spoken": 'Say "play Wordle".'}
+
+    async def run():
+        client, agent = build(handler, [], active=True)
+        async with client:
+            return await agent._command_speech(command, "turn-1")
+
+    assert asyncio.run(run()) == WORDLE_ALREADY_OPEN
+
+
+def test_a_failed_popup_update_is_spoken_not_hidden():
+    async def failing_publish(_action):
+        raise RuntimeError("data channel closed")
+
+    def handler(request):
+        return httpx.Response(200, json={"status": "in_progress", "ui": "open", "spoken": "Today's Wordle is open."})
+
+    async def run():
+        client, agent = build(handler, [])
+        agent.publish_wordle = failing_publish
+        async with client:
+            return await agent._wordle_direct("wordle-play", turn="turn-1")
+
+    assert asyncio.run(run()) == f"Today's Wordle is open. {POPUP_FAILED}"
+
+
+def test_worker_and_api_agree_on_the_wordle_open_detail():
+    from app.domain.ui_routing import WORDLE_OPEN_DETAIL as API_DETAIL
+
+    assert WORDLE_OPEN_DETAIL == API_DETAIL
+
+
+def test_spoken_words_are_read_back_but_spelled_letters_count_at_once():
+    bodies: list[dict] = []
+    published: list = []
+
+    def handler(request):
+        body = json.loads(request.content)
+        bodies.append(body)
+        if body.get("confirm"):
+            return httpx.Response(
+                200,
+                json={
+                    "status": "confirm",
+                    "ui": "confirm_guess",
+                    "word": body["word"],
+                    "spoken": "C, R, A, N, E. Is that your guess?",
+                },
+            )
+        return httpx.Response(200, json={"status": "in_progress", "ui": "refresh", "spoken": "CRANE: C gray. 5 left."})
+
+    async def run():
+        client, agent = build(handler, published, active=True)
+        async with client:
+            agent.current_turn, agent.current_text = "turn-1", "crane"
+            spoken = await agent._wordle_turn_speech(llm.ChatMessage(id="m1", role="user", content=["crane"]))
+            assert spoken == "C, R, A, N, E. Is that your guess?"
+            agent.current_turn, agent.current_text = "turn-2", "C R A N E"
+            spoken = await agent._wordle_turn_speech(llm.ChatMessage(id="m2", role="user", content=["C R A N E"]))
+            assert spoken == "CRANE: C gray. 5 left."
+
+    asyncio.run(run())
+    assert [body["confirm"] for body in bodies] == [True, False]
+    # The popup is asked to await a yes for exactly that word; a recorded guess just refreshes it.
+    assert published == [("confirm_guess", "CRANE"), "refresh"]
+
+
+def test_embedded_guess_tool_confirms_unless_the_user_spelled_it():
+    bodies: list[dict] = []
+
+    def handler(request):
+        bodies.append(json.loads(request.content))
+        return httpx.Response(
+            200, json={"status": "confirm", "word": "CRANE", "spoken": "C, R, A, N, E. Is that your guess?"}
+        )
+
+    async def run():
+        client, agent = build(handler, [], active=True)
+        async with client:
+            agent.current_turn = "t1"
+            agent.current_text = "I think it might be crane"
+            await agent.submit_wordle_guess._func(agent, ctx("c1"), word="crane")
+            agent.current_text = "I think it's c r a n e"
+            await agent.submit_wordle_guess._func(agent, ctx("c2"), word="crane")
+
+    asyncio.run(run())
+    assert [body["confirm"] for body in bodies] == [True, False]
+
+
+def test_spelled_out_needs_five_letters_in_a_row():
+    assert spelled_out("C R A N E") and spelled_out("it's c-r-a-n-e please") and spelled_out("c. r. a. n. e.")
+    assert not spelled_out("crane") and not spelled_out("I think a crane") and not spelled_out("a b c d")
+
+
+def test_wordle_mode_offers_only_the_game_tools():
+    _, agent = build(lambda request: httpx.Response(200, json={}), [], active=True)
+    agent.current_turn = "t1"
+    names = {tool.info.name for tool in agent._wordle_tools(agent.tools)}
+    assert names == WORDLE_GAME_TOOLS - {"play_wordle"}
+
+
+def test_wordle_mode_nudges_unrelated_speech_without_the_model():
+    _, agent = build(lambda request: httpx.Response(200, json={}), [], active=True)
+    weather = llm.ChatMessage(id="m1", role="user", content=["What's the weather in Tripoli?"])
+    assert agent._fixed_reply(weather, "t1") == WORDLE_MODE_NUDGE
+    embedded = llm.ChatMessage(id="m2", role="user", content=["I think the word might be crane"])
+    assert agent._fixed_reply(embedded, "t2") is None
+    # The answer to a consent question asked before the game is spoken, not nudged.
+    agent.memory_outcome = "save"
+    assert agent._fixed_reply(llm.ChatMessage(id="m3", role="user", content=["Yes."]), "t3") is None
+    agent.memory_outcome = None
+    agent.wordle_active = lambda: False
+    assert agent._fixed_reply(weather, "t4") is None
+
+
+def test_worker_and_api_agree_on_the_wordle_mode_nudge():
+    from app.domain.policy import WORDLE_MODE_NUDGE as API_NUDGE
+
+    assert API_NUDGE["en"] == WORDLE_MODE_NUDGE

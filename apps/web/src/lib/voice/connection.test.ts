@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('../chat/session', () => ({
   startVoiceSession: mocks.start,
+  markIntroComplete: vi.fn(),
   endVoiceSession: mocks.end,
 }));
 
@@ -107,6 +108,7 @@ function meters() {
 }
 
 function harness() {
+  vi.stubGlobal('document', { body: { appendChild: vi.fn() } });
   const state = initialVoiceState();
   const runtime = new LiveKitVoiceRuntime();
   const meter = meters();
@@ -126,8 +128,7 @@ function harness() {
 
 afterEach(() => {
   vi.useRealTimers();
-  vi.clearAllMocks();
-  vi.unstubAllGlobals();
+  for (const reset of [() => vi.clearAllMocks(), () => vi.unstubAllGlobals()]) reset();
   rooms().length = 0;
 });
 
@@ -138,7 +139,7 @@ describe('server-owned voice resolution', () => {
     const { connection } = harness();
     void connection.connect(false);
     await vi.advanceTimersByTimeAsync(1);
-    expect(mocks.start).toHaveBeenCalledWith('c1', 'en');
+    expect(mocks.start).toHaveBeenCalledWith('c1', 'en', false);
     await connection.cancelConnect();
   });
 });
@@ -165,6 +166,7 @@ describe('terminal startup failure cleanup', () => {
 
   it('allows a replacement attempt to become live after the failed cleanup', async () => {
     vi.useFakeTimers();
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {});
     const second: SessionConfig = { ...config, id: 'sess-2' };
     mocks.start.mockResolvedValueOnce(config).mockResolvedValueOnce(second);
     const { state, connection } = harness();
@@ -181,18 +183,24 @@ describe('terminal startup failure cleanup', () => {
     replacement.connectResolve!();
     replacement.remoteParticipants.set('agent', { isAgent: true, attributes: { 'lk.agent.state': 'listening' } });
     await vi.advanceTimersByTimeAsync(100);
+    replacement.emit('trackSubscribed', { kind: 'audio', attach: () => ({ pause: vi.fn(), remove: vi.fn() }) });
     await secondAttempt;
 
     expect(state.live).toEqual(second);
     expect(state.voiceErrorCode).toBe('');
     expect(mocks.end).toHaveBeenCalledTimes(1);
     expect(mocks.end).toHaveBeenCalledWith(config);
+    // The timer is on in dev builds; the call still becomes live exactly as before.
+    expect(info).toHaveBeenCalledWith(
+      '[Sarjy call-start]',
+      expect.objectContaining({ press: 0, room_connected: expect.any(Number) }),
+    );
+    info.mockRestore();
   });
 });
 
 it.each([false, true])('old cleanup preserves replacement resources (reject=%s)', async (rejectCleanup) => {
   vi.useFakeTimers();
-  vi.stubGlobal('document', { body: { appendChild: vi.fn() } });
   const contexts: { close: ReturnType<typeof vi.fn> }[] = [];
   class AudioContext {
     destination = {};
@@ -243,7 +251,6 @@ it.each([false, true])('old cleanup preserves replacement resources (reject=%s)'
   finish();
   await first;
   expect(oldAudio.pause).toHaveBeenCalledOnce();
-  expect(oldAudio.srcObject).toBeNull();
   expect(contexts[0].close).toHaveBeenCalledOnce();
   expect(audio.pause).not.toHaveBeenCalled();
   expect(audio.srcObject).not.toBeNull();

@@ -202,11 +202,19 @@ class Decision(Contract):
         return self.intent is not Intent.AMBIGUOUS and self.selected_probability >= threshold and self.lead >= lead
 
 
+MemoryMode = Literal["off", "ask", "auto"]
+# ``global`` facts outlive their source chat; ``conversation`` facts die with it.
+SCOPE_GLOBAL = "global"
+SCOPE_CONVERSATION = "conversation"
+
+
 class UserSettings(Contract):
     speaking_speed: float = Field(default=1.0, ge=SPEAKING_SPEED_MIN, le=SPEAKING_SPEED_MAX)
     captions_visible: bool = True
     approved_voice_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{1,100}$")
     response_preference: ResponsePreference = ResponsePreference.AUTOMATIC
+    # off: never save. ask: one spoken question per fact. auto: save without asking (P2); until then it behaves like ask.
+    memory_mode: MemoryMode = "auto"
     revision: int = Field(default=0, ge=0)
 
     _speed_step = field_validator("speaking_speed")(_on_speed_step)
@@ -363,9 +371,54 @@ class OpenMemoryExplorer(Contract):
     kind: Literal["OpenMemoryExplorer"] = "OpenMemoryExplorer"
 
 
+class EndCall(Contract):
+    kind: Literal["EndCall"] = "EndCall"
+
+
+class MuteMicrophone(Contract):
+    kind: Literal["MuteMicrophone"] = "MuteMicrophone"
+
+
+class NewConversation(Contract):
+    kind: Literal["NewConversation"] = "NewConversation"
+
+
+class ShowHelp(Contract):
+    kind: Literal["ShowHelp"] = "ShowHelp"
+    topic: Literal["general", "memory"] = "general"
+
+
 class SetCaptionsVisible(Contract):
     kind: Literal["SetCaptionsVisible"] = "SetCaptionsVisible"
     visible: bool
+
+
+class SetMemoryMode(Contract):
+    kind: Literal["SetMemoryMode"] = "SetMemoryMode"
+    # ``None`` clears a per-chat override and follows the account default again.
+    mode: MemoryMode | None = None
+    scope: Literal["chat", "account"] = "account"
+
+    @model_validator(mode="after")
+    def clearing_is_chat_only(self) -> "SetMemoryMode":
+        if self.mode is None and self.scope != "chat":
+            raise ValueError("MEMORY_MODE_CLEAR_REQUIRES_CHAT")
+        return self
+
+
+ThemeName = Literal["light", "dark", "system"]
+
+
+class SetTheme(Contract):
+    """A browser-local theme choice.
+
+    Deliberately absent from :class:`UserSettings`: a theme belongs to one
+    browser's presentation, so the server records no preference and the result
+    only carries the hint the client applies.
+    """
+
+    kind: Literal["SetTheme"] = "SetTheme"
+    theme: Literal["light", "dark", "system"]
 
 
 class SearchMemory(Contract):
@@ -392,7 +445,13 @@ ActionType = (
     | SelectApprovedVoice
     | ShowConversationHistory
     | OpenMemoryExplorer
+    | EndCall
+    | MuteMicrophone
+    | NewConversation
+    | ShowHelp
     | SetCaptionsVisible
+    | SetMemoryMode
+    | SetTheme
     | SearchMemory
     | ProposeContextExclusion
     | RestoreContextOperation
@@ -423,6 +482,12 @@ def apply_settings_action(settings: UserSettings, action: Action) -> UserSetting
         if action.visible == settings.captions_visible:
             return settings
         return settings.model_copy(update={"captions_visible": action.visible, "revision": settings.revision + 1})
+    if isinstance(action, SetMemoryMode):
+        if action.scope != "account" or action.mode is None:
+            return settings
+        if action.mode == settings.memory_mode:
+            return settings
+        return settings.model_copy(update={"memory_mode": action.mode, "revision": settings.revision + 1})
     return settings
 
 
@@ -466,10 +531,14 @@ __all__ = [
     "Decision",
     "DecisionSource",
     "EMBEDDING_DIMENSIONS",
+    "EndCall",
     "Intent",
+    "MemoryMode",
     "MemoryRecord",
     "MemorySource",
     "ModelRequest",
+    "MuteMicrophone",
+    "NewConversation",
     "OpenMemoryExplorer",
     "PREFERENCE_MAX_TIER",
     "ProposeContextExclusion",
@@ -482,9 +551,13 @@ __all__ = [
     "SearchMemory",
     "SelectApprovedVoice",
     "SetCaptionsVisible",
+    "SetMemoryMode",
     "SetSpeakingSpeed",
+    "SetTheme",
     "ShowConversationHistory",
+    "ShowHelp",
     "TIER_CAPS",
+    "ThemeName",
     "ToolSpec",
     "UserSettings",
     "apply_settings_action",

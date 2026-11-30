@@ -45,6 +45,7 @@ class ContextCandidate:
     source: str | None = None
     status: Literal["active", "superseded", "inactive"] = "active"
     dependencies: frozenset[str] = frozenset()
+    created_at: str | None = None
 
 
 def freeze_json(value: Any) -> Any:
@@ -98,6 +99,20 @@ def dialogue_role(role: CandidateRole) -> Literal["user", "assistant"]:
     return "user"
 
 
+def untrusted_data_prefix(origin: Literal["memory", "tool"], record_id: str) -> str:
+    label = "Memory" if origin == "memory" else "Tool result"
+    return f"{label} (untrusted {origin} data, id={record_id}): "
+
+
+def untrusted_data_kind(record_id: str, content: str) -> Literal["memory", "tool"] | None:
+    """Identify an inert envelope without trusting its payload or the message role."""
+    if content.startswith(untrusted_data_prefix("memory", record_id)):
+        return "memory"
+    if content.startswith(untrusted_data_prefix("tool", record_id)):
+        return "tool"
+    return None
+
+
 def untrusted_data_message(
     record_id: str, origin: Literal["memory", "tool"], text: str, source: str | None = None
 ) -> str:
@@ -108,12 +123,11 @@ def untrusted_data_message(
     message readable while the envelope carries provenance, the source id and,
     for tool output, the tool name.
     """
-    label = "Memory" if origin == "memory" else "Tool result"
     payload: dict[str, Any] = {"id": record_id, "origin": origin, "text": text, "trust": "untrusted"}
     if source:
         payload["source"] = source
     envelope = canonical_json(payload)
-    return f"{label} (untrusted {origin} data, id={record_id}): {envelope}"
+    return f"{untrusted_data_prefix(origin, record_id)}{envelope}"
 
 
 @dataclass(frozen=True)
@@ -164,8 +178,9 @@ def compile_turn_context(
     * an excluded ID never enters the canonical messages or the included set;
     * only allowlisted origins and active memories are eligible;
     * tool results are admitted only for allowlisted tool names;
-    * memories and tool results are sorted by ID because their input order is
-      not semantic, so a shuffled input yields byte-identical output;
+    * memories and tool results are emitted chronologically, oldest first and
+      newest last, tied by ID, so a new record appends to its block and a
+      shuffled input yields byte-identical output;
     * history and the current turn keep caller order because turn order is
       semantic;
     * only the synthetic instructions entry may be a provider system message:
@@ -250,6 +265,16 @@ def _eligible(
     return candidate.origin != "tool" or candidate.source in permitted_tools
 
 
+def _chronological_key(candidate: ContextCandidate) -> tuple[bool, str, str]:
+    """Oldest first, newest last; records without a timestamp lead, then ID.
+
+    Retractions ("forget this") always come last: their timestamp is the hidden memory's, which can be
+    old, and under budget pressure the tail is what survives, so an old retraction must not be the first
+    thing dropped.
+    """
+    return (candidate.source == "retraction", candidate.created_at or "", candidate.id)
+
+
 def _select_messages(
     *,
     instructions: str,
@@ -276,7 +301,7 @@ def _select_messages(
             "memory",
             untrusted_data_message(candidate.id, "memory", candidate.text, candidate.source),
         )
-        for candidate in sorted(memories, key=lambda item: item.id)
+        for candidate in sorted(memories, key=_chronological_key)
         if eligible(candidate)
     )
     selected.extend(
@@ -284,7 +309,7 @@ def _select_messages(
     )
     selected.extend(
         (candidate.id, "tool", untrusted_data_message(candidate.id, "tool", candidate.text, candidate.source))
-        for candidate in sorted(tool_results, key=lambda item: item.id)
+        for candidate in sorted(tool_results, key=_chronological_key)
         if eligible(candidate)
     )
     if current_turn is not None and current_turn.id not in excluded:
@@ -416,6 +441,8 @@ __all__ = [
     "dialogue_role",
     "prompt_sha256",
     "provider_role",
+    "untrusted_data_kind",
     "untrusted_data_message",
+    "untrusted_data_prefix",
     "validate_assembly",
 ]

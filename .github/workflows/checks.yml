@@ -1,21 +1,6 @@
 name: checks
 on: [push, pull_request]
 jobs:
-  quality:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
-      - run: uv sync --locked
-      - run: uv run ruff check .
-      - run: uv run ruff format --check .
-  types:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
-      - run: uv sync --locked
-      - run: bash scripts/check_types.sh
   checks:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -26,6 +11,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
@@ -37,7 +24,7 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run vulture apps/api/app/domain --min-confidence 90
-      - run: uv run mypy
+      - run: bash scripts/check_types.sh
       - run: uv run lint-imports
         env:
           PYTHONPATH: apps/api
@@ -50,6 +37,7 @@ jobs:
         env:
           CI: "true"
       - run: pnpm --dir apps/web test:browser
+      - run: pnpm --dir apps/web test:account
       - run: pnpm --dir apps/web test:proxy
       - name: Reviewer gate (dev + production build)
         run: pnpm --dir apps/web test:auth
@@ -57,12 +45,13 @@ jobs:
       - run: pnpm --dir apps/web test:smoke-setup
 
   postgres:
+    # Both disposable URLs are required by tests/conftest.py for every
+    # DB-backed step. Defining them once here means a new step inherits the
+    # full environment instead of failing before collection. Steps that need a
+    # different database override the value locally (see Migration preservation).
     env:
       TEST_POSTGRES_URL: postgresql+asyncpg://postgres:test-only@localhost/integration_tests
       TEST_MEMORY_POSTGRES_URL: postgresql+asyncpg://postgres:test-only@localhost/memory_tests
-    # This PR is the top of the Day 2 stack: the pgvector gates exercise
-    # modules and fixtures delivered by #31-#35. Run them once those are
-    # merged into the branch; before that there is nothing real to verify.
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     services:
@@ -80,6 +69,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
       - run: uv sync --locked
       - name: Create isolated verification databases
         run: |
@@ -111,6 +102,12 @@ jobs:
           REQUIRE_DAY2_INTEGRATION: "1"
           TEST_MEMORY_POSTGRES_URL: postgresql+asyncpg://postgres:test-only@localhost/memory_tests
           TEST_POSTGRES_URL: postgresql+asyncpg://postgres:test-only@localhost/integration_tests
+      - name: Reviewer admission concurrency
+        # -v prints each test as PASSED; a silent skip must never look like a gate.
+        run: uv run pytest -v tests/test_reviewer_access_postgres.py
+        env:
+          REQUIRE_DAY2_INTEGRATION: '1'
+          TEST_POSTGRES_URL: postgresql+asyncpg://postgres:test-only@localhost/integration_tests
       - name: Memory claim concurrency
         # The write ledger's duplicate-request guarantee is only meaningful on a
         # real PostgreSQL database; run it as its own required step so a failure
@@ -130,6 +127,15 @@ jobs:
           REQUIRE_WORDLE_POSTGRES: "1"
           TEST_POSTGRES_URL: postgresql+asyncpg://postgres:test-only@localhost/integration_tests
           TEST_MEMORY_POSTGRES_URL: postgresql+asyncpg://postgres:test-only@localhost/integration_tests
+      - name: Conversation delete fence
+        # A delete must wait for a late worker write that already read the live chat (shared row lock) and then erase
+        # what it wrote. SQLite ignores row locks, so this step is the only coverage. A skip fails the step via
+        # tests/conftest.py.
+        run: uv run pytest -v tests/test_conversation_delete_postgres.py
+        env:
+          REQUIRE_DAY2_INTEGRATION: "1"
+          TEST_POSTGRES_URL: postgresql+asyncpg://postgres:test-only@localhost/integration_tests
+          TEST_MEMORY_POSTGRES_URL: postgresql+asyncpg://postgres:test-only@localhost/memory_tests
       - name: Real vector and integration checks
         run: |
           uv run python -c "import sys; sys.path.insert(0, 'apps/api'); import app.services.memory, app.services.context_operations, app.domain.weather_permissions"

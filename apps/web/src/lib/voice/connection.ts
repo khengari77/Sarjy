@@ -1,14 +1,17 @@
 import type { SessionConfig } from '../api';
-import { ensureMicrophoneAccess } from '../audio/microphone';
-import type { VoiceEvent, VoiceRuntime } from '../audio/voice-runtime';
+import type { VoiceRuntime } from '../audio/voice-runtime';
 import type { CommandResult } from '../commands/commandStore';
 import { errorCode } from './errors';
+import { createConnectionActions } from './connectionActions';
 import { startSessionAttempt } from './sessionAttempt';
 import { createSessionReleaser } from './sessionRelease';
-import { cancelConnection } from './cancelConnection';
-import { applyFailedRelease, retryFailedCleanup } from './releaseOutcome';
-import { interruptVoice, sendVoiceText, toggleVoiceMute } from './voiceControls';
+import { toggleVoiceMute } from './voiceControls';
 import type { MeterController } from './meters';
+import { createCallTimer, CALL_REPORT_MAX_MS, type CallTimer } from './callTiming';
+import { clearOwnedLive } from './connectionState';
+import { cancelAttempt, endCall, type TeardownContext } from './connectionTeardown';
+import { prepareStartup } from './startupSetup';
+import { clearGreeting, createBrowserGreetingPlayer, type ActiveGreeting, type GreetingPlayer } from './greeting';
 
 export interface ProvisionalTranscript {
   id: string;
@@ -26,6 +29,8 @@ export interface VoiceState {
   voiceErrorCode: string;
   activeVoiceName: string;
   provisional: ProvisionalTranscript | null;
+  /** Browser-played greeting while it plays; also drives the stage caption. */
+  greeting: ActiveGreeting | null;
   /** Admission held by a session whose startup cleanup failed; retryable. */
   pendingCleanup: SessionConfig | null;
   audioBlocked: boolean;
@@ -44,6 +49,7 @@ export function initialVoiceState(): VoiceState {
     voiceErrorCode: '',
     activeVoiceName: '',
     provisional: null,
+    greeting: null,
     pendingCleanup: null,
     audioBlocked: false,
     micLevel: 0,
@@ -58,47 +64,19 @@ export interface ConnectionDeps {
   getRuntime(): VoiceRuntime;
   getLanguage(): 'ar' | 'en';
   getVoice(): { id: string; name: string };
-  /** Apply one backend-authored result to the shared command store. */
-  applyCommand(result: CommandResult): void;
+  /** Apply one backend-authored result; false means it was already applied. */
+  applyCommand(result: CommandResult): boolean | void;
+  /** Create and select a new conversation; false means creation failed. */
+  newConversation?(): Promise<boolean | void> | boolean | void;
   /** Refetch the committed server settings after a lost command publication. */
   resyncSettings(): void;
   /** Fired when the server fell back from the saved voice; refresh server settings. */
   onVoiceFallback?(reason: 'removed' | 'transient'): void;
   meters: MeterController;
-}
-
-function handleVoiceEvent(
-  state: VoiceState,
-  deps: ConnectionDeps,
-  event: VoiceEvent,
-  isEnding: (sessionId: string) => boolean,
-) {
-  if (event.type === 'status') {
-    if (event.source === 'agent') {
-      state.agentState = event.text;
-    } else {
-      state.agentState = null;
-      state.transportStatus = event.text;
-      if (event.text === 'disconnected' && state.live && !isEnding(state.live.id)) {
-        deps.meters.teardownMeters();
-        state.muted = true;
-        state.connectionLost = true;
-        state.provisional = null;
-      }
-    }
-  }
-  if (event.type === 'error') state.voiceErrorCode = event.code;
-  if (event.type === 'audio-blocked') state.audioBlocked = true;
-  if (event.type === 'command') deps.applyCommand(event.command);
-  if (event.type === 'resync') deps.resyncSettings();
-  if (event.type === 'transcript') {
-    if (event.final) {
-      state.provisional = null;
-      void deps.refresh().catch(() => {});
-    } else {
-      state.provisional = { id: event.segmentId, text: event.text, speaker: event.speaker };
-    }
-  }
+  /** Injectable for tests; production uses the browser audio element. */
+  greetingPlayer?: GreetingPlayer;
+  /** Maximum wait for the clip once the room is live; injectable for tests. */
+  greetingMaxWaitMs?: number;
 }
 
 /** Read through a call so a session set while a release was awaited is visible. */
@@ -106,68 +84,96 @@ function liveSessionId(state: VoiceState): string | null {
   return state.live?.id ?? null;
 }
 
-function clearOwnedLive(state: VoiceState, deps: ConnectionDeps, sessionId: string) {
-  if (state.live?.id !== sessionId) return;
-  deps.meters.teardownMeters();
-  state.live = null;
-  state.muted = true;
-  state.activeVoiceName = '';
-  state.connectionLost = false;
-  state.provisional = null;
+/** A teardown that began at `epoch` is replaced by a newer attempt or a different session. */
+function replacingSession(
+  generation: number,
+  pendingSession: SessionConfig | null,
+  state: VoiceState,
+  epoch: number,
+  sessionId: string,
+) {
+  if (generation !== epoch) return true;
+  const liveId = liveSessionId(state);
+  return (liveId !== null && liveId !== sessionId) || (pendingSession !== null && pendingSession.id !== sessionId);
+}
+
+function startCallTimer() {
+  const timer = createCallTimer();
+  timer.mark('press');
+  // The report must wait for the first agent audio: reporting at connect would
+  // lose that mark and everything after it. Cap the wait from the press.
+  timer.reportOn('first_agent_audio', CALL_REPORT_MAX_MS);
+  return timer;
 }
 
 export function createVoiceConnection(state: VoiceState, deps: ConnectionDeps) {
-  // Ownership epoch: bumped before admission starts so an attempt, not a
-  // session id, owns the connection state.
+  // Ownership epoch: bumped before admission so an attempt owns the connection state.
   let generation = 0;
   const endingSessions = new Set<string>();
   let pendingSession: SessionConfig | null = null;
   const releaseSession = createSessionReleaser();
-  // Read through calls so a session created while a release was awaited is
-  // visible to the guards below.
-  // A teardown that began at `epoch` has been replaced if a newer attempt
-  // started since, id or no id yet; ids catch a session installed in place.
-  const replacingSession = (epoch: number, sessionId: string) => {
-    if (generation !== epoch) return true;
-    const liveId = liveSessionId(state);
-    return (liveId !== null && liveId !== sessionId) || (pendingSession !== null && pendingSession.id !== sessionId);
+  const greetingPlayer = deps.greetingPlayer ?? createBrowserGreetingPlayer();
+  /** Skip (or tear down) the greeting: stop the clip and drop its caption. */
+  const stopGreeting = () => clearGreeting(state, greetingPlayer);
+  // A stale admission must not claim pending ownership.
+  const ownPendingSession = (session: SessionConfig, attempt: number) => {
+    if (attempt === generation) pendingSession = session;
+  };
+  // The greeting hold timer is attempt-scoped; cancel/end must clear it.
+  let holdAttempt = -1;
+  let clearHold: (() => void) | null = null;
+  let pendingReport: CallTimer | null = null;
+  const releaseHold = (attempt?: number) => {
+    if (attempt !== undefined && attempt !== holdAttempt) return;
+    clearHold?.();
+    clearHold = null;
+  };
+  const clearReport = () => {
+    pendingReport?.cancel();
+    pendingReport = null;
   };
   async function connect(microphone: boolean) {
     if (state.live) {
+      if (state.greeting) stopGreeting();
       if (microphone && state.muted) await toggleVoiceMute(state, deps);
       return;
     }
     if (state.connecting) return;
+    // Called synchronously inside the click so iOS/Safari allow later playback.
+    if (microphone) greetingPlayer.prepare();
     const attempt = ++generation;
+    const pressedAt = Date.now();
+    const timer = startCallTimer();
+    clearReport();
+    pendingReport = timer;
     pendingSession = null;
     state.connecting = true;
     state.voiceErrorCode = '';
     state.connectionLost = false;
     try {
-      let conversationId = deps.getConversationId();
-      if (!conversationId) {
-        conversationId = await deps.ensureConversation();
-        if (attempt !== generation) return;
-      }
-      if (microphone) {
-        try {
-          await ensureMicrophoneAccess();
-        } catch (error) {
-          if (attempt === generation) state.voiceErrorCode = errorCode(error);
-          return;
-        }
-        if (attempt !== generation) return;
+      const setup = await prepareStartup(deps, microphone, timer);
+      if (attempt !== generation) return;
+      if (!setup) throw new Error('CONVERSATION_UNAVAILABLE');
+      if (setup.micError !== null) {
+        // A denied microphone consumes no session: surface the same code first.
+        state.voiceErrorCode = errorCode(setup.micError);
+        return;
       }
       await startSessionAttempt(state, deps, {
         microphone,
-        conversationId,
+        conversationId: setup.conversationId,
         attempt,
-        isCurrent: () => attempt === generation && deps.getConversationId() === conversationId,
+        timer,
+        pressedAt,
+        isCurrent: () => attempt === generation && deps.getConversationId() === setup.conversationId,
         releaseSession,
         clearOwnedLive: (sessionId) => clearOwnedLive(state, deps, sessionId),
-        onSessionCreated: (session, attempt) => {
-          // A stale admission must not claim pending ownership.
-          if (attempt === generation) pendingSession = session;
+        onSessionCreated: ownPendingSession,
+        greetingPlayer,
+        greetingMaxWaitMs: deps.greetingMaxWaitMs,
+        registerHold: (clear) => {
+          holdAttempt = attempt;
+          clearHold = clear;
         },
       });
       if (state.live) pendingSession = null;
@@ -177,76 +183,60 @@ export function createVoiceConnection(state: VoiceState, deps: ConnectionDeps) {
         state.transportStatus = 'disconnected';
       }
     } finally {
-      if (attempt === generation) state.connecting = false;
+      if (attempt === generation) {
+        state.connecting = false;
+        // A failed startup never reaches first agent audio: report its marks now.
+        if (!state.live) {
+          timer.report();
+          if (pendingReport === timer) pendingReport = null;
+        }
+      } else {
+        timer.cancel();
+      }
+      releaseHold(attempt);
     }
   }
 
   async function cancelConnect() {
-    const epoch = ++generation;
-    await cancelConnection({
-      state,
-      deps,
-      takeSession: () => {
-        const session = state.live ?? pendingSession;
-        pendingSession = null;
-        return session;
-      },
-      releaseSession,
-      clearOwnedLive: (sessionId) => clearOwnedLive(state, deps, sessionId),
-      isReplacing: (sessionId) => replacingSession(epoch, sessionId),
-    });
+    await cancelAttempt(teardown());
   }
 
   async function end() {
-    const session: SessionConfig | null = state.live ?? pendingSession;
-    // Teardown ownership follows the session, not the module: ending call A
-    // must never make End a no-op for a replacement call B.
-    if (session && endingSessions.has(session.id)) return;
-    if (session) endingSessions.add(session.id);
-    const endEpoch = ++generation;
-    pendingSession = null;
-    deps.meters.teardownMeters();
-    state.live = null;
-    state.muted = true;
-    state.connectionLost = false;
-    state.provisional = null;
-    state.transportStatus = 'idle';
-    state.agentState = null;
-    state.activeVoiceName = '';
-    state.voiceErrorCode = '';
-    try {
-      await deps
-        .getRuntime()
-        .disconnect()
-        .catch(() => {});
-      const releasedOk = await releaseSession(session);
-      if (!releasedOk && session) applyFailedRelease(state, session, replacingSession(endEpoch, session.id));
-      await deps.refresh().catch(() => {});
-    } finally {
-      if (session) endingSessions.delete(session.id);
-    }
+    await endCall(teardown());
   }
 
-  async function reconnect() {
-    await end();
-    // A failed release leaves the old session live so End can retry it.
-    // connect() would only unmute that dead session, so refuse instead.
-    if (state.live) return;
-    await connect(true);
-  }
+  // Built per call so the closures read the live epoch and pending session.
+  const teardown = (): TeardownContext => ({
+    state,
+    deps,
+    endingSessions,
+    nextEpoch: () => ++generation,
+    takePending: () => {
+      const session = state.live ?? pendingSession;
+      pendingSession = null;
+      return session;
+    },
+    setPending: (session) => {
+      pendingSession = session;
+    },
+    releaseHold,
+    clearReport,
+    stopGreeting,
+    releaseSession,
+    clearOwnedLive: (sessionId) => clearOwnedLive(state, deps, sessionId),
+    isReplacing: (epoch, sessionId) => replacingSession(generation, pendingSession, state, epoch, sessionId),
+  });
 
-  return {
+  return createConnectionActions({
+    state,
+    deps,
     connect,
-    reconnect,
     cancelConnect,
     end,
-    retryCleanup: () => retryFailedCleanup(state, releaseSession),
-    toggleMute: () => toggleVoiceMute(state, deps),
-    interrupt: () => interruptVoice(state, deps),
-    sendText: (text: string) => sendVoiceText(state, deps, text),
-    handleEvent: (event: VoiceEvent) =>
-      handleVoiceEvent(state, deps, event, (sessionId) => endingSessions.has(sessionId)),
-  };
+    releaseSession,
+    stopGreeting,
+    isEnding: (sessionId) => endingSessions.has(sessionId),
+  });
 }
 
 export type VoiceConnection = ReturnType<typeof createVoiceConnection>;

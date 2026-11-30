@@ -1,0 +1,259 @@
+# Command classification and the Jev UI classifier
+
+This file covers the live Jev UI-command path: the store that starts one classification
+during `turn/start` and shares it with `/command`
+(`services/command_classification.py`), the HTTP client that asks Jev
+(`services/jev_ui.py`), and the pure question wording, response validation and decision
+tree (`domain/ui_routing.py`). Nothing here applies an effect; the command service does
+that with the returned decision.
+
+## Where it sits
+
+- `routes/worker.py` imports `StoredClassifier` and `classification_key`; it starts the
+  early call from `_start_early_classification` on `POST /internal/agent/turn/start` and
+  wraps the classifier for `/internal/agent/command`.
+- `app/main.py` constructs one `ClassificationStore` per app and one `JevUiClient` when
+  `jev_commands_enabled` is true and `jev_api_key` is non-empty.
+- `services/commands.py` receives the classifier as `UiClassifier` and calls it only
+  after every deterministic path missed.
+- `services/memory_observer.py` calls `JevUiClient.ask` with its own observer body; that
+  path shares the same client, reservation, circuit and deadline but does no UI
+  classification. See [../memory/observer.md](../memory/observer.md).
+- `services/jev_ui.py` imports `JEV_MODEL` and `ReservationRequest` from
+  `domain/routing.py`, and `JEV_ENDPOINT`, `JevCircuitBreaker`, `ReservationCallback`
+  from `services/jev.py`.
+- `services/voice-agent/main.py` imports `FORCED_MEMORY_TOOLS` and
+  `FORCED_MEMORY_THRESHOLDS` from `domain/ui_routing.py`, and `WORDLE_OPEN_DETAIL` from
+  `wordle_tools.py`.
+- The Jev reservation callback (`reserve_jev_request`) writes `development_budgets`.
+
+Source: [`services/command_classification.py`](../../../../apps/api/app/services/command_classification.py),
+[`services/jev_ui.py`](../../../../apps/api/app/services/jev_ui.py),
+[`domain/ui_routing.py`](../../../../apps/api/app/domain/ui_routing.py).
+
+## Walkthrough
+
+### 1. Start early in `turn/start`
+
+`routes/worker.py` calls `_start_early_classification` for an authorized, non-replayed
+turn. It does nothing when the turn is in Wordle mode (the worker answers a guess
+locally). Otherwise it calls `ClassificationStore.start` with
+`classification_key(conversation_id, request_id)` and the transcript.
+
+`should_classify_early` is a pure-text mirror of the `/command` grammar: it returns true
+only when the text is Jev-eligible and neither `parse_exact_command`,
+`parse_exclusion_confirmation`, `memory_restore_requested`, `memory_undo_requested`,
+`parse_voice_gender` nor `parse_voice_selection` claims it. A text that passes this
+filter but is later answered by a database-backed path (a voice-catalog lookup) wastes
+one request; the docstring accepts that.
+
+`start` expires old entries, deduplicates the same key and text, replaces a changed text,
+evicts the oldest entry while at capacity, and creates one task with
+`_classify(classifier, request_id, text)`. The task's context is copied and its statement
+timer set to `None`, so budget writes do not count in the starting request's
+`x-db-ms` / `x-db-statements`. The task is also held in a strong-reference set because
+the event loop keeps only weak task references.
+
+### 2. Await the same task in `/command`
+
+The worker wraps the classifier in `StoredClassifier`, keyed by the conversation and
+request id. `StoredClassifier.classify` calls `take`; if the stored text matches exactly
+it awaits the task through `asyncio.shield`, so a cancelled `/command` does not cancel a
+classification that a retry will reuse. If no task is stored it calls the inner
+classifier directly.
+
+### 3. Ask Jev once
+
+`JevUiClient.classify` rejects an empty instruction, then delegates to the shared
+`JevUiClient._request` helper. `_request` guards first: an empty key or an open circuit
+returns `None` without reserving. It builds a `ReservationRequest` for provider `jev`
+with `JEV_MODEL`, a fixed input-token estimate and cost 1, then calls the injected
+reserve callback under a 0.3 s bound. A reservation exception becomes
+`permitted = False`; a reservation timeout logs `RESERVATION` with the caller's label
+and returns `None` without touching the circuit (a database problem is not a provider
+failure).
+
+With permission it posts through `_post` under the 1.2 s provider deadline. Timeout,
+`httpx.HTTPError`, a non-200 status and an unparseable JSON body each record a circuit
+failure and return `None`, logging the caller's label (`jev ui classification` or
+`jev memory observer`). A parsed JSON body is returned to the caller. `classify` then
+runs `parse_ui_response`, records a circuit failure for a semantically invalid body and
+a success for a valid one. The connection is a single lazily created `AsyncClient`
+(`_connection`) with keep-alive limits and no redirects; `_post` retries exactly once on
+`httpx.RemoteProtocolError`, which means a server closed an idle connection rather than
+a provider fault. `warm` performs a best-effort `HEAD` with no reservation and no
+circuit effect; `aclose` closes and forgets the shared client.
+
+`JevUiClient.ask` reuses exactly the same guards, reservation, deadline and circuit:
+it passes the caller's body and label `jev memory observer` to `_request`, records a
+circuit success when a JSON body comes back, and returns it. It deliberately performs
+no semantic validation, because the observer parses its own answer shape; the caller
+owns request construction and response validation.
+
+### 4. Turn the answers into a decision
+
+`build_ui_request` sends the seven questions with an empty recent context.
+`parse_ui_response` requires the exact model, an `answers` mapping and one valid answer
+per question. `evaluate_ui_classification` then walks the answers:
+
+- a confident `multiple_commands` route → `UiClarificationDecision`;
+- a confident `conversation` route → `None`;
+- an unconfident family → `None`;
+- a confident `wordle` family → `UiWordleOpenDecision` (there is no detail question);
+- a confident theme/captions/speed family → `_detail_decision`, which also requires the
+  detail answer to be confident and agreeing;
+- a confident voice family with a gendered value → `UiVoiceGenderDecision`;
+- anything else → `None`.
+
+```mermaid
+sequenceDiagram
+    participant W as voice-agent
+    participant API as API worker
+    participant CS as ClassificationStore
+    participant JC as JevUiClient
+    participant B as budget
+    participant J as Jev
+    W->>API: POST turn/start
+    API->>CS: start(key, text, classifier)
+    CS->>JC: task: classify(request_id, text)
+    JC->>B: reserve one jev request (0.3 s)
+    JC->>J: POST build_ui_request (1.2 s)
+    API-->>W: turn_id and snapshot
+    W->>API: POST /internal/agent/command
+    API->>CS: take(key, text)
+    API->>CS: await shield(task)
+    CS-->>API: UiClassification or None
+    API->>API: evaluate_ui_classification
+    API-->>W: CommandResult or None
+```
+
+## `services/command_classification.py`
+
+Purpose: start one Jev classification per conversational turn and let `/command` reuse it
+instead of paying for a second request. The store is process-local and holds no effects.
+
+| Symbol | Behaviour | Inputs → outputs |
+|---|---|---|
+| `classification_key` | Builds `"{conversation_id}:{request_id}"`. | ids → `str` |
+| `should_classify_early` | True only when the text is eligible and none of the deterministic `/command` parsers claims it. | `text` → `bool` |
+| `_Entry` | Dataclass holding `text`, the `asyncio.Task`, and the creation timestamp. | — |
+| `ClassificationStore` | Capacity-bounded, TTL-expiring store of in-flight classifications; owns no effects. | — |
+| `ClassificationStore.start` | Validates the classifier and text, expires, deduplicates, evicts, detaches the statement timer and creates the task. | `key`, `text`, classifier → `None` |
+| `ClassificationStore.take` | Returns the task only when the stored text equals the argument exactly. | `key`, `text` → task `\| None` |
+| `ClassificationStore._expire` | Drops entries older than the TTL. | → `None` |
+| `ClassificationStore._discard` | Pops the entry only; never cancels the task. | `key` → `None` |
+| `_classify` | Runs the classifier and swallows every exception to `None`. | classifier, `request_id`, `text` → `UiClassification \| None` |
+| `StoredClassifier` | A `UiClassifier` for one `/command` call that reuses the turn's early task when present. | — |
+| `StoredClassifier.classify` | Reuses the stored task with `asyncio.shield`; otherwise calls the inner classifier. | `request_id`, `instruction` → `UiClassification \| None` |
+
+Constants: `CAPACITY = 128`, `TTL_SECONDS = 120.0`.
+
+## `services/jev_ui.py`
+
+Purpose: one HTTP request, a validated immutable result, and no exception ever escapes;
+every failure returns `None` so the turn proceeds to the main model.
+
+| Symbol | Behaviour | Inputs → outputs |
+|---|---|---|
+| `UiClassifier` | Protocol for the injected classifier: `async classify(*, request_id, instruction)`. | → `UiClassification \| None` |
+| `JevUiClient` | The live HTTP client; requires a callable reserve callback and a positive deadline. | — |
+| `JevUiClient.circuit` | Property exposing the shared `JevCircuitBreaker`. | → `JevCircuitBreaker` |
+| `JevUiClient.classify` | Rejects an empty instruction, calls `_request`, then validates with `parse_ui_response` and records the circuit outcome. | keywords → `UiClassification \| None` |
+| `JevUiClient.ask` | Sends one caller-supplied body through `_request` under label `jev memory observer`; returns the parsed JSON object without semantic validation. | `request_id`, `body` → `dict \| None` |
+| `JevUiClient._request` | Shared guard/reserve/post helper: empty key, open circuit, reservation bound, 1.2 s provider deadline, circuit failures, parsed JSON return. | `request_id`, `body`, `label` → `dict \| None` |
+| `JevUiClient.warm` | Best-effort `HEAD` to reuse a live connection; no reservation and no circuit effect. | → `None` |
+| `JevUiClient._post` | Sends bearer auth and the JSON body; retries once on `httpx.RemoteProtocolError`. | `body` → `httpx.Response` |
+| `JevUiClient._connection` | Lazily creates one process-wide `AsyncClient` with keep-alive limits, the provider timeout and no redirects. | → `httpx.AsyncClient` |
+| `JevUiClient.aclose` | Closes and forgets the shared client. | → `None` |
+
+Constants: `_ESTIMATED_INPUT_TOKENS = 900`, `UI_DEADLINE_SECONDS = 1.2`,
+`RESERVATION_DEADLINE_SECONDS = 0.3`, and `KEEP_ALIVE` (20 connections, 4 keep-alive,
+60 s expiry).
+
+## `domain/ui_routing.py`
+
+Purpose: pure question wording, strict response validation and the decision tree; no
+provider I/O.
+
+| Symbol | Behaviour | Inputs → outputs |
+|---|---|---|
+| `UiAnswer` | One answer: `choice` (1-40 chars) and `probability` in `[0, 1]`. | — |
+| `UiClassification` | Immutable answers to all seven questions: route, family, theme, captions, speed, voice, memory_op. | — |
+| `UiActionDecision` | Decision carrying a typed `Action`. | — |
+| `UiVoiceGenderDecision` | Decision carrying `"male"` or `"female"`. | — |
+| `UiClarificationDecision` | Decision with the single-change spoken line `MULTIPLE_COMMANDS_SPOKEN`. | — |
+| `UiWordleOpenDecision` | Decision that the worker should run the daily Wordle play. | — |
+| `build_ui_request` | Returns a fresh deep copy of the questions in the `{model, state, questions}` body. | `instruction` → `dict` |
+| `ui_text_is_eligible` | Non-empty, at most 160 characters and at most 25 words. | `text` → `bool` |
+| `parse_ui_response` | Rejects a non-mapping, wrong model or missing `answers`; every expected question must parse, while extra answer keys are ignored. | `body` → `UiClassification \| None` |
+| `_parse_answer` | Requires `type == "choice"`, a known option, a `probabilities` map keyed only by options that includes the choice (or a flat `confidence`), and a finite value in `[0, 1]`; booleans are rejected. | raw answer, options → `UiAnswer \| None` |
+| `_confident` | `probability >= CONFIDENCE_THRESHOLD`. | `UiAnswer` → `bool` |
+| `_detail_decision` | Turns a confident detail answer into a theme, captions, speed or voice-gender decision. | family, detail → `UiDecision \| None` |
+| `evaluate_ui_classification` | Walks the decision tree described above. | `UiClassification` → `UiDecision \| None` |
+
+`UiDecision` is the union of the four decision types.
+
+Constants and tables: `CONFIDENCE_THRESHOLD = 0.85`, `MAX_UI_COMMAND_CHARS = 160`,
+`MAX_UI_COMMAND_WORDS = 25`, `SPEED_STEP = 0.1`; `FORCED_MEMORY_TOOLS` maps
+`remember → propose_memory`, `forget → propose_forget`, `recall → recall`;
+`FORCED_MEMORY_THRESHOLDS` uses 0.85 for remember and 0.75 for forget/recall;
+`MULTIPLE_COMMANDS_SPOKEN`, `WORDLE_OPEN_DETAIL = "WORDLE_OPEN"` and
+`WORDLE_OPEN_SPOKEN`; `_SCOPE` is the shared instruction-scoping text; `QUESTION_OPTIONS`
+and `UI_QUESTIONS` hold the option sets and wording. `_THEMES` and `_GENDERS` are the
+small decision lookups.
+
+## Invariants and gotchas
+
+- The store is process-local by design. A restart, eviction or retried `turn/start` with
+  other text just means `/command` classifies for itself; it is never a correctness
+  dependency.
+- `start` keeps a strong reference to every running task until it finishes, because the
+  event loop keeps only weak references.
+- Early request ids are `"ui-early:" + sha256(key)[:32]`, distinct from the `/command`
+  request id. It is still one HTTP request either way.
+- `_discard` never cancels: a `/command` may be awaiting the task, and cancellation would
+  abort that request instead of producing a clean miss.
+- The early task is detached from the starting request's statement timer, pinned by
+  `tests/test_early_classification.py::test_the_early_task_is_outside_the_starting_requests_statement_timer`.
+- Wordle-mode turns start no early classification.
+- `should_classify_early` is a pure-text mirror; one wasted request is the accepted cost
+  of a database-backed path answering later.
+- Fail-open for the turn and fail-closed for spending: no reservation means no request;
+  any provider failure returns `None` and the main model answers.
+- A reservation timeout logs `RESERVATION` and does not touch the circuit; a reservation
+  exception is swallowed to `permitted = False` without a log.
+- The circuit breaker sees only provider or validation failures: timeout,
+  `httpx.HTTPError`, non-200 and invalid body. A valid body resets it. Three consecutive
+  failures open a 300 s bypass window (the shared `JevCircuitBreaker` defaults).
+- `classify` never retries a non-200 and never raises.
+- A stale idle connection is retried once; that retry is not a provider failure.
+- `ReservationRequest.estimated_cost_micro_usd` is 1 in the client, but the production
+  callback ignores the request body and reserves exactly one request unit against
+  `jev_daily_requests`.
+- `parse_ui_response` is strict per question: it iterates the seven expected names, and a
+  missing or invalid answer to any of them rejects the whole body. Extra keys under
+  `answers` are ignored, and there are no partial decisions.
+- The module docstring says "six" questions while the request and `UiClassification`
+  carry seven (the seventh is `memory_op`). The code is authoritative.
+- `_parse_answer` accepts either a `probabilities` map whose keys are all drawn from the
+  question's options and which contains the selected choice, or a flat `confidence`; the
+  stored `probability` is the selected choice's own value, not a vendor-level confidence.
+- `memory_op` is parsed and exposed but never acted on in this area. `domain/memory_observer.py`
+  imports the private `_parse_answer` and the shared threshold, a layering smell.
+- The live client's 1.2 s provider deadline is longer than the older routing client's
+  0.75 s total deadline.
+
+## Tests
+
+- `tests/test_early_classification.py` — reuse once, one early call per conversational
+  turn, no Wordle call, no call for deterministic texts, replay handling, fallback,
+  prefilter parity, forget reaching Jev, store dedupe/replacement, capacity and TTL,
+  cancelled command not cancelling the task, failing classifier as a miss, slow
+  reservation, reservation past its bound not tripping the circuit, eviction not
+  cancelling, statement-timer exclusion.
+- `tests/test_jev_ui_commands.py` — decision table, recorded live answers, immutability,
+  threshold inclusivity, malformed payloads, request shape and eligibility, question
+  wording, Wordle family, client validation and failure statuses, timeout, transport
+  error, circuit opening, missing key and denied reservation, mandatory reserve callback,
+  connection reuse and close, stale-connection retry, ledger limit.
+- `tests/test_memory_observer.py` — shares `CONFIDENCE_THRESHOLD`.

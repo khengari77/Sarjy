@@ -1,13 +1,17 @@
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   friendlyListError,
   friendlyMemoryError,
   labelsFor,
+  changeVisibility,
   loadMemories,
+  matchesOutsideLoaded,
+  visibilityFailureText,
   mutationFailure,
   newIdempotencyKey,
   previewExclusion,
   provenance,
+  relevantHits,
   retrievedIds,
   type MemoryListItem,
 } from './memory';
@@ -21,6 +25,7 @@ function item(overrides: Partial<MemoryListItem> = {}): MemoryListItem {
     kind: 'memory',
     version: 1,
     status: 'active',
+    scope: 'global',
     source_conversation_id: 'conversation-1',
     source_turn_id: 'turn-1',
     supersedes_id: null,
@@ -166,4 +171,49 @@ it('keeps read failures read-shaped so they never contradict a confirmed change'
     expect(message).not.toContain('Nothing was changed');
   }
   expect(friendlyListError('WEB_AUTH_REQUIRED')).toContain('session expired');
+});
+
+it('maps hide, restore and delete to the owner-scoped visibility routes', async () => {
+  const fetchMock = vi.fn(async () => new Response(JSON.stringify({ id: 'm 1', status: 'hidden', changed: true })));
+  vi.stubGlobal('fetch', fetchMock);
+  await changeVisibility('m 1', 'hide');
+  await changeVisibility('m 1', 'unhide');
+  await changeVisibility('m 1', 'delete');
+  const calls = fetchMock.mock.calls as unknown as [string, RequestInit][];
+  expect(calls.map(([url, init]) => [init.method, url])).toEqual([
+    ['POST', '/api/v1/memories/m%201/hide'],
+    ['POST', '/api/v1/memories/m%201/unhide'],
+    ['DELETE', '/api/v1/memories/m%201'],
+  ]);
+});
+
+it('words a failed visibility change without alarm and without claiming a change', () => {
+  expect(visibilityFailureText('hide', new Error('HTTP_503'))).toBe(
+    "Couldn't hide this memory. Nothing changed; try again.",
+  );
+  expect(visibilityFailureText('unhide', new Error('HTTP_503'))).toContain('restore');
+  expect(visibilityFailureText('delete', new Error('WEB_AUTH_REQUIRED'))).toContain('session expired');
+});
+
+it('counts search matches that are not in the loaded list', () => {
+  const results = [{ id: 'a' }, { id: 'b' }] as never[];
+  expect(matchesOutsideLoaded(results, [item({ id: 'a' })])).toBe(1);
+});
+
+describe('relevantHits', () => {
+  const hit = (content: string, distance: number | null) => ({ content, distance });
+
+  it('drops far facts that share no word with the query', () => {
+    const hits = [hit('My name is Sam', 0.7), hit('Lives in Riyadh', 0.8)];
+    expect(relevantHits('name', hits)).toEqual([hits[0]]);
+  });
+
+  it('matches word forms by prefix', () => {
+    expect(relevantHits('where do I live', [hit('Lives in Riyadh', 0.9)])).toHaveLength(1);
+  });
+
+  it('keeps a close semantic hit with no shared word and ignores a missing distance', () => {
+    const hits = [hit('Lives in Riyadh', 0.3), hit('Likes tea', null)];
+    expect(relevantHits('home city', hits)).toEqual([hits[0]]);
+  });
 });

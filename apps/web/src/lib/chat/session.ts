@@ -8,6 +8,8 @@ import {
   type UserSettings,
   type VoiceOption,
 } from '../api';
+import type { MemoryChangeKind, MemoryMode } from '../commands/commandStore';
+import { errorCode } from '../voice/errors';
 
 export type ToolCall = { id: string; name: string; result: unknown };
 
@@ -17,6 +19,21 @@ export function mergeVoices(current: VoiceOption[], incoming: VoiceOption[]): Vo
 
 export async function createConversation(): Promise<Conversation> {
   return request<Conversation>('conversations', {});
+}
+
+/**
+ * Delete one chat. A missing conversation is already deleted, and a live call
+ * is a distinct, retryable refusal; everything else is a generic failure.
+ */
+export async function deleteConversation(id: string): Promise<void> {
+  try {
+    await request<null>(`conversations/${encodeURIComponent(id)}`, undefined, 'DELETE', { emptyBody: null });
+  } catch (error) {
+    const code = errorCode(error);
+    if (code === 'HTTP_404' || code === 'CONVERSATION_NOT_FOUND') return;
+    if (code === 'HTTP_409' || code === 'CONVERSATION_ACTIVE') throw new Error('CONVERSATION_ACTIVE');
+    throw new Error('CONVERSATION_DELETE_FAILED');
+  }
 }
 
 export async function fetchConversation(id: string): Promise<{ turns: Turn[]; toolCalls: ToolCall[] }> {
@@ -31,7 +48,11 @@ export async function fetchSettings(): Promise<UserSettings> {
   return request<UserSettings>('settings');
 }
 
-export async function startVoiceSession(conversationId: string, language: 'ar' | 'en'): Promise<SessionConfig> {
+export async function startVoiceSession(
+  conversationId: string,
+  language: 'ar' | 'en',
+  browserGreeting = false,
+): Promise<SessionConfig> {
   // Never send a voice id here: the server owns resolution (saved -> default) and
   // the saved voice's language. An explicit per-call override needs a distinct
   // user intent and must not be inferred from whatever the picker happens to show.
@@ -39,8 +60,17 @@ export async function startVoiceSession(conversationId: string, language: 'ar' |
     conversation_id: conversationId,
     language,
     response_preference: 'automatic',
+    // The browser plays the clip when it has a player; otherwise the worker speaks.
+    intro_delivery: browserGreeting ? 'browser' : 'worker',
   } satisfies StartVoice;
   return request<SessionConfig>('voice/sessions', body);
+}
+
+/** Mark the full introduction seen. Idempotent; a failure only means it replays. */
+export async function markIntroComplete(sessionId: string): Promise<void> {
+  await request<null>(`voice/sessions/${encodeURIComponent(sessionId)}/intro-complete`, {}, undefined, {
+    emptyBody: null,
+  });
 }
 
 /**
@@ -70,13 +100,45 @@ export async function saveCaptionSelection(visible: boolean, expectedRevision: n
   });
 }
 
-export async function endVoiceSession(session: SessionConfig | null): Promise<void> {
-  if (session) await request('voice/sessions/' + session.id + '/end', {});
+/** Persist the memory capture mode owner-side; the server snapshot is authoritative. */
+export async function saveMemoryMode(mode: MemoryMode, expectedRevision: number): Promise<SettingsActionResult> {
+  const requestId = `memory:${expectedRevision}:${mode}`;
+  return request<SettingsActionResult>('settings/actions', {
+    request_id: requestId,
+    expected_revision: expectedRevision,
+    action: { kind: 'SetMemoryMode', mode },
+  });
 }
 
-export async function bootstrapConversations(): Promise<Conversation[]> {
-  await request('demo-session', {});
-  const conversations = await request<Conversation[]>('conversations');
-  if (conversations.length) return conversations;
-  return [await createConversation()];
+/**
+ * Persist the speaking-speed preference owner-side. The worker reads it from
+ * the frozen turn snapshot, so a change applies to the next turn (#136).
+ */
+export async function saveSpeakingSpeed(speed: number, expectedRevision: number): Promise<SettingsActionResult> {
+  const requestId = `speed:${expectedRevision}:${speed.toFixed(1)}`;
+  return request<SettingsActionResult>('settings/actions', {
+    request_id: requestId,
+    expected_revision: expectedRevision,
+    action: { kind: 'SetSpeakingSpeed', speed },
+  });
+}
+
+export interface ChangeUndoResult {
+  id: string;
+  kind: MemoryChangeKind;
+  label: string;
+  undoable: boolean;
+  memory_id: string | null;
+  changed: boolean;
+}
+
+/** Undo one auto-saved memory change; the server owns whether it still applies. A 204 is success. */
+export async function undoChange(id: string): Promise<ChangeUndoResult> {
+  return request<ChangeUndoResult>(`changes/${encodeURIComponent(id)}/undo`, {}, undefined, {
+    emptyBody: { changed: true },
+  });
+}
+
+export async function endVoiceSession(session: SessionConfig | null): Promise<void> {
+  if (session) await request('voice/sessions/' + session.id + '/end', {});
 }

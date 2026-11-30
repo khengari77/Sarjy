@@ -160,6 +160,47 @@
               "default": 0,
               "title": "Offset"
             }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "active",
+                    "hidden",
+                    "superseded"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "global",
+                    "conversation"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Scope"
+            }
           }
         ],
         "responses": {
@@ -326,6 +367,435 @@
         }
       }
     },
+    "/v1/memories/{memory_id}/hide": {
+      "post": {
+        "summary": "Hide",
+        "operationId": "hide_v1_memories__memory_id__hide_post",
+        "parameters": [
+          {
+            "name": "memory_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Memory Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryVisibility"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/memories/{memory_id}/unhide": {
+      "post": {
+        "summary": "Unhide",
+        "operationId": "unhide_v1_memories__memory_id__unhide_post",
+        "parameters": [
+          {
+            "name": "memory_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Memory Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryVisibility"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/memories/{memory_id}": {
+      "delete": {
+        "summary": "Delete",
+        "operationId": "delete_v1_memories__memory_id__delete",
+        "parameters": [
+          {
+            "name": "memory_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Memory Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryVisibility"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/conversations/{conversation_id}/memory-proposal": {
+      "get": {
+        "summary": "Get Memory Proposal",
+        "operationId": "get_memory_proposal_v1_conversations__conversation_id__memory_proposal_get",
+        "parameters": [
+          {
+            "name": "conversation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Conversation Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryProposalPending"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/conversations/{conversation_id}/memory-proposal/decision": {
+      "post": {
+        "summary": "Decide Memory Proposal",
+        "operationId": "decide_memory_proposal_v1_conversations__conversation_id__memory_proposal_decision_post",
+        "parameters": [
+          {
+            "name": "conversation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Conversation Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemoryProposalDecision"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryProposalDecisionResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/conversations/{conversation_id}/memory/proposal": {
+      "get": {
+        "summary": "Get Current Memory Proposal",
+        "operationId": "get_current_memory_proposal_v1_conversations__conversation_id__memory_proposal_get",
+        "parameters": [
+          {
+            "name": "conversation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Conversation Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CurrentMemoryProposal"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/conversations/{conversation_id}/memory/proposal/decision": {
+      "post": {
+        "summary": "Decide Current Memory Proposal",
+        "operationId": "decide_current_memory_proposal_v1_conversations__conversation_id__memory_proposal_decision_post",
+        "parameters": [
+          {
+            "name": "conversation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Conversation Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemoryProposalChoice"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryProposalOutcome"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/changes/{change_id}/undo": {
+      "post": {
+        "summary": "Undo",
+        "description": "Undo one auto-saved change by id. Idempotent; 409 if the memory was changed since.",
+        "operationId": "undo_v1_changes__change_id__undo_post",
+        "parameters": [
+          {
+            "name": "change_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Change Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeUndone"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/usage": {
+      "get": {
+        "summary": "Usage",
+        "description": "Percent of the window used and when it resets; a closed or expired window reads 0% with no reset time.",
+        "operationId": "usage_v1_usage_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsageView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/onboarding": {
+      "get": {
+        "summary": "Get Onboarding",
+        "operationId": "get_onboarding_v1_onboarding_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OnboardingView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/onboarding/steps/{step}": {
+      "put": {
+        "summary": "Put Step",
+        "description": "Tick one step; idempotent. Unknown steps are 404 so a typo is never silently accepted.",
+        "operationId": "put_step_v1_onboarding_steps__step__put",
+        "parameters": [
+          {
+            "name": "step",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Step"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OnboardingView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/onboarding/skip": {
+      "post": {
+        "summary": "Post Skip",
+        "description": "Hide the checklist for good; idempotent.",
+        "operationId": "post_skip_v1_onboarding_skip_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OnboardingView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/healthz": {
       "get": {
         "summary": "Health",
@@ -382,6 +852,85 @@
             "content": {
               "application/json": {
                 "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/conversations/{conversation_id}/memory-mode": {
+      "put": {
+        "summary": "Set Memory Mode",
+        "operationId": "set_memory_mode_v1_conversations__conversation_id__memory_mode_put",
+        "parameters": [
+          {
+            "name": "conversation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Conversation Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemoryModeUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/conversations/{conversation_id}": {
+      "delete": {
+        "summary": "Delete",
+        "operationId": "delete_v1_conversations__conversation_id__delete",
+        "parameters": [
+          {
+            "name": "conversation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Conversation Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
               }
             }
           }
@@ -698,6 +1247,39 @@
         }
       }
     },
+    "/v1/voice/sessions/{session_id}/intro-complete": {
+      "post": {
+        "summary": "Intro Complete",
+        "description": "Browser confirmation that the full introduction played. Idempotent.",
+        "operationId": "intro_complete_v1_voice_sessions__session_id__intro_complete_post",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/internal/development/reserve": {
       "post": {
         "summary": "Development Reservation",
@@ -734,10 +1316,44 @@
         }
       }
     },
+    "/internal/agent/warm": {
+      "post": {
+        "summary": "Warm",
+        "description": "Best-effort latency warm-up; no turn, budget reservation or session state is involved.",
+        "operationId": "warm_internal_agent_warm_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
     "/internal/agent/bootstrap": {
       "post": {
         "summary": "Bootstrap",
         "operationId": "bootstrap_internal_agent_bootstrap_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/agent/intro-played": {
+      "post": {
+        "summary": "Intro Played",
+        "description": "Worker confirmation that the full introduction played to the end. Idempotent.",
+        "operationId": "intro_played_internal_agent_intro_played_post",
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -795,6 +1411,42 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/AgentOutput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/agent/turn/metrics": {
+      "post": {
+        "summary": "Turn Metrics",
+        "operationId": "turn_metrics_internal_agent_turn_metrics_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TurnMetricsInput"
               }
             }
           },
@@ -897,6 +1549,114 @@
         }
       }
     },
+    "/internal/agent/tool/memory-propose": {
+      "post": {
+        "summary": "Agent Memory Propose",
+        "operationId": "agent_memory_propose_internal_agent_tool_memory_propose_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemoryProposeInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/agent/tool/memory-forget": {
+      "post": {
+        "summary": "Agent Memory Forget",
+        "operationId": "agent_memory_forget_internal_agent_tool_memory_forget_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemoryForgetInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/agent/tool/memory-recall": {
+      "post": {
+        "summary": "Agent Memory Recall",
+        "operationId": "agent_memory_recall_internal_agent_tool_memory_recall_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemoryQueryInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/internal/agent/memory/confirm": {
       "post": {
         "summary": "Confirm Memory Route",
@@ -906,6 +1666,260 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/MemoryConfirm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/agent/memory/auto": {
+      "post": {
+        "summary": "Auto Memory Route",
+        "description": "Commit a proposal without a spoken question. Only valid in ``auto`` mode and only when the policy says save.",
+        "operationId": "auto_memory_route_internal_agent_memory_auto_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemoryAuto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/agent/memory/observe": {
+      "post": {
+        "summary": "Observe Memory Route",
+        "description": "The background Jev observer for one finalized user turn; the worker publishes the returned change.\n\nCalled by the worker after the reply, never on the reply path. Flag off, no Jev, or nothing to save all\nanswer ``{\"change\": null}``; the observer's own failures are quiet, never an error for the worker.",
+        "operationId": "observe_memory_route_internal_agent_memory_observe_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemoryObserveInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/agent/tool/wordle-play": {
+      "post": {
+        "summary": "Agent Play Wordle",
+        "operationId": "agent_play_wordle_internal_agent_tool_wordle_play_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WordleToolInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/agent/tool/wordle-guess": {
+      "post": {
+        "summary": "Agent Guess Wordle",
+        "operationId": "agent_guess_wordle_internal_agent_tool_wordle_guess_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WordleToolInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/agent/tool/wordle-status": {
+      "post": {
+        "summary": "Agent Status Wordle",
+        "operationId": "agent_status_wordle_internal_agent_tool_wordle_status_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WordleToolInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/agent/tool/wordle-close": {
+      "post": {
+        "summary": "Agent Close Wordle",
+        "operationId": "agent_close_wordle_internal_agent_tool_wordle_close_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WordleToolInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/agent/tool/wordle-reset": {
+      "post": {
+        "summary": "Agent Reset Wordle",
+        "operationId": "agent_reset_wordle_internal_agent_tool_wordle_reset_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WordleToolInput"
               }
             }
           },
@@ -1207,6 +2221,133 @@
         }
       }
     },
+    "/v1/conversations/{conversation_id}/turns/{turn_id}/context": {
+      "get": {
+        "summary": "Get Turn Context",
+        "operationId": "get_turn_context_v1_conversations__conversation_id__turns__turn_id__context_get",
+        "parameters": [
+          {
+            "name": "conversation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Conversation Id"
+            }
+          },
+          {
+            "name": "turn_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Turn Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TurnContextReceipt"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/conversations/{conversation_id}/context/blocks": {
+      "get": {
+        "summary": "Get Context Blocks",
+        "operationId": "get_context_blocks_v1_conversations__conversation_id__context_blocks_get",
+        "parameters": [
+          {
+            "name": "conversation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Conversation Id"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContextBlocks"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/wordle/reset": {
+      "post": {
+        "summary": "Reset",
+        "description": "Delete today's game for the owner (same puzzle, replayable) and return the fresh empty game.",
+        "operationId": "reset_v1_wordle_reset_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/wordle/today": {
       "get": {
         "summary": "Today",
@@ -1269,6 +2410,43 @@
             "content": {
               "application/json": {
                 "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/wordle/guesses/check": {
+      "post": {
+        "summary": "Check",
+        "description": "Report whether a word would be accepted as a guess; records nothing.",
+        "operationId": "check_v1_wordle_guesses_check_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GuessCheckInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
               }
             }
           }
@@ -1341,7 +2519,25 @@
                     "$ref": "#/components/schemas/OpenMemoryExplorer"
                   },
                   {
+                    "$ref": "#/components/schemas/EndCall"
+                  },
+                  {
+                    "$ref": "#/components/schemas/MuteMicrophone"
+                  },
+                  {
+                    "$ref": "#/components/schemas/NewConversation"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ShowHelp"
+                  },
+                  {
                     "$ref": "#/components/schemas/SetCaptionsVisible"
+                  },
+                  {
+                    "$ref": "#/components/schemas/SetMemoryMode"
+                  },
+                  {
+                    "$ref": "#/components/schemas/SetTheme"
                   },
                   {
                     "$ref": "#/components/schemas/SearchMemory"
@@ -1357,14 +2553,20 @@
                   "propertyName": "kind",
                   "mapping": {
                     "AdjustSpeakingSpeed": "#/components/schemas/AdjustSpeakingSpeed",
+                    "EndCall": "#/components/schemas/EndCall",
+                    "MuteMicrophone": "#/components/schemas/MuteMicrophone",
+                    "NewConversation": "#/components/schemas/NewConversation",
                     "OpenMemoryExplorer": "#/components/schemas/OpenMemoryExplorer",
                     "ProposeContextExclusion": "#/components/schemas/ProposeContextExclusion",
                     "RestoreContextOperation": "#/components/schemas/RestoreContextOperation",
                     "SearchMemory": "#/components/schemas/SearchMemory",
                     "SelectApprovedVoice": "#/components/schemas/SelectApprovedVoice",
                     "SetCaptionsVisible": "#/components/schemas/SetCaptionsVisible",
+                    "SetMemoryMode": "#/components/schemas/SetMemoryMode",
                     "SetSpeakingSpeed": "#/components/schemas/SetSpeakingSpeed",
-                    "ShowConversationHistory": "#/components/schemas/ShowConversationHistory"
+                    "SetTheme": "#/components/schemas/SetTheme",
+                    "ShowConversationHistory": "#/components/schemas/ShowConversationHistory",
+                    "ShowHelp": "#/components/schemas/ShowHelp"
                   }
                 }
               },
@@ -1437,6 +2639,17 @@
             "maxLength": 12000,
             "minLength": 1,
             "title": "Text"
+          },
+          "wordle_open": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wordle Open"
           }
         },
         "type": "object",
@@ -1481,7 +2694,7 @@
             "type": "string",
             "enum": [
               "openai",
-              "elevenlabs",
+              "deepgram_tts",
               "deepseek"
             ],
             "title": "Provider"
@@ -1499,6 +2712,52 @@
           "provider"
         ],
         "title": "BudgetReservation"
+      },
+      "ChangeUndone": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "undoable": {
+            "type": "boolean",
+            "title": "Undoable"
+          },
+          "memory_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memory Id"
+          },
+          "changed": {
+            "type": "boolean",
+            "title": "Changed"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "label",
+          "undoable",
+          "memory_id",
+          "changed"
+        ],
+        "title": "ChangeUndone"
       },
       "CommandInput": {
         "properties": {
@@ -1533,6 +2792,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/CommandResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "memory_op": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MemoryOpAnswer"
               },
               {
                 "type": "null"
@@ -1591,6 +2860,22 @@
             ],
             "title": "Navigation"
           },
+          "theme": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "light",
+                  "dark",
+                  "system"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Theme"
+          },
           "changed": {
             "type": "boolean",
             "title": "Changed",
@@ -1613,6 +2898,18 @@
               }
             ],
             "title": "Detail"
+          },
+          "operation_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 36
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operation Id"
           }
         },
         "additionalProperties": false,
@@ -1647,6 +2944,154 @@
           "reason"
         ],
         "title": "ContextAmbiguity"
+      },
+      "ContextBlock": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "role": {
+            "type": "string",
+            "title": "Role"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "truncated": {
+            "type": "boolean",
+            "title": "Truncated"
+          },
+          "estimated_tokens": {
+            "type": "integer",
+            "title": "Estimated Tokens"
+          },
+          "state": {
+            "type": "string",
+            "title": "State"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "role",
+          "text",
+          "truncated",
+          "estimated_tokens",
+          "state",
+          "reason"
+        ],
+        "title": "ContextBlock"
+      },
+      "ContextBlockCounts": {
+        "properties": {
+          "included": {
+            "type": "integer",
+            "title": "Included"
+          },
+          "excluded": {
+            "type": "integer",
+            "title": "Excluded"
+          },
+          "blocked": {
+            "type": "integer",
+            "title": "Blocked"
+          },
+          "outside_window": {
+            "type": "integer",
+            "title": "Outside Window"
+          },
+          "not_sent": {
+            "type": "integer",
+            "title": "Not Sent"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "included",
+          "excluded",
+          "blocked",
+          "outside_window",
+          "not_sent",
+          "total"
+        ],
+        "title": "ContextBlockCounts"
+      },
+      "ContextBlocks": {
+        "properties": {
+          "conversation_id": {
+            "type": "string",
+            "title": "Conversation Id"
+          },
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          },
+          "token_estimate_method": {
+            "type": "string",
+            "title": "Token Estimate Method"
+          },
+          "included_tokens_estimate": {
+            "type": "integer",
+            "title": "Included Tokens Estimate"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/ContextBlockCounts"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          },
+          "offset": {
+            "type": "integer",
+            "title": "Offset"
+          },
+          "has_more": {
+            "type": "boolean",
+            "title": "Has More"
+          },
+          "blocks": {
+            "items": {
+              "$ref": "#/components/schemas/ContextBlock"
+            },
+            "type": "array",
+            "title": "Blocks"
+          }
+        },
+        "type": "object",
+        "required": [
+          "conversation_id",
+          "revision",
+          "token_estimate_method",
+          "included_tokens_estimate",
+          "counts",
+          "limit",
+          "offset",
+          "has_more",
+          "blocks"
+        ],
+        "title": "ContextBlocks"
       },
       "ContextConfirmInput": {
         "properties": {
@@ -2151,6 +3596,54 @@
         ],
         "title": "ContextUndoResult"
       },
+      "CurrentMemoryProposal": {
+        "properties": {
+          "proposal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MemoryProposalArm"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "proposal"
+        ],
+        "title": "CurrentMemoryProposal"
+      },
+      "EndCall": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "EndCall",
+            "default": "EndCall",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "title": "EndCall",
+        "type": "object"
+      },
+      "GuessCheckInput": {
+        "properties": {
+          "word": {
+            "type": "string",
+            "maxLength": 20,
+            "title": "Word"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "word"
+        ],
+        "title": "GuessCheckInput"
+      },
       "GuessInput": {
         "properties": {
           "guess": {
@@ -2223,6 +3716,21 @@
         "title": "HandledAction"
       },
       "JsonValue": {},
+      "MemoryAuto": {
+        "properties": {
+          "token": {
+            "type": "string",
+            "maxLength": 20000,
+            "minLength": 1,
+            "title": "Token"
+          }
+        },
+        "type": "object",
+        "required": [
+          "token"
+        ],
+        "title": "MemoryAuto"
+      },
       "MemoryConfirm": {
         "properties": {
           "token": {
@@ -2289,6 +3797,50 @@
         ],
         "title": "MemoryCorrection"
       },
+      "MemoryForgetInput": {
+        "properties": {
+          "turn_id": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Turn Id"
+          },
+          "request_id": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Request Id"
+          },
+          "topic": {
+            "type": "string",
+            "maxLength": 500,
+            "title": "Topic",
+            "default": ""
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "topic",
+              "this_chat",
+              "everything"
+            ],
+            "title": "Scope",
+            "default": "topic"
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 500,
+            "title": "Query",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "turn_id",
+          "request_id"
+        ],
+        "title": "MemoryForgetInput"
+      },
       "MemoryList": {
         "properties": {
           "items": {
@@ -2346,6 +3898,14 @@
           "status": {
             "type": "string",
             "title": "Status"
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "global",
+              "conversation"
+            ],
+            "title": "Scope"
           },
           "source_conversation_id": {
             "type": "string",
@@ -2423,6 +3983,7 @@
           "kind",
           "version",
           "status",
+          "scope",
           "source_conversation_id",
           "source_turn_id",
           "supersedes_id",
@@ -2430,6 +3991,401 @@
           "updated_at"
         ],
         "title": "MemoryListItem"
+      },
+      "MemoryModeUpdate": {
+        "properties": {
+          "mode": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "off",
+                  "ask",
+                  "auto"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mode"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "mode"
+        ],
+        "title": "MemoryModeUpdate"
+      },
+      "MemoryObserveInput": {
+        "properties": {
+          "turn_id": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Turn Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "turn_id"
+        ],
+        "title": "MemoryObserveInput"
+      },
+      "MemoryOpAnswer": {
+        "properties": {
+          "choice": {
+            "type": "string",
+            "title": "Choice"
+          },
+          "probability": {
+            "type": "number",
+            "title": "Probability"
+          }
+        },
+        "type": "object",
+        "required": [
+          "choice",
+          "probability"
+        ],
+        "title": "MemoryOpAnswer"
+      },
+      "MemoryProposalArm": {
+        "properties": {
+          "confirmation_id": {
+            "type": "string",
+            "title": "Confirmation Id"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "save",
+              "replace"
+            ],
+            "title": "Kind"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "confirmation_id",
+          "text",
+          "kind",
+          "created_at"
+        ],
+        "title": "MemoryProposalArm",
+        "description": "The armed proposal as the browser card shows it: no token, no request key."
+      },
+      "MemoryProposalChoice": {
+        "properties": {
+          "confirmation_id": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Confirmation Id"
+          },
+          "decision": {
+            "type": "string",
+            "enum": [
+              "confirm",
+              "decline"
+            ],
+            "title": "Decision"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "confirmation_id",
+          "decision"
+        ],
+        "title": "MemoryProposalChoice"
+      },
+      "MemoryProposalDecision": {
+        "properties": {
+          "proposal_id": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Proposal Id"
+          },
+          "decision": {
+            "type": "string",
+            "enum": [
+              "save",
+              "decline",
+              "replace"
+            ],
+            "title": "Decision"
+          },
+          "target_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Id"
+          },
+          "target_version": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Version"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "proposal_id",
+          "decision"
+        ],
+        "title": "MemoryProposalDecision"
+      },
+      "MemoryProposalDecisionResult": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "memory": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MemoryResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "idempotent": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Idempotent"
+          },
+          "promoted": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Promoted"
+          },
+          "previous_content": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Content"
+          },
+          "previous_subject": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Subject"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "title": "MemoryProposalDecisionResult"
+      },
+      "MemoryProposalOutcome": {
+        "properties": {
+          "decided": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "declined"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "memory": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MemoryResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "idempotent": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Idempotent"
+          },
+          "promoted": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Promoted"
+          },
+          "previous_content": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Content"
+          },
+          "previous_subject": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Subject"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "MemoryProposalOutcome"
+      },
+      "MemoryProposalPending": {
+        "properties": {
+          "pending": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PendingMemoryProposal"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "pending"
+        ],
+        "title": "MemoryProposalPending"
+      },
+      "MemoryProposalReplacement": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Version"
+          },
+          "content": {
+            "type": "string",
+            "title": "Content"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "version",
+          "content"
+        ],
+        "title": "MemoryProposalReplacement"
+      },
+      "MemoryProposeInput": {
+        "properties": {
+          "turn_id": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Turn Id"
+          },
+          "request_id": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Request Id"
+          },
+          "fact": {
+            "type": "string",
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Fact"
+          }
+        },
+        "type": "object",
+        "required": [
+          "turn_id",
+          "request_id",
+          "fact"
+        ],
+        "title": "MemoryProposeInput"
       },
       "MemoryQuery": {
         "properties": {
@@ -2458,6 +4414,35 @@
           "query"
         ],
         "title": "MemoryQuery"
+      },
+      "MemoryQueryInput": {
+        "properties": {
+          "turn_id": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Turn Id"
+          },
+          "request_id": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Request Id"
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Query"
+          }
+        },
+        "type": "object",
+        "required": [
+          "turn_id",
+          "request_id",
+          "query"
+        ],
+        "title": "MemoryQueryInput"
       },
       "MemoryResult": {
         "properties": {
@@ -2532,6 +4517,35 @@
         ],
         "title": "MemoryResult"
       },
+      "MemoryVisibility": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "hidden",
+              "deleted"
+            ],
+            "title": "Status"
+          },
+          "changed": {
+            "type": "boolean",
+            "title": "Changed"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "status",
+          "changed"
+        ],
+        "title": "MemoryVisibility"
+      },
       "MemoryWrite": {
         "properties": {
           "content": {
@@ -2602,6 +4616,43 @@
         ],
         "title": "ModelChoice"
       },
+      "ModelUsage": {
+        "properties": {
+          "prompt": {
+            "type": "integer",
+            "maximum": 1000000.0,
+            "minimum": 0.0,
+            "title": "Prompt"
+          },
+          "completion": {
+            "type": "integer",
+            "maximum": 1000000.0,
+            "minimum": 0.0,
+            "title": "Completion"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "prompt",
+          "completion"
+        ],
+        "title": "ModelUsage",
+        "description": "One model call's token counts, as the provider reported them."
+      },
+      "MuteMicrophone": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "MuteMicrophone",
+            "default": "MuteMicrophone",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "title": "MuteMicrophone",
+        "type": "object"
+      },
       "NavigationActionResult": {
         "properties": {
           "kind": {
@@ -2628,6 +4679,50 @@
         ],
         "title": "NavigationActionResult"
       },
+      "NewConversation": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "NewConversation",
+            "default": "NewConversation",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "title": "NewConversation",
+        "type": "object"
+      },
+      "OnboardingView": {
+        "properties": {
+          "steps": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Steps"
+          },
+          "done": {
+            "type": "boolean",
+            "title": "Done"
+          },
+          "skipped": {
+            "type": "boolean",
+            "title": "Skipped"
+          },
+          "show": {
+            "type": "boolean",
+            "title": "Show"
+          }
+        },
+        "type": "object",
+        "required": [
+          "steps",
+          "done",
+          "skipped",
+          "show"
+        ],
+        "title": "OnboardingView"
+      },
       "OpenMemoryExplorer": {
         "additionalProperties": false,
         "properties": {
@@ -2640,6 +4735,40 @@
         },
         "title": "OpenMemoryExplorer",
         "type": "object"
+      },
+      "PendingMemoryProposal": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "fact": {
+            "type": "string",
+            "title": "Fact"
+          },
+          "expires_at": {
+            "type": "string",
+            "title": "Expires At"
+          },
+          "replaces": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MemoryProposalReplacement"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "fact",
+          "expires_at"
+        ],
+        "title": "PendingMemoryProposal"
       },
       "PipelineConfig": {
         "properties": {
@@ -2830,6 +4959,45 @@
         "title": "SetCaptionsVisible",
         "type": "object"
       },
+      "SetMemoryMode": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "SetMemoryMode",
+            "default": "SetMemoryMode",
+            "title": "Kind",
+            "type": "string"
+          },
+          "mode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "off",
+                  "ask",
+                  "auto"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Mode"
+          },
+          "scope": {
+            "default": "account",
+            "enum": [
+              "chat",
+              "account"
+            ],
+            "title": "Scope",
+            "type": "string"
+          }
+        },
+        "title": "SetMemoryMode",
+        "type": "object"
+      },
       "SetSpeakingSpeed": {
         "additionalProperties": false,
         "properties": {
@@ -2852,6 +5020,32 @@
         "title": "SetSpeakingSpeed",
         "type": "object"
       },
+      "SetTheme": {
+        "additionalProperties": false,
+        "description": "A browser-local theme choice.\n\nDeliberately absent from :class:`UserSettings`: a theme belongs to one\nbrowser's presentation, so the server records no preference and the result\nonly carries the hint the client applies.",
+        "properties": {
+          "kind": {
+            "const": "SetTheme",
+            "default": "SetTheme",
+            "title": "Kind",
+            "type": "string"
+          },
+          "theme": {
+            "enum": [
+              "light",
+              "dark",
+              "system"
+            ],
+            "title": "Theme",
+            "type": "string"
+          }
+        },
+        "required": [
+          "theme"
+        ],
+        "title": "SetTheme",
+        "type": "object"
+      },
       "SettingsActionResult": {
         "properties": {
           "kind": {
@@ -2860,7 +5054,8 @@
               "AdjustSpeakingSpeed",
               "SetSpeakingSpeed",
               "SelectApprovedVoice",
-              "SetCaptionsVisible"
+              "SetCaptionsVisible",
+              "SetMemoryMode"
             ],
             "title": "Kind"
           },
@@ -2911,7 +5106,25 @@
                 "$ref": "#/components/schemas/OpenMemoryExplorer"
               },
               {
+                "$ref": "#/components/schemas/EndCall"
+              },
+              {
+                "$ref": "#/components/schemas/MuteMicrophone"
+              },
+              {
+                "$ref": "#/components/schemas/NewConversation"
+              },
+              {
+                "$ref": "#/components/schemas/ShowHelp"
+              },
+              {
                 "$ref": "#/components/schemas/SetCaptionsVisible"
+              },
+              {
+                "$ref": "#/components/schemas/SetMemoryMode"
+              },
+              {
+                "$ref": "#/components/schemas/SetTheme"
               },
               {
                 "$ref": "#/components/schemas/SearchMemory"
@@ -2928,14 +5141,20 @@
               "propertyName": "kind",
               "mapping": {
                 "AdjustSpeakingSpeed": "#/components/schemas/AdjustSpeakingSpeed",
+                "EndCall": "#/components/schemas/EndCall",
+                "MuteMicrophone": "#/components/schemas/MuteMicrophone",
+                "NewConversation": "#/components/schemas/NewConversation",
                 "OpenMemoryExplorer": "#/components/schemas/OpenMemoryExplorer",
                 "ProposeContextExclusion": "#/components/schemas/ProposeContextExclusion",
                 "RestoreContextOperation": "#/components/schemas/RestoreContextOperation",
                 "SearchMemory": "#/components/schemas/SearchMemory",
                 "SelectApprovedVoice": "#/components/schemas/SelectApprovedVoice",
                 "SetCaptionsVisible": "#/components/schemas/SetCaptionsVisible",
+                "SetMemoryMode": "#/components/schemas/SetMemoryMode",
                 "SetSpeakingSpeed": "#/components/schemas/SetSpeakingSpeed",
-                "ShowConversationHistory": "#/components/schemas/ShowConversationHistory"
+                "SetTheme": "#/components/schemas/SetTheme",
+                "ShowConversationHistory": "#/components/schemas/ShowConversationHistory",
+                "ShowHelp": "#/components/schemas/ShowHelp"
               }
             }
           }
@@ -2961,6 +5180,28 @@
           }
         },
         "title": "ShowConversationHistory",
+        "type": "object"
+      },
+      "ShowHelp": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "ShowHelp",
+            "default": "ShowHelp",
+            "title": "Kind",
+            "type": "string"
+          },
+          "topic": {
+            "default": "general",
+            "enum": [
+              "general",
+              "memory"
+            ],
+            "title": "Topic",
+            "type": "string"
+          }
+        },
+        "title": "ShowHelp",
         "type": "object"
       },
       "StartVoice": {
@@ -3008,6 +5249,15 @@
           "response_preference": {
             "$ref": "#/components/schemas/ResponsePreference",
             "default": "automatic"
+          },
+          "intro_delivery": {
+            "type": "string",
+            "enum": [
+              "worker",
+              "browser"
+            ],
+            "title": "Intro Delivery",
+            "default": "worker"
           }
         },
         "type": "object",
@@ -3015,6 +5265,726 @@
           "conversation_id"
         ],
         "title": "StartVoice"
+      },
+      "TurnContextBudget": {
+        "properties": {
+          "used_chars": {
+            "type": "integer",
+            "title": "Used Chars"
+          },
+          "limit_chars": {
+            "type": "integer",
+            "title": "Limit Chars"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "used_chars",
+          "limit_chars"
+        ],
+        "title": "TurnContextBudget"
+      },
+      "TurnContextDiff": {
+        "properties": {
+          "added": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Added"
+          },
+          "removed": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Removed"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "added",
+          "removed"
+        ],
+        "title": "TurnContextDiff"
+      },
+      "TurnContextExcluded": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "hidden",
+              "excluded_in_conversation",
+              "deleted",
+              "derived",
+              "source_of_blocked_memory",
+              "restates_forgotten_fact"
+            ],
+            "title": "Reason"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "reason"
+        ],
+        "title": "TurnContextExcluded"
+      },
+      "TurnContextIncluded": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "memory",
+              "tool",
+              "history"
+            ],
+            "title": "Kind"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "trust": {
+            "type": "string",
+            "enum": [
+              "data",
+              "conversation"
+            ],
+            "title": "Trust"
+          },
+          "withheld": {
+            "type": "boolean",
+            "title": "Withheld",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "text",
+          "trust"
+        ],
+        "title": "TurnContextIncluded"
+      },
+      "TurnContextReceipt": {
+        "properties": {
+          "turn_id": {
+            "type": "string",
+            "title": "Turn Id"
+          },
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          },
+          "prompt_sha256": {
+            "type": "string",
+            "title": "Prompt Sha256",
+            "description": "Digest of this receipt's own content (revision, ids, shown text), not of the compiled prompt."
+          },
+          "history_count": {
+            "type": "integer",
+            "title": "History Count"
+          },
+          "included": {
+            "items": {
+              "$ref": "#/components/schemas/TurnContextIncluded"
+            },
+            "type": "array",
+            "title": "Included"
+          },
+          "excluded": {
+            "items": {
+              "$ref": "#/components/schemas/TurnContextExcluded"
+            },
+            "type": "array",
+            "title": "Excluded"
+          },
+          "budget": {
+            "$ref": "#/components/schemas/TurnContextBudget"
+          },
+          "previous_turn_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Turn Id"
+          },
+          "diff": {
+            "$ref": "#/components/schemas/TurnContextDiff"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "turn_id",
+          "revision",
+          "prompt_sha256",
+          "history_count",
+          "included",
+          "excluded",
+          "budget",
+          "previous_turn_id",
+          "diff"
+        ],
+        "title": "TurnContextReceipt"
+      },
+      "TurnMetricsInput": {
+        "properties": {
+          "turn_id": {
+            "type": "string",
+            "maxLength": 36,
+            "title": "Turn Id"
+          },
+          "stt_ms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 120000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stt Ms"
+          },
+          "eot_ms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 120000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Eot Ms"
+          },
+          "llm_ttft_ms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 120000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Llm Ttft Ms"
+          },
+          "tts_ttfb_ms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 120000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tts Ttfb Ms"
+          },
+          "ttfa_ms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 120000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ttfa Ms"
+          },
+          "stages": {
+            "$ref": "#/components/schemas/TurnStageMetrics"
+          },
+          "usage_calls": {
+            "items": {
+              "$ref": "#/components/schemas/ModelUsage"
+            },
+            "type": "array",
+            "maxItems": 16,
+            "title": "Usage Calls"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "turn_id"
+        ],
+        "title": "TurnMetricsInput"
+      },
+      "TurnStageMetrics": {
+        "properties": {
+          "turn_start_ms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 120000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Turn Start Ms"
+          },
+          "command_ms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 120000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command Ms"
+          },
+          "llm_reserve_ms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 120000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Llm Reserve Ms"
+          },
+          "tts_reserve_ms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 120000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tts Reserve Ms"
+          },
+          "turn_start_server_ms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 120000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Turn Start Server Ms"
+          },
+          "turn_start_db_ms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 120000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Turn Start Db Ms"
+          },
+          "api_connect_ms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 120000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Api Connect Ms"
+          },
+          "api_headers_ms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 120000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Api Headers Ms"
+          },
+          "api_body_ms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 120000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Api Body Ms"
+          },
+          "command_server_ms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 120000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command Server Ms"
+          },
+          "command_db_ms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 120000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command Db Ms"
+          },
+          "command_api_headers_ms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 120000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command Api Headers Ms"
+          },
+          "model_first_chunk_ms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 120000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model First Chunk Ms"
+          },
+          "release_wait_ms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 120000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Release Wait Ms"
+          },
+          "reassurance_ms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 120000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reassurance Ms"
+          },
+          "first_answer_ms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 120000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Answer Ms"
+          },
+          "t_turn_start_begin_ms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 120000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "T Turn Start Begin Ms"
+          },
+          "t_turn_start_end_ms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 120000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "T Turn Start End Ms"
+          },
+          "t_command_begin_ms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 120000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "T Command Begin Ms"
+          },
+          "t_command_end_ms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 120000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "T Command End Ms"
+          },
+          "t_model_request_ms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 120000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "T Model Request Ms"
+          },
+          "t_model_first_chunk_ms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 120000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "T Model First Chunk Ms"
+          },
+          "t_tool_start_ms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 120000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "T Tool Start Ms"
+          },
+          "t_tool_end_ms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 120000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "T Tool End Ms"
+          },
+          "t_tts_first_ms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 120000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "T Tts First Ms"
+          },
+          "prompt_cache_hit_tokens": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 2000000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Cache Hit Tokens"
+          },
+          "prompt_cache_miss_tokens": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 2000000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Cache Miss Tokens"
+          },
+          "prompt_cache_hit_tokens_2": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 2000000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Cache Hit Tokens 2"
+          },
+          "prompt_cache_miss_tokens_2": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 2000000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Cache Miss Tokens 2"
+          },
+          "request_bytes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 1000000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Bytes"
+          },
+          "provider_connect_ms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 120000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Connect Ms"
+          },
+          "provider_headers_ms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 120000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Headers Ms"
+          },
+          "loop_lag_ms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 120000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Loop Lag Ms"
+          },
+          "predicted_prefix_hit_pct": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 100.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Predicted Prefix Hit Pct"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "TurnStageMetrics"
       },
       "UnhandledAction": {
         "properties": {
@@ -3029,6 +5999,36 @@
           "handled"
         ],
         "title": "UnhandledAction"
+      },
+      "UsageView": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "percent_used": {
+            "type": "integer",
+            "title": "Percent Used"
+          },
+          "resets_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resets At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "enabled",
+          "percent_used",
+          "resets_at"
+        ],
+        "title": "UsageView"
       },
       "UserSettings": {
         "additionalProperties": false,
@@ -3061,6 +6061,16 @@
           "response_preference": {
             "$ref": "#/components/schemas/ResponsePreference",
             "default": "automatic"
+          },
+          "memory_mode": {
+            "default": "auto",
+            "enum": [
+              "off",
+              "ask",
+              "auto"
+            ],
+            "title": "Memory Mode",
+            "type": "string"
           },
           "revision": {
             "default": 0,
@@ -3156,6 +6166,50 @@
             "type": "array",
             "title": "Languages",
             "default": []
+          },
+          "gender": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gender"
+          },
+          "accent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accent"
+          },
+          "age": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Age"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
           }
         },
         "type": "object",
@@ -3203,6 +6257,45 @@
           "city"
         ],
         "title": "WeatherInput"
+      },
+      "WordleToolInput": {
+        "properties": {
+          "turn_id": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Turn Id"
+          },
+          "request_id": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Request Id"
+          },
+          "word": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 40
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Word"
+          },
+          "confirm": {
+            "type": "boolean",
+            "title": "Confirm",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "turn_id",
+          "request_id"
+        ],
+        "title": "WordleToolInput"
       },
       "ResponsePolicy": {
         "additionalProperties": false,
@@ -3749,7 +6842,25 @@
             "$ref": "#/components/schemas/OpenMemoryExplorer"
           },
           {
+            "$ref": "#/components/schemas/EndCall"
+          },
+          {
+            "$ref": "#/components/schemas/MuteMicrophone"
+          },
+          {
+            "$ref": "#/components/schemas/NewConversation"
+          },
+          {
+            "$ref": "#/components/schemas/ShowHelp"
+          },
+          {
             "$ref": "#/components/schemas/SetCaptionsVisible"
+          },
+          {
+            "$ref": "#/components/schemas/SetMemoryMode"
+          },
+          {
+            "$ref": "#/components/schemas/SetTheme"
           },
           {
             "$ref": "#/components/schemas/SearchMemory"

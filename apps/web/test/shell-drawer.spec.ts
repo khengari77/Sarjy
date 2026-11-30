@@ -8,7 +8,7 @@ import { expect, test, type Page } from '@playwright/test';
 // drawers, at or above it they are docked complementary regions.
 
 const LEFT_TRIGGER = 'Show conversations';
-const RIGHT_TRIGGER = 'Show memory and settings';
+const RIGHT_TRIGGER = 'Show settings and transcript';
 
 function leftTrigger(page: Page) {
   return page.getByRole('button', { name: LEFT_TRIGGER });
@@ -91,9 +91,9 @@ test('opening a drawer moves focus inside, makes the shell inert and Escape rest
     // stray focus stop.
     await expect(page.locator('.stage-dialog [role="dialog"]')).toHaveCount(0);
 
-    // Focus landed on the first meaningful control inside the drawer, not on
-    // the drawer container itself and not on <body>.
-    await expect(drawer.getByRole('tab', { name: 'Voice' })).toBeFocused();
+    // Focus landed on the first meaningful control inside the drawer — its
+    // close button — not on the container itself and not on <body>.
+    await expect(drawer.getByRole('button', { name: 'Close' })).toBeFocused();
     expect(await page.evaluate(() => document.activeElement === document.body)).toBe(false);
     expect(await drawer.evaluate((el) => el === document.activeElement)).toBe(false);
 
@@ -113,7 +113,7 @@ test('opening a drawer moves focus inside, makes the shell inert and Escape rest
     }
 
     // Programmatic focus on an inert background control is refused too.
-    await page.locator('.theme-button').evaluate((el) => (el as HTMLElement).focus());
+    await page.getByRole('button', { name: 'Theme: Light', exact: true }).evaluate((el) => (el as HTMLElement).focus());
     expect(await insideDrawer(page, 'shell-right')).toBe(true);
 
     await page.keyboard.press('Escape');
@@ -125,8 +125,8 @@ test('opening a drawer moves focus inside, makes the shell inert and Escape rest
 
     // Complement assertion: the background is interactive again, not merely
     // "not hidden". A control that was inert a moment ago now takes focus.
-    await page.locator('.theme-button').evaluate((el) => (el as HTMLElement).focus());
-    expect(await page.evaluate(() => document.activeElement?.className)).toContain('theme-button');
+    await page.getByRole('button', { name: 'Theme: Light', exact: true }).evaluate((el) => (el as HTMLElement).focus());
+    expect(await page.evaluate(() => document.activeElement?.getAttribute('aria-label'))).toBe('Theme: Light');
     await page.locator('#voice-stage').getByRole('button').first().focus();
     expect(await page.evaluate(() => document.activeElement?.closest('#voice-stage') !== null)).toBe(true);
     await right.focus();
@@ -137,7 +137,7 @@ test('opening a drawer moves focus inside, makes the shell inert and Escape rest
     const leftDrawer = page.locator('#shell-left');
     await expect(leftDrawer).toBeVisible();
     await expect(leftDrawer).toHaveAttribute('role', 'dialog');
-    await expect(leftDrawer.getByRole('button', { name: /New conversation/ })).toBeFocused();
+    await expect(leftDrawer.getByRole('button', { name: 'Close' })).toBeFocused();
     expect(await isInert(page, '.topbar')).toBe(true);
     expect(await isInert(page, '.stage-content')).toBe(true);
 
@@ -159,10 +159,17 @@ test('every drawer trigger exposes aria-controls that resolves to its own live r
     await page.goto('/');
     await waitForShell(page);
 
-    for (const [accessibleName, id] of [
-      [LEFT_TRIGGER, 'shell-left'],
-      [RIGHT_TRIGGER, 'shell-right'],
-    ] as const) {
+    // At the dock breakpoint the left rail is permanently docked, so the
+    // header intentionally has no left trigger; only the right one remains.
+    const triggers =
+      viewport.width < 1200
+        ? ([
+            [LEFT_TRIGGER, 'shell-left'],
+            [RIGHT_TRIGGER, 'shell-right'],
+          ] as const)
+        : ([[RIGHT_TRIGGER, 'shell-right']] as const);
+
+    for (const [accessibleName, id] of triggers) {
       const trigger = page.getByRole('button', { name: accessibleName });
       await expect(trigger).toHaveAttribute('aria-controls', id);
 
@@ -186,6 +193,14 @@ test('every drawer trigger exposes aria-controls that resolves to its own live r
       await expect(trigger).toHaveAttribute('aria-expanded', open === 'true' ? 'true' : 'false');
     }
 
+    if (viewport.width >= 1200) {
+      // The docked rail is present while the obsolete hamburger is gone from
+      // both the layout and the accessibility tree.
+      await expect(page.locator('.menu-button')).toBeHidden();
+      await expect(page.locator('#shell-left')).toBeVisible();
+      await expect(page.locator('#shell-left')).toHaveAttribute('data-open', 'true');
+    }
+
     // No dangling aria-controls anywhere in the shell.
     const dangling = await page.evaluate(() =>
       Array.from(document.querySelectorAll('[aria-controls]'))
@@ -198,7 +213,7 @@ test('every drawer trigger exposes aria-controls that resolves to its own live r
     // closed one falls back to its native complementary aside semantics.
     await rightTrigger(page).click();
     const region = page.locator('#shell-right');
-    await expect(region).toHaveAttribute('aria-label', 'Memory and settings');
+    await expect(region).toHaveAttribute('aria-label', 'Settings and transcript');
     if (viewport.width < 1200) {
       await expect(region).toHaveAttribute('role', 'dialog');
       await expect(region).toHaveAttribute('aria-modal', 'true');
@@ -221,14 +236,14 @@ test('resizing across the dock breakpoint keeps focus inside the drawer or resto
   await right.click();
   const drawer = page.locator('#shell-right');
   await expect(drawer).toHaveAttribute('role', 'dialog');
-  await drawer.getByRole('tab', { name: 'Appearance' }).click();
-  await expect(drawer.getByRole('tab', { name: 'Appearance' })).toBeFocused();
+  await drawer.getByRole('tab', { name: 'Transcript' }).click();
+  await expect(drawer.getByRole('tab', { name: 'Transcript' })).toBeFocused();
 
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(right).toHaveAttribute('aria-expanded', 'true');
   await expect(drawer).toBeVisible();
   await expect(drawer).not.toHaveAttribute('role', 'dialog');
-  await expect(drawer.getByRole('tab', { name: 'Appearance' })).toBeFocused();
+  await expect(drawer.getByRole('tab', { name: 'Transcript' })).toBeFocused();
   expect(await page.evaluate(() => document.activeElement === document.body)).toBe(false);
   expect(await isInert(page, '.topbar')).toBe(false);
   expect(await isInert(page, '.stage-content')).toBe(false);
@@ -241,12 +256,15 @@ test('resizing across the dock breakpoint keeps focus inside the drawer or resto
   await expect(drawer).not.toBeVisible();
   expect(await page.evaluate(() => document.activeElement === document.body)).toBe(false);
 
-  // Same contract for the left dock, which starts open on desktop.
+  // Same contract for the left rail: it is permanently docked on desktop, and
+  // shrinking across the breakpoint restores focus to the menu button that
+  // takes over drawer duty.
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/');
   await waitForShell(page);
-  const left = leftTrigger(page);
-  await expect(left).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('.menu-button')).toBeHidden();
+  await expect(page.locator('#shell-left')).toBeVisible();
+  await expect(page.locator('#shell-left')).toHaveAttribute('data-open', 'true');
   // The boot reload disables the new-chat button for a moment; retry until
   // focus actually lands inside the dock before shrinking the viewport.
   await expect
@@ -260,11 +278,30 @@ test('resizing across the dock breakpoint keeps focus inside the drawer or resto
     .toBe(true);
 
   await page.setViewportSize({ width: 800, height: 900 });
+  const left = leftTrigger(page);
+  await expect(left).toBeVisible();
   await expect(left).toHaveAttribute('aria-expanded', 'false');
   await expect(left).toBeFocused();
   await expect(page.locator('#shell-left')).not.toBeVisible();
   expect(await activeLabel(page)).toBe(LEFT_TRIGGER);
   expect(await page.evaluate(() => document.activeElement === document.body)).toBe(false);
+});
+
+test('docking with only the right drawer open keeps the left rail and keeps focus in a panel', async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 720 });
+  await page.goto('/');
+  await waitForShell(page);
+
+  // Only the right drawer is open, and its Close button holds focus.
+  await rightTrigger(page).click();
+  await expect(page.locator('#shell-right').getByRole('button', { name: 'Close' })).toBeFocused();
+
+  // Widen without touching anything: the left rail must dock open (its header
+  // toggle is hidden) and the display:none close button must not drop focus.
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await expect(page.locator('#shell-left')).toBeVisible();
+  await expect.poll(() => insideDrawer(page, 'shell-right')).toBe(true);
+  expect(await page.evaluate(() => document.activeElement?.getAttribute('aria-label'))).not.toBe('Close');
 });
 
 test('Escape in the stage does not close a docked panel behind a stage dialog', async ({ page }) => {
@@ -275,8 +312,16 @@ test('Escape in the stage does not close a docked panel behind a stage dialog', 
   await page.goto('/');
   await waitForShell(page);
 
-  const left = leftTrigger(page);
-  await expect(left).toHaveAttribute('aria-expanded', 'true');
+  // The left rail has no trigger at this width: it is always docked.
+  await expect(page.locator('.menu-button')).toBeHidden();
+  await expect(page.locator('#shell-left')).toBeVisible();
+
+  const right = rightTrigger(page);
+  await right.click();
+  await expect(right).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('#shell-right')).toBeVisible();
+  await expect(page.locator('#shell-left')).toBeVisible();
+
   const composer = page.locator('#voice-stage textarea').first();
   // The boot reload leaves controls disabled for a moment; retry until the
   // composer itself holds focus so the Escape assertion is meaningful.
@@ -288,13 +333,14 @@ test('Escape in the stage does not close a docked panel behind a stage dialog', 
     .toBe(true);
 
   await page.keyboard.press('Escape');
-  await expect(left).toHaveAttribute('aria-expanded', 'true');
-  await expect(page.locator('#shell-left')).toBeVisible();
+  await expect(right).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('#shell-right')).toBeVisible();
   await expect(composer).toBeFocused();
 
-  // ... but Escape from the trigger itself still closes the dock.
-  await left.focus();
+  // Escape never closes a docked panel: its header toggle is hidden at this
+  // breakpoint, so closing would strand the panel behind an unreachable control.
+  await right.focus();
   await page.keyboard.press('Escape');
-  await expect(left).toHaveAttribute('aria-expanded', 'false');
-  await expect(left).toBeFocused();
+  await expect(right).toHaveAttribute('aria-expanded', 'true');
+  await expect(right).toBeFocused();
 });

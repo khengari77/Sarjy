@@ -42,40 +42,18 @@ export function phaseFromAgentState(state: string | undefined | null): VoicePhas
   }
 }
 
-/** Errors that make the current voice session unusable. */
-const FATAL = new Set([
-  'PIPELINE_NOT_CONFIGURED',
-  'AGENT_START_TIMEOUT',
-  'CONVERSATION_REQUIRED',
-  'API_UNAVAILABLE',
-  'CALL_LIMIT_REACHED',
-  'DAILY_BUDGET_EXHAUSTED',
-  'BUDGET_SERVICE_UNAVAILABLE',
-  'VOICE_DEFAULT_UNCONFIGURED',
-  'VOICE_DEFAULT_UNAVAILABLE',
-  'VOICE_NOT_APPROVED',
-  'VOICE_UNAVAILABLE',
-  'VOICE_CATALOG_UNAVAILABLE',
-  'VOICE_CATALOG_ACCESS_DENIED',
-  'VOICE_PROVIDER_NOT_CONFIGURED',
-]);
-
-export function isFatalVoiceError(code: string): boolean {
-  return FATAL.has(code);
-}
-
 const FRIENDLY: Record<string, { en: string; ar: string }> = {
   MICROPHONE_UNAVAILABLE: {
-    en: 'Microphone unavailable. Allow microphone access in your browser settings, then try again.',
-    ar: 'الميكروفون غير متاح. اسمح بالوصول إلى الميكروفون من إعدادات المتصفح ثم أعد المحاولة.',
+    en: 'Microphone unavailable. Allow microphone access in your browser settings, then try again. You can keep typing meanwhile.',
+    ar: 'الميكروفون غير متاح. اسمح بالوصول إلى الميكروفون من إعدادات المتصفح ثم أعد المحاولة. يمكنك متابعة الكتابة الآن.',
   },
   MICROPHONE_PERMISSION_DENIED: {
     en: 'Microphone access is blocked. Allow it in your browser’s site settings, then retry. You can keep typing meanwhile.',
     ar: 'الوصول إلى الميكروفون محظور. اسمح به من إعدادات الموقع في المتصفح ثم أعد المحاولة. يمكنك متابعة الكتابة الآن.',
   },
   MICROPHONE_NOT_FOUND: {
-    en: 'No microphone was found. Connect one or choose another input, then retry.',
-    ar: 'لم يُعثر على ميكروفون. وصّل ميكروفونًا أو اختر إدخالًا آخر ثم أعد المحاولة.',
+    en: 'No microphone was found. Connect one or choose another input, then retry. You can keep typing meanwhile.',
+    ar: 'لم يُعثر على ميكروفون. وصّل ميكروفونًا أو اختر إدخالًا آخر ثم أعد المحاولة. يمكنك متابعة الكتابة الآن.',
   },
   AUDIO_PLAYBACK_BLOCKED: {
     en: 'The browser blocked audio playback. Select “Enable audio” to continue.',
@@ -97,6 +75,10 @@ const FRIENDLY: Record<string, { en: string; ar: string }> = {
     en: 'The voice agent did not start in time. Try connecting again.',
     ar: 'لم يبدأ وكيل الصوت في الوقت المتوقع. حاول الاتصال مجددًا.',
   },
+  GREETING_UNCONNECTED: {
+    en: 'You heard the introduction, but the call did not connect. Try again.',
+    ar: 'سمعت المقدمة، لكن المكالمة لم تتصل. حاول مرة أخرى.',
+  },
   API_UNAVAILABLE: {
     en: 'The service is temporarily unreachable. Try again shortly.',
     ar: 'الخدمة غير متاحة مؤقتًا. أعد المحاولة بعد قليل.',
@@ -108,6 +90,10 @@ const FRIENDLY: Record<string, { en: string; ar: string }> = {
   DAILY_BUDGET_EXHAUSTED: {
     en: 'The daily voice budget is exhausted. Voice will be available again later.',
     ar: 'نفدت ميزانية الصوت اليومية. سيتوفر الصوت مرة أخرى لاحقًا.',
+  },
+  USAGE_LIMIT_REACHED: {
+    en: "You've reached your limit for now.",
+    ar: 'بلغت حدّك حاليًا.',
   },
   BUDGET_SERVICE_UNAVAILABLE: {
     en: 'The usage guard is unavailable, so voice is paused to protect the budget.',

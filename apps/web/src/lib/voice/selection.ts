@@ -1,4 +1,5 @@
 import type { PendingIntent } from '../chat/intent';
+import { errorCode } from './errors';
 import type { VoiceState } from './connection';
 import type { ConversationStore } from './conversations';
 
@@ -46,25 +47,41 @@ export function createSelectionController(deps: SelectionDeps) {
     });
   }
 
-  async function create() {
+  async function create(): Promise<boolean> {
     const conversations = deps.getConversations();
     if (deps.voice.live) {
       deps.setPending({ type: 'create' });
-      return;
+      return false;
     }
+    let created = false;
     if (deps.voice.connecting) {
       await deps.run(async () => {
         await deps.cancelConnect();
         const chat = await conversations.createChat();
         await conversations.select(chat.id);
+        created = true;
       });
-      return;
+      return created;
     }
     await deps.run(async () => {
       const chat = await conversations.createChat();
       await conversations.select(chat.id);
+      created = true;
     });
+    return created;
   }
 
-  return { requestSelect, confirmSwitch, create };
+  async function remove(id: string): Promise<string> {
+    let failure = '';
+    await deps.run(async () => {
+      try {
+        await deps.getConversations().remove(id);
+      } catch (error) {
+        failure = errorCode(error);
+      }
+    });
+    return failure;
+  }
+
+  return { requestSelect, confirmSwitch, create, remove };
 }

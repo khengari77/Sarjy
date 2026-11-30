@@ -1,0 +1,330 @@
+[
+ {
+  "text": "Change to light mode.",
+  "expected": "theme:light"
+ },
+ {
+  "text": "Can you make it dark?",
+  "expected": "theme:dark"
+ },
+ {
+  "text": "It's too bright in here, can you fix that?",
+  "expected": "theme:dark"
+ },
+ {
+  "text": "Speak a bit slower please",
+  "expected": "speed:-"
+ },
+ {
+  "text": "You're talking too fast",
+  "expected": "speed:-"
+ },
+ {
+  "text": "Please talk faster",
+  "expected": "speed:+"
+ },
+ {
+  "text": "Hide the subtitles",
+  "expected": "captions:off"
+ },
+ {
+  "text": "Show me what you're saying",
+  "expected": "captions:on"
+ },
+ {
+  "text": "Change to a man's voice",
+  "expected": "voice:male"
+ },
+ {
+  "text": "I want a woman to read this to me",
+  "expected": "voice:female"
+ },
+ {
+  "text": "Could you turn the captions off?",
+  "expected": "captions:off"
+ },
+ {
+  "text": "Go back to the bright theme",
+  "expected": "theme:light"
+ },
+ {
+  "text": "Can you change to dark mode?",
+  "expected": "theme:dark"
+ },
+ {
+  "text": "Can you change to light mode?",
+  "expected": "theme:light"
+ },
+ {
+  "text": "Can you bring back dark mode?",
+  "expected": "theme:dark"
+ },
+ {
+  "text": "No. That's too bright. Can you bring back dark mode?",
+  "expected": "theme:dark"
+ },
+ {
+  "text": "Would you slow down a bit?",
+  "expected": "speed:-"
+ },
+ {
+  "text": "Could you show the captions?",
+  "expected": "captions:on"
+ },
+ {
+  "text": "I love dark mode",
+  "expected": "NONE"
+ },
+ {
+  "text": "What's the weather today in Tripoli?",
+  "expected": "NONE"
+ },
+ {
+  "text": "Remember my name is Sam",
+  "expected": "NONE"
+ },
+ {
+  "text": "Don't switch to dark mode",
+  "expected": "NONE"
+ },
+ {
+  "text": "Make the text darker in my essay",
+  "expected": "NONE"
+ },
+ {
+  "text": "Tell me a joke",
+  "expected": "NONE"
+ },
+ {
+  "text": "What voice are you using?",
+  "expected": "NONE"
+ },
+ {
+  "text": "Tell me about fast food",
+  "expected": "NONE"
+ },
+ {
+  "text": "How does light travel?",
+  "expected": "NONE"
+ },
+ {
+  "text": "Is dark mode better for your eyes?",
+  "expected": "NONE"
+ },
+ {
+  "text": "Can you explain what captions are?",
+  "expected": "NONE"
+ },
+ {
+  "text": "What are captions?",
+  "expected": "NONE"
+ },
+ {
+  "text": "My brother talks too fast",
+  "expected": "NONE"
+ },
+ {
+  "text": "Forget my name",
+  "expected": "NONE"
+ },
+ {
+  "text": "Do you remember my name?",
+  "expected": "NONE"
+ },
+ {
+  "text": "Dark mode and hide captions",
+  "expected": "MULTI"
+ },
+ {
+  "text": "Speak faster and turn on captions",
+  "expected": "MULTI"
+ },
+ {
+  "text": "Thanks, that was helpful",
+  "expected": "NONE"
+ },
+ {
+  "text": "You're pushing me to my dark mode",
+  "expected": "NONE"
+ },
+ {
+  "text": "I'm going dark on social media for a week",
+  "expected": "NONE"
+ },
+ {
+  "text": "Slow down, life is too fast",
+  "expected": "NONE"
+ },
+ {
+  "text": "My sister says I should turn the volume down on my life",
+  "expected": "NONE"
+ },
+ {
+  "text": "The movie has captions in Spanish",
+  "expected": "NONE"
+ },
+ {
+  "text": "He asked me to speak faster yesterday",
+  "expected": "NONE"
+ },
+ {
+  "text": "That song is called Light Mode",
+  "expected": "NONE"
+ },
+ {
+  "text": "Dark mode makes my phone battery last longer",
+  "expected": "NONE"
+ },
+ {
+  "text": "I wish you could speak faster, but it's fine",
+  "expected": "NONE"
+ },
+ {
+  "text": "Subtitles are annoying in my opinion",
+  "expected": "NONE"
+ },
+ {
+  "text": "Her voice is lovely",
+  "expected": "NONE"
+ },
+ {
+  "text": "Tell me about the history of dark matter",
+  "expected": "NONE"
+ },
+ {
+  "text": "A man's voice came from the radio",
+  "expected": "NONE"
+ },
+ {
+  "text": "My friend prefers the light theme",
+  "expected": "NONE"
+ },
+ {
+  "text": "The captions on that meme were hilarious",
+  "expected": "NONE"
+ },
+ {
+  "text": "My uncle speaks so fast I can't follow him",
+  "expected": "NONE"
+ },
+ {
+  "text": "She said the light was too bright in the room",
+  "expected": "NONE"
+ },
+ {
+  "text": "The radio host has a deep male voice",
+  "expected": "NONE"
+ },
+ {
+  "text": "We watched the film with subtitles at my cousin's place",
+  "expected": "NONE"
+ },
+ {
+  "text": "He turned the lights off before leaving the office",
+  "expected": "NONE"
+ },
+ {
+  "text": "I prefer my coffee light, not dark",
+  "expected": "NONE"
+ },
+ {
+  "text": "The singer's voice cracked on the high note",
+  "expected": "NONE"
+ },
+ {
+  "text": "The report says the market slowed down last quarter",
+  "expected": "NONE"
+ },
+ {
+  "text": "My grandmother told me to slow down and enjoy life",
+  "expected": "NONE"
+ },
+ {
+  "text": "The subtitles were out of sync at the cinema",
+  "expected": "NONE"
+ },
+ {
+  "text": "There's a dark cloud over the city this morning",
+  "expected": "NONE"
+ },
+ {
+  "text": "My teacher speaks faster than anyone I know",
+  "expected": "NONE"
+ },
+ {
+  "text": "He asked whether the museum has captions for the tour",
+  "expected": "NONE"
+ },
+ {
+  "text": "The theme of the novel is loss and memory",
+  "expected": "NONE"
+ },
+ {
+  "text": "The light in the hallway flickered all night",
+  "expected": "NONE"
+ },
+ {
+  "text": "Switch the display to dark please",
+  "expected": "theme:dark"
+ },
+ {
+  "text": "Mind talking a little slower?",
+  "expected": "speed:-"
+ },
+ {
+  "text": "Subtitles off",
+  "expected": "captions:off"
+ },
+ {
+  "text": "Use a female voice",
+  "expected": "voice:female"
+ },
+ {
+  "text": "Can we play the daily Wordle?",
+  "expected": "wordle:open"
+ },
+ {
+  "text": "I want to do today's Wordle.",
+  "expected": "wordle:open"
+ },
+ {
+  "text": "Let's have a go at Wordle.",
+  "expected": "wordle:open"
+ },
+ {
+  "text": "Could you open the Wordle game for me?",
+  "expected": "wordle:open"
+ },
+ {
+  "text": "Time for some Wordle!",
+  "expected": "wordle:open"
+ },
+ {
+  "text": "Can I continue my Wordle?",
+  "expected": "wordle:open"
+ },
+ {
+  "text": "I played Wordle yesterday.",
+  "expected": "NONE"
+ },
+ {
+  "text": "Is Wordle hard?",
+  "expected": "NONE"
+ },
+ {
+  "text": "My mom loves Wordle.",
+  "expected": "NONE"
+ },
+ {
+  "text": "What's the history of Wordle?",
+  "expected": "NONE"
+ },
+ {
+  "text": "I don't want to play Wordle right now.",
+  "expected": "NONE"
+ },
+ {
+  "text": "Who invented Wordle?",
+  "expected": "NONE"
+ }
+]

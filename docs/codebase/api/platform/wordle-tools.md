@@ -1,0 +1,96 @@
+# Wordle tools for the model
+
+[`apps/api/app/services/wordle_tools.py`](../../../../apps/api/app/services/wordle_tools.py)
+turns the Wordle game services into the five tools the voice model can call
+(`play`, `guess`, `status`, `close`, `reset`). Every call returns a plain dict
+with `message` (facts for the model to word), `spoken` (the exact line the voice
+worker speaks) and `ui` (how the worker syncs the web popup). Results never carry
+the answer until the server has released it for a finished game.
+
+## Where it sits
+
+Called by `routes/wordle_tools.py`, which registers
+`/internal/agent/tool/wordle-{play,guess,status,close,reset}` behind the worker
+secret and the durable tool-operation ledger (`run_tool` in `routes/worker.py`),
+so a retried tool call replays one result. It calls `wordle.ensure_today`,
+`ensure_game`, `game_view`, `submit_guess` and `allowed_words`, plus
+`domain.wordle` validation (`normalize_guess`, `guess_allowed`). Tables: the
+three Wordle tables. On the Wordle tool path only.
+
+## Constants
+
+- `DISABLED` — `{status: "disabled", spoken, message}` used when the feature
+  flag is off.
+- `REVEAL_HINT` — the instruction that the model must state only stored facts and
+  must not reveal the answer.
+- `ERROR_MESSAGES` — model-facing text for `WORDLE_GUESS_INVALID`,
+  `WORDLE_NOT_IN_LIST`, `WORDLE_GAME_OVER`, `WORDLE_GUESS_CONFLICT` and
+  `WORDLE_REQUEST_CONFLICT`.
+- `UNAVAILABLE` — the fallback sentence for an unknown code.
+
+## Walkthrough
+
+`wordle_tool` handles the actions in this order:
+
+1. `enabled` false → a copy of `DISABLED`; nothing is read or written.
+2. `reset` → `confirm_required` with `ui="confirm_reset"`. Nothing is recorded:
+   "The model never resets directly: this only asks the client to run the spoken
+   confirmation."
+3. `close` → `closed` with `ui="close"`; the game is untouched.
+4. Otherwise `_today` ensures today's puzzle and the owner's game and builds a
+   `GameView` with the answer.
+5. For `guess` on a terminal game: a game-over payload with `ui="open"`, the
+   factual description and the spoken guess count.
+6. For an exact repeat of a tried word: `status: "repeat"` with `ui="refresh"`
+   and no attempt spent.
+7. For `confirm=True`: normalize and list-check, then a `confirm_guess` payload
+   with the letters spoken and nothing recorded.
+8. Otherwise `submit_guess` with `request_id=f"tool-{request_id}"` and the
+   refreshed view.
+9. Finally build `{status, ui, spoken, message}`; `play` prepends the instruction
+   that every later five-letter word is a guess and the model must not call
+   `play_wordle` again, `status` uses `ui="refresh"`, every other action
+   `ui="open"`.
+
+A `WordleServiceError` anywhere inside becomes `_error(exc.code, word=…)`, so the
+worker receives a coded, honest failure instead of an exception.
+
+## Symbol table
+
+| Symbol | Behaviour | Inputs -> outputs | Invariants / errors / side effects |
+|---|---|---|---|
+| `_marks_text` | Renders one guess as `"WORD: A green, B gray, …"`. | word, marks -> `str` | `zip(..., strict=True)` requires exactly five marks; a shorter mark tuple raises. |
+| `_spoken_board` | Renders every guess as one spoken line. | view -> `str` | Each guess ends with a period; an empty board yields `""`. |
+| `_spoken_guess` | Renders the newest guess in spoken form. | guess -> `str` | Same `strict` zip requirement. |
+| `spoken_for` | The exact line the voice speaks, derived only from the stored game. | view, keyword `prefix`, `scope` (`latest`/`board`/`count`) -> `str` | Won → "You got it in N guesses. Well done."; lost → "Out of guesses. The answer was X."; in progress → guesses left, plus the latest guess (`latest`), the whole board (`board`) or only the count (`count`). Never model prose. |
+| `describe_game` | A factual paragraph for the model: the board, the status, the guesses remaining, and `REVEAL_HINT` while in progress. | view -> `str` | A lost game states the answer; a won game states the win and the board but not the answer; an in-progress game has neither. |
+| `_today` | Ensures today's puzzle and the owner's game, then builds the view with the answer. | session, owner id, source, timezone -> `(puzzle, day, GameView)` | Uses the puzzle's stored date, not the wall clock, so a degraded fallback keeps the whole request on the same day. |
+| `_error` | Builds `{status: "error", code, message, spoken}` from the code maps. | code, keyword `word` -> `dict` | Special-cases `WORDLE_NOT_IN_LIST` with the attempted word; unknown codes fall back to `UNAVAILABLE` and a generic spoken line. |
+| `wordle_tool` | Runs `play`, `guess`, `status` or `close` (and the `reset` confirmation request) for the conversation owner. | session, keyword `action`, `owner_id`, `enabled`, `source`, `timezone`, `word`, `request_id`, `confirm` -> `dict` | `WordleServiceError` → `_error(exc.code, word=...)`. The answer is present only if `game_view` released it. `reset`, `close` and a `confirm=True` guess record nothing. The `tool-` prefix on `request_id` makes a retried tool call replay through `(owner_id, request_id)`. |
+
+## Invariants and gotchas
+
+- The spoken line is authoritative and is built only from stored state, so the
+  worker never has to paraphrase marks or outcomes from model text (pinned by
+  `tests/test_wordle_worker_tools.py`).
+- `reset` asks the client to run a spoken confirmation; the confirmed effect is a
+  separate call (`confirm=True` on the guess, or the client's reset call). The
+  tool itself never mutates on `reset`, `close` or `confirm`.
+- An exact repeat of a word already tried returns `repeat` without an attempt even
+  when `confirm` is false, so voice echo cannot burn a guess.
+- `confirm=True` checks the list *before* asking, so a confirmed-but-invalid word
+  fails immediately instead of after the user says yes.
+- `ui` never carries the answer; the client refetches the authoritative game.
+- The game view is built with `answer=puzzle.answer`, but `game_view` hides it
+  while the status is `in_progress`, so a leak requires a status bug in that
+  projection rather than a mistake here.
+
+## Tests
+
+`tests/test_wordle_tool_routes.py` (owner game reuse, latest-versus-board spoken
+reply, idempotent guess, invalid and not-in-list words, the answer accepted when
+absent from the list, confirm records nothing, close and disabled, worker secret,
+reset only asks), `tests/test_wordle_worker_tools.py` (worker side: registration,
+popup sync, honest failure, disabled, topic, guess extraction, state claims, reset
+confirmation, turn-start popup state, Jev open command, spoken readback,
+worker/API agreement), `tests/test_select_tests.py`.

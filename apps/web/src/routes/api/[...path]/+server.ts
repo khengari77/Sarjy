@@ -1,11 +1,15 @@
 import { API_INTERNAL_URL, WEB_SERVICE_SECRET } from '$app/env/private';
 import type { RequestHandler } from '@sveltejs/kit';
 import { proxyTimeoutMs } from '../../../lib/proxy-deadline';
+import { proxyFetch } from '../../../lib/proxyFetch';
 import { resolveProxyTarget } from '../../../lib/proxy-path';
 
-const proxy: RequestHandler = async ({ request, params, url }) => {
-  if (!['GET', 'POST'].includes(request.method)) return new Response(null, { status: 405 });
-  if (request.method === 'POST' && request.headers.get('origin') !== url.origin) {
+const BODY_METHODS = new Set(['POST', 'PUT']);
+
+const proxy: RequestHandler = async ({ request, params, url, getClientAddress }) => {
+  if (!['GET', 'POST', 'PUT', 'DELETE'].includes(request.method)) return new Response(null, { status: 405 });
+  // Every method that changes state must come from this origin; DELETE carries no body.
+  if (request.method !== 'GET' && request.headers.get('origin') !== url.origin) {
     return Response.json({ detail: { code: 'INVALID_ORIGIN' } }, { status: 403 });
   }
   const target = resolveProxyTarget(params.path ?? '', API_INTERNAL_URL);
@@ -13,17 +17,23 @@ const proxy: RequestHandler = async ({ request, params, url }) => {
   target.search = url.search;
   const headers = new Headers();
   if (WEB_SERVICE_SECRET) headers.set('x-web-service-secret', WEB_SERVICE_SECRET);
+  if (target.pathname === '/v1/reviewer/session' || target.pathname.startsWith('/v1/auth/')) {
+    // Overwrite (never append to) the client header. The API trusts this only
+    // because it arrives with the web-service secret. Behind another proxy,
+    // configure adapter-node's ADDRESS_HEADER for the real client address.
+    headers.set('x-reviewer-source', getClientAddress());
+  }
   for (const name of ['content-type', 'cookie', 'idempotency-key']) {
     const value = request.headers.get(name);
     if (value) headers.set(name, value);
   }
   try {
-    const result = await fetch(target, {
+    const result = await proxyFetch({
+      url: target,
       method: request.method,
       headers,
-      body: request.method === 'POST' ? await request.arrayBuffer() : undefined,
-      redirect: 'manual',
-      signal: AbortSignal.timeout(proxyTimeoutMs(target.pathname.slice(1), request.method)),
+      body: BODY_METHODS.has(request.method) ? await request.arrayBuffer() : undefined,
+      timeoutMs: proxyTimeoutMs(target.pathname.slice(1), request.method),
     });
     const outgoing = new Headers({ 'cache-control': 'no-store' });
     outgoing.set('content-type', result.headers.get('content-type') || 'application/json');
@@ -35,3 +45,5 @@ const proxy: RequestHandler = async ({ request, params, url }) => {
 };
 export const GET = proxy;
 export const POST = proxy;
+export const PUT = proxy;
+export const DELETE = proxy;

@@ -72,21 +72,92 @@
   outline-offset: 2px;
 }
 
+.password-field {
+  position: relative;
+  display: flex;
+}
+
+.password-field input {
+  flex: 1;
+  min-width: 0;
+  padding-inline-end: 52px;
+}
+
+.entry-form .password-toggle {
+  position: absolute;
+  inset-inline-end: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  min-width: var(--min-tap-target);
+  min-height: var(--min-tap-target);
+  display: inline-grid;
+  place-items: center;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text-primary);
+  font-size: var(--font-size-caption);
+  letter-spacing: 0.04em;
+  cursor: pointer;
+}
+
+.entry-form .password-toggle:hover {
+  background: var(--surface-hover);
+  filter: none;
+}
+
+/* The accessible name is the single tooltip source; no native `title`. */
+.entry-form .password-toggle::after {
+  content: attr(aria-label);
+  position: absolute;
+  bottom: calc(100% + 6px);
+  inset-inline-end: 0;
+  z-index: 2;
+  padding: 4px 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--surface-elevated);
+  color: var(--text-primary);
+  font-size: 12px;
+  line-height: 1.3;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--transition-quick);
+}
+
+.entry-form .password-toggle:hover::after,
+.entry-form .password-toggle:focus-visible::after {
+  opacity: 1;
+}
+
+.entry-form button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
 .entry-form button {
   font: inherit;
   min-height: var(--control-height);
   margin-top: var(--space-sm);
   border: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-sm);
+  padding: 0 18px;
   border-radius: var(--radius-control);
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   letter-spacing: 0.04em;
   cursor: pointer;
-  transition: filter var(--transition-quick);
+  transition: background-color var(--transition-quick);
 }
 
 .entry-form button:hover {
-  filter: brightness(1.08);
+  background: var(--accent-hover);
 }
 
 .entry-form button:active {
@@ -97,7 +168,7 @@
   min-height: 1.25em;
   margin: 0;
   font-size: var(--font-size-body);
-  color: var(--status-error);
+  color: var(--status-error-text);
 }
 
 @media (prefers-reduced-motion: reduce) {
