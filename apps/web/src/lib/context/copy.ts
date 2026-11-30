@@ -21,6 +21,24 @@ export interface ContextWords {
   firstTurn: string;
   retry: string;
   withheld: string;
+  inspectorTitle: string;
+  close: string;
+  instructions: string;
+  memories: string;
+  historyBlock: string;
+  tools: string;
+  currentMessage: string;
+  currentMessageNote: string;
+  newBadge: string;
+  forgotten: string;
+  showAll: string;
+  showFewer: string;
+  leftOut: string;
+  fingerprint: string;
+  copy: string;
+  copied: string;
+  barLabel: string;
+  noItems: string;
 }
 
 const EN: ContextWords = {
@@ -42,6 +60,24 @@ const EN: ContextWords = {
   firstTurn: 'This is the first recorded turn; there is nothing to compare.',
   retry: 'Retry',
   withheld: 'Hidden since this reply, so its text is not shown.',
+  inspectorTitle: 'What Sarjy saw',
+  close: 'Close',
+  instructions: 'Instructions (fixed; not shown)',
+  memories: 'Memories',
+  historyBlock: 'Conversation history',
+  tools: 'Tool results',
+  currentMessage: 'Current message',
+  currentMessageNote: 'Your message for this turn comes last.',
+  newBadge: 'New this turn',
+  forgotten: 'Since forgotten',
+  showAll: 'Show all',
+  showFewer: 'Show fewer',
+  leftOut: 'Left out',
+  fingerprint: 'Receipt fingerprint',
+  copy: 'Copy',
+  copied: 'Copied',
+  barLabel: 'Share of the context budget by block',
+  noItems: 'Nothing in this block.',
 };
 
 const AR: ContextWords = {
@@ -63,6 +99,24 @@ const AR: ContextWords = {
   firstTurn: 'هذا أول دور مسجَّل، فلا شيء للمقارنة.',
   retry: 'إعادة المحاولة',
   withheld: 'أُخفي منذ هذه الإجابة، فلا يُعرض نصه.',
+  inspectorTitle: 'ما رآه سارجي',
+  close: 'إغلاق',
+  instructions: 'التعليمات (ثابتة؛ لا تُعرض)',
+  memories: 'الذكريات',
+  historyBlock: 'سجل المحادثة',
+  tools: 'نتائج الأدوات',
+  currentMessage: 'الرسالة الحالية',
+  currentMessageNote: 'رسالتك لهذا الدور تأتي في النهاية.',
+  newBadge: 'جديد في هذا الدور',
+  forgotten: 'نُسيت منذ ذلك',
+  showAll: 'عرض الكل',
+  showFewer: 'عرض أقل',
+  leftOut: 'ما استُبعد',
+  fingerprint: 'بصمة السجل',
+  copy: 'نسخ',
+  copied: 'تم النسخ',
+  barLabel: 'حصة كل كتلة من ميزانية السياق',
+  noItems: 'لا شيء في هذه الكتلة.',
 };
 
 export function contextWords(arabic: boolean): ContextWords {

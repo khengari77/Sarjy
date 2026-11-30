@@ -1,6 +1,6 @@
 <script lang="ts">
   import '../memory/memory.css';
-  import ContextReceiptPanel from './ContextReceiptPanel.svelte';
+  import InspectorDialog from './InspectorDialog.svelte';
   import { contextWords } from './copy';
   import type { TurnContextReceipts } from './receipt.svelte';
 
@@ -17,6 +17,7 @@
   const panelId = $derived(`context-receipt-${turnId}`);
 
   let open = $state(false);
+  let button = $state<HTMLButtonElement | null>(null);
 
   function toggle() {
     open = !open;
@@ -25,10 +26,12 @@
 </script>
 
 <div class="why-answer">
-  <button type="button" class="why-button" aria-expanded={open} aria-controls={panelId} onclick={toggle}>
+  <button type="button" class="why-button" aria-haspopup="dialog" bind:this={button} onclick={toggle}>
     {words.why}
   </button>
-  {#if open}
+  {#if open && entry.data}
+    <InspectorDialog data={entry.data} {arabic} returnFocus={button} onclose={() => (open = false)} />
+  {:else if open}
     <div id={panelId} class="why-panel" role="region" aria-label={words.why}>
       {#if entry.status === 'loading'}
         <p class="memory-muted" role="status">{words.loading}</p>
@@ -39,8 +42,6 @@
           <p>{entry.message}</p>
           <button class="ghost-button" onclick={() => void receipts.open(turnId)}>{words.retry}</button>
         </div>
-      {:else if entry.data}
-        <ContextReceiptPanel data={entry.data} {arabic} />
       {/if}
     </div>
   {/if}
