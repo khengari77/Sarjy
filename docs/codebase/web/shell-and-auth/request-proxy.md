@@ -206,7 +206,6 @@ method defaults to GET when `body === undefined` and POST otherwise; `PUT` and
 | --- | --- | --- | --- |
 | `VoiceOption` | Re-export of the generated contract type. | — | From `packages/contracts/api`. |
 | `VoiceCatalog` | Re-export of the generated contract type. | — | Catalog payload. |
-| `PipelineConfig` | Re-export of the generated contract type. | — | Pipeline settings. |
 | `StartVoice` | Re-export of the generated contract type. | — | Voice start payload. |
 | `UserSettings` | Re-export of the generated contract type. | — | Server settings. |
 | `Conversation` (interface) | `{id, title, revision}`. | — | The revision drives change detection. |
