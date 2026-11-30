@@ -2,6 +2,7 @@
   import type { VoiceOption } from '../api';
   import { friendlyVoiceError } from '../audio/livekitAdapter';
   import type { MemoryControl, MemoryMode } from '../commands/commandStore';
+  import { loadUsage, nearLimit, usageText, type Usage } from './usage';
   import { wordsFor } from './words';
   import { voiceStatus, voiceStatusText } from './voice-state';
 
@@ -71,6 +72,18 @@
     voiceStatusText({ selected: selectedVoice, session: sessionVoice, confirmed: confirmedVoice, live }, arabic),
   );
 
+  // Mounted each time the drawer's controls panel opens, so this refreshes on open.
+  let usage = $state<Usage | null>(null);
+  $effect(() => {
+    let cancelled = false;
+    void loadUsage().then((value) => {
+      if (!cancelled) usage = value;
+    });
+    return () => {
+      cancelled = true;
+    };
+  });
+
   let speedSaving = $state(false);
   let speedError = $state('');
 
@@ -91,6 +104,26 @@
 </script>
 
 <div class="sidebar-inner" dir={arabic ? 'rtl' : 'ltr'}>
+  {#if usage?.enabled}
+    <section class="panel-block usage-block">
+      <h2 id="usage-label">{arabic ? 'الاستخدام' : 'Usage'}</h2>
+      <meter
+        class="usage-meter"
+        min="0"
+        max="100"
+        high={80}
+        value={usage.percent_used}
+        aria-labelledby="usage-label"
+        aria-describedby="usage-text"
+      ></meter>
+      <small class="muted-text" id="usage-text">{usageText(usage, arabic)}</small>
+      {#if nearLimit(usage)}
+        <p class="voice-error" role="status">
+          {arabic ? 'اقتربت من حدّك.' : "You're close to your limit."}
+        </p>
+      {/if}
+    </section>
+  {/if}
   <section class="panel-block">
     <h2>{arabic ? 'الصوت' : 'Voice'}</h2>
     <p class="voice-status" data-voice-status={status}>{statusText}</p>
@@ -219,3 +252,14 @@
     </small>
   </section>
 </div>
+
+<style>
+  .usage-meter {
+    width: 100%;
+    height: 8px;
+    border-radius: 999px;
+    background: var(--surface-elevated);
+    border: 1px solid var(--border-subtle);
+    accent-color: var(--accent);
+  }
+</style>

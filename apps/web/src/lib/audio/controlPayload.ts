@@ -3,7 +3,7 @@
 import { normalizeCommandResult } from '../commands/commandStore';
 import type { VoiceEventBody } from './voice-runtime';
 
-const BUDGET_ERRORS = new Set(['DAILY_BUDGET_EXHAUSTED', 'BUDGET_SERVICE_UNAVAILABLE']);
+const BUDGET_ERRORS = new Set(['DAILY_BUDGET_EXHAUSTED', 'BUDGET_SERVICE_UNAVAILABLE', 'USAGE_LIMIT_REACHED']);
 
 type ControlEvent = VoiceEventBody;
 
