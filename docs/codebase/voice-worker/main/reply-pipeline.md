@@ -31,8 +31,8 @@ flowchart TD
     U -->|suppressed| S[discard id, yield nothing]
     U -->|preemptive and final segment covers text and not prepared| O[_open_early_turn]
     O -->|mode wait or retired| N
-    O -->|opened| V[_serve with gate=entry, filler=false]
-    U -->|otherwise| V2[_serve with gate=None, filler=true]
+    O -->|opened| V[_serve with gate=entry]
+    U -->|otherwise| V2[_serve with gate=None]
     V --> R[reply chunks]
     V2 --> R
 ```
@@ -44,8 +44,9 @@ flowchart TD
    `recent_finals.covers(text)` is true, `_open_early_turn(user)` may open the turn before the
    hook. If the returned entry is in mode `"wait"` or already retired, the node yields nothing
    without entering `_serve`; the hook then retires the waiting entry and answers afresh.
-4. Otherwise it builds `_serve`. `filler` is true only when there is no early entry, and `gate` is
-   the early entry when one exists.
+4. Otherwise it builds `_serve`; `gate` is the early entry when one exists. An early reply yields
+   nothing until the turn adopts it, and from then on it gets the reassurance filler like any other
+   reply (the turn hook restarts the filler clock at adoption).
 5. On the opened path, the `finally` retires the early entry unless it was adopted. `_serve`
    itself returns without yielding when the gate decides false, and the same `finally` then closes
    the entry.
