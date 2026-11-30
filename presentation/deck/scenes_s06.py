@@ -56,7 +56,7 @@ HEADLINES = {
         (285, "Forget really forgets in this chat"),
     ],
     "Interface": [
-        (325, "Web: the call surface stops lying in failure states"),
+        (327, "Web: AA contrast tokens and light-theme orb colours"),
         (344, "Calm centre: one quiet status line, plain caption"),
         (349, "Memory becomes a popup: header launcher, dialog"),
     ],
