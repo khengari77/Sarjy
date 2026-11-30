@@ -8,7 +8,8 @@ def call_is_live(status: str, expires_at: str, now: str, *, statuses: tuple[str,
     return status in statuses and expires_at > now
 
 
-def admission_error(active_owner_ids: tuple[str, ...], owner_id: str) -> str | None:
-    if owner_id in active_owner_ids or len(active_owner_ids) >= 2:
+def admission_error(active_owner_ids: tuple[str, ...], owner_id: str, *, max_calls: int = 0) -> str | None:
+    """One call per owner always; ``max_calls`` caps calls across all owners, and 0 means no such cap."""
+    if owner_id in active_owner_ids or (max_calls > 0 and len(active_owner_ids) >= max_calls):
         return "CALL_LIMIT_REACHED"
     return None

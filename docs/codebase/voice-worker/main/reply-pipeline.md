@@ -191,7 +191,7 @@ trusting privileged stored system messages.
 
 | Symbol | What it does | Inputs → outputs | Notes |
 |---|---|---|---|
-| `deepseek_request_within_bounds` | Pure byte check. | serialized bytes → `bool` | `len <= DEEPSEEK_MAX_REQUEST_BYTES` (16,384, from `app.domain.budget`). |
+| `deepseek_request_within_bounds` | Pure byte check. | serialized bytes → `bool` | `len <= DEEPSEEK_MAX_REQUEST_BYTES` (192,000, from `app.domain.budget`). |
 | `openai_request_within_bounds` | Pure cap check. | bytes, tools, max output tokens → `bool` | `<= 64000` bytes, `<= 9` tools and `<= 1024` output tokens. |
 | `_require_deepseek_bounds` | Enforces the DeepSeek bound. | request → `None` | Serializes only `messages`, `tool_history` and `tools` with `ensure_ascii=False`; records `request_bytes` first-only; raises `ValueError("DEEPSEEK_REQUEST_EXCEEDS_DEVELOPMENT_BOUNDS")`. |
 | `_require_openai_bounds` | Enforces the OpenAI bound. | request, tools → `None` | Same serialization; uses `request.response_policy.max_output_tokens`; raises `ValueError("OPENAI_REQUEST_EXCEEDS_DEVELOPMENT_BOUNDS")`. |

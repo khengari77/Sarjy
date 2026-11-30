@@ -35,7 +35,6 @@ from app.services.wordle import HttpWordleSource, wordle_refresh_loop
 
 REFRESH_TASK_SHUTDOWN_TIMEOUT_SECONDS = 5
 POOL_WARM_TIMEOUT_SECONDS = 3
-POOL_SIZE = 5
 POOL_KEEPALIVE_INTERVAL_SECONDS = 120
 
 
@@ -182,13 +181,13 @@ def _jev_ui_classifier(config: Settings, sessions) -> JevUiClient | None:
     return JevUiClient(config.jev_api_key, reserve)
 
 
-def engine_options(url: str) -> dict:
+def engine_options(url: str, *, pool_size: int = 15) -> dict:
     if url.startswith("sqlite"):
         return {}
-    # The DATABASE_URL must be the session-mode pooler, whose client limit the pool size (5 + 10 overflow)
-    # already respects; recycle before the pooler or the network drops an idle connection. LIFO reuse keeps
+    # The DATABASE_URL must be the session-mode pooler, whose client limit must cover the pool size plus the
+    # default overflow of 10 (DB_POOL_SIZE); recycle before the pooler or the network drops an idle connection. LIFO reuse keeps
     # recently used connections hot, so idle ones are the first to age out.
-    return {"pool_recycle": 240, "pool_size": POOL_SIZE, "pool_use_lifo": True}
+    return {"pool_recycle": 240, "pool_size": pool_size, "pool_use_lifo": True}
 
 
 async def _warm_pool(engine, *, log_level: int = logging.WARNING) -> None:
@@ -247,7 +246,9 @@ def create_app(
         raise ValueError("WEB_SERVICE_SECRET_REQUIRED")
     catalog = voice_catalog or DeepgramVoices()
     source = wordle_source or HttpWordleSource(config.wordle_source_url)
-    engine = create_async_engine(config.database_url, **engine_options(config.database_url))
+    engine = create_async_engine(
+        config.database_url, **engine_options(config.database_url, pool_size=config.db_pool_size)
+    )
     install_statement_timing(engine.sync_engine)
     if config.database_url.startswith("sqlite"):
 

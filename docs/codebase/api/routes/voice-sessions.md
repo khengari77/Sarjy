@@ -71,8 +71,8 @@ The order of checks, and why each is where it is:
    `setting_revisions`.
 10. `_admission_rejection` first flips expired `starting|active` sessions to
     `ended`, then scans every live session and applies
-    `admission_error(active_owner_ids, user.id)`: **one live call per owner and
-    two system-wide**. A refusal is 429 `CALL_LIMIT_REACHED`.
+    `admission_error(active_owner_ids, user.id, max_calls=settings.max_concurrent_calls)`: **one live call per owner and
+    `MAX_CONCURRENT_CALLS` system-wide (default 0 = no system-wide cap)**. A refusal is 429 `CALL_LIMIT_REACHED`.
 11. `_plan_intro` decides the greeting. Only `intro_delivery="browser"` changes
     the stored pipeline (`intro_delivery`, `intro_kind`) and adds the response
     `intro` with an `asset` path (`<voice_id>/<kind>.mp3`) when the voice id
@@ -80,7 +80,7 @@ The order of checks, and why each is where it is:
     `user_settings.intro_seen_at` is set, then `short`; Arabic on Deepgram gets
     no intro.
 12. A `VoiceSession` is inserted: random UUID, owner, conversation, room name
-    `"sarjy-" + uuid4`, `status="starting"`, `expires_at = now + 10 minutes`,
+    `"sarjy-" + uuid4`, `status="starting"`, `expires_at = now + CALL_MAX_MINUTES` (default 60),
     and the pipeline JSON. Commit.
 13. Dispatch reuses one LiveKit control-plane client per event loop through
     `LiveKitClients` (a `WeakKeyDictionary` keyed by loop; `get` creates on first

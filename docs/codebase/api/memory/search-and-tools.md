@@ -72,7 +72,7 @@ a later user turn. Recall is a read-only, owner-scoped lookup.
 
 | Constant | Value | Line |
 |---|---|---|
-| `RECALL_LIMIT` | `5` | `:32` |
+| `RECALL_LIMIT` | `20` | `:32` |
 | `RECALL_SNIPPET_CHARS` | `200` | `:33` |
 | `RECALL_CHAR_BUDGET` | `6000` | `:34` |
 | `NOT_SAVED_NOTE` | "Nothing has been saved yet. The application will now ask the user to confirm; do not say or imply it is saved, and do not add your own question." | `:36-39` |

@@ -108,7 +108,7 @@ The contract exporter calls `contract_components`, which merges each model's
 | `UserSettings` | Durable presentation preferences | fields -> frozen model | Speed 0.8–1.2 on 0.1 steps; voice id `^[A-Za-z0-9_-]{1,100}$`; `memory_mode` defaults `auto`; `revision >= 0` |
 | `MemorySource` | Provenance of a memory | fields -> frozen model | Turn id optional; conversation id and creation instant required |
 | `MemoryRecord` | One memory handed to the model | fields -> frozen model | Content 1–4000 characters; status `active`, `superseded` or `excluded`; an embedding, when present, must have 1536 numbers |
-| `ContextEntry` | One context item | fields -> frozen model | `role` is one of the five literals; text 1–16000 characters |
+| `ContextEntry` | One context item | fields -> frozen model | `role` is one of the five literals; text 1–16000 characters (one entry; the whole context's budget is `DEFAULT_MAX_CHARS`, 32,000) |
 | `ContextSelection` | A revision and its included items | fields -> frozen model | `excluded_ids` must be disjoint from included ids (`EXCLUDED_RECORD_INCLUDED`) |
 | `ToolSpec` | Frozen tool schema | fields -> frozen model | Name `^[a-z][a-z0-9_]{0,63}$`; `parameters_are_immutable` freezes the mapping; `serialize_parameters` thaws it |
 | `ModelMessage` | One provider message | fields -> frozen model | Role is `system`, `user` or `assistant` |
@@ -195,7 +195,7 @@ deleting a conversation with a live call.
 | Symbol | What it does | Inputs -> outputs | Invariants, errors, side effects |
 |---|---|---|---|
 | `call_is_live` | Whether a voice session may still write | `(status, expires_at, now, statuses=...) -> bool` | Status must be in `ACTIVE_CALL_STATUSES` and `expires_at > now`; both timestamps are ISO-8601 strings compared lexicographically |
-| `admission_error` | Rejection for a new call | `(active_owner_ids, owner_id) -> str \| None` | Returns `CALL_LIMIT_REACHED` when the owner already has a call or two calls exist, else `None` |
+| `admission_error` | Rejection for a new call | `(active_owner_ids, owner_id, *, max_calls=0) -> str \| None` | Returns `CALL_LIMIT_REACHED` when the owner already has a call or `max_calls` calls exist (0 = unlimited), else `None` |
 
 **Constants.** `ACTIVE_CALL_STATUSES` is `("starting", "active")`.
 

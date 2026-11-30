@@ -40,6 +40,9 @@ whether the value is secret, and whether it gates a feature.
 | `OPENAI_API_KEY` | API | `""` | OpenAI generation and embeddings key. | yes | yes |
 | `DEFAULT_LLM_PROVIDER` | API | `deepseek_direct` | `openai_direct` or `deepseek_direct`. | no | yes |
 | `DEEPSEEK_BUDGET_ENABLED` | API | `true` | Enables the DeepSeek spend guard and its bounds validation. | no | yes |
+| `CALL_MAX_MINUTES` | API | `60` (1-240) | Call length: sets `voice_sessions.expires_at` and the LiveKit token TTL. | no | no |
+| `MAX_CONCURRENT_CALLS` | API | `0` (unlimited) | System-wide live-call cap; one call per owner always applies. | no | no |
+| `DB_POOL_SIZE` | API | `15` | SQLAlchemy connection pool size. | no | no |
 | `DEEPSEEK_DAILY_MICRO_USD` | API | `250000` | Daily DeepSeek ceiling in micro-USD. | no | no |
 | `DEEPSEEK_REQUEST_MICRO_USD` | API | `7000` | Per-request DeepSeek reservation. | no | no |
 | `DEEPGRAM_DAILY_CHARACTERS` | API | `50000` (`ge=1`) | Shared daily Aura-2 character reservation (application guard, not a provider quota). | no | no |
