@@ -144,3 +144,52 @@ def test_the_worker_reads_the_global_limits_switch_from_its_environment(tmp_path
     off = read_worker_environment(missing, environ={"GLOBAL_LIMITS_ENABLED": "false"})
     assert global_limits_enabled(off) is False
     assert global_limits_enabled(read_worker_environment(missing, environ={"GLOBAL_LIMITS_ENABLED": "true"})) is True
+
+
+def _refusing_agent(notices):
+    backend = Backend(turn_start=(429, {"detail": {"code": "USAGE_LIMIT_REACHED", "resets_in_seconds": 3 * 3600}}))
+
+    async def notify(code):
+        notices.append(code)
+
+    agent = SarjyAgent(backend, {"llm": {"provider": "deepseek_direct"}}, "Rules", notify=notify)
+    agent.is_command = lambda text: False
+
+    async def no_model(*args, **kwargs):
+        raise AssertionError("no model call for a refused turn")
+        yield  # pragma: no cover
+
+    agent._stream_reply = no_model
+    return agent
+
+
+def _spoken_by_llm_node(agent, text):
+    async def run():
+        message = llm.ChatMessage(id="m1", role="user", content=[text])
+        chat = llm.ChatContext()
+        chat.items.append(message)
+        chunks = [chunk async for chunk in agent.llm_node(chat, [], None)]
+        return "".join(chunk.delta.content or "" for chunk in chunks)
+
+    return asyncio.run(run())
+
+
+def test_a_typed_message_after_the_limit_hears_the_notice_too():
+    """Review finding: typed input reaches llm_node without the turn hook, so the refusal is handled there as well."""
+    notices: list[str] = []
+    agent = _refusing_agent(notices)
+    assert _spoken_by_llm_node(agent, "Tell me a story") == (
+        "You've reached your limit for now. You can talk again in about 3 hours."
+    )
+    assert notices == ["USAGE_LIMIT_REACHED"]
+    assert agent.usage_refusals == {} and "m1" not in agent.prepared
+
+
+def test_an_early_reply_after_the_limit_speaks_the_notice_instead_of_failing():
+    notices: list[str] = []
+    agent = _refusing_agent(notices)
+    agent.preemptive = True
+    agent.recent_finals.add("Tell me a story")
+    spoken = _spoken_by_llm_node(agent, "Tell me a story")
+    assert spoken == "You've reached your limit for now. You can talk again in about 3 hours."
+    assert notices == ["USAGE_LIMIT_REACHED"]

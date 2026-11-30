@@ -16,6 +16,14 @@ and an early (preemptive) reply.
 
 A message refused for usage comes first: when `usage_refusals` holds a line for the user
 message id, `llm_node` pops it, yields it as one `ChatChunk` and returns with no model call.
+Typed input and early (preemptive) replies open their turn inside `llm_node`, not in the turn hook, so
+`llm_node` also wraps `_turn_reply` (early-turn opening plus `_serve`) in `aclosing` and catches
+`UsageLimitReached`: it calls `_refuse_for_usage` and yields `refusal.line` the same way. `_refuse_for_usage`
+keeps at most one pending notice, so an early reply that already spoke it leaves nothing for later turns.
+
+| Symbol | Role |
+|---|---|
+| `_turn_reply` | Opens the turn (early when the final transcript is already covered, via `_open_early_turn`) and serves its reply through `_serve`; retires an unadopted early entry in `finally`. |
 
 ```mermaid
 flowchart TD

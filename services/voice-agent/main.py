@@ -1009,7 +1009,8 @@ class SarjyAgent(WordleTools, Agent):
     async def _refuse_for_usage(self, message_id: str, refusal: UsageLimitReached) -> None:
         """No turn was recorded: drop the prepayment, tell the app, and let the reply speak the fixed notice."""
         self._discard_prepaid()
-        self.usage_refusals[message_id] = refusal.line
+        # At most one pending notice: an early reply that already spoke it leaves nothing behind for later turns.
+        self.usage_refusals = {message_id: refusal.line}
         if self.notify:
             await self.notify(USAGE_LIMIT_REACHED)
 
@@ -1134,6 +1135,19 @@ class SarjyAgent(WordleTools, Agent):
         if refused is not None:
             yield llm.ChatChunk(id=str(uuid4()), delta=llm.ChoiceDelta(content=refused))
             return
+        try:
+            reply = self._turn_reply(user, chat_ctx, tools, model_settings)
+            async with aclosing(reply):
+                async for chunk in reply:
+                    yield chunk
+        except UsageLimitReached as refusal:
+            # Typed input and early (preemptive) replies open the turn here, not in the turn hook: refuse the same way.
+            await self._refuse_for_usage(user.id, refusal)
+            self.usage_refusals.pop(user.id, None)
+            yield llm.ChatChunk(id=str(uuid4()), delta=llm.ChoiceDelta(content=refusal.line))
+
+    async def _turn_reply(self, user, chat_ctx, tools, model_settings):
+        """Open the turn (early when the final transcript is already covered) and serve its reply."""
         early_turn = None
         covered = self.preemptive and self.recent_finals.covers(user.text_content or "")
         if self.preemptive and user.id not in self.prepared:
