@@ -8,7 +8,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from app.config import Settings
-from app.domain.context import untrusted_data_prefix
+from app.domain.context import DEFAULT_MAX_CHARS, untrusted_data_prefix
 from app.main import create_app as real_create_app
 from fastapi.testclient import TestClient
 from hypothesis import given
@@ -111,7 +111,7 @@ def test_receipt_shape_truncation_and_prompt_hash(tmp_path):
         assert len(body["prompt_sha256"]) == 12
         assert body["history_count"] == 0
         assert body["previous_turn_id"] is None
-        assert body["budget"]["limit_chars"] == 16000
+        assert body["budget"]["limit_chars"] == DEFAULT_MAX_CHARS
         assert body["budget"]["used_chars"] == sum(len(entry["text"]) for entry in body["included"])
         assert body["diff"] == {"added": sorted(context["included_record_ids"]), "removed": []}
         assert all(entry["id"] != "system" for entry in body["included"])

@@ -126,7 +126,7 @@ weather client and finally the engine.
 ### Module constants
 
 `REFRESH_TASK_SHUTDOWN_TIMEOUT_SECONDS = 5`, `POOL_WARM_TIMEOUT_SECONDS = 3`,
-`POOL_SIZE = 5`, `POOL_KEEPALIVE_INTERVAL_SECONDS = 120`,
+(The pool size is the `DB_POOL_SIZE` setting, default 15, passed to `engine_options(url, pool_size=)`.) `POOL_KEEPALIVE_INTERVAL_SECONDS = 120`,
 `REVIEWER_CLEANUP_PATH` (the end-session regex), `REVIEWER_PUBLIC_PATHS`
 (`{"/v1/reviewer/session"}`) and `ACCOUNT_PUBLIC_PATHS` (`/v1/auth/sign-up`,
 `/v1/auth/sign-in`, `/v1/auth/sign-out`, `/v1/auth/oauth/exchange`).

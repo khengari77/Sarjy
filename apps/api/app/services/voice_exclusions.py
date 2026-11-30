@@ -57,7 +57,7 @@ SUPERSEDED = "superseded"
 EXPIRED = "expired"
 RESOLVED = (APPLIED, DECLINED, EXPIRED)
 TTL_SECONDS = 300
-MATCH_LIMIT = 10
+MATCH_LIMIT = 25
 # One bind-safe bulk update.  Postgres and SQLite both accept far more, but a
 # fixed chunk keeps a large "forget everything" bounded and predictable.
 HIDE_CHUNK_SIZE = 500

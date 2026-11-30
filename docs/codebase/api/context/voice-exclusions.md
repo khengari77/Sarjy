@@ -53,7 +53,7 @@ replay) and `memories.status` (`active` and `hidden`).
 | `APPLIED`, `DECLINED`, `SUPERSEDED`, `EXPIRED` | `"applied"`, `"declined"`, `"superseded"`, `"expired"` | Outcomes. `EXPIRED` is declared and counted in `RESOLVED`, but an expired token is recorded as `superseded`. |
 | `RESOLVED` | `(APPLIED, DECLINED, EXPIRED)` | Outcomes `_resolved_replay` scans. |
 | `TTL_SECONDS` | 300 | Proposal lifetime. |
-| `MATCH_LIMIT` | 10 | Maximum candidates a search adapter returns for a proposal. |
+| `MATCH_LIMIT` | 25 | Maximum candidates a search adapter returns for a proposal. |
 | `HIDE_CHUNK_SIZE` | 500 | Bind-safe chunk for bulk status updates and reads. |
 | `UNDO_SCAN_LIMIT`, `UNDO_SCAN_PAGES` | 10, 5 | `undo_last_hide` scans up to 50 owner-wide hide operations. |
 | `STALE_CODES` | set of context refusals | Refusals that can never become valid again; the pending row is superseded and the answer says nothing changed. |
