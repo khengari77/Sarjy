@@ -31,7 +31,7 @@ for account credentials. Aura-2 is used as an English voice here: a non-English
 TTS choice raises `TTS_LANGUAGE_UNSUPPORTED` instead of substituting another
 voice.
 
-See [docs/codebase/README.md](docs/codebase/README.md) for the area map and
+New to the app? Read the [user guide](docs/user-guide.md). See [docs/codebase/README.md](docs/codebase/README.md) for the area map and
 [architecture.md](docs/codebase/architecture.md) for components, trust boundaries
 and data flow.
 
