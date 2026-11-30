@@ -36,7 +36,15 @@ from app.domain.sessions import call_is_live
 from app.domain.tool_operations import ToolOperationState, terminal_state
 from app.domain.usage import sarjy_tokens
 from app.domain.weather_permissions import decide_weather_request
-from app.infrastructure.database import Conversation, Memory, Turn, TurnMetric, UserSetting, VoiceSession
+from app.infrastructure.database import (
+    Conversation,
+    Memory,
+    Turn,
+    TurnMetric,
+    UsageWindow,
+    UserSetting,
+    VoiceSession,
+)
 from app.infrastructure.upsert import insert_ignore
 from app.routes.wordle_tools import register_wordle_tool_routes
 from app.services.budget import reserve as reserve_development_budget
@@ -73,7 +81,7 @@ from app.services.tool_operations import (
     unknown_tool_operation,
 )
 from app.services.usage import charge as usage_charge
-from app.services.usage import check as usage_check
+from app.services.usage import refusal as usage_refusal
 from app.services.weather import WeatherError, get_current_weather
 
 
@@ -623,9 +631,12 @@ def _metrics_usage(body: TurnMetricsInput) -> dict:
     return usage
 
 
-async def _refuse_if_used_up(db: AsyncSession, owner_id: str, config: Settings) -> None:
-    """Only a window that is already used up refuses a new turn; a turn in progress is never cut off."""
-    refused = await usage_check(db, owner_id, config)
+def _refuse_if_used_up(window: UsageWindow | None, config: Settings) -> None:
+    """Only a window that is already used up refuses a new turn; a turn in progress is never cut off.
+
+    ``window`` is the owner's row as the locked turn-start statement read it, so the check costs no statement.
+    """
+    refused = usage_refusal(window, config)
     if refused is not None:
         raise HTTPException(429, detail=refused)
 
@@ -709,12 +720,16 @@ async def _model_request_memories(
 
 
 async def _locked_turn_context(db: AsyncSession, conversation_id: str, request_id: str):
-    """The conversation (row-locked), this request's existing turn and the owner's settings, in one statement."""
+    """The conversation (row-locked), this request's existing turn, the owner's settings and usage window.
+
+    One statement. Only the conversation is locked; the usage window is read, never locked.
+    """
     locked = (
         await db.execute(
-            select(Conversation, Turn, UserSetting)
+            select(Conversation, Turn, UserSetting, UsageWindow)
             .outerjoin(Turn, and_(Turn.conversation_id == Conversation.id, Turn.request_id == request_id))
             .outerjoin(UserSetting, UserSetting.owner_id == Conversation.owner_id)
+            .outerjoin(UsageWindow, UsageWindow.owner_id == Conversation.owner_id)
             .where(Conversation.id == conversation_id, Conversation.deleted_at.is_(None))
             .with_for_update(of=Conversation)
         )
@@ -735,10 +750,11 @@ async def _locked_turn_context_for_session(
     statuses, cutoff = _session_window(False)
     return (
         await db.execute(
-            select(Conversation, Turn, UserSetting, VoiceSession)
+            select(Conversation, Turn, UserSetting, VoiceSession, UsageWindow)
             .join(VoiceSession, VoiceSession.conversation_id == Conversation.id)
             .outerjoin(Turn, and_(Turn.conversation_id == Conversation.id, Turn.request_id == request_id))
             .outerjoin(UserSetting, UserSetting.owner_id == Conversation.owner_id)
+            .outerjoin(UsageWindow, UsageWindow.owner_id == Conversation.owner_id)
             .where(
                 VoiceSession.id == session_id,
                 VoiceSession.room_name == room_name,
@@ -765,8 +781,10 @@ async def _turn_start_context(db: AsyncSession, request: Request, request_id: st
     if locked is not None and _session_is_active(locked[3], room_name, allow_ended=False):
         return locked
     voice = await guard(request, db)
-    conversation, existing, settings_row = await _locked_turn_context(db, voice.conversation_id, request_id)
-    return conversation, existing, settings_row, voice
+    conversation, existing, settings_row, usage_window = await _locked_turn_context(
+        db, voice.conversation_id, request_id
+    )
+    return conversation, existing, settings_row, voice, usage_window
 
 
 def _start_early_classification(app, conversation_id: str, body: AgentInput) -> None:
@@ -784,7 +802,7 @@ def _register_turn_routes(app, *, config: Settings, database, guard, sessions, e
     @app.post("/internal/agent/turn/start")
     async def turn_start(body: AgentInput, request: Request, db: AsyncSession = Depends(database)):
         # Serializes worker retries and preserves the conversation's authoritative order.
-        conversation, existing, settings_row, voice = await _turn_start_context(
+        conversation, existing, settings_row, voice, usage_window = await _turn_start_context(
             db, request, body.request_id, guard=guard, config=config
         )
         if existing:
@@ -793,7 +811,7 @@ def _register_turn_routes(app, *, config: Settings, database, guard, sessions, e
                 owner_id=conversation.owner_id,
                 turn=existing,
             )
-        await _refuse_if_used_up(db, conversation.owner_id, config)
+        _refuse_if_used_up(usage_window, config)
         _start_early_classification(app, voice.conversation_id, body)
         turn = Turn(
             id=str(uuid4()),

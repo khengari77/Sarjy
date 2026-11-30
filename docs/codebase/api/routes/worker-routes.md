@@ -255,9 +255,11 @@ Response `{"turn_id","context","memory_proposal"}`.
 ### Usage refusal at turn start
 
 After the replay check and before step 1, `turn_start` calls `_refuse_if_used_up` with
-the conversation owner, so a replay is never refused. It calls `services/usage.check` and raises 429 with detail
+the owner's `UsageWindow` row, so a replay is never refused. The row comes from the locked
+turn-start statement (one more outer join on the owner; only the conversation is locked), so the
+check costs no statement. It calls `services/usage.refusal` and raises 429 with detail
 `{"code": "USAGE_LIMIT_REACHED", "resets_at", "resets_in_seconds"}` when the owner's
-window is used up. With `USAGE_LIMIT_ENABLED=false` it does nothing and reads nothing.
+window is used up. With `USAGE_LIMIT_ENABLED=false` the row is ignored and nothing is refused.
 
 ## Command (hot)
 
@@ -528,8 +530,8 @@ failure as a log line and never blocks speech, and the route runs after finalize
 | `_session_is_active` | session liveness predicate | voice, room name, `allow_ended` → bool |
 | `_session_guard` | route guard factory | config → `worker_session(request, db, allow_ended=False)` |
 | `_live_conversation` | conversation visibility (and optional delete lock) | db, id, `share` → conversation or 404 |
-| `_locked_turn_context` | fallback locked read | db, conversation id, request id → `(conversation, turn|null, setting|null)` |
-| `_locked_turn_context_for_session` | hot locked read | db, session id, request id, room name → the four rows or None |
+| `_locked_turn_context` | fallback locked read | db, conversation id, request id → `(conversation, turn|null, setting|null, usage window|null)` |
+| `_locked_turn_context_for_session` | hot locked read | db, session id, request id, room name → the five rows (usage window last, may be null) or None |
 | `_turn_start_context` | hot-path context resolver | db, request, request id, guard, config → the four rows |
 | `_memory_secret` | signing secret selector | config → `context_proposal_secret` or `agent_service_secret` |
 | `_memory_proposal` | propose a fact from a turn | config, owner/chat/turn ids, text, `strict` → proposal dict or None |
@@ -540,7 +542,7 @@ failure as a log line and never blocks speech, and the route runs after finalize
 | `_start_early_classification` | early Jev kick-off | app, conversation id, body → None (side effect in the classification store) |
 | `_record_turn_metrics` | metrics write plus usage charge | db, voice, body, config → `{recorded}` |
 | `_metrics_usage` | metrics `usage` JSON | body → `{stages, calls?}` |
-| `_refuse_if_used_up` | turn-start usage refusal | db, owner id, config → None or 429 `USAGE_LIMIT_REACHED` |
+| `_refuse_if_used_up` | turn-start usage refusal | usage window row or None, config → None or 429 `USAGE_LIMIT_REACHED` |
 | `ModelUsage` | one model call's tokens | `prompt`, `completion` (0..1 000 000) |
 | `_compile_turn_context` | compiler adapter | revision, instructions, history, memories, tool results, current turn, exclusions, pipeline → compiled or 413 |
 | `_model_request_memories` | memory rows for the frozen request | db, owner, chat, included ids, candidates → list of `Memory` |
