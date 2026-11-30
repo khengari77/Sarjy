@@ -54,11 +54,7 @@ from app.services.memory_capture import (
     record_proposal,
 )
 from app.services.memory_mode import effective_memory_mode, load_effective_memory_mode
-from app.services.memory_observer import (
-    run_memory_observer,
-    turn_armed_memory_proposal,
-    turn_has_memory_tool_call,
-)
+from app.services.memory_observer import run_memory_observer
 from app.services.memory_producer import run_temporary_memory_producer
 from app.services.memory_save import MEMORY_OFF_NOTE, save_without_asking
 from app.services.memory_scope import visible_in
@@ -167,6 +163,10 @@ class TurnMetricsInput(BaseModel):
 class MemoryToolBase(BaseModel):
     turn_id: str = Field(min_length=1, max_length=100)
     request_id: str = Field(min_length=1, max_length=100)
+
+
+class MemoryObserveInput(BaseModel):
+    turn_id: str = Field(min_length=1, max_length=100)
 
 
 class MemoryProposeInput(MemoryToolBase):
@@ -286,6 +286,7 @@ def register_worker_routes(
     _register_memory_tool_routes(app, config=config, database=database, guard=guard, embedder=embedder)
     _register_memory_routes(app, config=config, database=database, guard=guard, embedder=embedder)
     _register_auto_memory_route(app, config=config, database=database, guard=guard, embedder=embedder)
+    _register_observe_route(app, config=config, database=database, guard=guard, sessions=sessions, embedder=embedder)
     if wordle_source is not None:
 
         async def run_tool(db, request, body, name, arguments, effect):
@@ -345,8 +346,10 @@ def _context_instructions(
         )
     )
     sensitive = proposal is not None and classify_sensitivity(proposal["text"]) is Sensitivity.CREDENTIAL
-    if sensitive:
-        # A credential creates no proposal at all, so the sensitive text is never recorded as one.
+    if sensitive or memory_mode == "auto":
+        # A credential creates no proposal at all, so the sensitive text is never recorded as one. In ``auto`` mode
+        # consent is never spoken (act, show, undo): the reply's memory tool or the background observer saves the
+        # fact and the app shows it with Undo, so no "should I remember?" question is armed.
         proposal = None
     instructions = pipeline_instructions(pipeline, wordle_open=wordle_open)
     if proposal is not None:
@@ -458,6 +461,35 @@ def _register_auto_memory_route(app, *, config: Settings, database, guard, embed
             ) from exc
 
 
+def _register_observe_route(app, *, config: Settings, database, guard, sessions, embedder):
+    @app.post("/internal/agent/memory/observe")
+    async def observe_memory_route(body: MemoryObserveInput, request: Request, db: AsyncSession = Depends(database)):
+        """The background Jev observer for one finalized user turn; the worker publishes the returned change.
+
+        Called by the worker after the reply, never on the reply path. Flag off, no Jev, or nothing to save all
+        answer ``{"change": null}``; the observer's own failures are quiet, never an error for the worker.
+        """
+        voice = await guard(request, db, allow_ended=True)
+        conversation = await _live_conversation(db, voice.conversation_id)
+        owner_id = conversation.owner_id
+        # Release the request session: the observer opens its own sessions and may wait on Jev and DeepSeek.
+        await db.commit()
+        if not config.memory_observer_enabled:
+            return {"change": None}
+        change = await run_memory_observer(
+            sessions,
+            jev=getattr(app.state, "ui_classifier", None),
+            conversation_id=voice.conversation_id,
+            owner_id=owner_id,
+            turn_id=body.turn_id,
+            deepseek_api_key=config.deepseek_api_key,
+            budget_limit=config.memory_producer_daily_units,
+            embedder=embedder,
+            secret=_memory_secret(config),
+        )
+        return {"change": change}
+
+
 def _register_warm_route(app, *, config: Settings, database, sessions):
     async def probe(factory) -> None:
         async with factory() as probe_db:
@@ -499,34 +531,6 @@ def _schedule_temporary_memory_producer(config, background, sessions, voice, use
         assistant_text=body.text,
         api_key=config.deepseek_api_key,
         budget_limit=config.memory_producer_daily_units,
-    )
-
-
-async def _schedule_memory_observer(
-    config, background, app, sessions, db, voice, user_turn, turn, body, *, embedder
-) -> None:
-    """Queue the Jev observer only for a normal completed reply with no memory tool call and no spoken proposal."""
-    if not config.memory_observer_enabled or body.status != "completed" or user_turn.role != "user":
-        return
-    if parse_exact_command(user_turn.text) is not None or unsupported_command(user_turn.text) is not None:
-        return
-    jev = getattr(app.state, "ui_classifier", None)
-    if jev is None:
-        return
-    if turn_armed_memory_proposal(user_turn) or await turn_has_memory_tool_call(db, user_turn.id):
-        return
-    background.add_task(
-        run_memory_observer,
-        sessions,
-        jev=jev,
-        conversation_id=turn.conversation_id,
-        owner_id=voice.owner_id,
-        turn_id=user_turn.id,
-        user_text=user_turn.text,
-        deepseek_api_key=config.deepseek_api_key,
-        budget_limit=config.memory_producer_daily_units,
-        embedder=embedder,
-        secret=_memory_secret(config),
     )
 
 
@@ -795,6 +799,8 @@ def _register_turn_routes(app, *, config: Settings, database, guard, sessions, e
         turn.snapshot = {
             **compiled.to_snapshot(),
             "weather_policy": inputs.weather_policy(),
+            # The background memory observer skips Wordle turns; memory is off while the popup is open.
+            "wordle_open": body.wordle_open is True,
             # Lookup key only. The proposal row is the authoritative state.
             "memory_proposal": (
                 {
@@ -928,9 +934,6 @@ def _register_turn_routes(app, *, config: Settings, database, guard, sessions, e
             budget_limit=config.deepseek_daily_micro_usd,
         )
         _schedule_temporary_memory_producer(config, background, sessions, voice, user_turn, turn, body)
-        await _schedule_memory_observer(
-            config, background, app, sessions, db, voice, user_turn, turn, body, embedder=embedder
-        )
         return {"id": turn.id}
 
     @app.post("/internal/agent/turn/metrics")

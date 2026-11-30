@@ -1,4 +1,8 @@
-"""The background Jev memory observer: flag, guards, Jev/DeepSeek fakes, save/ask and idempotency."""
+"""The background Jev memory observer route: flag, guards, Jev/DeepSeek fakes, the returned change and idempotency.
+
+The worker calls ``POST /internal/agent/memory/observe`` after a completed finalize and publishes the returned change
+(the app's "Remembered" note with Undo). Every test drives the real turn/start and turn/finalize routes first.
+"""
 
 import asyncio
 import sqlite3
@@ -9,12 +13,16 @@ from app.domain.routing import JEV_MODEL
 from app.infrastructure.database import Base, ContextOperation, Conversation, Identity, Memory, Turn
 from app.main import create_app
 from app.services import memory_observer
-from app.services.memory_observer import run_memory_observer
+from app.services.memory_observer import regex_fact, run_memory_observer, turn_in_wordle
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from test_memory import FakeEmbedder
 from test_memory_capture import add_turn_session, configured, memory_rows, set_mode
+
+OBSERVE = "/internal/agent/memory/observe"
+# The regex captures none of these, so the observer must ask DeepSeek for the wording.
+FREE_FORM = "Green tea has become my thing lately."
 
 
 def answers(*, fact="yes", tier="normal", negation="no", confidence=0.99):
@@ -40,24 +48,70 @@ class FakeJev:
         return self.response
 
 
+class FakeFact:
+    """Stands in for the one DeepSeek extraction call and counts it."""
+
+    def __init__(self, fact):
+        self.fact = fact
+        self.calls = 0
+
+    async def __call__(self, user_text, **kwargs):
+        self.calls += 1
+        return self.fact
+
+
+def _fake_fact(monkeypatch, fact):
+    fake = FakeFact(fact)
+    monkeypatch.setattr(memory_observer, "fetch_observer_fact", fake)
+    return fake
+
+
 def app_for(settings_value, jev):
     app = create_app(settings_value, embedding_adapter=FakeEmbedder())
     app.state.ui_classifier = jev
     return app
 
 
-def start_turn(client, headers, text, request_id="once"):
-    started = client.post("/internal/agent/turn/start", headers=headers, json={"request_id": request_id, "text": text})
+def enabled(base, **overrides):
+    return base.model_copy(update={"memory_observer_enabled": True, "deepseek_api_key": "k", **overrides})
+
+
+def start(client, headers, text, request_id="once", **extra):
+    started = client.post(
+        "/internal/agent/turn/start", headers=headers, json={"request_id": request_id, "text": text, **extra}
+    )
     assert started.status_code == 200, started.text
-    return started.json()["turn_id"]
+    return started.json()
 
 
 def finalize(client, headers, turn_id, *, reply="A reply.", status="completed"):
-    return client.post(
+    response = client.post(
         "/internal/agent/turn/finalize",
         headers=headers,
         json={"turn_id": turn_id, "text": reply, "status": status},
     )
+    assert response.status_code == 200, response.text
+
+
+def observe(client, headers, turn_id):
+    response = client.post(OBSERVE, headers=headers, json={"turn_id": turn_id})
+    assert response.status_code == 200, response.text
+    return response.json()["change"]
+
+
+def exchange(client, headers, text, *, status="completed", request_id="once", **extra):
+    """One user turn through start, finalize and observe, exactly as the worker drives it."""
+    turn_id = start(client, headers, text, request_id, **extra)["turn_id"]
+    finalize(client, headers, turn_id, status=status)
+    return turn_id, observe(client, headers, turn_id)
+
+
+def chat_with(client, file, mode="auto"):
+    owner = client.post("/v1/demo-session").json()["id"]
+    chat = client.post("/v1/conversations").json()["id"]
+    headers = add_turn_session(file, chat, owner)
+    set_mode(file, owner, mode)
+    return headers
 
 
 def _rows(file, table, columns="*"):
@@ -65,135 +119,195 @@ def _rows(file, table, columns="*"):
         return db.execute(f"SELECT {columns} FROM {table}").fetchall()
 
 
-def _fake_fact(monkeypatch, fact):
-    async def fake(user_text, **kwargs):
-        return fact
-
-    monkeypatch.setattr(memory_observer, "fetch_observer_fact", fake)
-
-
-def test_flag_off_runs_nothing(tmp_path, monkeypatch):
-    _fake_fact(monkeypatch, "My name is Sam.")
+def test_flag_off_answers_no_change_and_calls_nothing(tmp_path, monkeypatch):
+    fake = _fake_fact(monkeypatch, "I like green tea.")
     file, base = configured(tmp_path)
     jev = FakeJev(answers())
-    app = app_for(base.model_copy(update={"memory_observer_enabled": False, "deepseek_api_key": "test-key"}), jev)
-    with TestClient(app) as client:
-        owner = client.post("/v1/demo-session").json()["id"]
-        chat = client.post("/v1/conversations").json()["id"]
-        headers = add_turn_session(file, chat, owner)
-        turn_id = start_turn(client, headers, "My name is Sam.")
-        assert finalize(client, headers, turn_id).status_code == 200
+    with TestClient(app_for(enabled(base, memory_observer_enabled=False), jev)) as client:
+        headers = chat_with(client, file)
+        _, change = exchange(client, headers, FREE_FORM)
+
+    assert change is None
+    assert jev.calls == [] and fake.calls == 0
+    assert memory_rows(file) == []
+
+
+def test_finalize_alone_never_runs_the_observer(tmp_path, monkeypatch):
+    _fake_fact(monkeypatch, "I like green tea.")
+    file, base = configured(tmp_path)
+    jev = FakeJev(answers())
+    with TestClient(app_for(enabled(base), jev)) as client:
+        headers = chat_with(client, file)
+        turn_id = start(client, headers, FREE_FORM)["turn_id"]
+        finalize(client, headers, turn_id)
 
     assert jev.calls == []
     assert memory_rows(file) == []
 
 
-def test_auto_mode_saves_a_normal_fact_with_a_journal_entry(tmp_path, monkeypatch):
+def test_a_saved_fact_returns_the_change_the_app_shows_and_undo_removes_it(tmp_path, monkeypatch):
+    fake = _fake_fact(monkeypatch, "I like green tea.")
+    file, base = configured(tmp_path)
+    jev = FakeJev(answers())
+    with TestClient(app_for(enabled(base), jev)) as client:
+        headers = chat_with(client, file)
+        _, change = exchange(client, headers, FREE_FORM)
+
+        assert change["kind"] == "memory_saved"
+        assert change["label"] == "Remembered: I like green tea"
+        assert change["undoable"] is True and change["memory_id"]
+        assert fake.calls == 1 and len(jev.calls) == 1
+        assert [(row[0], row[2]) for row in memory_rows(file)] == [("I like green tea", "active")]
+        assert _rows(file, "context_operations", "command_type, outcome") == [("memory_auto_save", "applied")]
+
+        undone = client.post(f"/v1/changes/{change['id']}/undo")
+        assert undone.status_code == 200, undone.text
+        assert undone.json()["changed"] is True
+    assert _rows(file, "context_operations", "outcome") == [("undone",)]
+
+
+def test_the_regex_wording_is_used_without_a_deepseek_call(tmp_path, monkeypatch):
+    fake = _fake_fact(monkeypatch, "The speaker lives in Benghazi.")
+    file, base = configured(tmp_path)
+    jev = FakeJev(answers())
+    with TestClient(app_for(enabled(base), jev)) as client:
+        headers = chat_with(client, file)
+        _, change = exchange(client, headers, "I live in Benghazi.")
+
+    assert fake.calls == 0
+    assert change is not None
+    assert [row[0] for row in memory_rows(file)] == ["I live in Benghazi"]
+
+
+def test_auto_mode_never_arms_a_spoken_question_at_turn_start(tmp_path, monkeypatch):
     _fake_fact(monkeypatch, "My name is Sam.")
     file, base = configured(tmp_path)
     jev = FakeJev(answers())
-    with TestClient(
-        app_for(base.model_copy(update={"memory_observer_enabled": True, "deepseek_api_key": "k"}), jev)
-    ) as client:
-        owner = client.post("/v1/demo-session").json()["id"]
-        chat = client.post("/v1/conversations").json()["id"]
-        headers = add_turn_session(file, chat, owner)
-        set_mode(file, owner, "auto")
-        turn_id = start_turn(client, headers, "My name is Sam.")
-        assert finalize(client, headers, turn_id).status_code == 200
+    with TestClient(app_for(enabled(base), jev)) as client:
+        headers = chat_with(client, file)
+        started = start(client, headers, "Remember that my name is Sam.")
+        assert started["memory_proposal"] is None
+        assert "Ask the user to confirm" not in str(started["context"])
+        finalize(client, headers, started["turn_id"])
+        change = observe(client, headers, started["turn_id"])
 
-    assert len(jev.calls) == 1
-    assert [row[0] for row in memory_rows(file)] == ["My name is Sam"]
-    assert _rows(file, "context_operations", "command_type") == [("memory_auto_save",)]
+    assert change is not None and change["kind"] == "memory_saved"
+    assert [row[0] for row in memory_rows(file)] == ["my name is Sam"]
+
+
+def test_ask_mode_still_arms_the_spoken_question_and_the_observer_stays_out(tmp_path, monkeypatch):
+    _fake_fact(monkeypatch, "My name is Sam.")
+    file, base = configured(tmp_path)
+    jev = FakeJev(answers())
+    with TestClient(app_for(enabled(base), jev)) as client:
+        headers = chat_with(client, file, "ask")
+        started = start(client, headers, "Remember that my name is Sam.")
+        assert started["memory_proposal"] is not None
+        finalize(client, headers, started["turn_id"])
+        assert observe(client, headers, started["turn_id"]) is None
+
+    assert jev.calls == []
+    assert memory_rows(file) == []
 
 
 @pytest.mark.parametrize("text", ["My password is hunter2", "My phone number is 4155552671"])
 def test_credential_or_long_number_never_calls_jev(tmp_path, monkeypatch, text):
-    _fake_fact(monkeypatch, "My name is Sam.")
+    _fake_fact(monkeypatch, "I like green tea.")
     file, base = configured(tmp_path)
     jev = FakeJev(answers())
-    with TestClient(
-        app_for(base.model_copy(update={"memory_observer_enabled": True, "deepseek_api_key": "k"}), jev)
-    ) as client:
-        owner = client.post("/v1/demo-session").json()["id"]
-        chat = client.post("/v1/conversations").json()["id"]
-        headers = add_turn_session(file, chat, owner)
-        set_mode(file, owner, "auto")
-        turn_id = start_turn(client, headers, text)
-        assert finalize(client, headers, turn_id).status_code == 200
+    with TestClient(app_for(enabled(base), jev)) as client:
+        headers = chat_with(client, file)
+        _, change = exchange(client, headers, text)
 
-    assert jev.calls == []
-    assert memory_rows(file) == []
-
-
-def test_a_declined_spoken_proposal_is_never_saved_by_the_observer(tmp_path, monkeypatch):
-    """Turn start armed "should I remember?"; the user's "no" must win over the background observer."""
-    _fake_fact(monkeypatch, "My name is Sam.")
-    file, base = configured(tmp_path)
-    jev = FakeJev(answers())
-    with TestClient(
-        app_for(base.model_copy(update={"memory_observer_enabled": True, "deepseek_api_key": "k"}), jev)
-    ) as client:
-        owner = client.post("/v1/demo-session").json()["id"]
-        chat = client.post("/v1/conversations").json()["id"]
-        headers = add_turn_session(file, chat, owner)
-        set_mode(file, owner, "auto")
-        started = client.post(
-            "/internal/agent/turn/start",
-            headers=headers,
-            json={"request_id": "r1", "text": "Remember that my name is Sam."},
-        ).json()
-        proposal = started["memory_proposal"]
-        assert proposal is not None
-        assert finalize(client, headers, started["turn_id"]).status_code == 200
-        declined = client.post(
-            "/internal/agent/memory/confirm",
-            headers=headers,
-            json={"token": proposal["token"], "decision": "discard"},
-        )
-        assert declined.status_code == 200, declined.text
-
+    assert change is None
     assert jev.calls == []
     assert memory_rows(file) == []
 
 
 @pytest.mark.parametrize("mode", ["ask", "off"])
 def test_ask_and_off_modes_never_call_jev(tmp_path, monkeypatch, mode):
-    _fake_fact(monkeypatch, "My name is Sam.")
+    _fake_fact(monkeypatch, "I like green tea.")
     file, base = configured(tmp_path)
     jev = FakeJev(answers())
-    with TestClient(
-        app_for(base.model_copy(update={"memory_observer_enabled": True, "deepseek_api_key": "k"}), jev)
-    ) as client:
-        owner = client.post("/v1/demo-session").json()["id"]
-        chat = client.post("/v1/conversations").json()["id"]
-        headers = add_turn_session(file, chat, owner)
-        set_mode(file, owner, mode)
-        turn_id = start_turn(client, headers, "My name is Sam.")
-        assert finalize(client, headers, turn_id).status_code == 200
+    with TestClient(app_for(enabled(base), jev)) as client:
+        headers = chat_with(client, file, mode)
+        _, change = exchange(client, headers, FREE_FORM)
 
+    assert change is None
     assert jev.calls == []
     assert memory_rows(file) == []
 
 
-def test_a_turn_that_already_used_a_memory_tool_is_skipped(tmp_path, monkeypatch):
-    _fake_fact(monkeypatch, "My name is Sam.")
+def test_a_wordle_turn_is_never_observed(tmp_path, monkeypatch):
+    _fake_fact(monkeypatch, "I like green tea.")
     file, base = configured(tmp_path)
     jev = FakeJev(answers())
-    with TestClient(
-        app_for(base.model_copy(update={"memory_observer_enabled": True, "deepseek_api_key": "k"}), jev)
-    ) as client:
-        owner = client.post("/v1/demo-session").json()["id"]
-        chat = client.post("/v1/conversations").json()["id"]
-        headers = add_turn_session(file, chat, owner)
-        set_mode(file, owner, "auto")
-        turn_id = start_turn(client, headers, "My name is Sam.")
+    with TestClient(app_for(enabled(base), jev)) as client:
+        headers = chat_with(client, file)
+        _, change = exchange(client, headers, FREE_FORM, wordle_open=True)
+
+    assert change is None
+    assert jev.calls == []
+    assert memory_rows(file) == []
+
+
+@pytest.mark.parametrize("status", ["interrupted", "failed"])
+def test_an_unfinished_reply_is_never_observed(tmp_path, monkeypatch, status):
+    _fake_fact(monkeypatch, "I like green tea.")
+    file, base = configured(tmp_path)
+    jev = FakeJev(answers())
+    with TestClient(app_for(enabled(base), jev)) as client:
+        headers = chat_with(client, file)
+        _, change = exchange(client, headers, FREE_FORM, status=status)
+
+    assert change is None
+    assert jev.calls == []
+
+
+def test_a_voice_command_is_never_observed(tmp_path, monkeypatch):
+    _fake_fact(monkeypatch, "I like dark mode.")
+    file, base = configured(tmp_path)
+    jev = FakeJev(answers())
+    with TestClient(app_for(enabled(base), jev)) as client:
+        headers = chat_with(client, file)
+        _, change = exchange(client, headers, "dark mode")
+
+    assert change is None
+    assert jev.calls == []
+
+
+def test_a_turn_that_already_used_a_memory_tool_is_skipped(tmp_path, monkeypatch):
+    _fake_fact(monkeypatch, "I like green tea.")
+    file, base = configured(tmp_path)
+    jev = FakeJev(answers())
+    with TestClient(app_for(enabled(base), jev)) as client:
+        headers = chat_with(client, file)
+        turn_id = start(client, headers, FREE_FORM)["turn_id"]
         with closing(sqlite3.connect(file)) as db, db:
             db.execute(
                 "INSERT INTO tool_calls (id,turn_id,request_id,name,state) VALUES (?,?,?,?,?)",
                 ("call", turn_id, "request", "memory_propose", "completed"),
             )
-        assert finalize(client, headers, turn_id).status_code == 200
+        finalize(client, headers, turn_id)
+        assert observe(client, headers, turn_id) is None
+
+    assert jev.calls == []
+    assert memory_rows(file) == []
+
+
+def test_a_turn_from_another_chat_is_never_observed(tmp_path, monkeypatch):
+    _fake_fact(monkeypatch, "I like green tea.")
+    file, base = configured(tmp_path)
+    jev = FakeJev(answers())
+    with TestClient(app_for(enabled(base), jev)) as client:
+        first = chat_with(client, file)
+        turn_id = start(client, first, FREE_FORM)["turn_id"]
+        finalize(client, first, turn_id)
+        chat = client.post("/v1/conversations").json()["id"]
+        owner = _rows(file, "conversations", "owner_id")[0][0]
+        other = add_turn_session(file, chat, owner, identifier="other-session")
+        response = client.post(OBSERVE, headers=other, json={"turn_id": turn_id})
+        assert response.status_code == 200 and response.json()["change"] is None
 
     assert jev.calls == []
     assert memory_rows(file) == []
@@ -201,37 +315,27 @@ def test_a_turn_that_already_used_a_memory_tool_is_skipped(tmp_path, monkeypatch
 
 @pytest.mark.parametrize("response", [None, {"model": JEV_MODEL, "answers": {}}])
 def test_jev_none_or_malformed_writes_nothing(tmp_path, monkeypatch, response):
-    _fake_fact(monkeypatch, "My name is Sam.")
+    fake = _fake_fact(monkeypatch, "I like green tea.")
     file, base = configured(tmp_path)
     jev = FakeJev(response)
-    with TestClient(
-        app_for(base.model_copy(update={"memory_observer_enabled": True, "deepseek_api_key": "k"}), jev)
-    ) as client:
-        owner = client.post("/v1/demo-session").json()["id"]
-        chat = client.post("/v1/conversations").json()["id"]
-        headers = add_turn_session(file, chat, owner)
-        set_mode(file, owner, "auto")
-        turn_id = start_turn(client, headers, "My name is Sam.")
-        assert finalize(client, headers, turn_id).status_code == 200
+    with TestClient(app_for(enabled(base), jev)) as client:
+        headers = chat_with(client, file)
+        _, change = exchange(client, headers, FREE_FORM)
 
-    assert len(jev.calls) == 1
+    assert change is None
+    assert len(jev.calls) == 1 and fake.calls == 0
     assert memory_rows(file) == []
 
 
 def test_jev_timeout_exception_writes_nothing(tmp_path, monkeypatch):
-    _fake_fact(monkeypatch, "My name is Sam.")
+    _fake_fact(monkeypatch, "I like green tea.")
     file, base = configured(tmp_path)
     jev = FakeJev(error=TimeoutError())
-    with TestClient(
-        app_for(base.model_copy(update={"memory_observer_enabled": True, "deepseek_api_key": "k"}), jev)
-    ) as client:
-        owner = client.post("/v1/demo-session").json()["id"]
-        chat = client.post("/v1/conversations").json()["id"]
-        headers = add_turn_session(file, chat, owner)
-        set_mode(file, owner, "auto")
-        turn_id = start_turn(client, headers, "My name is Sam.")
-        assert finalize(client, headers, turn_id).status_code == 200
+    with TestClient(app_for(enabled(base), jev)) as client:
+        headers = chat_with(client, file)
+        _, change = exchange(client, headers, FREE_FORM)
 
+    assert change is None
     assert len(jev.calls) == 1
     assert memory_rows(file) == []
 
@@ -240,19 +344,18 @@ def test_a_health_keyword_floor_is_not_saved_silently(tmp_path, monkeypatch):
     _fake_fact(monkeypatch, "I take metformin for diabetes.")
     file, base = configured(tmp_path)
     jev = FakeJev(answers(tier="normal"))
-    with TestClient(
-        app_for(base.model_copy(update={"memory_observer_enabled": True, "deepseek_api_key": "k"}), jev)
-    ) as client:
-        owner = client.post("/v1/demo-session").json()["id"]
-        chat = client.post("/v1/conversations").json()["id"]
-        headers = add_turn_session(file, chat, owner)
-        set_mode(file, owner, "auto")
-        turn_id = start_turn(client, headers, "I take metformin for diabetes.")
-        assert finalize(client, headers, turn_id).status_code == 200
+    with TestClient(app_for(enabled(base), jev)) as client:
+        headers = chat_with(client, file)
+        _, change = exchange(client, headers, "I take metformin for diabetes.")
+        # ASK keeps one pending proposal, shown on the memory panel's Save / Not now card, instead of a silent save.
+        chat = _rows(file, "conversations", "id")[0][0]
+        card = client.get(f"/v1/conversations/{chat}/memory/proposal")
+        assert card.status_code == 200, card.text
+        assert card.json()["proposal"]["text"] == "I take metformin for diabetes"
 
+    assert change is None
     assert len(jev.calls) == 1
     assert memory_rows(file) == []
-    # ASK keeps one pending proposal for the browser card instead of saving without consent.
     assert [row[0] for row in _rows(file, "memory_write_requests", "state")] == ["proposed"]
 
 
@@ -260,20 +363,21 @@ def test_a_non_latin_fact_is_not_saved(tmp_path, monkeypatch):
     _fake_fact(monkeypatch, "أنا أعيش في بنغازي.")
     file, base = configured(tmp_path)
     jev = FakeJev(answers())
-    with TestClient(
-        app_for(base.model_copy(update={"memory_observer_enabled": True, "deepseek_api_key": "k"}), jev)
-    ) as client:
-        owner = client.post("/v1/demo-session").json()["id"]
-        chat = client.post("/v1/conversations").json()["id"]
-        headers = add_turn_session(file, chat, owner)
-        set_mode(file, owner, "auto")
-        turn_id = start_turn(client, headers, "أنا أعيش في بنغازي.")
-        assert finalize(client, headers, turn_id).status_code == 200
+    with TestClient(app_for(enabled(base), jev)) as client:
+        headers = chat_with(client, file)
+        _, change = exchange(client, headers, "أنا أعيش في بنغازي.")
 
+    assert change is None
     assert memory_rows(file) == []
 
 
-async def _seed(tmp_path, *, deleted=False):
+def test_the_regex_fact_skips_negations():
+    assert regex_fact("I live in Benghazi.") == "I live in Benghazi"
+    assert regex_fact("I don't live in Cairo anymore.") is None
+    assert regex_fact("What is the weather?") is None
+
+
+async def _seed(tmp_path, *, deleted=False, snapshot=None):
     engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'observer.db'}")
     sessions = async_sessionmaker(engine, expire_on_commit=False)
     async with engine.begin() as connection:
@@ -296,39 +400,55 @@ async def _seed(tmp_path, *, deleted=False):
                 conversation_id="chat",
                 request_id="request-user",
                 role="user",
-                text="My name is Sam.",
+                text=FREE_FORM,
                 status="completed",
+                snapshot=snapshot,
                 created_at="2026-01-01T00:00:00+00:00",
+            )
+        )
+        db.add(
+            Turn(
+                id="turn-reply",
+                conversation_id="chat",
+                request_id="reply:turn-user",
+                role="assistant",
+                text="Nice.",
+                status="completed",
+                created_at="2026-01-01T00:00:01+00:00",
             )
         )
         await db.commit()
     return engine, sessions
 
 
-def test_the_same_turn_twice_writes_one_memory(tmp_path, monkeypatch):
-    _fake_fact(monkeypatch, "My name is Sam.")
+async def _observe_seeded(sessions, jev):
+    return await run_memory_observer(
+        sessions,
+        jev=jev,
+        conversation_id="chat",
+        owner_id="owner",
+        turn_id="turn-user",
+        deepseek_api_key="k",
+        budget_limit=1000,
+        embedder=FakeEmbedder(),
+        secret="proposal-secret",
+        reserve_budget=False,
+    )
+
+
+def test_the_same_turn_twice_writes_one_memory_and_one_change(tmp_path, monkeypatch):
+    _fake_fact(monkeypatch, "I like green tea.")
 
     async def run():
         engine, sessions = await _seed(tmp_path)
         try:
             jev = FakeJev(answers())
-            for _ in range(2):
-                await run_memory_observer(
-                    sessions,
-                    jev=jev,
-                    conversation_id="chat",
-                    owner_id="owner",
-                    turn_id="turn-user",
-                    user_text="My name is Sam.",
-                    deepseek_api_key="k",
-                    budget_limit=1000,
-                    embedder=FakeEmbedder(),
-                    secret="proposal-secret",
-                    reserve_budget=False,
-                )
+            first = await _observe_seeded(sessions, jev)
+            second = await _observe_seeded(sessions, jev)
             async with sessions() as db:
                 memories = list((await db.scalars(select(Memory))).all())
                 operations = int(await db.scalar(select(func.count()).select_from(ContextOperation)))
+            assert first is not None and second is None
             assert len(memories) == 1
             assert operations == 1
         finally:
@@ -338,25 +458,13 @@ def test_the_same_turn_twice_writes_one_memory(tmp_path, monkeypatch):
 
 
 def test_a_deleted_conversation_writes_nothing(tmp_path, monkeypatch):
-    _fake_fact(monkeypatch, "My name is Sam.")
+    _fake_fact(monkeypatch, "I like green tea.")
 
     async def run():
         engine, sessions = await _seed(tmp_path, deleted=True)
         try:
             jev = FakeJev(answers())
-            await run_memory_observer(
-                sessions,
-                jev=jev,
-                conversation_id="chat",
-                owner_id="owner",
-                turn_id="turn-user",
-                user_text="My name is Sam.",
-                deepseek_api_key="k",
-                budget_limit=1000,
-                embedder=FakeEmbedder(),
-                secret="proposal-secret",
-                reserve_budget=False,
-            )
+            assert await _observe_seeded(sessions, jev) is None
             assert jev.calls == []
             async with sessions() as db:
                 assert list((await db.scalars(select(Memory))).all()) == []
@@ -366,6 +474,29 @@ def test_a_deleted_conversation_writes_nothing(tmp_path, monkeypatch):
     asyncio.run(run())
 
 
+def test_a_turn_with_an_armed_spoken_proposal_is_never_observed(tmp_path, monkeypatch):
+    _fake_fact(monkeypatch, "I like green tea.")
+
+    async def run():
+        engine, sessions = await _seed(
+            tmp_path, snapshot={"memory_proposal": {"confirmation_id": "c1", "confirmation_revision": 1}}
+        )
+        try:
+            jev = FakeJev(answers())
+            assert await _observe_seeded(sessions, jev) is None
+            assert jev.calls == []
+        finally:
+            await engine.dispose()
+
+    asyncio.run(run())
+
+
+def test_turn_in_wordle_reads_only_a_true_flag():
+    assert turn_in_wordle(Turn(snapshot={"wordle_open": True})) is True
+    assert turn_in_wordle(Turn(snapshot={"wordle_open": False})) is False
+    assert turn_in_wordle(Turn(snapshot=None)) is False
+
+
 def test_observer_failure_never_escapes(monkeypatch):
     async def boom(*args, **kwargs):
         raise RuntimeError("boom")
@@ -373,17 +504,39 @@ def test_observer_failure_never_escapes(monkeypatch):
     monkeypatch.setattr(memory_observer, "_observe", boom)
 
     async def run():
-        await run_memory_observer(
+        return await run_memory_observer(
             None,  # type: ignore[arg-type]
             jev=FakeJev(answers()),
             conversation_id="chat",
             owner_id="owner",
             turn_id="turn-user",
-            user_text="hello",
             deepseek_api_key="k",
             budget_limit=1,
             embedder=None,
             secret="secret",
         )
 
+    assert asyncio.run(run()) is None
+
+
+def test_an_observer_save_never_retires_a_pending_forget_preview(tmp_path, monkeypatch):
+    """The observer's proposal is never asked aloud, so a forget the user is confirming stays armed."""
+    from app.services import memory_tools
+
+    _fake_fact(monkeypatch, "I like green tea.")
+    retired: list[str] = []
+
+    async def counting_discard(db, *, owner_id, conversation_id):
+        retired.append(conversation_id)
+
+    monkeypatch.setattr(memory_tools, "discard_pending", counting_discard)
+
+    async def run():
+        engine, sessions = await _seed(tmp_path)
+        try:
+            assert await _observe_seeded(sessions, FakeJev(answers())) is not None
+        finally:
+            await engine.dispose()
+
     asyncio.run(run())
+    assert retired == []

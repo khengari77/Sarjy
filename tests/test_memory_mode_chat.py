@@ -7,7 +7,7 @@ from app.main import create_app
 from app.services.memory_mode import effective_memory_mode
 from fastapi.testclient import TestClient
 from test_memory import FakeEmbedder
-from test_memory_capture import add_turn_session, configured, memory_rows, turn
+from test_memory_capture import add_turn_session, ask_mode, configured, memory_rows, turn
 from test_memory_mode_routes import started
 
 AUTO = "/internal/agent/memory/auto"
@@ -30,7 +30,8 @@ def set_chat_mode(client, conversation_id, mode):
 
 
 def proposal_of(client, headers, text, request_id):
-    body = turn(client, headers, text, request_id).json()
+    with ask_mode(client.sarjy_db_file):  # auto mode never arms a turn-start proposal (act, show, undo)
+        body = turn(client, headers, text, request_id).json()
     proposal = body["memory_proposal"]
     assert proposal is not None, body
     return proposal
@@ -137,7 +138,8 @@ def test_mid_chat_switch_blocks_the_armed_proposal_and_keeps_earlier_memory_undo
 
 
 def test_turn_start_prompt_is_off_for_the_off_chat_and_on_for_its_sibling(tmp_path):
-    cm, client, file, headers = started(tmp_path, "auto")
+    # The account asks aloud; only ask mode arms a turn-start question, so "on" is visible as a pending question.
+    cm, client, file, headers = started(tmp_path, "ask")
     try:
         owner = client.post("/v1/demo-session").json()["id"]
         off_chat = only_chat(client)

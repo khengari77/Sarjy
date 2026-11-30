@@ -1,37 +1,53 @@
 # The background Jev memory observer
 
 This file covers the background observer for **Automatic** memory mode: the
-service that asks Jev to rate a finalized user turn (`services/memory_observer.py`)
-and the shared `auto` save gate it calls (`services/memory_save.py`). The pure
-question wording and decision rule it reuses live in `domain/memory_observer.py`
-and are documented in [search-and-tools.md](search-and-tools.md). The observer
-runs off the reply path, behind a default-off flag, and every ordinary failure
-is a quiet no-op.
+service that asks Jev to rate a finalized user turn (`services/memory_observer.py`),
+the worker-facing route that runs it (`POST /internal/agent/memory/observe` in
+`routes/worker.py`) and the shared `auto` save gate it calls
+(`services/memory_save.py`). The pure question wording and decision rule it
+reuses live in `domain/memory_observer.py` and are documented in
+[search-and-tools.md](search-and-tools.md). The observer runs off the reply
+path, behind a default-off flag, and every ordinary failure is a quiet no-op.
 
 ## Purpose
 
-After a user turn is finalized, the observer asks Jev three choice questions
-about that turn: does it state a lasting fact, which sensitivity tier fits it,
-and does it retract an earlier fact. When the answers allow it, the server
-extracts at most one fact with the DeepSeek title model and then either saves it
-without asking (`auto` mode), leaves a pending proposal for the browser card, or
-does nothing. It never edits the reply and never blocks the turn.
+This is the act → show → undo design of issue #286 (§5.1 and §5.2). After a
+reply finishes, the voice worker asks the server to observe the user turn. Jev
+answers three choice questions about that turn: does it state a lasting fact,
+which sensitivity tier fits it, and does it retract an earlier fact. When the
+answers allow it, the server takes the fact's wording from the scoped capture
+regex, or else from one small first-person DeepSeek extraction, and then saves
+it without asking, leaves a pending proposal for the memory panel's Save / Not
+now card, or does nothing. A save returns the journalled change; the worker
+publishes it on `sarjy.command`, so the app shows "Remembered: … · Undo". It
+never edits the reply and never blocks the turn.
+
+In `auto` mode nothing is asked aloud: turn start arms no spoken "should I
+remember?" question (`_context_instructions` drops the proposal and
+`PENDING_MEMORY_INSTRUCTION`), so the reply's memory tool or this observer saves
+the fact. `ask` mode keeps the spoken question, and the observer stays out of it.
 
 ## Where it sits
 
-- `routes/worker.py` owns the lifecycle. `_schedule_memory_observer` is called
-  from the `finalize` route after the reply row is committed, and queues
-  `run_memory_observer` on `BackgroundTasks`. It runs only when
-  `config.memory_observer_enabled` is true, `body.status == "completed"`, the
-  triggering turn is a `user` turn, the text is neither an exact nor an
-  unsupported command, `app.state.ui_classifier` is the live `JevUiClient`,
-  `turn_armed_memory_proposal` is false (turn start did not arm a spoken
-  "should I remember?" question, which only the user may answer) and
-  `turn_has_memory_tool_call` is false. `_eligible` re-checks
-  `turn_armed_memory_proposal` on the reloaded turn.
-- `services/memory_observer.py` imports `build_observer_request`,
-  `parse_observer_response`, `observer_plan`, `MAX_OBSERVER_CHARS` and
-  `ObserverAnswers` from `domain/memory_observer.py`; `classify_sensitivity`,
+- **Worker** (`services/voice-agent/main.py`). After `_finalize_turn` succeeds
+  for a `completed` reply, `persist_playout` sends the turn metrics and then
+  calls `_observe_memory(turn_id)`: `POST /internal/agent/memory/observe
+  {turn_id}` with a 15 s timeout (`OBSERVE_TIMEOUT_SECONDS`). A returned change
+  goes through `memory_change_command` and `_publish_command`. The reply's
+  `propose_memory` tool publishes the same way when auto mode saved at once.
+- **Route** (`routes/worker.py`, `_register_observe_route`). The voice-session
+  guard (`allow_ended=True`, so a call that just ended still counts) checks the
+  conversation, the request session is committed and released, and
+  `run_memory_observer` runs with `app.state.ui_classifier`,
+  `config.memory_producer_daily_units` and `_memory_secret(config)`. A disabled
+  flag answers `{"change": null}` without calling anything. The answer is
+  always `{"change": {...} | null}`.
+- **Service** (`services/memory_observer.py`). It owns every eligibility check,
+  so the worker only reports which turn finished. It imports
+  `build_observer_request`, `parse_observer_response`, `observer_plan`,
+  `MAX_OBSERVER_CHARS` and `ObserverAnswers` from `domain/memory_observer.py`;
+  `parse_exact_command` and `unsupported_command` from `domain/commands.py`;
+  `parse_capture` from `domain/memory_capture.py`; `classify_sensitivity`,
   `combine`, `has_long_number` and `Decision` from `domain/memory_policy.py`;
   `reserve` from `services/budget.py`; `load_effective_memory_mode` from
   `services/memory_mode.py`; `MEMORY_PRODUCER_PROVIDER` from
@@ -41,25 +57,33 @@ does nothing. It never edits the reply and never blocks the turn.
   and `_message_content` from `services/titles.py`.
 - `services/memory_save.py` is the shared `auto` save gate. Both the reply
   flow's `_save_without_asking` in `routes/worker.py` and the observer's
-  `_write` call `save_without_asking`, so a model-proposed fact passes the same
-  policy, keyword, conflict and hidden-fact checks on both paths.
+  `_write` call `save_without_asking`, so a fact passes the same policy,
+  keyword, conflict and hidden-fact checks on both paths, and both return the
+  same `change`.
 - The Jev call goes through `JevUiClient.ask` (`services/jev_ui.py`) and the
   DeepSeek call reuses the title model, so the observer adds no new provider
   client.
 
 ## Walkthrough
 
-1. **Schedule.** `_schedule_memory_observer` builds no work unless the flag,
-   status, role, command and memory-tool checks all pass. It passes
-   `config.memory_producer_daily_units` as the budget limit and
-   `_memory_secret(config)` as the signing secret.
-2. **Eligibility.** `run_memory_observer` returns immediately when `jev` is
-   `None` or the secret is empty. `_observe` builds `key = observer_key(turn_id)`
-   (`memobs:<turn_id>`, cut to 100 characters) and calls `_eligible`: the
-   conversation must exist, not be deleted and belong to the owner; the turn
-   must exist, belong to that conversation and be a `user` turn; the key must not
-   already appear in `context_operations` or `memory_write_requests`; and the
-   effective memory mode must be `auto`.
+1. **Trigger.** The worker calls the route only after a persisted `completed`
+   reply; the route answers `{"change": null}` when the flag is off.
+   `run_memory_observer` returns immediately when `jev` is `None` or the secret
+   is empty.
+2. **Eligibility.** `_observe` builds `key = observer_key(turn_id)`
+   (`memobs:<turn_id>`, cut to 100 characters) and calls `_eligible_text`, which
+   returns the user turn's own text or `None`. It requires:
+   - the conversation exists, is not deleted and belongs to the owner;
+   - the turn exists, belongs to that conversation and is a `user` turn;
+   - no spoken proposal was armed for it (`turn_armed_memory_proposal`) and it
+     is not a Wordle turn (`turn_in_wordle`, from the snapshot's `wordle_open`,
+     which turn start records);
+   - it is neither an exact nor an unsupported command;
+   - its reply (`reply:<turn_id>`) has status `completed`;
+   - the reply did not already make a memory tool call
+     (`turn_has_memory_tool_call`);
+   - the key is not already in `context_operations` or `memory_write_requests`;
+   - the effective memory mode is `auto`.
 3. **Keyword floor.** `_observe` computes
    `floor = classify_sensitivity(user_text)` and returns before any provider
    call when the text hits the `credential` tier, contains a long number
@@ -69,22 +93,24 @@ does nothing. It never edits the reply and never blocks the turn.
    malformed body becomes `None` and logs `memory observer skipped: JEV_FAILURE`.
    `observer_plan("auto", floor, answers, explicit=False)` is checked before
    extraction: `SKIP` (no fact, credential, or not `auto`) ends the run.
-5. **Extract one fact.** `_extract` returns when the DeepSeek key is blank. With
-   `reserve_budget` true it opens a session and calls
-   `reserve(db, MEMORY_PRODUCER_PROVIDER, units=1, limit=budget_limit)`; a
-   `ValueError` (a refused reservation) logs `memory observer skipped: BUDGET`
-   and returns. `fetch_observer_fact` then POSTs the title model once
-   under `OBSERVER_FACT_TIMEOUT_SECONDS`, asking for strict JSON
-   `{"fact": "..."}`. The plan is recomputed with
+5. **Word the fact.** `_extract` first tries `regex_fact(user_text)`: the scoped
+   `parse_capture` wording when it matches and is not a negation, at no cost.
+   Otherwise it returns when the DeepSeek key is blank; with `reserve_budget`
+   true it calls `reserve(db, MEMORY_PRODUCER_PROVIDER, units=1,
+   limit=budget_limit)`, where a refusal logs `memory observer skipped: BUDGET`;
+   then `fetch_observer_fact` POSTs the title model once under
+   `OBSERVER_FACT_TIMEOUT_SECONDS`, asking for one first-person fact as strict
+   JSON `{"fact": "..."}`. The plan is recomputed with
    `combine(floor, classify_sensitivity(fact))`, so the keyword floor can raise
    the model's tier but never lower it. A `SKIP` plan writes nothing.
 6. **Propose, then maybe save.** `_write` reopens a session and re-checks the
    conversation, the effective mode and `_already_observed`, then calls
-   `memory_propose_tool` with `confirmation_id=key`. This records one pending
-   `memory_write_requests` row. When the plan is not `Decision.SAVE` (the `ASK`
-   branch), `_write` stops and the proposal stays pending for the browser card.
-   When the plan is `SAVE`, it calls
-   `save_without_asking(..., idempotency_key=key)`.
+   `memory_propose_tool` with `confirmation_id=key` and `retire_pending=False`.
+   The observer's proposal is never asked aloud, so it must not retire a forget
+   preview the user is confirming. When the plan is `ASK`, the proposal stays
+   pending for the memory panel's Save / Not now card and `None` is returned.
+   When it is `SAVE`, `_write` calls `save_without_asking(...,
+   idempotency_key=key)` and returns its `change`.
 7. **The shared save gate.** `save_without_asking` re-reads the proposal with
    `proposal_summary`, requires `plan_for_proposal("auto", fact, explicit=False,
    negated=negated) is Decision.SAVE`, `latin_only(fact)` (the English keyword
@@ -96,45 +122,48 @@ does nothing. It never edits the reply and never blocks the turn.
 
 ```mermaid
 sequenceDiagram
-    participant W as routes/worker.py
+    participant W as voice worker
+    participant R as POST /memory/observe
     participant O as run_memory_observer
     participant DB as database
     participant J as JevUiClient.ask
-    participant B as budget ledger
     participant D as DeepSeek title model
     participant S as save_without_asking
-    W->>O: BackgroundTasks (flag, completed, no memory tool)
-    O->>DB: _eligible (owner, user turn, auto, not memobs key)
-    O->>O: classify_sensitivity and keyword floor
-    O->>J: ask(memobs:<turn_id>, build_observer_request)
-    J->>B: reserve one jev request
-    J->>J: POST observer questions
+    participant A as app (sarjy.command)
+    W->>W: finalize completed, send metrics
+    W->>R: {turn_id}
+    R->>O: flag on, guard passed
+    O->>DB: _eligible_text (owner, user turn, reply completed, not command or Wordle, no memory tool, auto)
+    O->>O: keyword floor
+    O->>J: ask(memobs:<turn_id>, observer questions)
     J-->>O: answers or None
-    O->>O: parse_observer_response + observer_plan
     alt SKIP
-        O-->>W: return, no write
+        O-->>R: None
     else ASK or SAVE
-        O->>B: reserve one memory_producer unit
-        O->>D: POST fact JSON (8 s)
-        D-->>O: {"fact": ...} or failure
-        O->>DB: memory_propose_tool(confirmation_id=key)
+        O->>O: regex_fact, else one DeepSeek extraction (first person)
+        O->>DB: memory_propose_tool(confirmation_id=key, retire_pending=False)
         alt ASK
-            O-->>W: pending proposal only
+            O-->>R: None (pending card)
         else SAVE
             O->>S: save_without_asking(idempotency_key=key)
             S->>DB: auto_commit_memory (journal + memory)
+            S-->>O: change
+            O-->>R: change
         end
     end
+    R-->>W: {"change": ...}
+    W->>A: MemoryChange (Remembered · Undo)
 ```
 
 ## `services/memory_observer.py`
 
 > `apps/api/app/services/memory_observer.py`
 
-Purpose (module docstring): after a finalized user turn, Jev rates whether the
-turn states a lasting fact, its sensitivity tier and whether it retracts an
-earlier fact; the server then saves, asks or skips. The observer runs off the
-reply path, behind a default-off flag.
+Purpose (module docstring): after a finalized user turn the voice worker calls
+`POST /internal/agent/memory/observe` in the background; Jev rates the turn and
+the server saves, asks or skips. A save returns the journalled change, which the
+worker publishes so the app shows "Remembered" with Undo. It runs off the reply
+path, behind a default-off flag.
 
 ### Constants
 
@@ -144,7 +173,7 @@ reply path, behind a default-off flag.
 | `OBSERVER_FACT_TIMEOUT_SECONDS` | `8.0` | DeepSeek extraction deadline, also the `fetch_observer_fact` default. |
 | `MEMORY_TOOL_NAMES` | `("memory_propose", "memory_forget", "memory_recall")` | `tool_calls.name` values that mark a turn as already handled on the reply path. |
 | `KEY_PREFIX` | `"memobs:"` | Prefix of the per-turn idempotency key. |
-| `_SYSTEM_PROMPT` | at most one durable personal fact; only `{"fact": "..."}`; at most 200 characters; only the user's turn; never credentials, identity or card numbers, phone numbers or email addresses; `{"fact": ""}` when none | Extraction prompt. |
+| `_SYSTEM_PROMPT` | at most one durable personal fact, written in the first person as the speaker would say it (never "the speaker", "the user" or "they"); only `{"fact": "..."}`; at most 200 characters; only the user's turn; never credentials, identity or card numbers, phone numbers or email addresses; `{"fact": ""}` when none | Extraction prompt. |
 
 ### Symbols
 
@@ -155,15 +184,19 @@ reply path, behind a default-off flag.
 | `build_observer_fact_messages` | Builds `[{system: _SYSTEM_PROMPT}, {user: "User: …"}]`, truncating the user text to `MAX_OBSERVER_CHARS`. | user text → `list[dict[str, str]]` |
 | `fetch_observer_fact` | `fetch_observer_fact(user_text, *, api_key, transport=None, timeout=8.0) -> str \| None`. Blank key or text → `None`; POSTs `DEEPSEEK_TITLE_URL` with `DEEPSEEK_TITLE_MODEL`, `temperature=0`, `max_tokens=200`, `thinking={"type": "disabled"}` and `stream=False`; `TimeoutError`, `httpx.HTTPError` and `ValueError` → `None`; parses `_message_content(data)`. | user text, key → `str \| None` |
 | `observer_key` | `f"{KEY_PREFIX}{turn_id}"[:100]`. | turn id → `str` |
-| `turn_armed_memory_proposal` | True when the turn snapshot holds a `memory_proposal` dict, i.e. turn start armed a spoken proposal; the observer then never writes, so a spoken "no" always wins. | turn → `bool` |
+| `reply_key` | `"reply:" + turn_id`, the request id `turn/finalize` gives the assistant reply. | turn id → `str` |
+| `turn_armed_memory_proposal` | True when the turn snapshot holds a `memory_proposal` dict, i.e. turn start armed a spoken proposal (`ask` mode); the observer then never writes, so a spoken "no" always wins. | turn → `bool` |
+| `turn_in_wordle` | True only when the snapshot's `wordle_open` is `True`; Wordle mode forces memory off. | turn → `bool` |
 | `turn_has_memory_tool_call` | True when any `tool_calls` row for this turn has a name in `MEMORY_TOOL_NAMES`. | db, turn id → `bool` |
+| `_reply_completed` | True when the reply turn `reply:<turn_id>` in this conversation has status `completed`. | db, conversation id, turn id → `bool` |
 | `_already_observed` | True when a `context_operations` row has this `idempotency_key` or a `memory_write_requests` row has this `request_key` for the owner. | db, owner, key → `bool` |
-| `_eligible` | Re-reads the conversation and user turn, requires the owner, no deletion, `_already_observed` false and effective mode `auto`. | sessions, conversation/owner/turn ids, key → `bool` |
+| `_eligible_text` | Every eligibility check in one session (walkthrough step 2); returns the user turn's text or `None`. | sessions, conversation/owner/turn ids, key → `str \| None` |
 | `_jev_answers` | Calls `jev.ask` and `parse_observer_response`; any exception logs `JEV_FAILURE` and returns `None`. | jev, key, user text → `ObserverAnswers \| None` |
-| `_extract` | Reserves one `memory_producer` unit (when enabled), fetches the fact, re-plans with the keyword floor and returns `(fact, plan)` only when the plan is not `SKIP`. | sessions, user text, floor, answers, DeepSeek key, budget limit, flags → `tuple[str, Decision] \| None` |
-| `_write` | Re-checks the conversation, mode and idempotency; proposes with `confirmation_id=key`; on `SAVE`, saves through `save_without_asking` with `idempotency_key=key`; on `ASK`, leaves the proposal pending. | sessions, ids, key, fact, plan, embedder, secret → `None` |
-| `_observe` | The internal pipeline: guards, eligibility, keyword floor, Jev questions, extraction and write. | sessions, observer inputs → `None` |
-| `run_memory_observer` | Public background boundary; calls `_observe` inside one `try` and logs any escaped exception. | sessions, observer inputs → `None` |
+| `regex_fact` | The `parse_capture` wording when it matches, is not negated and fits `MAX_OBSERVER_FACT_CHARS`. | user text → `str \| None` |
+| `_extract` | `regex_fact`, else one budgeted DeepSeek extraction; re-plans with the keyword floor and returns `(fact, plan)` only when the plan is not `SKIP`. | sessions, user text, floor, answers, DeepSeek key, budget limit, flags → `tuple[str, Decision] \| None` |
+| `_write` | Re-checks the conversation, mode and idempotency; proposes with `confirmation_id=key` and `retire_pending=False`; on `SAVE`, saves through `save_without_asking` with `idempotency_key=key` and returns its `change`; on `ASK`, leaves the proposal pending. | sessions, ids, key, fact, plan, embedder, secret → `dict \| None` |
+| `_observe` | The internal pipeline: guards, eligibility, keyword floor, Jev questions, wording and write. | sessions, observer inputs → `dict \| None` |
+| `run_memory_observer` | Public boundary called by the route; calls `_observe` inside one `try`, logs any escaped exception and returns `None` for it. | sessions, observer inputs → change `dict \| None` |
 
 ## `services/memory_save.py`
 
@@ -188,12 +221,12 @@ checks.
 | Symbol | Behaviour | Inputs → outputs |
 |---|---|---|
 | `latin_only` | True only when the text has at least one letter and every letter has a Unicode name starting with `LATIN`. The keyword safety net only knows English, so another script is never judged safe by it. | text → `bool` |
-| `save_without_asking` | `save_without_asking(db, embedder, proposed, *, owner_id, conversation_id, secret, idempotency_key=None) -> dict`; the full gate described in the walkthrough. It returns the original proposal when doubtful, `{"status": "rejected", "error": "MEMORY_OFF" \| "MEMORY_SAVE_FAILED" \| "MEMORY_ALREADY_SAVED", "message": …}` on a terminal outcome, or `{"status": "saved", "change_id": …, "message": AUTO_SAVED_NOTE}`. | db, embedder, proposal, ids, secret, optional key → `dict` |
+| `save_without_asking` | `save_without_asking(db, embedder, proposed, *, owner_id, conversation_id, secret, idempotency_key=None) -> dict`; the full gate described in the walkthrough. It returns the original proposal when doubtful, `{"status": "rejected", "error": "MEMORY_OFF" \| "MEMORY_SAVE_FAILED" \| "MEMORY_ALREADY_SAVED", "message": …}` on a terminal outcome, or `{"status": "saved", "change_id": …, "change": {id, kind, label, undoable, memory_id}, "message": AUTO_SAVED_NOTE}`; the worker publishes `change` and the model reads only `message`. | db, embedder, proposal, ids, secret, optional key → `dict` |
 
 ## Idempotency and budgets
 
 The per-turn key is `memobs:<turn_id>`, truncated to 100 characters by
-`observer_key`. It is reused in three places so a retried background task cannot
+`observer_key`. It is reused in three places so a retried observe request cannot
 write twice: as the Jev `request_id` in `ask`, as the proposal
 `confirmation_id` passed to `memory_propose_tool` (which becomes
 `memory_write_requests.request_key`), and as the `idempotency_key` passed to
@@ -217,7 +250,9 @@ and the observer still requires an effective mode of `auto`.
 
 - `run_memory_observer` is the only public boundary and catches every
   `Exception`; it logs one warning with `conversation_id`, `turn_id` and
-  `owner_id`, so a background failure never reaches `finalize` or the reply.
+  `owner_id` and returns `None`, so the route answers `{"change": null}`. The
+  worker treats an HTTP error or bad JSON the same way: one warning, nothing
+  published. The turn is already persisted and spoken either way.
 - Ineligibility, a blank secret, a missing Jev client, a keyword-floor hit, an
   already-observed turn, a non-`auto` mode, a blank DeepSeek key, a malformed
   Jev body, a malformed extraction, an empty fact and a `SKIP` plan are all
@@ -236,11 +271,26 @@ and the observer still requires an effective mode of `auto`.
 - The `ASK` branch deliberately keeps one pending `memory_write_requests` row.
   A retraction (`answers.negated`), a low-confidence answer (`< 0.85`), a
   `health`/`finance`/`third_party` tier or a non-Latin fact therefore reaches
-  the browser card instead of being saved silently.
+  the memory panel's Save / Not now card (`GET
+  /v1/conversations/{id}/memory/proposal`) instead of being saved silently.
+  The card reloads on its revision key, so a proposal that lands after the
+  reply can appear only at the next refresh.
 
-Tests: `tests/test_memory_observer_route.py` (flag off, `auto` save with a
-journal entry, credential/long-number and `ask`/`off` mode guards, a turn that
-already used a memory tool, Jev `None`/malformed/timeout, keyword floor, ASK
-keeping a pending proposal, non-Latin fact, the same turn twice, deleted
-conversation, escaped failure) and the `ask` cases in
+Tests: `tests/test_memory_observer_route.py` drives turn/start, finalize and
+the observe route. It covers:
+- flag off, and finalize alone never observing;
+- a save returning the change, with Undo removing it;
+- the regex wording used without DeepSeek;
+- `auto` arming no spoken question, while `ask` keeps it and the observer stays
+  out;
+- credential and long-number skips, `ask`/`off` modes, Wordle turns,
+  unfinished replies, voice commands and an earlier memory tool call;
+- another chat's turn, Jev `None`/malformed/timeout, the health floor reaching
+  the card, and a non-Latin fact;
+- idempotency, a deleted conversation, an armed spoken proposal, a pending
+  forget preview staying armed, and an escaped failure.
+
+`tests/test_worker_memory_changes.py` covers the worker side: the
+`MemoryChange` contract, malformed changes, observing only a completed and
+persisted reply, and publishing a tool auto-save. The `ask` cases are in
 `tests/test_jev_ui_commands.py`.

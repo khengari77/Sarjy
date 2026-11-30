@@ -109,7 +109,7 @@ Grouped by where the symbol lives; each row points at the file that explains it.
 | `SarjyAgent.command_for` | method | One `/command` lookup per turn, with a single transient retry. | [`tools-memory-and-commands.md`](tools-memory-and-commands.md) |
 | `SarjyAgent._schedule_persistence` | method | Start the background finalize and metrics task for one speech handle. | [`turn-lifecycle.md`](turn-lifecycle.md) |
 | `SarjyAgent.get_current_weather` | method | Model tool that proxies the weather route. | [`tools-memory-and-commands.md`](tools-memory-and-commands.md) |
-| `SarjyAgent.propose_memory` | method | Model tool that only proposes a memory and arms its confirmation question. | [`tools-memory-and-commands.md`](tools-memory-and-commands.md) |
+| `SarjyAgent.propose_memory` | method | Model tool that proposes a memory: arms its confirmation question, or publishes the change when `auto` mode saved it at once. | [`tools-memory-and-commands.md`](tools-memory-and-commands.md) |
 | `SarjyAgent.propose_forget` | method | Model tool that previews a forget and arms the server's spoken question. | [`tools-memory-and-commands.md`](tools-memory-and-commands.md) |
 | `SarjyAgent.recall` | method | Model tool that returns saved facts as JSON. | [`tools-memory-and-commands.md`](tools-memory-and-commands.md) |
 | `publish_command` | function | Publish one committed command result on `sarjy.command`. | [`tools-memory-and-commands.md`](tools-memory-and-commands.md) |
@@ -171,6 +171,7 @@ These hold across the whole module; the detail files explain and cite each one.
 | `POST /internal/agent/memory/confirm` | `_resolve_memory` | Apply or clarify the user's save/discard/replace decision. |
 | `POST /internal/agent/turn/finalize` | `_finalize_turn` | Persist the assistant text and its final status. |
 | `POST /internal/agent/turn/metrics` | `_send_turn_metrics` | Upload latencies, stages and provider counters. |
+| `POST /internal/agent/memory/observe` | `_observe_memory` | After a completed reply: run the background memory observer; publish its change as `MemoryChange`. |
 | `POST /internal/development/reserve` | `_send_reservation` | Charge a model or TTS reservation against the shared ledger. |
 | `POST /internal/agent/intro-played` | `play_greeting` | Mark a full introduction as heard. |
 | `POST /internal/agent/warm` | `ConnectionWarmup` | Best-effort connection warm-up. |

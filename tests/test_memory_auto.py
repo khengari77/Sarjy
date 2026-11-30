@@ -10,7 +10,7 @@ from app.domain.context_operations import sign_proposal
 from app.domain.memory_capture import parse_capture
 from app.services.memory_capture import proposal_for_capture
 from fastapi.testclient import TestClient
-from test_memory_capture import memory_rows, turn
+from test_memory_capture import ask_mode, memory_rows, turn
 from test_memory_mode_routes import set_mode, started
 
 AUTO = "/internal/agent/memory/auto"
@@ -51,7 +51,8 @@ def seed_memory(file, *, memory_id, owner_id, conversation_id, content, subject,
 
 
 def proposal_of(client, headers, text, request_id):
-    body = turn(client, headers, text, request_id).json()
+    with ask_mode(client.sarjy_db_file):
+        body = turn(client, headers, text, request_id).json()
     proposal = body["memory_proposal"]
     assert proposal is not None, body
     return proposal
@@ -511,16 +512,21 @@ def test_policy_plans_for_ordinary_health_and_ask_mode_facts():
     assert plan_for_proposal("ask", "My name is Sam", explicit=True) is Decision.ASK
 
 
-def test_turn_start_carries_no_plan_and_keeps_the_pending_question_as_on_main(tmp_path):
-    # The save decision moves to the background observer; turn start is unchanged from main.
-    for mode in ("auto", "ask"):
+def test_turn_start_asks_aloud_only_in_ask_mode(tmp_path):
+    # Act, show, undo (#286): auto mode arms no spoken question; the reply's tool or the observer saves instead.
+    for mode, asks in (("auto", False), ("ask", True)):
         sub = tmp_path / mode
         sub.mkdir()
         cm, client, file, headers = started(sub, mode)
         try:
             body = turn(client, headers, "My name is Sam", "fact-1").json()
-            assert "plan" not in body["memory_proposal"]
-            assert PENDING in body["context"]["model_request"]["instructions"].lower()
+            instructions = body["context"]["model_request"]["instructions"].lower()
+            if asks:
+                assert "plan" not in body["memory_proposal"]
+                assert PENDING in instructions
+            else:
+                assert body["memory_proposal"] is None
+                assert PENDING not in instructions
         finally:
             cm.__exit__(None, None, None)
 

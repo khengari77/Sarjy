@@ -70,7 +70,13 @@ async def memory_propose_tool(
     fact: str,
     secret: str,
     confirmation_id: str | None = None,
+    retire_pending: bool = True,
 ) -> dict:
+    """Propose one model- or observer-supplied fact.
+
+    ``retire_pending=False`` is for the background observer: its proposal is never asked aloud, so it must not retire
+    a forget preview the user is in the middle of confirming.
+    """
     capture = parse_tool_fact(fact)
     if capture is None:
         return {
@@ -93,7 +99,8 @@ async def memory_propose_tool(
         confirmation_id=confirmation_id,
     )
     # One armed proposal at a time: a new remember request retires a pending forget.
-    await discard_pending(db, owner_id=owner_id, conversation_id=conversation_id)
+    if retire_pending:
+        await discard_pending(db, owner_id=owner_id, conversation_id=conversation_id)
     await record_proposal(db, owner_id=owner_id, conversation_id=conversation_id, proposal=proposal)
     await db.commit()
     return {"status": "proposed", "proposal": proposal, "message": NOT_SAVED_NOTE}

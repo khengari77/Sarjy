@@ -218,8 +218,10 @@ Main path, in order:
 2. Build the user `Turn` (`role="user"`, `status="completed"`).
 3. `_context_instructions` computes the effective memory mode (forced `off` in
    Wordle mode), calls `_memory_proposal`, drops a credential proposal before it
-   is recorded, and appends `PENDING_MEMORY_INSTRUCTION` or
-   `SENSITIVE_MEMORY_INSTRUCTION` to the pipeline instructions. `strict_capture`
+   is recorded, and in `auto` mode drops any proposal, so no spoken question is
+   armed (act → show → undo). It appends `PENDING_MEMORY_INSTRUCTION` (only in
+   `ask` mode) or `SENSITIVE_MEMORY_INSTRUCTION` to the pipeline instructions.
+   The snapshot also records `wordle_open`, which the memory observer reads. `strict_capture`
    is on when a model classifier exists.
 4. `read_context_inputs(..., combined_read=True)` reads history, memory
    candidates, retractions, tool results, exclusions and the weather evidence.
@@ -444,17 +446,21 @@ rolls back, re-reads the winner and returns its id.
 After the commit (the reply is already durable) background tasks are queued:
 `generate_conversation_title` (conditional write to `conversations.title`, may
 reserve LLM budget), `_schedule_temporary_memory_producer` when enabled and
-eligible, and `_schedule_memory_observer` when enabled and eligible. The
+eligible. The memory observer is not queued here: the worker calls
+`POST /internal/agent/memory/observe` after a completed finalize (below). The
 producer helper skips anything that is not a completed conversational reply — it
 requires `temporary_memory_producer_enabled`, `status == "completed"`, a user
 turn, and neither an exact command nor an unsupported command — then queues
 `run_temporary_memory_producer` with the DeepSeek key and budget limit.
-`_schedule_memory_observer` applies the same status, role and command checks
-plus `memory_observer_enabled`, a live `app.state.ui_classifier`,
-`turn_armed_memory_proposal` false (no spoken proposal armed at turn start) and
-`turn_has_memory_tool_call` false, then queues `run_memory_observer` with the
-memory-producer budget limit and `_memory_secret`; see
-[../memory/observer.md](../memory/observer.md).
+`POST /internal/agent/memory/observe {turn_id}` (`_register_observe_route`,
+input `MemoryObserveInput`) is called by the worker after a persisted
+`completed` reply. It runs the voice-session guard with `allow_ended=True`,
+loads the live conversation, and commits to release the request session. With
+`memory_observer_enabled` off it answers `{"change": null}`. Otherwise it awaits
+`run_memory_observer` with `app.state.ui_classifier`, the memory-producer budget
+limit and `_memory_secret`, and answers `{"change": ...}`; the worker publishes a
+non-null change as a `MemoryChange` command. All eligibility checks live in the
+service; see [../memory/observer.md](../memory/observer.md).
 
 - Tables: `voice_sessions`, `conversations`, `turns`; background
   `conversations`, `development_budgets` and temporary-memory rows.
@@ -535,7 +541,7 @@ failure as a log line and never blocks speech, and the route runs after finalize
 | `_register_memory_routes` | confirm route | app, config, db, guard, embedder → registers `confirm_memory_route` |
 | `_register_auto_memory_route` | auto route | app, config, db, guard, embedder → registers `auto_memory_route` |
 | `_schedule_temporary_memory_producer` | post-finalize producer | config, background, factory, voice, user turn, reply turn, body → None |
-| `_schedule_memory_observer` | post-finalize observer | config, background, app, factory, db, voice, user turn, reply turn, body, embedder → None |
+| `_register_observe_route` | observe route | app, config, db, guard, factory, embedder → registers `observe_memory_route` |
 | `_claim_replay` | claim → response/error mapping | claim → result dict, 409 or 503 |
 | `_finish_tool_operation` | terminal-state writer | db, operation key, effect → result dict, 200 error dict or 503 |
 | `_run_memory_tool` | shared memory/Wordle tool body | guard, db, request, body, name, arguments, effect → result dict |
