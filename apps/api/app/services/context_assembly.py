@@ -22,11 +22,11 @@ from app.infrastructure.database import Memory, ToolCall, Turn
 from app.services.memory_eligibility import blocked_memory_ids_select, blocked_memory_rows
 from app.services.memory_scope import visible_in
 
-HISTORY_LIMIT = 20
+HISTORY_LIMIT = 50
 # The model still receives at most ``HISTORY_LIMIT`` turns, but retrieval reads
 # a small, deterministic recent window.  Older turns are loaded only when a
 # dependency needs their provenance to propagate an exclusion.
-HISTORY_WINDOW_MULTIPLIER = 5
+HISTORY_WINDOW_MULTIPLIER = 2
 DEPENDENCY_CLOSURE_LIMIT = 200
 # Bounded retrieval considers only the newest active memories for inclusion.
 # Older active memories are intentionally outside this revision's candidate

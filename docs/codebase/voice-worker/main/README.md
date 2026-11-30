@@ -89,7 +89,7 @@ Grouped by where the symbol lives; each row points at the file that explains it.
 |---|---|---|---|
 | `prewarm` | function | Load the VAD into `process.userdata` before any call needs it. | [`call-lifecycle.md`](call-lifecycle.md) |
 | `server` | module value | The `AgentServer` the CLI runs. | [`call-lifecycle.md`](call-lifecycle.md) |
-| `deepseek_request_within_bounds` | function | Pure 16,384-byte check on the serialized request. | [`reply-pipeline.md`](reply-pipeline.md) |
+| `deepseek_request_within_bounds` | function | Pure 192,000-byte check on the serialized request. | [`reply-pipeline.md`](reply-pipeline.md) |
 | `GENERATION_FAILED_LINE` | constant | The line spoken when the model fails before any word. | [`reply-pipeline.md`](reply-pipeline.md) |
 | `_memory_decision` | function | Exact-match save/discard answer for a pending save question. | [`tools-memory-and-commands.md`](tools-memory-and-commands.md) |
 | `_clarify_decision` | function | Exact-match replace/discard answer for a replacement question. | [`tools-memory-and-commands.md`](tools-memory-and-commands.md) |

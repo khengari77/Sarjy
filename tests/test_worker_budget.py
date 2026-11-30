@@ -2,6 +2,7 @@ import asyncio
 
 import httpx
 import pytest
+from app.domain.budget import DEEPSEEK_MAX_REQUEST_BYTES
 from livekit.agents import Agent
 from main import SarjyAgent, deepseek_request_within_bounds
 
@@ -87,8 +88,8 @@ def test_agent_uses_the_backend_instructions_without_rewriting_them():
 
 def test_deepseek_request_bound():
     assert deepseek_request_within_bounds(b"{}")
-    assert deepseek_request_within_bounds(b"x" * (16 * 1024))
-    assert not deepseek_request_within_bounds(b"x" * (16 * 1024 + 1))
+    assert deepseek_request_within_bounds(b"x" * DEEPSEEK_MAX_REQUEST_BYTES)
+    assert not deepseek_request_within_bounds(b"x" * (DEEPSEEK_MAX_REQUEST_BYTES + 1))
 
 
 def test_oversized_deepseek_continuation_stops_before_reservation_or_provider():
@@ -112,7 +113,7 @@ def test_oversized_deepseek_continuation_stops_before_reservation_or_provider():
     )
     agent._require_deepseek_bounds = SarjyAgent._require_deepseek_bounds.__get__(agent)
     data = request().model_dump(mode="json")
-    data["tool_history"] = [{"kind": "assistant", "content": "x" * (16 * 1024 + 1)}]
+    data["tool_history"] = [{"kind": "assistant", "content": "x" * (DEEPSEEK_MAX_REQUEST_BYTES + 1)}]
     oversized = type(request()).model_validate(data)
 
     async def run():

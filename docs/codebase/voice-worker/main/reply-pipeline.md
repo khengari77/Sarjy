@@ -191,7 +191,7 @@ trusting privileged stored system messages.
 
 | Symbol | What it does | Inputs → outputs | Notes |
 |---|---|---|---|
-| `deepseek_request_within_bounds` | Pure byte check. | serialized bytes → `bool` | `len <= DEEPSEEK_MAX_REQUEST_BYTES` (16,384, from `app.domain.budget`). |
+| `deepseek_request_within_bounds` | Pure byte check. | serialized bytes → `bool` | `len <= DEEPSEEK_MAX_REQUEST_BYTES` (192,000, from `app.domain.budget`). |
 | `_require_deepseek_bounds` | Enforces the DeepSeek bound. | request → `None` | Serializes only `messages`, `tool_history` and `tools` with `ensure_ascii=False`; records `request_bytes` first-only; raises `ValueError("DEEPSEEK_REQUEST_EXCEEDS_DEVELOPMENT_BOUNDS")`. |
 
 The bound runs before a reservation and before the provider call, so an oversized request fails

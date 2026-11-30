@@ -42,6 +42,12 @@ class Settings(BaseSettings):
     usage_input_divisor: int = Field(default=50, ge=1)
     # The global daily ledgers (development_budgets). False skips every global reservation without a ledger write.
     global_limits_enabled: bool = True
+    # How long one call may last; also the LiveKit token's lifetime. The worker closes the call at expires_at.
+    call_max_minutes: int = Field(default=60, ge=1, le=240)
+    # Calls running at once across all users; 0 means no system-wide cap. One call per user always applies.
+    max_concurrent_calls: int = Field(default=0, ge=0)
+    # SQLAlchemy pool size for Postgres (overflow stays at the default 10); must fit the pooler's client limit.
+    db_pool_size: int = Field(default=15, ge=1, le=100)
     approved_voice_ids: str = ""
     default_voice_id: str = Field(default="", pattern=r"^$|^[A-Za-z0-9_-]{1,100}$")
     default_voice_language: Literal["ar", "en"] = "en"

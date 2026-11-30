@@ -192,7 +192,7 @@ Constants: `OPENAI_DAILY_MICRO_USD = 1_000_000`,
 `DEEPSEEK_PEAK_OUTPUT_MICRO_USD_PER_MILLION = 1_200_000`,
 `DEEPSEEK_MINIMUM_REQUEST_MICRO_USD` (6144, computed at import),
 `DEEPSEEK_REQUEST_MICRO_USD = 7_000`, and
-`DEEPSEEK_MAX_REQUEST_BYTES = 16_384`.
+`DEEPSEEK_MAX_REQUEST_BYTES = 192_000` (its own limit, no longer tied to the token cap).
 
 Gotcha: the charged DeepSeek amount (7 000) is larger than the computed minimum (6 144).
 `config.Settings` validates `minimum <= request <= daily` when the DeepSeek budget gate is
