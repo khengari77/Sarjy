@@ -10,9 +10,17 @@
   font-size: 0.9rem;
 }
 
+/* Category titles read as labels, not as things to say: accent bar, small caps, divider. */
 .help-section h3 {
-  margin: 0 0 0.35rem;
-  font-size: 0.95rem;
+  margin: 0 0 0.5rem;
+  padding: 0 0 0.35rem 0.6rem;
+  border-inline-start: 3px solid var(--accent, var(--focus-ring));
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--accent-text, var(--text-primary));
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
 }
 
 .help-section ul {
@@ -20,9 +28,15 @@
   padding: 0;
   list-style: none;
   display: grid;
-  gap: 0.25rem;
+  gap: 0.35rem;
 }
 
+/* Phrases are the things you say: each sits in its own soft box. */
 .help-section li {
   overflow-wrap: anywhere;
+  padding: 0.35rem 0.6rem;
+  border-radius: var(--radius-control);
+  background: var(--surface-hover);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-primary);
 }
