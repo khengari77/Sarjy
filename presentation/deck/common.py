@@ -42,6 +42,16 @@ EVIDENCE = {"A": "#57dfb8", "B": "#e9b454", "C": "#a6b6dc"}  # measured / baseli
 FONT = "Inter"
 TEXT_SCALE, SUPER, MIN_SIZE = 0.8, 4, 14
 
+# --- geometry tokens ------------------------------------------------------
+R_PANEL, R_CONTROL = 0.18, 0.12
+STROKE_THIN, STROKE_STRONG = 1.5, 2.5
+SAFE = 0.5  # safe margin inside the frame, frame units
+# Header band: titles live left of the minimap; the minimap has one fixed corner.
+TITLE_X0, TITLE_X1 = -6.9, 1.2
+TITLE_LEFT = -W / 2 + 0.7
+TITLE_W = TITLE_X1 - TITLE_LEFT
+MINIMAP_SCALE, MINIMAP_MARGIN = 0.8, 0.7
+
 
 def T(s, size=28, color=TEXT, weight=NORMAL, **kw):
     """Inter text. Sizes are slide points; glyphs render at 4x and scale down for even spacing."""
@@ -56,6 +66,49 @@ def fit(m, w=None, h=None):
     if h and m.height > h:
         m.scale_to_fit_height(h)
     return m
+
+
+def _wrap_text(text, w, h, size, color, weight, max_lines):
+    words = str(text).split()
+    lines, cur = [], []
+    for word in words:
+        cand = " ".join([*cur, word])
+        if cur and T(cand, size, color, weight).width > w:
+            lines.append(" ".join(cur))
+            cur = [word]
+            if T(word, size, color, weight).width > w:
+                return None
+        else:
+            cur.append(word)
+    if cur:
+        lines.append(" ".join(cur))
+        if T(lines[-1], size, color, weight).width > w:
+            return None
+    if len(lines) > max_lines:
+        return None
+    g = VGroup(*[T(line, size, color, weight) for line in lines])
+    if len(lines) > 1:
+        g.arrange(DOWN, buff=0.12 * size / 16)
+    if g.width > w + 1e-6 or g.height > h + 1e-6:
+        return None
+    return g.move_to(ORIGIN)
+
+
+def fit_text_in(text, w, h, size=16, color=TEXT, weight=NORMAL, max_lines=2):
+    """Inter text wrapped at word boundaries, at most `max_lines` lines, fitting `w` x `h`.
+
+    Shrinks by at most 2 points under `size`; raises ValueError (never silently
+    shrinks further) when the text still does not fit.
+    """
+    if not str(text).split():
+        return T("", size, color, weight)
+    low = max(MIN_SIZE, size - 2)
+    candidates = [size, *[s for s in np.arange(size - 0.5, low - 1e-9, -0.5)]]
+    for s in candidates:
+        g = _wrap_text(text, w, h, s, color, weight, max_lines)
+        if g is not None:
+            return g
+    raise ValueError(f"fit_text_in: {text!r} does not fit in {w:g} x {h:g} (minimum size {low:g})")
 
 
 def card(w, h, fill=PANEL, stroke=LINE, r=0.22, opacity=1.0):
@@ -77,6 +130,94 @@ def chip(text, color=ACCENT_T, fill=None, size=16, padx=0.3, pady=0.13, weight=M
     )
     t.move_to(box)
     return VGroup(box, t)
+
+
+def badge(n, color=ACCENT_T, r=0.17):
+    """One numbered badge for every scene: a filled circle with the number centred in BG."""
+    dot = Circle(radius=r, fill_color=color, fill_opacity=1, stroke_width=0)
+    return VGroup(dot, T(str(n), 15, BG, SEMIBOLD).move_to(dot))
+
+
+def tag(text, color=ERROR, parent=None, size=14):
+    """A never-rotated pill chip; with `parent`, seats it inside the top-right corner."""
+    t = T(text, size, color, MEDIUM)
+    h = t.height + 0.2
+    box = RoundedRectangle(
+        width=t.width + 0.44,
+        height=h,
+        corner_radius=h / 2,
+        fill_color=ELEV,
+        fill_opacity=1,
+        stroke_color=color,
+        stroke_width=1.2,
+    )
+    t.move_to(box)
+    g = VGroup(box, t)
+    if parent is not None:
+        pad = 0.15
+        maxw, maxh = max(0.1, parent.width - 2 * pad), max(0.1, parent.height - 2 * pad)
+        if g.width > maxw:
+            g.scale_to_fit_width(maxw)
+        if g.height > maxh:
+            g.scale_to_fit_height(maxh)
+        g.move_to(parent.get_corner(UR) + np.array([-g.width / 2 - pad, -g.height / 2 - pad, 0]))
+        # Guard the degenerate case of a parent barely larger than the tag.
+        g.shift(
+            np.array(
+                [
+                    max(0.0, parent.get_left()[0] - g.get_left()[0])
+                    - max(0.0, g.get_right()[0] - parent.get_right()[0]),
+                    max(0.0, parent.get_bottom()[1] - g.get_bottom()[1])
+                    - max(0.0, g.get_top()[1] - parent.get_top()[1]),
+                    0,
+                ]
+            )
+        )
+    return g
+
+
+def bubble(w, h, text, tail="left", fill=PANEL, stroke=LINE, text_color=TEXT, size=16, weight=NORMAL):
+    """One closed rounded-rectangle path with a triangular tail, and centred text.
+
+    Returns VGroup(shape, text); shape[0] is the single closed VMobject.
+    """
+    if tail not in ("left", "right", "top", "bottom"):
+        raise ValueError(f"bubble tail must be left/right/top/bottom, not {tail!r}")
+    # Build a left-tail bubble, then mirror/rotate; w and h stay the on-screen rectangle size.
+    bw, bh = (h, w) if tail in ("top", "bottom") else (w, h)
+    r = min(0.2, bw / 2, bh / 2)
+    depth = min(0.3, bw * 0.25)
+    half = min(bh * 0.22, bh / 2 - r - 0.01)
+    x0, x1 = -bw / 2, bw / 2
+    y0, y1 = -bh / 2, bh / 2
+    p = VMobject()
+    p.start_new_path(np.array([x0, y0 + r, 0]))
+    p.add_line_to(np.array([x0, -half, 0]))
+    p.add_line_to(np.array([x0 - depth, 0, 0]))
+    p.add_line_to(np.array([x0, half, 0]))
+    p.add_line_to(np.array([x0, y1 - r, 0]))
+    p.add_quadratic_bezier_curve_to(np.array([x0, y1, 0]), np.array([x0 + r, y1, 0]))
+    p.add_line_to(np.array([x1 - r, y1, 0]))
+    p.add_quadratic_bezier_curve_to(np.array([x1, y1, 0]), np.array([x1, y1 - r, 0]))
+    p.add_line_to(np.array([x1, y0 + r, 0]))
+    p.add_quadratic_bezier_curve_to(np.array([x1, y0, 0]), np.array([x1 - r, y0, 0]))
+    p.add_line_to(np.array([x0 + r, y0, 0]))
+    p.add_quadratic_bezier_curve_to(np.array([x0, y0, 0]), np.array([x0, y0 + r, 0]))
+    p.close_path()
+    if tail == "right":
+        p.flip(UP, about_point=ORIGIN)
+    elif tail == "top":
+        p.rotate(-PI / 2, about_point=ORIGIN)
+    elif tail == "bottom":
+        p.rotate(PI / 2, about_point=ORIGIN)
+    p.set_fill(fill, 1).set_stroke(stroke, STROKE_THIN)
+    t = T(text, size, text_color, weight)
+    if t.width > w - 2 * r:
+        t.scale_to_fit_width(w - 2 * r)
+    if t.height > h - 2 * r:
+        t.scale_to_fit_height(h - 2 * r)
+    t.move_to(ORIGIN)
+    return VGroup(p, t)
 
 
 def evidence_mark(level, size=16):
@@ -129,7 +270,29 @@ class Deck(Slide):
         self._cut(True, src, notes)
 
     def hold(self, src=None, notes=None):
+        if os.environ.get("SARJY_LAYOUT_CHECK"):
+            lint_layout(self, getattr(self, "_solids", ()))
         self._cut(False, src, notes)
+
+    def solid(self, *mobs):
+        """Register top-level mobjects as solids for the optional layout lint."""
+        solids = getattr(self, "_solids", None)
+        if solids is None:
+            solids = self._solids = []
+        for m in mobs:
+            if not any(m is x for x in solids):
+                solids.append(m)
+        return self
+
+    def layer(self, *mobs):
+        """Exempt intentionally layered mobjects (e.g. a label drawn over its own card)."""
+        layers = getattr(self, "_layers", None)
+        if layers is None:
+            layers = self._layers = []
+        for m in mobs:
+            if not any(m is x for x in layers):
+                layers.append(m)
+        return self
 
     def _cut(self, auto_next, src=None, notes=None):
         kw = {"auto_next": auto_next}
@@ -149,7 +312,11 @@ class Deck(Slide):
             items.append(k)
         if self.TITLE:
             t = T(self.TITLE, 30, TEXT, SEMIBOLD)
-            t.next_to(items[-1], DOWN, buff=0.18, aligned_edge=LEFT)
+            fit(t, w=TITLE_W)
+            if items:
+                t.next_to(items[-1], DOWN, buff=0.18, aligned_edge=LEFT)
+            else:
+                t.move_to([TITLE_LEFT, H / 2 - 0.7, 0], aligned_edge=LEFT)
             items.append(t)
         self.header = VGroup(*items)
         num = T(f"{self.NUM} / {self.TOTAL}", 14, MUTED)
@@ -159,7 +326,8 @@ class Deck(Slide):
         self.foot = VGroup(num, brand)
         self.add(self.foot)
         if self.LIT:
-            self.mm = minimap(self.LIT, 0.8).move_to([W / 2 - 3.0, H / 2 - 0.7, 0])
+            self.mm = minimap(self.LIT, MINIMAP_SCALE)
+            self.mm.move_to([W / 2 - MINIMAP_MARGIN, H / 2 - MINIMAP_MARGIN, 0], aligned_edge=UR)
             self.add(self.mm)
         return self.header
 
@@ -186,6 +354,66 @@ class Deck(Slide):
 
     def build(self):
         raise NotImplementedError
+
+
+class LayoutError(RuntimeError):
+    """A layout-lint violation (overlapping solids or a solid outside the safe area)."""
+
+
+def _solid_label(m):
+    name = getattr(m, "name", None)
+    if isinstance(name, str) and name and name != type(m).__name__:
+        return name
+    for sub in m.get_family():
+        text = getattr(sub, "text", None)
+        if isinstance(text, str) and text.strip():
+            return f"{type(m).__name__} {text.strip()[:36]!r}"
+    c = m.get_center()
+    return f"{type(m).__name__}@({c[0]:.2f}, {c[1]:.2f})"
+
+
+def _mounted(scene, m):
+    def walk(group):
+        return any(sub is m or walk(sub.submobjects) for sub in group)
+
+    return walk(scene.mobjects)
+
+
+def _visible(m):
+    leaves = [sub for sub in m.get_family() if not sub.submobjects]
+    return any(sub.get_fill_opacity() > 0.01 or sub.get_stroke_opacity() > 0.01 for sub in leaves)
+
+
+def lint_layout(deck, solids):
+    """Fail if registered solids overlap (>0.03 in both axes) or leave the safe area."""
+    layers = getattr(deck, "_layers", ())
+    active = [m for m in solids if _mounted(deck, m) and _visible(m) and not any(m is x for x in layers)]
+    xmin, xmax = -W / 2 + SAFE, W / 2 - SAFE
+    ymin, ymax = -H / 2 + SAFE, H / 2 - SAFE
+    errors, boxes = [], []
+    for m in active:
+        left, right = m.get_left()[0], m.get_right()[0]
+        bottom, top = m.get_bottom()[1], m.get_top()[1]
+        boxes.append((m, left, right, bottom, top))
+        out = []
+        if left < xmin - 1e-6:
+            out.append(f"left {left:.2f} < {xmin:.2f}")
+        if right > xmax + 1e-6:
+            out.append(f"right {right:.2f} > {xmax:.2f}")
+        if bottom < ymin - 1e-6:
+            out.append(f"bottom {bottom:.2f} < {ymin:.2f}")
+        if top > ymax + 1e-6:
+            out.append(f"top {top:.2f} > {ymax:.2f}")
+        if out:
+            errors.append(f"{_solid_label(m)} leaves the safe area ({', '.join(out)})")
+    for i, (m1, left1, right1, bottom1, top1) in enumerate(boxes):
+        for m2, left2, right2, bottom2, top2 in boxes[i + 1 :]:
+            ox = min(right1, right2) - max(left1, left2)
+            oy = min(top1, top2) - max(bottom1, bottom2)
+            if ox > 0.03 and oy > 0.03:
+                errors.append(f"{_solid_label(m1)} overlaps {_solid_label(m2)} by {ox:.2f} x {oy:.2f} frame units")
+    if errors:
+        raise LayoutError("Layout lint failed:\n  " + "\n  ".join(errors))
 
 
 def waveform(n=48, width=6.0, height=1.4, color=HEAR):
