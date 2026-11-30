@@ -4,13 +4,13 @@ import httpx
 import pytest
 from app.domain.budget import DEEPSEEK_MAX_REQUEST_BYTES
 from livekit.agents import Agent
-from main import MAX_TOOLS, SarjyAgent, deepseek_request_within_bounds, openai_request_within_bounds
+from main import SarjyAgent, deepseek_request_within_bounds
 
 
 def agent_for(client, max_output_tokens=128, notify=None, instructions="Authoritative instructions."):
     return SarjyAgent(
         client,
-        {"llm": {"provider": "openai_direct"}, "max_output_tokens": max_output_tokens},
+        {"llm": {"provider": "deepseek_direct"}, "max_output_tokens": max_output_tokens},
         instructions=instructions,
         notify=notify,
     )
@@ -73,15 +73,6 @@ def test_exhausted_budget_does_not_forward_synthesis_text(monkeypatch, max_outpu
     asyncio.run(run())
     assert forwarded == []
     assert notifications == ["DAILY_BUDGET_EXHAUSTED"]
-
-
-def test_request_bounds_accept_every_published_tier_and_reject_the_rest():
-    for cap in (64, 128, 256, 512, 1024):
-        assert openai_request_within_bounds(b"{}", [], cap)
-    assert not openai_request_within_bounds(b"{}", [], 1025)
-    assert not openai_request_within_bounds(b"x" * 64001, [], 128)
-    assert openai_request_within_bounds(b"{}", [object()] * MAX_TOOLS, 128)
-    assert not openai_request_within_bounds(b"{}", [object()] * (MAX_TOOLS + 1), 128)
 
 
 def test_agent_uses_the_backend_instructions_without_rewriting_them():

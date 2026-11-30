@@ -71,7 +71,7 @@ def _agent(command, provider, published, paths, monkeypatch):
         async with httpx.AsyncClient(base_url="http://test", transport=httpx.MockTransport(backend)) as client:
             agent = SarjyAgent(
                 client,
-                {"llm": {"provider": "openai_direct"}, "max_output_tokens": 128},
+                {"llm": {"provider": "deepseek_direct"}, "max_output_tokens": 128},
                 "Rules",
                 publish=publish,
             )
@@ -151,7 +151,7 @@ def test_a_failed_command_lookup_degrades_to_conversation_without_claiming_succe
         async with httpx.AsyncClient(base_url="http://test", transport=httpx.MockTransport(backend)) as client:
             agent = SarjyAgent(
                 client,
-                {"llm": {"provider": "openai_direct"}, "max_output_tokens": 128},
+                {"llm": {"provider": "deepseek_direct"}, "max_output_tokens": 128},
                 "Rules",
             )
             context = llm.ChatContext()

@@ -10,9 +10,8 @@ from main import SarjyAgent
 from test_generation import request
 
 
-@pytest.mark.parametrize("provider", ["openai_direct", "deepseek_direct"])
 @pytest.mark.parametrize("denied", [False, True])
-def test_worker_replaces_stale_history_and_reserves_for_the_provider(monkeypatch, denied, provider):
+def test_worker_replaces_stale_history_and_reserves_for_the_provider(monkeypatch, denied):
     observed, order = [], []
 
     class Provider:
@@ -22,12 +21,11 @@ def test_worker_replaces_stale_history_and_reserves_for_the_provider(monkeypatch
             order.append("provider")
 
             async def chunks():
-                if provider == "deepseek_direct":
-                    from stream_completion import completion_state
+                from stream_completion import completion_state
 
-                    state = completion_state.get()
-                    if state is not None:
-                        state.done, state.reason = True, "stop"
+                state = completion_state.get()
+                if state is not None:
+                    state.done, state.reason = True, "stop"
                 yield llm.ChatChunk(id="r", delta=llm.ChoiceDelta(content="output"))
 
             yield chunks()
@@ -56,7 +54,7 @@ def test_worker_replaces_stale_history_and_reserves_for_the_provider(monkeypatch
             )
 
         async with httpx.AsyncClient(base_url="http://test", transport=httpx.MockTransport(backend)) as client:
-            agent = SarjyAgent(client, {"llm": {"provider": provider}, "max_output_tokens": 128}, "Rules")
+            agent = SarjyAgent(client, {"llm": {"provider": "deepseek_direct"}, "max_output_tokens": 128}, "Rules")
             context = llm.ChatContext()
             context.add_message(role="assistant", content="Excluded stale city")
             context.add_message(role="user", content="Weather?")
@@ -69,7 +67,7 @@ def test_worker_replaces_stale_history_and_reserves_for_the_provider(monkeypatch
             if denied:
                 # The refusal arrived after the model started; the next call raises it.
                 with pytest.raises(httpx.HTTPStatusError):
-                    await agent.reserve("openai" if provider == "openai_direct" else "deepseek")
+                    await agent.reserve("deepseek")
 
     asyncio.run(run())
     assert observed == ["Protected rules", "Permitted memory: Tripoli; version 2", "Weather?"]

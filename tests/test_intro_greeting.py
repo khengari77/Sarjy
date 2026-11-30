@@ -222,7 +222,7 @@ def test_entrypoint_starts_the_greeting_after_the_session_runs(monkeypatch):
         return httpx.Response(
             200,
             json={
-                "pipeline": {"llm": {"provider": "openai_direct"}, "max_output_tokens": 128},
+                "pipeline": {"llm": {"provider": "deepseek_direct"}, "max_output_tokens": 128},
                 "instructions": "x",
                 "expires_at": (datetime.now(UTC) + timedelta(seconds=0.5)).isoformat(),
                 "intro": FULL,
@@ -242,7 +242,7 @@ def test_entrypoint_starts_the_greeting_after_the_session_runs(monkeypatch):
             "API_INTERNAL_URL": "http://test",
             "AGENT_SERVICE_SECRET": "s",
             "DEEPGRAM_API_KEY": "k",
-            "OPENAI_API_KEY": "k",
+            "DEEPSEEK_API_KEY": "k",
         },
     )
     asyncio.run(worker.entrypoint(ctx))

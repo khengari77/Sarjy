@@ -192,20 +192,17 @@ trusting privileged stored system messages.
 | Symbol | What it does | Inputs → outputs | Notes |
 |---|---|---|---|
 | `deepseek_request_within_bounds` | Pure byte check. | serialized bytes → `bool` | `len <= DEEPSEEK_MAX_REQUEST_BYTES` (192,000, from `app.domain.budget`). |
-| `openai_request_within_bounds` | Pure cap check. | bytes, tools, max output tokens → `bool` | `<= 64000` bytes, `<= 9` tools and `<= 1024` output tokens. |
 | `_require_deepseek_bounds` | Enforces the DeepSeek bound. | request → `None` | Serializes only `messages`, `tool_history` and `tools` with `ensure_ascii=False`; records `request_bytes` first-only; raises `ValueError("DEEPSEEK_REQUEST_EXCEEDS_DEVELOPMENT_BOUNDS")`. |
-| `_require_openai_bounds` | Enforces the OpenAI bound. | request, tools → `None` | Same serialization; uses `request.response_policy.max_output_tokens`; raises `ValueError("OPENAI_REQUEST_EXCEEDS_DEVELOPMENT_BOUNDS")`. |
 
-Both bounds run before a reservation and before the provider call, so an oversized request fails
-closed with nothing charged. The tool-count limit is checked against the real filtered tool list,
-not a constant, because the Wordle tools appear and disappear with the popup.
+The bound runs before a reservation and before the provider call, so an oversized request fails
+closed with nothing charged.
 
 ## Streaming one attempt
 
 `_stream_attempt(provider, provider_kind, request, tools, tool_choice)` is the only place a
 provider stream is read.
 
-1. `adapter_for(provider, provider_kind)` selects the OpenAI Responses or DeepSeek adapter.
+1. `adapter_for(provider, provider_kind)` selects the DeepSeek adapter.
 2. `buffered_usage = None`, `emitted = False`, `continuation_prepaid = False`.
 3. `overall_deadline = loop.time() + GENERATION_ATTEMPT_SECONDS` (30 s).
 4. `asyncio.timeout(min(FIRST_EVENT_SECONDS, 30))` opens the first-event window. The local
@@ -264,9 +261,8 @@ sequenceDiagram
     end
 ```
 
-- The kind is `pipeline["llm"]["provider"]`. `openai_direct` enforces the OpenAI bounds and
-  reserves `openai`; `deepseek_direct` enforces the DeepSeek bound and reserves `deepseek`; any
-  other value raises `ValueError("UNSUPPORTED_GENERATION_PROVIDER")` before any I/O.
+- The kind is `pipeline["llm"]["provider"]`. `deepseek_direct` enforces the DeepSeek bound and
+  reserves `deepseek`; any other value raises `ValueError("UNSUPPORTED_GENERATION_PROVIDER")` before any I/O.
 - The attempt is wrapped in `aclosing`, and `_stream_attempt` wraps `adapter.stream` the same way,
   so a reply closed mid-stream closes the provider stream in the task that set its context (#236).
 - A model `reserve` blocks delivery only when a refusal is already stored (raised once, then
@@ -318,7 +314,7 @@ flowchart TD
 | `_post_reservation` | Routes a reservation by provider. | provider, characters → `None` | Model providers consume a stored refusal first, then take the prepaid task without waiting for it, else start a background reservation; TTS takes and awaits a prepaid task, else sends inline and awaits it. Always records `llm_reserve_ms` for model providers, first-only. |
 | `_send_reservation` | Performs the POST. | provider, characters → `None` | Returns without a request when `global_limits` is off; `raise_for_status`; HTTP errors propagate to the caller or to `_settle_reservation`. |
 | `_take_prepaid` | Consumes the turn's prepayment. | provider → task or `None` | Requires both the provider and `reserving_message` to match, and clears the tuple, so it is single-use. A tool round pays for itself. |
-| `_prepay_generation` | Starts the turn's first model reservation. | message id → `None` | Maps `openai_direct`/`deepseek_direct`; skips an unknown provider or stopped speech; discards another message's prepayment; starts a new one. The docstring accepts that a turn with no model call, and a replaced prepayment, stay charged. |
+| `_prepay_generation` | Starts the turn's first model reservation. | message id → `None` | Maps `deepseek_direct` to `deepseek`; skips an unknown provider or stopped speech; discards another message's prepayment; starts a new one. The docstring accepts that a turn with no model call, and a replaced prepayment, stay charged. |
 | `_prepay_continuation` | Starts the reservation for a tool continuation. | provider kind → `None` | Skips unknown providers, stopped speech, a missing `reserving_message`, or an existing prepayment; one per call, so a second tool call is served by the same continuation. |
 | `_start_prepayment` | Starts a zero-character reservation and records the tuple. | provider, message id → `None` | The message id binds the prepayment to the turn. |
 | `_start_background_reservation` | Creates and tracks the reservation task. | provider, characters → task | Adds to `prepayments` and installs `_settle_reservation`. |

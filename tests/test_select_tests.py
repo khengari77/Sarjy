@@ -361,7 +361,7 @@ def test_real_selection_never_contains_external_service_tests():
         "apps/api/app/routes/worker.py",
         "apps/api/app/domain/contracts.py",
         "services/voice-agent/main.py",
-        "scripts/check_openai.py",
+        "scripts/check_contracts_drift.py",
         "tests/test_memory_postgres.py",
         "tests/test_web_accounts.py",
     )

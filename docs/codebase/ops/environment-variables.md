@@ -37,8 +37,8 @@ whether the value is secret, and whether it gates a feature.
 | `DEMO_TTL_HOURS` | API | `24` | Demo identity/session lifetime. | no | no |
 | `DEEPGRAM_API_KEY` | API | `""` | Feeds `configured_keys` (`apps/api/app/services/pipeline_settings.py`), so an empty value makes `validate_pipeline` report `MISSING_CREDENTIAL`; the bootstrap response never carries it. The worker process reads its own `DEEPGRAM_API_KEY` from its own environment. | yes | yes |
 | `DEEPSEEK_API_KEY` | API | `""` | DeepSeek direct generation key. | yes | yes |
-| `OPENAI_API_KEY` | API | `""` | OpenAI generation and embeddings key. | yes | yes |
-| `DEFAULT_LLM_PROVIDER` | API | `deepseek_direct` | `openai_direct` or `deepseek_direct`. | no | yes |
+| `OPENAI_API_KEY` | API | `""` | OpenAI memory-embeddings key; it is not a generation key. | yes | yes |
+| `DEFAULT_LLM_PROVIDER` | API | `deepseek_direct` | Only `deepseek_direct` is accepted. | no | yes |
 | `DEEPSEEK_BUDGET_ENABLED` | API | `true` | Enables the DeepSeek spend guard and its bounds validation. | no | yes |
 | `CALL_MAX_MINUTES` | API | `60` (1-240) | Call length: sets `voice_sessions.expires_at` and the LiveKit token TTL. | no | no |
 | `MAX_CONCURRENT_CALLS` | API | `0` (unlimited) | System-wide live-call cap; one call per owner always applies. | no | no |
@@ -104,8 +104,8 @@ The API never forwards provider keys: `/internal/agent/bootstrap` returns only `
 | `API_INTERNAL_URL` | unset; required by `require_values` at call start | Worker-to-API base URL. | no | yes (call start fails without it) |
 | `AGENT_SERVICE_SECRET` | unset; required at call start | Worker-to-API authentication. | yes | yes |
 | `DEEPGRAM_API_KEY` | unset; required by `provider_credentials` | Deepgram STT/TTS credentials. | yes | yes |
-| `OPENAI_API_KEY` | optional | Required only when the primary model is `openai_direct`. | yes | no |
-| `DEEPSEEK_API_KEY` | required when the primary is DeepSeek (`provider_credentials`) | DeepSeek primary key. | yes | yes |
+| `OPENAI_API_KEY` | optional | Read but unused: the worker has no OpenAI generation path. | yes | no |
+| `DEEPSEEK_API_KEY` | required by `provider_credentials` | DeepSeek generation key. | yes | yes |
 | `ENDPOINTING_MIN_DELAY_SECONDS` | unset (SDK default) | Minimum endpointing delay; must be set with the maximum, 0.05-6.0. | no | no |
 | `ENDPOINTING_MAX_DELAY_SECONDS` | unset (SDK default) | Maximum endpointing delay; must be set with the minimum, and not below it. | no | no |
 | `GENERATION_FIRST_EVENT_SECONDS` | `2.5` | First-event deadline; invalid values raise, range 0.5-30. | no | no |

@@ -38,9 +38,9 @@ values every value is handled as a string, and an unset key is returned as `""`.
 |---|---|---|
 | `API_INTERNAL_URL` | none (required) | Base URL of the worker's `httpx.AsyncClient`. `require_values` raises `ValueError` at `entrypoint` when it is empty, so the job fails before a call. |
 | `AGENT_SERVICE_SECRET` | none (required) | Sent as `x-agent-secret` on every backend request. `require_values` raises when it is empty. |
-| `DEEPGRAM_API_KEY` | none (required) | Passed to `deepgram.STT` and `deepgram.TTS`; `provider_credentials` requires it for every primary provider. |
-| `OPENAI_API_KEY` | none | Required when the primary LLM provider is `openai_direct`. A `deepseek_direct` primary needs `DEEPSEEK_API_KEY` instead; the worker has no second generation provider, so the OpenAI key is not read for it. |
-| `DEEPSEEK_API_KEY` | none | Required when the primary LLM provider is `deepseek_direct` (the key is selected by `provider_credentials` for any primary provider other than `openai_direct`). |
+| `DEEPGRAM_API_KEY` | none (required) | Passed to `deepgram.STT` and `deepgram.TTS`; `provider_credentials` requires it. |
+| `OPENAI_API_KEY` | none | Read into `WORKER_KEYS` but never handed to a provider: DeepSeek is the only generation model, and OpenAI serves memory embeddings in the API only. |
+| `DEEPSEEK_API_KEY` | none | Required by `provider_credentials`; DeepSeek is the only generation provider. |
 | `ENDPOINTING_MIN_DELAY_SECONDS` | unset (SDK default) | With the max value, becomes `turn_handling.endpointing.min_delay`. The pair is both-or-neither; each value must parse as a number in 0.05–6.0 seconds and must not exceed the max. |
 | `ENDPOINTING_MAX_DELAY_SECONDS` | unset (SDK default) | With the min value, becomes `turn_handling.endpointing.max_delay`; same both-or-neither, range and ordering rules. |
 | `GENERATION_FIRST_EVENT_SECONDS` | `2.5` (`FIRST_EVENT_SECONDS_DEFAULT`) | First-event deadline for one model attempt. Must parse as a number in 0.5–30.0; a blank value returns the default, any other unparseable or out-of-range value raises `ValueError`, which fails the job at `entrypoint`. Assigned to the module global `main.FIRST_EVENT_SECONDS` and read by `_stream_attempt`. |
@@ -78,7 +78,7 @@ Implementation notes:
 | `first_event_seconds` | `(values: Mapping[str, str]) -> float` | Blank -> `2.5`; non-numeric -> `ValueError` mentioning `GENERATION_FIRST_EVENT_SECONDS`; outside 0.5–30 -> `ValueError` with the same name. |
 | `read_worker_environment` | `(env_file: Path \| None = None, environ: Mapping[str, str] \| None = None) -> dict[str, str]` | Reads the optional `.env`, overlays `os.environ` (or the injected mapping), and returns exactly the `WORKER_KEYS`. Never raises for a missing file and does not mutate the process. |
 | `require_values` | `(values: Mapping[str, str], *names: str) -> dict[str, str]` | Collects every falsey requested name and raises `ValueError("Missing worker configuration: ...")` with the list; returns the requested names otherwise. |
-| `provider_credentials` | `(values: Mapping[str, str], primary_provider: str) -> dict[str, str]` | Requires `DEEPGRAM_API_KEY` plus `OPENAI_API_KEY` for `openai_direct` or `DEEPSEEK_API_KEY` for any other primary; no other model key is added. |
+| `provider_credentials` | `(values: Mapping[str, str], primary_provider: str) -> dict[str, str]` | Requires `DEEPGRAM_API_KEY` and `DEEPSEEK_API_KEY`; `primary_provider` is not consulted and no other model key is added. |
 
 ### Callers in `main.py`
 
@@ -100,8 +100,8 @@ Implementation notes:
   waits for is almost all of the measured end-of-turn wait.
 - `reassurance_seconds` defaults when unset and disables on anything invalid; an explicit `0`
   disables it as well.
-- `provider_credentials` requires `DEEPGRAM_API_KEY` plus exactly one model key: `OPENAI_API_KEY`
-  for `openai_direct`, otherwise `DEEPSEEK_API_KEY`. There is no second generation provider.
+- `provider_credentials` requires `DEEPGRAM_API_KEY` plus exactly one model key, `DEEPSEEK_API_KEY`.
+  There is no second generation provider.
 - `require_values` reports every missing name in one error, not just the first.
 - `read_worker_environment` never adds keys outside `WORKER_KEYS`, so a `.env` entry for anything
   else is not visible through this function.
@@ -141,10 +141,7 @@ the three keys `stt`, `llm` and `tts`.
 other than `"en"` (the default) raises `ValueError("TTS_LANGUAGE_UNSUPPORTED")`. The result is a
 `deepgram.TTS` with `encoding="linear16"`, `sample_rate=24000` and the Deepgram key.
 
-`build_llm` supports exactly two provider/model pairs. For `openai_direct` + `gpt-6-luna` it
-constructs `OwnedOpenAIResponsesLLM` with a Responses client built on an `AsyncOpenAI` with
-`max_retries=0` (no websocket, reasoning effort `none`, service tier `default`, `store=False`,
-`prompt_cache_breakpoints=False`). For `deepseek_direct` + `deepseek-flash` it either uses an
+`build_llm` supports exactly one provider/model pair. For `deepseek_direct` + `deepseek-flash` it either uses an
 injected client or creates an `httpx.AsyncClient` whose transport is
 `ObservedTransport(AsyncHTTPTransport(retries=0, limits=KEEPALIVE_LIMITS))`, wraps it in an
 `AsyncOpenAI` pointed at `DEEPSEEK_BASE_URL` with `max_retries=0`, and builds `OwnedDeepSeekLLM`
@@ -179,8 +176,7 @@ plugin default is already 1.0. Any other speed change calls `update_options` and
 | `tts_budget_provider` | `(pipeline: dict) -> str` | Always `"deepgram_tts"`, the shared-ledger key. |
 | `build_tts` | `(config: dict, credentials: dict[str, str])` | Reads `config["tts"]`; an unknown provider or voice falls back to `DEFAULT_DEEPGRAM_VOICE_ID`; a non-`en` language raises `TTS_LANGUAGE_UNSUPPORTED`; returns `deepgram.TTS(model=voice_id, encoding="linear16", sample_rate=24000, api_key=...)`. |
 | `OwnedDeepSeekLLM` | marker class | `OwnedClientMixin` + `openai.LLM`; closes an owned client on `aclose`. |
-| `OwnedOpenAIResponsesLLM` | marker class | `OwnedClientMixin` + `openai.responses.LLM`; closes an owned client on `aclose`. |
-| `build_llm` | `(config: dict, credentials: dict[str, str], *, client=None)` | Exactly two supported pairs: `openai_direct` + `gpt-6-luna` and `deepseek_direct` + `deepseek-flash`; anything else raises `ValueError("Unsupported LLM configuration")`. |
+| `build_llm` | `(config: dict, credentials: dict[str, str], *, client=None)` | Exactly one supported pair, `deepseek_direct` + `deepseek-flash`; anything else raises `ValueError("Unsupported LLM configuration")`. |
 | `build_providers` | `(config: dict, credentials: dict[str, str])` | Returns `{"stt", "llm", "tts"}`; there is no fallback model. |
 
 ### Callers in `main.py`
