@@ -360,30 +360,25 @@ language.
 ### Where it sits
 
 `storeLanguage` is called by `+page.svelte` when the language switch is enabled;
-`storeLanguage`'s key is read by `studio.bootStudio` on mount. `storeCaptions`
-writes `sarjy-captions`.
+`storeLanguage`'s key is read by `studio.bootStudio` on mount.
 
 ### Walkthrough
 
-`storeCaptions(visible)` writes `'on'` or `'off'` under `sarjy-captions`.
-`storeLanguage(arabic)` writes `'ar'` or `'en'` under `sarjy-language`. Both use
+`storeLanguage(arabic)` writes `'ar'` or `'en'` under `sarjy-language`, using
 `localStorage` directly.
 
 ### Invariants and gotchas
 
 - "Nothing here touches the voice session." (module comment). Captions
   visibility for a call is server-owned and arrives in the command state.
-- `storeLanguage` has one caller, the page's language toggle; `storeCaptions`
-  has no caller under `apps/web/src`. unverified: whether it is retained for an
-  older client contract — check `docs/codebase/**` and the API contract.
-- These writers are not guarded; a blocked storage exception would propagate to
+- `storeLanguage` has one caller, the page's language toggle.
+- The writer is not guarded; a blocked storage exception would propagate to
   the caller, unlike `browserStorage`.
 
 ### Symbol table
 
 | symbol | what it does | inputs -> outputs | invariants, errors, side effects |
 | --- | --- | --- | --- |
-| `storeCaptions(visible)` | Persist captions visibility. | boolean -> `void` | Writes `sarjy-captions` as `on` or `off`. |
 | `storeLanguage(arabic)` | Persist the interface language. | boolean -> `void` | Writes `sarjy-language` as `ar` or `en`. |
 
 ## Tests
