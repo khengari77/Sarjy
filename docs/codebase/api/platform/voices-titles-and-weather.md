@@ -24,12 +24,13 @@ language that belongs to a resolved voice.
 ### Where it sits
 
 Constructed in `main.create_app` as `DeepgramVoices()`. `approved_voice_ids` is
-computed once there and passed to the action and worker registrations; the voice
-routes recompute it in `_resolve_call_voice`. Used by:
+computed once there and passed to the action, system, voice and worker
+registrations, so every path checks the same set. Used by:
 
 - `routes/voice.py::_resolve_call_voice` — `resolve_voice`, `require_approved`,
   `catalog.require` and `saved_voice_outcome` on every call start;
-- `routes/system.py` — `GET /v1/voices` calls `catalog.list`;
+- `routes/system.py` — `GET /v1/voices` calls `catalog.list` and keeps only
+  approved ids, so the picker offers exactly the voices a save accepts;
 - `routes/actions.py` — voice-selection actions use the catalogue and the
   approved set;
 - `services/commands.py` — spoken voice changes call `find_by_name` and
@@ -51,7 +52,7 @@ caller. On every call start, but not on the path to a turn's first audio.
 
 | Symbol | Behaviour | Inputs -> outputs | Invariants / errors / side effects |
 |---|---|---|---|
-| `approved_voice_ids` | Parses the configured comma-separated list and adds the configured default. | configured `str`, default id -> `frozenset[str]` | "A configured default is approved by definition." Parsing is `domain.voices.parse_voice_ids`, which raised at startup already. |
+| `approved_voice_ids` | The one allow-list. A non-empty configured list restricts to its ids; an empty list with the static `DeepgramVoices` catalogue approves every catalogue voice. The effective default (`default_voice_id`, else `DEFAULT_DEEPGRAM_VOICE_ID`, as `Settings` resolves it) is always added. | configured `str`, default id, optional catalog -> `frozenset[str]` | Another catalog with an empty list gets only the default. Parsing is `domain.voices.parse_voice_ids`, which raised at startup already. |
 | `resolve_voice` | Chooses the call voice by precedence: explicit request, then saved server setting, then configured default. | three optional strings -> `(voice_id, source)` | `source` is `"requested"`, `"saved"` or `"default"`. All empty → `VoiceCatalogError("VOICE_DEFAULT_UNCONFIGURED", 503)`. Precedence lets a browser start a call without a local voice choice. |
 | `require_approved` | Rejects an id outside the allow-list. | voice id, approved set -> `None` | `VoiceCatalogError("VOICE_NOT_APPROVED", 422)`. |
 | `saved_voice_outcome` | Classifies a catalogue failure of a saved voice. | code -> `"removed"` or `"transient"` | `"removed"` only for `VOICE_NOT_APPROVED` and `VOICE_UNAVAILABLE`; everything else is `"transient"`. The docstring: a catalog outage, access denied or provider missing "says nothing about the voice, so the preference must survive it". Only `removed` makes the route clear the stored preference. |
@@ -60,7 +61,7 @@ caller. On every call start, but not on the path to a turn's first audio.
 | `DeepgramVoices.list` | Filters the static tuple by id and by a search string. | search, `next_page_token`, `voice_id` -> `VoiceCatalog` | Only the **query** is casefolded and whitespace-collapsed (`" ".join(search.casefold().split())`); it is matched against `option.name.casefold()` or the raw `option.description`, so the description match is case-sensitive and an internal-whitespace change in a name does not match. `next_page_token` is accepted and ignored; there is one page. |
 | `DeepgramVoices.require` | Checks `domain.deepgram_voices.deepgram_voice` and returns the matching option. | voice id -> `VoiceOption` | Unknown id → `VoiceCatalogError("VOICE_UNAVAILABLE", 422)`. |
 | `DeepgramVoices.find_by_name` | Exact name match. | name -> `VoiceOption` or `None` | Only the query is casefolded and whitespace-collapsed; `option.name` is only casefolded and is compared to it with `==`. Ambiguous names (more than one match) return `None`. |
-| `DeepgramVoices.find_by_trait` | First option, in sorted approved-id order, whose attribute equals the value. | trait, value, approved set -> `VoiceOption` or `None` | Only approved ids are considered; an unknown trait returns `None` via `getattr(..., None)`. |
+| `DeepgramVoices.find_by_trait` | First option, in sorted approved-id order, whose attribute equals the value. | trait, value, approved set -> `VoiceOption` or `None` | Only approved ids are considered; an unknown trait returns `None` via `getattr(..., None)`. With the whole catalogue approved, "a man" resolves to `aura-2-apollo-en` (Apollo) and "a woman" to `aura-2-amalthea-en` (Amalthea). |
 
 ### Invariants and gotchas
 
