@@ -490,7 +490,7 @@ only when the compiled request turns out identical. This module only predicts an
 |---|---|---|
 | `REQUEST_FIELDS` | tuple | The compiled `model_request` fields that decide the provider request: `messages`, `tools`, `settings`, `response_policy`, `language`. |
 | `request_shape` | `(model_request) -> dict` | Those fields only; ids such as `turn_id` and `attempt_id` are left out. |
-| `predict_next` | `(previous_request, reply_text) -> dict \| None` | The previous request's shape with an assistant message holding the stored reply appended; `None` for no request or no messages. |
+| `predict_next` | `(previous_request, reply_text, *, completed=True) -> dict \| None` | The previous request's shape with an assistant message holding the stored reply appended, only when the reply completed: the API builds history from completed turns, so an interrupted or failed reply is left out. `None` for no request or no messages. |
 | `compare` | `(predicted, actual_request, user_text) -> (exact, prefix_pct) \| None` | Appends the user message to the prediction. `exact` is 1 only when every field in `REQUEST_FIELDS` matches; `prefix_pct` is the share of the compiled messages (canonical JSON) before the first difference. `None` when there is nothing to compare. |
 
 ### Callers in `main.py`
@@ -498,7 +498,8 @@ only when the compiled request turns out identical. This module only predicts an
 `SarjyAgent._shadow_speculation` runs in `compile` when `/turn/start` creates a turn. It records
 `speculation_exact` and `speculation_prefix_pct` for the turn when a prediction exists, and keeps the turn's
 compiled request in `compiled_requests`. After a successful finalize, `persist_playout` sets
-`predicted_request = predict_next(compiled, text)` from the stored text (filler stripped). The first turn of a
+`predicted_request = predict_next(compiled, text, completed=status == "completed")` from the stored text (filler
+stripped) and how the playout ended. The first turn of a
 call, a legacy snapshot without `model_request`, and an early turn that was never finalized record nothing.
 
 ### Tests
