@@ -330,25 +330,37 @@ falls back to the guard plus `db.get(Turn)` (404 on mismatch), then
 `_live_conversation` (404 when tombstoned).
 
 Policy comes from the frozen `turn.snapshot.weather_policy` through
-`decide_weather_request`: an explicit city in the user's text always allows; an
-included (active, non-excluded) memory allows its city; a city that only appears
-in the model's request and belongs to an excluded/inactive memory is denied; a
-city in both sets is allowed. A denial returns **200**
-`{"error": "LOCATION_EXCLUDED"|"LOCATION_CONTEXT_REQUIRED"}` and never reaches
-the claim or provider.
+`decide_weather_request`: the city the model chose (with its country) is
+allowed — a city named earlier, one Sarjy offered and the user accepted with
+"Yes.", or a misheard name the model corrected. The privacy guard stays: a city
+that belongs only to an excluded, hidden or deleted memory is refused
+(`LOCATION_EXCLUDED`) unless the user names it in the current turn; a city in
+both included and excluded sets is allowed. A blank city is refused
+(`CITY_REQUIRED`). A snapshot without `weather_policy` cannot say what was
+excluded, so only a city named in the turn is allowed there
+(`LOCATION_CONTEXT_REQUIRED`).
 
-Otherwise `claim_tool_operation` inserts/reads `tool_calls` with
-`operation_key=request_id`, `name="get_current_weather"` and an arguments
-fingerprint `{city, country}`, and the claim is **committed before** the network
-call. `_claim_replay` maps the claim: completed → stored result; pending → 409
-`TOOL_OPERATION_IN_PROGRESS`; failed → stored `{"error": code}`; unknown → 503
-`TOOL_OPERATION_UNKNOWN`. A claim error keeps its own status/code
-(`TOOL_OPERATION_CONFLICT` on a changed fingerprint, `TOOL_OPERATION_UNAVAILABLE`).
+Every call first claims through `claim_tool_operation`, which inserts/reads
+`tool_calls` with `operation_key=request_id`, `name="get_current_weather"` and
+an arguments fingerprint `{city, country}`. `_claim_replay` maps the claim:
+completed → stored result; pending → 409 `TOOL_OPERATION_IN_PROGRESS`; failed →
+the stored body; unknown → 503 `TOOL_OPERATION_UNKNOWN`. A claim error keeps its
+own status/code (`TOOL_OPERATION_CONFLICT` on a changed fingerprint,
+`TOOL_OPERATION_UNAVAILABLE`).
 
-Fresh call: `get_current_weather`; a `WeatherError` is classified with
-`terminal_state` — unknown becomes `unknown_tool_operation` and a 200
-`{"error": code}` on this first call (a replay of that state is a 503), terminal
-becomes `fail_tool_operation`. Any other exception is recorded as unknown and
+A refusal is then recorded with `fail_tool_operation` (state `failed`, the
+refusal code as `error_code`) and returns **200** `weather_error_body(code)`,
+`{"error": code, "message": …}`; it never reaches the provider, and a replay of
+the same call returns the same refusal. An allowed claim is **committed before**
+the network call.
+
+Fresh call: `get_current_weather`; a `WeatherError` becomes
+`weather_error_body(code, exc.places)` and is classified with `terminal_state`
+— unknown becomes `unknown_tool_operation` and that 200 body on this first call
+(a replay of that state is a 503), terminal becomes `fail_tool_operation` with
+the body stored for replay. The `message` tells the model what to do next (ask
+for the city, ask which country, say the weather service did not answer); an
+`AMBIGUOUS_LOCATION` message lists the matching places. Any other exception is recorded as unknown and
 returned as 503 `TOOL_DELIVERY_UNKNOWN`. A completion conflict also leaves the
 operation unknown and returns 503.
 

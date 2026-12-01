@@ -37,7 +37,7 @@ from app.domain.secrets import secret_matches
 from app.domain.sessions import call_is_live
 from app.domain.tool_operations import ToolOperationState, terminal_state
 from app.domain.usage import sarjy_tokens
-from app.domain.weather_permissions import decide_weather_request
+from app.domain.weather_permissions import LOCATION_EXCLUDED, decide_weather_request, weather_error_body
 from app.infrastructure.database import (
     Conversation,
     DevelopmentBudget,
@@ -131,7 +131,8 @@ class AgentOutput(BaseModel):
 class WeatherInput(BaseModel):
     turn_id: str
     request_id: str = Field(min_length=1, max_length=100)
-    city: str = Field(min_length=1, max_length=120)
+    # An empty city reaches the weather policy, which refuses it with CITY_REQUIRED and a message to ask the user.
+    city: str = Field(max_length=120)
     country: str | None = Field(default=None, max_length=120)
 
 
@@ -1280,16 +1281,16 @@ def _register_tool_routes(app, *, config, database, guard):
     @app.post("/internal/agent/tool/weather")
     async def agent_weather(body: WeatherInput, request: Request, db: AsyncSession = Depends(database)):
         _, _, turn = await _tool_turn(guard, config, db, request, body.turn_id)
-        policy = (turn.snapshot or {}).get("weather_policy") or {}
+        policy = (turn.snapshot or {}).get("weather_policy")
         decision = decide_weather_request(
             city=body.city,
             country=body.country,
             user_text=turn.text,
-            included=location_evidence(policy.get("included_locations", [])),
-            excluded=location_evidence(policy.get("excluded_locations", [])),
+            included=location_evidence((policy or {}).get("included_locations", [])),
+            excluded=location_evidence((policy or {}).get("excluded_locations", [])),
+            # A snapshot without the frozen policy cannot say what was excluded: fail closed.
+            evidence_known=isinstance(policy, dict),
         )
-        if not decision.allowed:
-            return {"error": decision.reason or "LOCATION_EXCLUDED"}
         try:
             claim = await claim_tool_operation(
                 db,
@@ -1305,19 +1306,28 @@ def _register_tool_routes(app, *, config, database, guard):
         if replay is not None:
             return replay
 
+        if not decision.allowed:
+            # A refusal is recorded like a failed lookup: auditable, and a replay of the call stays refused.
+            code = decision.reason or LOCATION_EXCLUDED
+            refusal = weather_error_body(code)
+            await fail_tool_operation(db, operation_key=body.request_id, error_code=code, result=refusal)
+            await db.commit()
+            return refusal
+
         # The claim is durable before any external effect.
         await db.commit()
         try:
             result = await get_current_weather(body.city, body.country)
         except WeatherError as exc:
             code = str(exc)
+            error = weather_error_body(code, exc.places)
             state = terminal_state(code)
             if state is ToolOperationState.UNKNOWN:
                 await unknown_tool_operation(db, operation_key=body.request_id, error_code=code)
             else:
-                await fail_tool_operation(db, operation_key=body.request_id, error_code=code)
+                await fail_tool_operation(db, operation_key=body.request_id, error_code=code, result=error)
             await db.commit()
-            return {"error": code}
+            return error
         except Exception:
             await unknown_tool_operation(db, operation_key=body.request_id, error_code="TOOL_DELIVERY_UNKNOWN")
             await db.commit()

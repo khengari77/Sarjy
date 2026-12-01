@@ -216,32 +216,42 @@ before its assignment; that works because `__all__` holds strings.
 
 **Purpose.** Decides whether one weather request may reach the provider, given
 the city the model asked for and the turn's included and excluded location
-memories. It is the pure half of the weather boundary; the route performs the
+memories, and builds the error body the model sees for a refusal or a failed
+lookup. It is the pure half of the weather boundary; the route performs the
 outbound call only after the decision.
 
 **Walkthrough.** `routes/worker.py` loads the turn snapshot, converts its
 location entries with `services/context_assembly.location_evidence`, and calls
-`decide_weather_request`. That function tests the current user text with
-`mentions`, then scans included and excluded evidence with `_match`; an
-explicit city wins, an included memory authorizes its city, an excluded-only
-city is denied with `LOCATION_EXCLUDED`, and no evidence at all is denied with
-`LOCATION_CONTEXT_REQUIRED`. Only an allowed decision reaches
-`claim_tool_operation` and the outbound weather request.
+`decide_weather_request`. That function refuses a blank city with
+`CITY_REQUIRED`, tests the current user text with `mentions`, then scans
+included and excluded evidence with `_match`; an explicit city wins, an included
+memory authorizes its city, an excluded-only city is denied with
+`LOCATION_EXCLUDED`, and any other city the model chose is allowed with source
+`model`. Only when the snapshot has no weather policy (`evidence_known=False`)
+does a city the user did not name fail closed with `LOCATION_CONTEXT_REQUIRED`.
+The route records every refusal in `tool_calls` and returns
+`weather_error_body(code)`; only an allowed decision reaches the outbound
+weather request.
 
 **Symbols.**
 
 | Symbol | What it does | Inputs -> outputs | Invariants, errors, side effects |
 |---|---|---|---|
 | `LocationEvidence` | One location memory as policy evidence | `memory_id`, `content` | Frozen value object |
-| `WeatherDecision` | The result of the policy | `allowed`, `city`, `country`, `source`, `memory_id`, `reason` | `source` is `explicit` or `memory`; reason is `LOCATION_EXCLUDED` or `LOCATION_CONTEXT_REQUIRED` when denied |
+| `WeatherDecision` | The result of the policy | `allowed`, `city`, `country`, `source`, `memory_id`, `reason` | `source` is `explicit`, `memory` or `model`; reason is `CITY_REQUIRED`, `LOCATION_EXCLUDED` or `LOCATION_CONTEXT_REQUIRED` when denied |
 | `mentions` | Whole-word, case-insensitive name match | `(text, name) -> bool` | Drops a `", ..."` qualifier from the name; uses `(?<!\w)...(?!\w)`; an empty needle is `False` |
 | `_match` | First evidence memory that mentions the city | `(city, evidence) -> str \| None` | Linear scan; `None` otherwise |
-| `decide_weather_request` | Allow or deny one request | keyword arguments -> `WeatherDecision` | Explicit text first; included beats excluded when both match; a city with no evidence is denied |
+| `decide_weather_request` | Allow or deny one request | keyword arguments (`evidence_known` defaults to `True`) -> `WeatherDecision` | Blank city denied; explicit text first; included beats excluded when both match; a model-chosen city with no exclusion is allowed; unknown evidence fails closed |
+| `weather_error_body` | The tool result for a refusal or failed lookup | `(code, places=()) -> {"error", "message"}` | The message says what the model should do next; up to five geocoder `places` are listed; never contains memory text; unknown codes get a generic message |
 
-**Constants.** `LOCATION_EXCLUDED` is `"LOCATION_EXCLUDED"`.
+**Constants.** `CITY_REQUIRED`, `LOCATION_EXCLUDED` and
+`LOCATION_CONTEXT_REQUIRED` are their own names; `WEATHER_ERROR_MESSAGES` maps
+each refusal and lookup code to its message; `MAX_LISTED_PLACES` is 5.
 
-**Invariants.** An explicit current-turn city always wins, so the model cannot
-invent a location but the user can name one. Included evidence wins over
+**Invariants.** An explicit current-turn city always wins, so the user can
+name a city even when a memory about it was excluded. The model chooses the
+city otherwise (it must ask when there is none), but a location the user
+excluded, hid or deleted is never looked up on the model's say-so. Included evidence wins over
 excluded evidence when both match; the tests pin that case.
 
 **Tests.** `tests/test_context_review_fixes.py`

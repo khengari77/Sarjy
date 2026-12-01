@@ -38,9 +38,13 @@ pauses the next-request prediction for two turns (see `turn-lifecycle.md`).
 
 ### `get_current_weather`
 
-Not a memory tool, but the pattern the others follow. It requires `current_turn` (otherwise
+Not a memory tool, but the pattern the others follow. Its description tells the model to always pass
+the country when known as an ISO code (city "Riyadh", country "SA") and to follow the message of an
+error result. It requires `current_turn` (otherwise
 `ValueError("TOOL_TURN_REQUIRED")`), records the tool start, posts `{city, country, turn_id,
-request_id}`, calls `raise_for_status()` and returns the JSON body. Its `finally` records the tool
+request_id}`, calls `raise_for_status()` and returns the JSON body. A refusal or failed lookup comes
+back as a 200 `{"error", "message"}` body, which the model reads as is; only a body without `error`
+marks the turn in `data_tool_turns`. Its `finally` records the tool
 end. Unlike memory tools it does **not** catch errors: weather is model-facing data, so a failed
 call surfaces to the SDK instead of being turned into a claim.
 

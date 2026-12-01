@@ -220,16 +220,18 @@ Module state: `_client`, `_client_factory` and `_geocode_cache`
 
 | Symbol | Behaviour | Inputs -> outputs | Invariants / errors / side effects |
 |---|---|---|---|
-| `WeatherError` | Coded weather failure; the message *is* the code. | — | Routes map `WEATHER_UNAVAILABLE` to 503 and the other codes to 422. |
+| `WeatherError` | Coded weather failure; the message *is* the code; `places` names the candidates of an `AMBIGUOUS_LOCATION`. | code, places -> exception | `GET /v1/weather` maps `WEATHER_UNAVAILABLE` to 503 and the other codes to 422; the worker tool route turns it into `weather_error_body`. |
+| `split_city` | Reads `"Riyadh, SA"` as city `Riyadh`, country `SA` when no country was passed separately. | city, country -> `(city, country)` | Strips whitespace; an explicit country wins. |
+| `_place_label` | `name, admin1, country` of one geocoding result, for the ambiguity message. | result -> `str` | Skips missing parts. |
 | `_geocode_key` | Casefolds and whitespace-normalizes city and country. | city, country -> `tuple` | The cache key; `None` country becomes the empty string. |
 | `_cached_location` | Returns a non-expired cached location; drops it when expired and moves it to the end on a hit. | key -> `dict` or `None` | Uses `time.monotonic`, not wall time. |
 | `_cache_location` | Stores a location with a 24 h expiry, moves it to the end and evicts the oldest above 256 entries. | key, location -> `None` | Bounded LRU. |
 | `clear_weather_cache` | Clears the geocode cache. | -> `None` | Test seam; no production caller. |
 | `_weather_client` | Returns the process-wide `httpx.AsyncClient`. | -> client | Rebuilds when the client is missing or closed, or when `httpx.AsyncClient` was replaced since the cached client was built: "A patched constructor owns a different transport; never reuse the old client with it." Timeout 8 s and the keep-alive limits above. |
 | `close_weather_client` | Atomically takes the client and closes it. | -> `None` | Idempotent; a second call sees `None`. |
-| `select_location` | Filters the geocoding results by country/country code (casefolded) when a country is given and requires exactly one match. | results, country -> `dict` | Non-list or non-dict entries → `WEATHER_UNAVAILABLE`; no match → `LOCATION_NOT_FOUND`; more than one → `AMBIGUOUS_LOCATION`. |
+| `select_location` | Filters the geocoding results by country name or ISO code (casefolded) when a country is given; among several, a result whose name is exactly the city wins over fuzzy matches. A city plus its country pins the place. | results, country, city -> `dict` | Non-list or non-dict entries → `WEATHER_UNAVAILABLE`; no match → `LOCATION_NOT_FOUND`; still more than one → `AMBIGUOUS_LOCATION` carrying the place labels. |
 | `_validate_location` | Requires `name` to be a string, `country` (when present) to be a string, and latitude/longitude to be finite non-bool numbers. | location -> `None` | A violation raises `WEATHER_UNAVAILABLE`; `bool` is rejected explicitly because it is an `int` subclass. |
-| `get_current_weather` | Uses the cached location or geocodes (`count=5`), validates and caches a four-field copy, then fetches current weather with `current=temperature_2m,wind_speed_10m,weather_code` and `timezone=auto`. | city, country -> `dict` with `city`, `country`, `current`, `units`, `timezone`, `source: "Open-Meteo"`, `source_url` | Validates `current` values (finite non-bool numbers), `current_units` (a dict) and `timezone` (a string). Any `httpx.HTTPError`, `KeyError`, `ValueError` or `OverflowError` → `WeatherError("WEATHER_UNAVAILABLE")`. The result is built only from validated values. |
+| `get_current_weather` | Splits a qualified city (`split_city`), uses the cached location or geocodes (`count=5`, plus `countryCode` when the country is a two-letter code), validates and caches a four-field copy, then fetches current weather with `current=temperature_2m,wind_speed_10m,weather_code` and `timezone=auto`. | city, country -> `dict` with `city`, `country`, `current`, `units`, `timezone`, `source: "Open-Meteo"`, `source_url` | Validates `current` values (finite non-bool numbers), `current_units` (a dict) and `timezone` (a string). Any `httpx.HTTPError`, `KeyError`, `ValueError` or `OverflowError` → `WeatherError("WEATHER_UNAVAILABLE")`. The result is built only from validated values. |
 
 ### Invariants and gotchas
 
@@ -251,4 +253,6 @@ Module state: `_client`, `_client_factory` and `_geocode_cache`
 one joined read, and every rejection still happens),
 `tests/test_weather_undo_acceptance.py`, `tests/test_properties.py`
 (`select_location` and validation properties),
-`tests/test_tool_operation_routes.py`.
+`tests/test_tool_operation_routes.py`, `tests/test_weather_authorization.py`
+(authorization of model-chosen cities, refusals with messages and their replay,
+country disambiguation and the `countryCode` search).
