@@ -618,6 +618,20 @@ async def _hide_operations_page(db: AsyncSession, owner_id: str, offset: int) ->
     ).all()
 
 
+async def _hide_operations(db: AsyncSession, owner_id: str):
+    """The owner's applied hides, newest first, read one page at a time and only as far as the caller looks.
+
+    A page shorter than ``UNDO_SCAN_LIMIT`` is the last one, so no further (empty) page is read. Nothing is written
+    between pages: a caller only writes once it has found the hide it undoes, and then it stops.
+    """
+    for offset in range(0, UNDO_SCAN_LIMIT * UNDO_SCAN_PAGES, UNDO_SCAN_LIMIT):
+        page = await _hide_operations_page(db, owner_id, offset)
+        for operation in page:
+            yield operation
+        if len(page) < UNDO_SCAN_LIMIT:
+            return
+
+
 def _restored_list_spoken(
     restored_ids: Sequence[str],
     *,
@@ -746,13 +760,9 @@ async def undo_last_hide(db: AsyncSession, *, owner_id: str, conversation_id: st
         return replay
     await discard_pending(db, owner_id=owner_id, conversation_id=conversation_id)
     # The scan is owner-wide and cannot filter by visibility in SQL (the memory id lives in the payload), so it pages:
-    # a run of newer hides of other conversations' temporary memories must not hide an older visible one.
-    operations = [
-        operation
-        for offset in range(0, UNDO_SCAN_LIMIT * UNDO_SCAN_PAGES, UNDO_SCAN_LIMIT)
-        for operation in await _hide_operations_page(db, owner_id, offset)
-    ]
-    for operation in operations:
+    # a run of newer hides of other conversations' temporary memories must not hide an older visible one. Pages are
+    # read only as far as needed (#264): the newest visible hide usually ends the scan on the first page.
+    async for operation in _hide_operations(db, owner_id):
         payload = operation.payload or {}
         if isinstance(payload.get("memory_ids"), list):
             memory_ids = _payload_memory_ids(payload)
