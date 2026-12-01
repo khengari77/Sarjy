@@ -31,7 +31,8 @@ from app.domain.memory_policy import (
     classify_sensitivity,
     plan_for_proposal,
 )
-from app.domain.policy import normalize_pipeline, pipeline_instructions
+from app.domain.persona import automatic_memory_rule
+from app.domain.policy import normalize_pipeline, pipeline_instructions, pipeline_language
 from app.domain.secrets import secret_matches
 from app.domain.sessions import call_is_live
 from app.domain.tool_operations import ToolOperationState, terminal_state
@@ -390,6 +391,7 @@ def _context_instructions(
     strict_capture: bool = False,
     memory_mode: str = "auto",
     wordle_open: bool | None = None,
+    observer_ready: bool = False,
 ) -> tuple[str, dict | None]:
     # With memory off nothing is ever proposed, so there is no question to ask and nothing to arm.
     proposal = (
@@ -410,7 +412,16 @@ def _context_instructions(
         # consent is never spoken (act, show, undo): the reply's memory tool or the background observer saves the
         # fact and the app shows it with Undo, so no "should I remember?" question is armed.
         proposal = None
-    instructions = pipeline_instructions(pipeline, wordle_open=wordle_open)
+    instructions = pipeline_instructions(pipeline, wordle_open=wordle_open, persona=config.persona_enabled)
+    # With the persona on and the observer running, Automatic mode leaves facts mentioned in passing to the observer,
+    # so the reply reacts to them in one model call instead of a save tool call and a second call.
+    rule = (
+        automatic_memory_rule(pipeline_language(pipeline))
+        if config.persona_enabled and observer_ready and memory_mode == "auto" and wordle_open is not True
+        else None
+    )
+    if rule is not None:
+        instructions = f"{instructions}\n\n{rule}"
     if proposal is not None:
         instructions = f"{instructions}\n\n{PENDING_MEMORY_INSTRUCTION}"
     elif sensitive:
@@ -915,6 +926,8 @@ def _register_turn_routes(app, *, config: Settings, database, guard, sessions, e
             # With the model classifier available, regexes only keep the exact "remember that ..." fast path.
             strict_capture=getattr(app.state, "ui_classifier", None) is not None,
             wordle_open=body.wordle_open,
+            # The observer needs both its flag and Jev; without either, facts still go through the save tool.
+            observer_ready=config.memory_observer_enabled and getattr(app.state, "ui_classifier", None) is not None,
         )
         inputs = await read_context_inputs(
             db, owner_id=conversation.owner_id, conversation_id=voice.conversation_id, combined_read=True

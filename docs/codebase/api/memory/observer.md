@@ -26,6 +26,9 @@ In `auto` mode nothing is asked aloud: turn start arms no spoken "should I
 remember?" question (`_context_instructions` drops the proposal and
 `PENDING_MEMORY_INSTRUCTION`), so the reply's memory tool or this observer saves
 the fact. `ask` mode keeps the spoken question, and the observer stays out of it.
+With `PERSONA_ENABLED` the reply stops calling the tool for facts mentioned in
+passing (`persona.AUTOMATIC_MEMORY_RULE`) and leaves them to this observer; it
+still calls it for an explicit "remember …" and for a change to a stored fact.
 
 ## Where it sits
 

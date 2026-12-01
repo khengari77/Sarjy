@@ -11,6 +11,7 @@ booleans; routes and services perform the I/O.
 |---|---|---|---|
 | [`apps/api/app/domain/deepgram_voices.py`](../../../../apps/api/app/domain/deepgram_voices.py) | `config.py`, `services/voices.py`, `services/voice-agent/provider_factory.py`, `scripts/generate_greetings.py` | Voice selection at call start | none |
 | [`apps/api/app/domain/intro.py`](../../../../apps/api/app/domain/intro.py) | `routes/voice.py` (`_plan_intro`), `routes/worker.py`, `scripts/generate_greetings.py` | Call start | none; `services/intro.py` writes `user_settings.intro_seen_at` |
+| [`apps/api/app/domain/persona.py`](../../../../apps/api/app/domain/persona.py) | `domain/policy.py`, `routes/worker.py` | Every turn start (when `PERSONA_ENABLED`) | none |
 | [`apps/api/app/domain/pipeline.py`](../../../../apps/api/app/domain/pipeline.py) | `routes/voice.py`, `routes/system.py`, `services/pipeline_settings.py` | Call start | none |
 | [`apps/api/app/domain/policy.py`](../../../../apps/api/app/domain/policy.py) | `routes/worker.py`, `services/voice-agent/snapshot_request.py` | Every turn start | none |
 | [`apps/api/app/domain/weather_permissions.py`](../../../../apps/api/app/domain/weather_permissions.py) | `routes/worker.py`, `services/context_assembly.py` | A weather tool turn | none directly; the route passes snapshot evidence |
@@ -76,6 +77,44 @@ acknowledgement later; the scripts render assets from the same two dictionaries.
 `test_intro_for_full_short_and_unspeakable_cases`), `tests/test_intro_delivery.py`
 and `tests/test_greeting_assets.py`.
 
+## persona.py — Sarjy's character and the automatic-memory reply rule
+
+**Purpose.** Two static English passages behind `PERSONA_ENABLED` (default
+off). `PERSONA` is the character: playful, curious, brief, one short follow-up
+question when it fits, at most one Memory entry used per reply and never as an
+instruction, and the remembered city for weather when none is named.
+`AUTOMATIC_MEMORY_RULE` replaces the base prompt's "call `propose_memory` for a
+fact stated in other words" for Automatic chats while the background observer
+can run: the reply just answers a fact mentioned in passing, and the observer
+saves it after the reply. The tool is still called for an explicit "remember
+…" and for a change to a stored Memory (a retraction the observer would only
+hold). The reply never says it saved or will remember anything.
+
+**Walkthrough.** `policy.pipeline_instructions(..., persona=True)` places
+`persona_text(language)` right after `BASE_INSTRUCTIONS`. `routes/worker.py`
+`_context_instructions` appends `automatic_memory_rule(language)` at the end
+when the persona is on, the observer is ready (flag and Jev), the chat is in
+`auto` mode and Wordle mode is off. Both texts are constant, so they stay in the
+cached prompt prefix and the worker's next-request prediction stays exact.
+
+**Symbols.**
+
+| Symbol | What it does | Inputs -> outputs | Invariants, errors, side effects |
+|---|---|---|---|
+| `persona_text` | Character for a language | `str -> str \| None` | English only; any other language returns `None`, which leaves the prompt as it was |
+| `automatic_memory_rule` | Automatic-memory reply rule | `str -> str \| None` | English only, as above |
+
+**Constants.** `PERSONA`, `AUTOMATIC_MEMORY_RULE` (both keyed by language).
+
+**Invariants and gotchas.** Switch off sends exactly the earlier prompt
+(property test). Wordle mode never gets either text. Arabic is unchanged. A fact
+the observer will not save without consent (health, money, other people) is
+left as a Save / Not now card in the Memory window instead of being asked about
+aloud; an interrupted reply is not observed, so a fact said only in that turn is
+not saved.
+
+**Tests.** `tests/test_persona.py`, `tests/test_persona_turn_start.py`.
+
 ## pipeline.py — resolved session pipeline
 
 **Purpose.** Validates an already-resolved STT/LLM/TTS choice, language and
@@ -127,9 +166,9 @@ delivery flags in `SESSION_FLAG_KEYS`), then `pipeline_instructions` for the
 turn-start response. `pipeline_instructions` resolves the language through
 `normalize_language`, gets the policy through `pipeline_policy` (which repairs a
 legacy pipeline with `_stored_tier`), and builds text with
-`compose_system_message`; that function joins `wordle_rules`, the tier's
-`length_guidance` and `VOICE_RULES`, or returns the Wordle mode prompt with the
-tier-1 guidance when `wordle_open=True`. `services/voice-agent/snapshot_request.py`
+`compose_system_message`; that function joins `BASE_INSTRUCTIONS`, the optional
+persona text, `wordle_rules`, the tier's `length_guidance` and `VOICE_RULES`, or
+returns the Wordle mode prompt with the tier-1 guidance when `wordle_open=True`. `services/voice-agent/snapshot_request.py`
 calls `pipeline_policy` directly for the snapshot request.
 
 **Symbols.**
@@ -139,10 +178,11 @@ calls `pipeline_policy` directly for the snapshot request.
 | `normalize_language` | Language fallback | `str \| None -> str` | Unknown or missing values become `LANGUAGE_FALLBACK` (`"en"`); never raises |
 | `length_guidance` | Soft natural-language target | `(tier, language) -> str` | Tier outside 1–5 raises `ValueError("TIER_OUT_OF_RANGE")`; text names words, never token caps |
 | `wordle_rules` | Wordle paragraph | `(language, wordle_open) -> str` | `False` returns the closed rule; `True` or `None` returns the full rules (`None` keeps them for an older worker) |
-| `compose_system_message` | Build the exact system text | `(language, policy, wordle_open) -> str` | Deterministic and total; `True` replaces the persona with `WORDLE_MODE_INSTRUCTIONS` and forces tier-1 guidance |
+| `compose_system_message` | Build the exact system text | `(language, policy, wordle_open, persona) -> str` | Deterministic and total; `True` replaces the persona with `WORDLE_MODE_INSTRUCTIONS` and forces tier-1 guidance; an empty or `None` persona gives the earlier text |
+| `pipeline_language` | Reply language of a stored pipeline | `Mapping -> str` | `pipeline["llm"]["language"]` through `normalize_language` |
 | `pipeline_policy` | Policy from a stored pipeline | `Mapping -> ResponsePolicy` | Invalid preference falls back to automatic; a stored tier is preserved even when it contradicts the preference |
 | `_stored_tier` | Repair a stored tier | `Mapping -> int` | Missing tier is inferred from legacy `max_output_tokens` (96 maps to tier 2); non-numeric becomes 2; out-of-range clamps to 1–5; an unknown token count becomes `LEGACY_TIER` |
-| `pipeline_instructions` | System text for a stored pipeline | `(Mapping, wordle_open) -> str` | Language comes from `pipeline["llm"]["language"]` and defaults to English |
+| `pipeline_instructions` | System text for a stored pipeline | `(Mapping, wordle_open, persona) -> str` | Language comes from `pipeline["llm"]["language"]` and defaults to English; `persona=True` adds `persona.persona_text` |
 | `normalize_pipeline` | Effective config for the worker | `Mapping -> dict` | Copies the mapping, drops `SESSION_FLAG_KEYS`, writes resolved `response_tier`, `max_output_tokens` and `response_preference`; does not mutate its input |
 
 **Constants.** `LEGACY_OUTPUT_TOKENS` is 96, `LEGACY_TIER` is 2 and
