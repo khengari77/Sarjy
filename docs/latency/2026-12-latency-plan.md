@@ -256,9 +256,9 @@ Same protocol as section 1. 119 turns with stage timings, 113 with a TTFA.
 
 | Kind of turn | Before p50 / p95 | After p50 / p95 |
 |---|---|---|
-| ui_command | 1,910 / 2,403 | 1,582 / – |
+| ui_command | 1,910 / 2,403 | 1,582 / not computed |
 | chat | 2,148 / 3,337 | 1,798 / 2,328 |
-| negative | 2,259 / 4,000 | 1,707 / – |
+| negative | 2,259 / 4,000 | 1,707 / not computed |
 | memory | 2,696 / 6,057 | 2,270 / 7,005 |
 | weather | 3,685 / 7,253 | 1,896 / 2,572 |
 
