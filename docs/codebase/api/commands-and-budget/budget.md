@@ -124,6 +124,7 @@ Source: [`services/usage.py`](../../../../apps/api/app/services/usage.py),
 | `check` | `None` when disabled or not exhausted; else `{"code": USAGE_LIMIT_REACHED, "resets_at", "resets_in_seconds"}`. | `db`, owner, config, `now` → `dict \| None` |
 | `charge` | One `INSERT ... ON CONFLICT DO UPDATE` built with `insert_for`; its `CASE` restarts an expired window with this turn's tokens or adds them to the open one. Tokens `<= 0` return 0 with no SQL. | `db`, owner, tokens, config, `now` → new total `int` |
 | `USAGE_LIMIT_REACHED` | The refusal code string. | — |
+| `refusal` | `check` for a window row the caller already read (turn start reads it with its locked statement). | row or None, config → refusal detail or None |
 | `_window_seconds` / `_now` | Window length in seconds; the injected or current epoch second. | — |
 
 Rules: only a window that is already used up refuses a turn, so a reply is never cut off
