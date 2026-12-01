@@ -27,6 +27,7 @@
   import { createCommandSession, memoryRevisionKey } from '../lib/commands/commandSession.svelte';
   import CommandStatus from '../lib/commands/CommandStatus.svelte';
   import ChangeToast from '../lib/chat/ChangeToast.svelte';
+  import { learnedPulseKey } from '../lib/chat/learnedPulse';
   import WordleLauncher from '../lib/wordle/WordleLauncher.svelte';
   import GetStarted from '../lib/onboarding/GetStarted.svelte';
   import '../lib/chat/chat.css';
@@ -156,10 +157,7 @@
       run: (work, onError) => run(work, onError),
       onVoiceError,
     });
-    runtime = boot.runtime;
-    connection = boot.connection;
-    conversations = boot.conversations;
-    catalogStore = boot.catalogStore;
+    ({ runtime, connection, conversations, catalogStore } = boot);
     return boot.cleanup;
   });
 </script>
@@ -210,6 +208,7 @@
       provisional={voice.provisional}
       greeting={voice.greeting}
       captionsVisible={commands.state.settings.captions_visible}
+      learnedKey={learnedPulseKey(commands.change)}
       {busy}
       {words}
       onretrymic={retryMicrophone}
