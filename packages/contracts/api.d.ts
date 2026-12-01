@@ -696,6 +696,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/internal/agent/command/peek": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Peek Command
+         * @description Read-only: Jev's memory choice for a turn whose classification turn/start already started.
+         *
+         *     Applies nothing and starts nothing. ``/internal/agent/command`` stays the one place a command is applied and
+         *     the authority on ``memory_op`` (it drops it when the turn is a command); the worker uses this answer only to
+         *     start a held model call early, and keeps it only when ``/command`` later names the same tool. A turn with no
+         *     early classification, or one that takes longer than ``PEEK_WAIT_SECONDS``, answers no choice.
+         */
+        post: operations["peek_command_internal_agent_command_peek_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/internal/agent/tool/weather": {
         parameters: {
             query?: never;
@@ -1274,6 +1299,10 @@ export interface components {
          * @enum {string}
          */
         CommandKind: "executed" | "unchanged" | "needs_confirmation" | "unsupported" | "failed" | "unknown";
+        /** CommandPeekResponse */
+        CommandPeekResponse: {
+            memory_op?: components["schemas"]["MemoryOpAnswer"] | null;
+        };
         /** CommandResponse */
         CommandResponse: {
             command?: components["schemas"]["CommandResult"] | null;
@@ -3762,6 +3791,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CommandResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    peek_command_internal_agent_command_peek_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CommandInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommandPeekResponse"];
                 };
             };
             /** @description Validation Error */

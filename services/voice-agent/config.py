@@ -20,6 +20,7 @@ WORKER_KEYS = (
     "REASSURANCE_AFTER_SECONDS",
     "GLOBAL_LIMITS_ENABLED",
     "MEMORY_BACKGROUND_SAVE",
+    "EARLY_MEMORY_TOOL",
 )
 
 FIRST_EVENT_SECONDS_DEFAULT = 2.5
@@ -60,6 +61,11 @@ def vad_load_options(values: Mapping[str, str]) -> dict[str, float]:
 def background_memory_save(values: Mapping[str, str]) -> bool:
     """``MEMORY_BACKGROUND_SAVE`` (default off): finish automatic memory saves after the reply; 1/true turns it on."""
     return values.get("MEMORY_BACKGROUND_SAVE", "").strip().casefold() in {"1", "true"}
+
+
+def early_memory_tool(values: Mapping[str, str]) -> bool:
+    """``EARLY_MEMORY_TOOL`` (default off): start a forced memory call while the end of turn is still being decided."""
+    return values.get("EARLY_MEMORY_TOOL", "").strip().casefold() in {"1", "true"}
 
 
 def global_limits_enabled(values: Mapping[str, str]) -> bool:
