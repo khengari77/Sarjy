@@ -1,0 +1,84 @@
+"""The worker predicts nothing from a context compiled before an outside change (#264)."""
+
+import asyncio
+import time
+from types import SimpleNamespace
+
+from main import CONTEXT_TOPIC, SarjyAgent
+
+SYSTEM = {"role": "system", "content": "You are Sarjy."}
+
+
+def request(*messages):
+    return {"messages": list(messages), "tools": [], "settings": {}, "response_policy": {}, "language": "en"}
+
+
+def agent():
+    return SarjyAgent(None, {"llm": {"provider": "deepseek_direct"}}, "Rules")
+
+
+def persisted(monkeypatch, worker, *, change_between=False, change_before=False):
+    """One turn compiled, optionally an outside change, then its reply persisted."""
+
+    async def finalize(turn_id, text, status):
+        return True
+
+    async def quiet(*_args):
+        return None
+
+    async def playout(handle):
+        if change_between:
+            worker.note_context_changed()
+        return "Hi there.", "completed"
+
+    monkeypatch.setattr("main._playout_result", playout)
+    worker._finalize_turn, worker._send_turn_metrics, worker._observe_memory = finalize, quiet, quiet
+    if change_before:
+        worker.note_context_changed()
+    worker.prepared["u1"] = {"turn_id": "t1"}
+    worker.compiled_at["t1"] = time.perf_counter()
+    worker.compiled_requests["t1"] = request(SYSTEM, {"role": "user", "content": "Hello"})
+
+    async def go():
+        worker._schedule_persistence(SimpleNamespace(id="u1"), SimpleNamespace(id="h1"))
+        await asyncio.gather(*worker.pending)
+
+    asyncio.run(go())
+    return worker.predicted_request
+
+
+def test_a_quiet_turn_is_predicted(monkeypatch):
+    assert persisted(monkeypatch, agent())["messages"][-1] == {"role": "assistant", "content": "Hi there."}
+
+
+def test_a_change_after_the_turn_started_compiling_stops_the_prediction(monkeypatch):
+    assert persisted(monkeypatch, agent(), change_between=True) is None
+
+
+def test_a_change_before_the_turn_compiled_is_already_in_it(monkeypatch):
+    assert persisted(monkeypatch, agent(), change_before=True) is not None
+
+
+def test_only_the_server_can_announce_a_change():
+    worker = agent()
+    worker.predicted_request = request(SYSTEM)
+    human = SimpleNamespace(topic=CONTEXT_TOPIC, participant=SimpleNamespace(identity="user"), data=b"{}")
+    worker.apply_context_notice(human)
+    assert worker.predicted_request is not None and worker.context_changed_at is None
+    other_topic = SimpleNamespace(topic="sarjy.control", participant=None, data=b"{}")
+    worker.apply_context_notice(other_topic)
+    assert worker.predicted_request is not None
+    server = SimpleNamespace(topic=CONTEXT_TOPIC, participant=None, data=b'{"type":"context_changed"}')
+    worker.apply_context_notice(server)
+    assert worker.predicted_request is None and worker.context_changed_at is not None
+
+
+def test_a_command_or_memory_change_this_worker_publishes_counts_as_a_change():
+    worker = agent()
+    worker.predicted_request = request(SYSTEM)
+
+    async def go():
+        await worker._publish_command({"request_id": "c", "kind": "executed", "spoken": "Captions hidden."})
+
+    asyncio.run(go())
+    assert worker.predicted_request is None and worker.context_changed_at is not None
