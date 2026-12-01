@@ -307,9 +307,11 @@ tool guard still refuses an unsaid guess.
 - It takes `turn = current_turn` and pops any lines accumulated in `wordle_spoken[turn]`. Spoken
   lines from a Wordle tool win and are joined.
 - With the popup closed it returns `None`.
-- A whole-utterance close request (`is_close_request`) runs `_wordle_direct("wordle-close")`.
-- Otherwise `extract_guess(text)`: when the whole utterance is one five-letter word or five spelled
-  letters (fillers ignored, everyday words excluded), it runs `_wordle_direct("wordle-guess",
+- A whole-utterance close request (`is_close_request`, the shared grammar's `quit` and `quit_active`
+  phrases) runs `_wordle_direct("wordle-close")`. The web client normally answers those first and the
+  worker suppresses the turn, so this is the fallback.
+- Otherwise `extract_guess(text)`: when the utterance is one five-letter word, or five spelled
+  letters with at most two other words (fillers ignored, everyday words excluded), it runs `_wordle_direct("wordle-guess",
   word=word, confirm=not spelled_out(text))`. Spelled letters count immediately; a spoken word is
   read back and counts only after a yes.
 - A non-guess utterance returns `None`, so the normal reply path continues.
@@ -320,20 +322,30 @@ does not call the model.
 ### Prose guard: `_guard_wordle_prose`
 
 While the popup is closed, the stream passes through untouched. While it is open, every chunk is
-buffered and the prose is checked:
+buffered and, when no chunk carries a tool call, `_wordle_prose_replacement` decides whether the
+prose is replaced:
 
-- `called` is true when any chunk carries tool calls.
-- If no tool ran and `claims_game_state(said)` matches marks, attempts or an outcome, it calls
-  `_wordle_direct("wordle-status")`. A non-empty status line replaces the whole reply; a failed
-  read falls through and the original prose is yielded.
+- A read-back or confirmation question (`reads_back_guess`: five single letters in a row, "is that
+  your guess", "say yes") becomes the real submit: `extract_guess(current_text)` or the letters the
+  model read back (`read_back_letters`) go to `_wordle_direct("wordle-guess", ..., confirm=not
+  spelled_out(text))`. The submit guard refuses letters the user did not say; then, or when there are
+  no letters, the nudge (`_wordle_nudge`) is spoken instead. Only the submit tool reads a guess back.
+- A claim of marks, attempts or an outcome (`claims_game_state`) becomes
+  `_wordle_direct("wordle-status")`; a failed read keeps the original prose.
+- Once the game is won or lost (`wordle_finished`), a line asking for a guess (`ASKS_FOR_GUESS`)
+  becomes `WORDLE_FINISHED_NUDGE`.
 - Otherwise the buffered chunks are yielded in order.
 
-### Nudge: `_fixed_reply`
+### Fixed lines: `_fixed_reply` and `_wordle_nudge`
 
 `_fixed_reply` first delivers a `forced_speech` that belongs to exactly this turn, once, and clears
-it. Then, while the popup is open, when no question is due, no memory outcome is pending and the
-utterance holds no guess candidate, it returns `WORDLE_MODE_NUDGE`. The comment: a consent question
-armed before the popup opened is still asked; the nudge never swallows it.
+it. Then, while the popup is open, when no question is due and no memory outcome is pending, a bare
+yes or no (`is_yes_or_no`; the client takes yes/no itself while it waits for one, so nothing is
+waiting) returns `NO_GUESS_WAITING`, or `WORDLE_FINISHED_NUDGE` once the game is won or lost.
+Everything else goes to the model under the Wordle prompt with the Wordle tools (including
+`close_wordle`). The comment: a consent question armed before the popup opened is still asked; the
+line never swallows it. `_wordle_nudge` is `WORDLE_MODE_NUDGE`, or `WORDLE_FINISHED_NUDGE` once the
+game is finished, so no line asks for a guess after a win or loss.
 
 ### Suppression and shared state
 
@@ -355,7 +367,8 @@ classify Wordle commands and to decide whether an exact command is suppressed.
 
 | Member | Behaviour | Why it matters |
 |---|---|---|
-| `RevealState` | Holds `_pending`, `_kind`, `_active`, `_cleared_at`. | One instance is created in `entrypoint` and closed over by `wordle_active` and `is_command`. |
+| `RevealState` | Holds `_pending`, `_kind`, `_active`, `_cleared_at`, `_finished`. | One instance is created in `entrypoint` and closed over by `wordle_active`, `wordle_finished` and `is_command`. |
+| `finished` (getter/setter) | True only while the popup is open and the client reported today's game won or lost. | The worker then offers to close instead of asking for a guess. |
 | `active` (getter/setter) | Reads or writes the popup flag. Setting false clears `_pending`, `_kind` and `_cleared_at`. | "A closed popup ends every Wordle yes/no at once, grace included." |
 | `pending` (getter) | With `_pending` true, returns `_active or _kind != "guess"`. With `_pending` false, returns true only while the popup is open and `monotonic() - _cleared_at < 1.5`. | A spoken-guess confirmation only exists inside the open game; reveal/reset may be asked without it. |
 | `pending` (setter) | On true→false records `_cleared_at`; assigns; clears `_kind` when false. | The grace window starts when the client clears its pending flag. |
@@ -376,6 +389,7 @@ types:
 - `wordle.reveal_pending`: `pending_kind("reveal" if value is True else None)`.
 - `wordle.pending`: the value when it is one of `reveal`, `reset` or `guess`, otherwise `None`.
 - `wordle.active`: `active = value is True`.
+- `wordle.finished`: `finished = value is True`.
 
 Anything else, including malformed JSON or an unknown type, is ignored. Agent participants cannot
 set flags.

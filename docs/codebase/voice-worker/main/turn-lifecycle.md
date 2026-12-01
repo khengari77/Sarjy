@@ -178,7 +178,7 @@ a consent decision and owns its turn. Details and publication rules are in
 `_reply` applies this order:
 
 1. A command result speaks the command line and returns.
-2. A fixed deterministic line (`_fixed_reply`: a forced question, or the Wordle-mode nudge)
+2. A fixed deterministic line (`_fixed_reply`: a forced question, or the Wordle-mode answer to a stray yes/no)
    speaks and returns.
 3. A due memory question speaks the exact proposal question, arms the playout watcher and
    schedules persistence before returning.

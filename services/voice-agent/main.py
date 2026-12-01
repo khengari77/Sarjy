@@ -66,18 +66,21 @@ from speech_budget import SpeechBudget
 from stream_completion import KEEPALIVE_LIMITS, CompletionState, TracedTransport, api_phase_state
 from turn_metrics import assistant_metrics, build_payload, elapsed_ms
 from warm import ConnectionWarmup
-from wordle_commands import is_wordle_command, parse_say_payload
+from wordle_commands import is_close_request, is_wordle_command, is_yes_or_no, parse_say_payload
 from wordle_tools import (
+    ASKS_FOR_GUESS,
+    NO_GUESS_WAITING,
     WORDLE_ALREADY_OPEN,
+    WORDLE_FINISHED_NUDGE,
     WORDLE_GAME_TOOLS,
     WORDLE_MODE_NUDGE,
     WORDLE_OPEN_DETAIL,
     WordleTools,
     claims_game_state,
     extract_guess,
-    has_guess_candidate,
-    is_close_request,
     publish_wordle,
+    read_back_letters,
+    reads_back_guess,
     spelled_out,
 )
 
@@ -451,6 +454,7 @@ class SarjyAgent(WordleTools, Agent):
         background_save: bool = False,
         early_memory_tool: bool = False,
         speculative_start: bool = False,
+        wordle_finished=None,
     ):
         super().__init__(instructions=instructions)
         # Ask the propose tool for ``saving`` and commit automatic saves after the reply (MEMORY_BACKGROUND_SAVE).
@@ -467,6 +471,8 @@ class SarjyAgent(WordleTools, Agent):
         self.usage_refusals: dict[str, str] = {}
         self.publish_wordle = publish_wordle
         self.wordle_active = wordle_active or (lambda: False)
+        # True while the open popup shows today's game won or lost (the client mirrors it as ``wordle.finished``).
+        self.wordle_finished = wordle_finished or (lambda: False)
         self.reassurance = ReassuranceTimer(reassurance_seconds)
         self.reassurance_fillers: dict[str, str] = {}
         self.preemptive = preemptive
@@ -1182,22 +1188,27 @@ class SarjyAgent(WordleTools, Agent):
     def _fixed_reply(self, user, turn_id: str) -> str | None:
         """A deterministic line that replaces the model this turn, if any.
 
-        A forced question is delivered once. In Wordle mode an utterance with no guess candidate is
-        unrelated to the game and gets the nudge back to it, with no model call.
+        A forced question is delivered once. In Wordle mode a bare yes or no reaching this point has nothing
+        to answer (the client takes yes/no while it waits for one), so it is told so without a model call.
+        Anything else goes to the model under the strict game prompt, with the Wordle tools.
         """
         if self.forced_speech is not None and self.forced_speech[0] == turn_id:
             _, forced = self.forced_speech
             self.forced_speech = None
             return forced
-        # A consent question armed before the popup opened is still asked; the nudge never swallows it.
+        # A consent question armed before the popup opened is still asked; the line never swallows it.
         if (
             self.wordle_active()
             and not self._question_due()
             and self.memory_outcome is None  # the answer to a consent question is still spoken
-            and not has_guess_candidate(user.text_content or "")
+            and is_yes_or_no(user.text_content or "")
         ):
-            return WORDLE_MODE_NUDGE
+            return WORDLE_FINISHED_NUDGE if self.wordle_finished() else NO_GUESS_WAITING
         return None
+
+    def _wordle_nudge(self) -> str:
+        """The line back to the game: never ask for a guess once today's game is won or lost."""
+        return WORDLE_FINISHED_NUDGE if self.wordle_finished() else WORDLE_MODE_NUDGE
 
     async def _command_speech(self, command: Mapping[str, Any], turn_id: str) -> str:
         """Apply a command result for ``turn_id`` and return the line to speak.
@@ -1648,9 +1659,12 @@ class SarjyAgent(WordleTools, Agent):
         self._record_offset(turn_id, "t_model_first_chunk_ms", early.first_item_at, first_only=True)
 
     async def _guard_wordle_prose(self, stream):
-        """While a Wordle game is open, prose may not state marks, attempts or outcomes.
+        """While a Wordle game is open, prose may not play the game: only a Wordle tool result may.
 
-        The reply is buffered; if it holds such a claim and no tool ran, the server's real status is spoken.
+        The reply is buffered. Without a tool call, a read-back or confirmation question becomes the real
+        submit (the guess the user said, or the letters the model read back if the user said them) or else the
+        nudge; a claimed mark, count or outcome becomes the server's real status; and once the game is won or
+        lost a line asking for a guess becomes the offer to close.
         """
         if not self.wordle_active():
             async for chunk in stream:
@@ -1659,13 +1673,28 @@ class SarjyAgent(WordleTools, Agent):
         chunks = [chunk async for chunk in stream]
         said = "".join(c.delta.content or "" for c in chunks if c.delta)
         called = any(c.delta and c.delta.tool_calls for c in chunks)
-        if not called and claims_game_state(said):
-            spoken = await self._wordle_direct("wordle-status")
-            if spoken:
-                yield llm.ChatChunk(id=str(uuid4()), delta=llm.ChoiceDelta(content=spoken))
-                return
+        replaced = None if called else await self._wordle_prose_replacement(said)
+        if replaced is not None:
+            yield llm.ChatChunk(id=str(uuid4()), delta=llm.ChoiceDelta(content=replaced))
+            return
         for chunk in chunks:
             yield chunk
+
+    async def _wordle_prose_replacement(self, said: str) -> str | None:
+        """The line to speak instead of tool-less Wordle-mode prose, or ``None`` to keep it."""
+        text = self.current_text
+        if reads_back_guess(said):
+            word = extract_guess(text) or read_back_letters(said)
+            # The submit guard still refuses letters the user did not say; then nothing is recorded or asked.
+            if word is None:
+                return self._wordle_nudge()
+            spoken = await self._wordle_direct("wordle-guess", word=word, confirm=not spelled_out(text))
+            return spoken or self._wordle_nudge()
+        if claims_game_state(said):
+            return await self._wordle_direct("wordle-status")
+        if self.wordle_finished() and ASKS_FOR_GUESS.search(said):
+            return WORDLE_FINISHED_NUDGE
+        return None
 
     async def _wordle_turn_speech(self, user) -> str | None:
         """Deterministic Wordle speech: the reply after a Wordle tool, or a bare guess while a game is open.
@@ -2212,13 +2241,25 @@ PENDING_GRACE_SECONDS = 1.5
 
 
 class RevealState:
-    """Whether the client is waiting for a spoken yes/no (reveal, reset or a guess) and the popup is open."""
+    """Whether the client is waiting for a spoken yes/no (reveal, reset or a guess) and the popup is open.
+
+    ``finished`` mirrors whether the open popup shows today's game won or lost.
+    """
 
     def __init__(self) -> None:
         self._pending = False
         self._kind: str | None = None
         self._active = False
         self._cleared_at: float | None = None
+        self._finished = False
+
+    @property
+    def finished(self) -> bool:
+        return self._active and self._finished
+
+    @finished.setter
+    def finished(self, value: bool) -> None:
+        self._finished = value
 
     @property
     def active(self) -> bool:
@@ -2321,6 +2362,8 @@ def apply_control(packet, reveal: RevealState) -> None:
         reveal.pending_kind(kind if kind in {"reveal", "reset", "guess"} else None)
     elif value.get("type") == "wordle.active":
         reveal.active = value.get("value") is True
+    elif value.get("type") == "wordle.finished":
+        reveal.finished = value.get("value") is True
 
 
 INTRO_WAIT_SECONDS = 15
@@ -2448,6 +2491,7 @@ async def entrypoint(ctx: JobContext):
             publish=partial(publish_command, ctx.room),
             publish_wordle=partial(publish_wordle, ctx.room),
             wordle_active=lambda: reveal.active,
+            wordle_finished=lambda: reveal.finished,
             is_command=lambda text: is_wordle_command(text, reveal_pending=reveal.pending, wordle_active=reveal.active),
             reassurance_seconds=reassurance_seconds(values),
             global_limits=global_limits_enabled(values),

@@ -65,10 +65,6 @@ NOT_SAID = (
     "This was not a guess: the user did not say that word. Ignore this tool, answer what they actually said "
     "normally, and do not mention guesses, marks or counts."
 )
-CLOSE_REQUEST = re.compile(
-    r"^(?:please\s+)?(?:(?:close|hide|dismiss|exit|leave|quit)\s+(?:the\s+)?(?:wordle|game|pop ?up|board|window)"
-    r"|(?:go\s+)?back to chat)(?:\s+please)?$"
-)
 WORDLE_FAILED = "The Wordle tool failed. Tell the user you could not do that right now; do not guess the outcome."
 
 
@@ -87,8 +83,13 @@ WORDLE_OPEN_DETAIL: Final = "WORDLE_OPEN"
 POPUP_FAILED: Final = "The popup could not be updated; the game state is saved."
 # Spoken when Jev hears "let's play Wordle" while the popup is already open and the board cannot be read.
 WORDLE_ALREADY_OPEN: Final = "Your Wordle is already open. Go ahead and say your guess."
-# Spoken without a model call for anything unrelated while the popup is open (app.domain.policy.WORDLE_MODE_NUDGE).
+# The game prompt's reply for anything unrelated while the popup is open (app.domain.policy.WORDLE_MODE_NUDGE); the
+# worker also speaks it when it replaces model prose that tried to play the game itself.
 WORDLE_MODE_NUDGE: Final = "We're playing Wordle. Say a five-letter guess, or say close Wordle to chat."
+# Spoken for a bare yes/no while no read-back or reset question is waiting.
+NO_GUESS_WAITING: Final = "There's no guess waiting — say or spell a five-letter word."
+# Replaces any line that asks for a guess once today's game is won or lost.
+WORDLE_FINISHED_NUDGE: Final = "Today's Wordle is finished. Say close Wordle to go back to chat."
 WORDLE_UI_ACTIONS: Final = frozenset({"open", "refresh", "close", "confirm_reset", "confirm_guess"})
 
 
@@ -100,6 +101,7 @@ class WordleTools:
     wordle_calls: set[str]
     current_text: str
     wordle_active: Any
+    wordle_finished: Any
 
     async def _wordle_direct(self, path: str, *, turn: str | None = None, **arguments: Any) -> str | None:
         """Run a Wordle tool without the model; returns the exact line to speak (None on failure).
@@ -173,7 +175,7 @@ class WordleTools:
 
     @function_tool()
     async def submit_wordle_guess(self, ctx: RunContext, word: str):
-        """Submit a Wordle guess that the user embedded in a longer sentence (for example "I think the word might be crane"). Call it only when the user's latest message contains a five-letter word or spelled-out letters meant as a guess, and pass exactly those letters as one word. Never call it for anything else (questions, chat, greetings, hints, closing) and never reuse an earlier word. Marks, guesses left and outcomes come only from this tool's result."""
+        """Submit the user's Wordle guess (for example "I think the word might be crane" or "sauce, s a u c e"). Call it whenever the user's latest message contains a five-letter word or spelled-out letters meant as a guess, and pass exactly those letters as one word; the tool itself reads a spoken word back for a yes, so never read letters back or ask for confirmation yourself. Never call it for anything else (questions, chat, greetings, hints, closing) and never reuse an earlier word. Marks, guesses left and outcomes come only from this tool's result."""
         # A word that was spoken (not spelled) is read back for a yes first: speech-to-text mishears words.
         return await self._wordle_tool("wordle-guess", ctx, word=word, confirm=not spelled_out(self.current_text))
 
@@ -227,6 +229,17 @@ FILLER = frozenset(
         "just",
     ]
 )
+# A read-back or confirmation question only the submit tool may speak: five single letters in a row ("S, A, U, C,
+# E") or "is that your guess" / "is SAUCE your guess" / "say yes".
+LETTER_RUN = re.compile(r"\b[a-z](?:[\s,.;:-]+[a-z]){4}\b", re.IGNORECASE)
+CONFIRM_QUESTION = re.compile(
+    r"\bis\s+(?:that|this|it|[a-z]{5})\s+(?:your|the)\s+(?:guess|word)\b|\bsay\s+yes\b", re.IGNORECASE
+)
+# A line that asks the user for a guess; wrong once the game is won or lost.
+ASKS_FOR_GUESS = re.compile(
+    r"five-letter|\b(?:say|spell|give|make|try|take)\b[^.!?]*\bguess\b",
+    re.IGNORECASE,
+)
 STATE_CLAIM = re.compile(
     r"\b(green|yellow|gr[ae]y|correct position|wrong position|not in the word|you (?:won|lost|win|got it)|"
     r"out of (?:guesses|attempts))\b|\b(?:\d|zero|one|two|three|four|five|six)\s+(?:guesses|attempts|tries)\b",
@@ -234,18 +247,44 @@ STATE_CLAIM = re.compile(
 )
 
 
-def extract_guess(text: str) -> str | None:
-    """The word when the WHOLE utterance is a guess: one five-letter word (possibly repeated) or five spelled letters.
+def _spelled_letters(raw: list[str]) -> str | None:
+    """The letters of the one run of exactly five single-letter tokens, or ``None``.
 
-    Fillers ("uh", "my word is", "I think it's") are ignored; anything else in the sentence means the model decides.
+    A run of six that starts with the pronoun ("I c r a n e") drops it. A single letter outside the run must be a
+    filler ("a", "i"); anything else, or a second run, means the utterance is not a clean spelling.
+    """
+    runs: list[list[str]] = []
+    strays: list[str] = []
+    current: list[str] = []
+    for token in [*raw, ""]:
+        if len(token) == 1:
+            current.append(token)
+            continue
+        if len(current) == 6 and current[0] == "i":
+            current = current[1:]
+        if len(current) == 5:
+            runs.append(current)
+        else:
+            strays.extend(current)
+        current = []
+    if len(runs) != 1 or any(t not in FILLER for t in strays):
+        return None
+    return "".join(runs[0]).upper()
+
+
+def extract_guess(text: str) -> str | None:
+    """The guess when the utterance is plainly one: a five-letter word (possibly repeated) or five spelled letters.
+
+    Fillers ("uh", "my word is", "I think it's") are ignored. Spelled letters may come with at most two other words,
+    usually the word being spelled ("Source, s a u c e" is how speech-to-text hears "Sauce, S A U C E"): the
+    letters win. Anything else in the sentence means the model decides.
     """
     raw = re.findall(r"[a-z']+", text.lower().replace("-", " "))
-    singles = [t for t in raw if len(t) == 1]
-    if len(singles) == 6 and raw[0] == "i":
-        singles = singles[1:]  # "I think it's c r a n e": the pronoun is not a letter
-    longer = [t for t in raw if len(t) > 1 and t not in FILLER]
-    if len(singles) == 5 and not longer:
-        return "".join(singles).upper()
+    spelled = _spelled_letters(raw)
+    if spelled is not None:
+        others = {t for t in raw if len(t) > 1 and t not in FILLER}
+        if len(others) <= 2:
+            return spelled
     tokens = [t for t in raw if t not in FILLER]
     words = set(tokens)
     if len(words) == 1:
@@ -253,11 +292,6 @@ def extract_guess(text: str) -> str | None:
         if len(word) == 5 and word.isalpha() and word not in NOT_GUESSES:
             return word.upper()
     return None
-
-
-def is_close_request(text: str) -> bool:
-    """A whole-utterance request to close the Wordle popup."""
-    return bool(CLOSE_REQUEST.match(re.sub(r"[^a-z' ]", " ", text.lower()).strip()))
 
 
 def spelled_out(text: str) -> bool:
@@ -287,3 +321,14 @@ def said_word(utterance: str, word: str) -> bool:
 def claims_game_state(text: str) -> bool:
     """True when prose states marks, attempts or an outcome (only a Wordle tool result may)."""
     return bool(STATE_CLAIM.search(text))
+
+
+def read_back_letters(text: str) -> str | None:
+    """The five letters model prose read back ("S, A, U, C, E. Is that your guess?"), or ``None``."""
+    match = LETTER_RUN.search(text)
+    return re.sub(r"[^a-z]", "", match.group(0).lower()).upper() if match else None
+
+
+def reads_back_guess(text: str) -> bool:
+    """True when prose reads a guess back or asks the user to confirm one (only the submit tool may)."""
+    return bool(LETTER_RUN.search(text) or CONFIRM_QUESTION.search(text))

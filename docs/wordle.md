@@ -155,10 +155,23 @@ While the popup is open the worker reports `wordle_open` on every `turn/start` a
 
 - The model gets a short game prompt (`WORDLE_MODE_INSTRUCTIONS`) instead of the assistant persona,
   the shortest reply length, and only the Wordle tools; memory proposals are paused.
-- Anything with no five-letter guess candidate gets a fixed nudge back to the game
-  ("We're playing Wordle. Say a five-letter guess, or say close Wordle to chat.") with no model call.
-  App commands (theme, speed, captions, voice) still run first.
-- A guess that was **spelled** ("C R A N E", "guess c-r-a-n-e") counts at once.
+- App commands (theme, speed, captions, voice) and the exact Wordle commands still run first.
+- Close phrases work only while the game is open, besides the exact "close Wordle": "close word" /
+  "close word on" / "close world" (how speech-to-text hears "close Wordle"), polite lead-ins ("can you",
+  "please", "let's", "I want to"), "stop playing", "I'm done (playing)", "end the game" and a bare "quit"
+  (contract `quit_active`).
+- A bare yes or no with nothing waiting gets "There's no guess waiting — say or spell a five-letter
+  word." with no model call. Once today's game is won or lost (the client sends `wordle.finished`), that
+  line and any line asking for a guess become "Today's Wordle is finished. Say close Wordle to go back
+  to chat."
+- Everything else (questions, "I want to stop", "can we end the call") goes to the model under the
+  strict game prompt, with the Wordle tools only (including `close_wordle`). Its prose may not play the
+  game: without a tool call, a read-back ("S, A, U, C, E. Is that your guess?") becomes the real submit
+  when the user said those letters, otherwise the nudge ("We're playing Wordle. Say a five-letter guess,
+  or say close Wordle to chat."); a claimed mark, count or outcome becomes the server's real status.
+- A guess that was **spelled** ("C R A N E", "guess c-r-a-n-e") counts at once, also when one or two
+  other words come with the letters ("Source, s a u c e." is speech-to-text for "Sauce, S A U C E"):
+  the worker records those itself, since the client grammar leaves them alone.
 - A **spoken** word ("crane", "guess crane", "I think it's crane") is read back
   ("C, R, A, N, E. Is that your guess?") and counts only after "yes". "No" drops it, and a new
   spelled or spoken guess replaces it. The pending word lives in the web client
@@ -167,8 +180,9 @@ While the popup is open the worker reports `wordle_open` on every `turn/start` a
   answer. Other words get `WORDLE_NOT_IN_LIST` and use no attempt; the client checks spoken words with
   `POST /v1/wordle/guesses/check` before asking for a confirmation.
 
-With the popup closed no Wordle tool or rule is sent; asking to play goes through the exact grammar or
-the Jev UI `wordle` family.
+With the popup closed no Wordle tool is sent, and the closed-state rule tells the model the popup is closed
+(so it never repeats an earlier nudge as if the game were still open); asking to play goes through the
+exact grammar or the Jev UI `wordle` family.
 
 ### Reset
 

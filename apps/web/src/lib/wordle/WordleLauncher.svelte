@@ -81,6 +81,8 @@
     (event) => (runtime ? runtime.sendControl(event) : Promise.resolve()),
     () => game.state.open,
     () => voice.pending(),
+    // Read inside the effect below, so a win or loss re-publishes the flags.
+    () => game.state.view === 'won' || game.state.view === 'lost',
   );
 
   let wasOpen = false;

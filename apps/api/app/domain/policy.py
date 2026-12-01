@@ -101,8 +101,8 @@ WORDLE_OPEN_RULES: Final[dict[str, str]] = {
     ),
 }
 # Wordle mode: while the popup is open the whole persona is replaced by this short game prompt, so every
-# reply is about the game. The application answers bare and spelled guesses, yes/no confirmations and
-# unrelated speech itself; the model only sees utterances that hold a guess candidate.
+# reply is about the game. The application answers bare and spelled guesses, yes/no and close phrases itself;
+# the model sees everything else and may play the game only through the Wordle tools.
 WORDLE_MODE_NUDGE: Final[dict[str, str]] = {
     "en": "We're playing Wordle. Say a five-letter guess, or say close Wordle to chat.",
     "ar": "نحن نلعب وردل. قل تخمينًا من خمسة أحرف، أو قل أغلق وردل لنتحدث.",
@@ -110,30 +110,33 @@ WORDLE_MODE_NUDGE: Final[dict[str, str]] = {
 WORDLE_MODE_INSTRUCTIONS: Final[dict[str, str]] = {
     "en": (
         "You are Sarjy, playing the daily Wordle with the user by voice; the Wordle popup is open and the "
-        "game is the only topic. The application itself handles a guess the user says as just a word or "
-        "spells out, and asks them to confirm a spoken word before it counts. Call submit_wordle_guess only "
-        "when a five-letter guess is embedded in a longer sentence, passing exactly those letters; "
-        "wordle_status for questions about the board; close_wordle when they want to stop; reset_wordle to "
-        "start over (it only asks the user to confirm). Never state Wordle marks, attempts left, a win or a "
+        "game is the only topic. Always call submit_wordle_guess for a guess, passing exactly the five letters "
+        "the user said or spelled; never read letters back or ask for confirmation yourself (the tool does). "
+        "Call wordle_status for questions about the board; close_wordle when they want to stop playing, leave "
+        "the game or go back to chat; reset_wordle to start over (it only asks the user to confirm). Never "
+        "state Wordle marks, attempts left, a win or a "
         "loss except from a Wordle tool result this turn, never correct yourself from memory, never state "
         "the answer, and never give hints that name letters of the answer. For anything unrelated to the "
         f"game, reply exactly: {WORDLE_MODE_NUDGE['en']}"
     ),
     "ar": (
         "أنت سارجي، تلعب وردل اليومية مع المستخدم بالصوت؛ نافذة وردل مفتوحة واللعبة هي الموضوع الوحيد. "
-        "التطبيق نفسه يسجّل التخمين عندما يقول المستخدم الكلمة وحدها أو يتهجّاها، ويطلب تأكيد الكلمة المنطوقة قبل احتسابها. "
-        "استخدم submit_wordle_guess فقط لتخمين من خمسة أحرف داخل جملة أطول، وwordle_status للاستفسار عن اللوحة، "
-        "وclose_wordle للإغلاق، وreset_wordle للبدء من جديد (يطلب التأكيد فقط). لا تذكر النتائج أو المحاولات المتبقية "
+        "استخدم دائمًا submit_wordle_guess لأي تخمين، ممرّرًا الأحرف الخمسة التي قالها المستخدم أو تهجّاها؛ لا تقرأ "
+        "الأحرف عليه ولا تطلب منه التأكيد بنفسك (الأداة تفعل ذلك). استخدم wordle_status للاستفسار عن اللوحة، "
+        "وclose_wordle عندما يريد التوقف أو العودة إلى المحادثة، وreset_wordle للبدء من جديد (يطلب التأكيد فقط). "
+        "لا تذكر النتائج أو المحاولات المتبقية "
         "إلا من نتيجة أداة في هذا الدور، ولا تذكر الإجابة أو حروفها أبدًا. لأي أمر خارج اللعبة قل بالضبط: "
         f"{WORDLE_MODE_NUDGE['ar']}"
     ),
 }
 WORDLE_CLOSED_RULE: Final[dict[str, str]] = {
     "en": (
-        "The application opens Wordle itself when the user asks to play it. If such a request reaches you "
-        'as ordinary chat, do not claim to have opened it: suggest saying "play Wordle".'
+        "The Wordle popup is closed now: never say Wordle is still open or ask for a guess. The application "
+        "opens Wordle itself when the user asks to play it. If such a request reaches you as ordinary chat, "
+        'do not claim to have opened it: suggest saying "play Wordle".'
     ),
     "ar": (
+        "نافذة وردل مغلقة الآن: لا تقل إنها مفتوحة ولا تطلب تخمينًا. "
         "التطبيق هو من يفتح وردل عندما يطلب المستخدم اللعب. إذا وصلك هذا الطلب كمحادثة عادية فلا تدّعِ فتحها، "
         "بل اقترح أن يقول «play Wordle»."
     ),
