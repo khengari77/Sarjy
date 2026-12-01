@@ -24,6 +24,8 @@ from test_memory_capture import add_turn_session
         ("POST", "/v1/settings/actions", 200, True),
         ("POST", "/v1/actions", 200, True),
         ("POST", "/v1/memories/search", 200, False),
+        ("POST", "/v1/wordle/guesses/check", 200, False),
+        ("POST", "/v1/wordle/guesses", 200, True),
         ("GET", "/v1/memories/m1", 200, False),
         ("POST", "/v1/memories/m1/hide", 409, False),
         ("POST", "/v1/voice/sessions", 200, False),

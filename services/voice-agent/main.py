@@ -1807,8 +1807,9 @@ class SarjyAgent(WordleTools, Agent):
             text = _without_leading_filler(text, self.reassurance_fillers.pop(turn_id, None))
             finalized = await self._finalize_turn(turn_id, text, status)
             compiled = self.compiled_requests.pop(turn_id, None)
+            # Popped for every persisted turn, finalized or not, so the map never outlives its turns.
+            current = self._compiled_after_last_change(turn_id)
             if finalized:
-                current = self._compiled_after_last_change(turn_id)
                 self.predicted_request = predict_next(compiled, text) if current else None
             await self._send_turn_metrics(turn_id, user, handle)
             if finalized and status == "completed":

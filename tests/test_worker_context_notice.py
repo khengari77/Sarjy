@@ -82,3 +82,29 @@ def test_a_command_or_memory_change_this_worker_publishes_counts_as_a_change():
 
     asyncio.run(go())
     assert worker.predicted_request is None and worker.context_changed_at is not None
+
+
+def test_an_unfinalized_turn_leaves_no_entry_behind(monkeypatch):
+    worker = agent()
+
+    async def not_finalized(turn_id, text, status):
+        return False
+
+    async def quiet(*_args):
+        return None
+
+    async def playout(handle):
+        return "", "failed"
+
+    monkeypatch.setattr("main._playout_result", playout)
+    worker._finalize_turn, worker._send_turn_metrics, worker._observe_memory = not_finalized, quiet, quiet
+    worker.prepared["u1"] = {"turn_id": "t1"}
+    worker.compiled_at["t1"] = time.perf_counter()
+    worker.compiled_requests["t1"] = request(SYSTEM)
+
+    async def go():
+        worker._schedule_persistence(SimpleNamespace(id="u1"), SimpleNamespace(id="h1"))
+        await asyncio.gather(*worker.pending)
+
+    asyncio.run(go())
+    assert worker.compiled_at == {} and worker.compiled_requests == {}

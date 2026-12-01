@@ -28,7 +28,9 @@ NOTICE = json.dumps({"type": "context_changed"}).encode()
 # undo of a change, context exclusions and proposals, memory mode, conversation edits, settings and UI actions, Wordle.
 _PREFIXES = ("/v1/actions", "/v1/changes/", "/v1/conversations/", "/v1/memories/", "/v1/settings/", "/v1/wordle/")
 # Reads that use POST.
-_READ_ONLY = frozenset({"/v1/memories/search"})
+_READ_ONLY = frozenset({"/v1/memories/search", "/v1/wordle/guesses/check"})
+# Shutdown waits at most this long for notices still being sent.
+DRAIN_SECONDS = 5.0
 _MUTATING = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 
 logger = logging.getLogger("sarjy.context_notice")
@@ -79,4 +81,6 @@ class NoticeTasks:
 
     async def drain(self) -> None:
         if self.tasks:
-            await asyncio.gather(*list(self.tasks), return_exceptions=True)
+            _, pending = await asyncio.wait(list(self.tasks), timeout=DRAIN_SECONDS)
+            for task in pending:
+                task.cancel()
