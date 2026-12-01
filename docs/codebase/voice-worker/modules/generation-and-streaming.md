@@ -479,10 +479,10 @@ excludes selection.
 
 ### Purpose
 
-Shadow measurement for starting the model before `/turn/start` answers (#264). The compiled context of the next
-turn is usually this turn's context, plus the reply as it was stored, plus the new user message. If that prediction
-is exact often enough, a later change could start the model from it while `/turn/start` runs and keep that reply
-only when the compiled request turns out identical. This module only predicts and compares; nothing is sent.
+Starting the model before `/turn/start` answers (#264). The compiled context of the next turn is usually this
+turn's context, plus the reply as it was stored, plus the new user message. The module predicts and compares (the
+shadow measurement), and with `SPECULATIVE_START` on the worker starts the model from that prediction while
+`/turn/start` runs and keeps the reply only when the compiled request is identical.
 
 ### Symbols
 
@@ -491,6 +491,9 @@ only when the compiled request turns out identical. This module only predicts an
 | `REQUEST_FIELDS` | tuple | The compiled `model_request` fields that decide the provider request: `messages`, `tools`, `settings`, `response_policy`, `language`. |
 | `request_shape` | `(model_request) -> dict` | Those fields only; ids such as `turn_id` and `attempt_id` are left out. |
 | `predict_next` | `(previous_request, reply_text, *, completed=True) -> dict \| None` | The previous request's shape with an assistant message holding the stored reply appended, only when the reply completed: the API builds history from completed turns, so an interrupted or failed reply is left out. `None` for no request or no messages. |
+| `PROVIDER_FIELDS` | frozenset | The `ModelRequest` fields the provider is sent: `instructions`, `messages`, `tools`, `tool_history`, `settings`, `response_policy`, `language`. |
+| `same_provider_request` | `(speculative, compiled) -> bool` | Whether two `ModelRequest`s send the provider exactly the same thing (`PROVIDER_FIELDS`, JSON dump). |
+| `Speculation` | dataclass | `message_id`, placeholder `turn_id` (`spec:<message id>`), the speculative `request` and its `EarlyReply`. |
 | `compare` | `(predicted, actual_request, user_text) -> (exact, prefix_pct) \| None` | Appends the user message to the prediction. `exact` is 1 only when every field in `REQUEST_FIELDS` matches; `prefix_pct` is the share of the compiled messages (canonical JSON) before the first difference. `None` when there is nothing to compare. |
 
 ### Callers in `main.py`
@@ -501,8 +504,46 @@ compiled request in `compiled_requests`. After a successful finalize, `persist_p
 `predicted_request = predict_next(compiled, text, completed=status == "completed")` from the stored text (filler
 stripped) and how the playout ended. The first turn of a
 call, a legacy snapshot without `model_request`, and an early turn that was never finalized record nothing.
+`predicted_base` keeps the compiled request the prediction came from.
+
+### Speculative start (`SPECULATIVE_START`)
+
+`compile` calls `_start_speculation` before it sends `/turn/start`. With the switch on and a prediction present it
+builds a `ModelRequest` from `predicted_base` with the predicted messages plus the new user message, the
+placeholder turn id `spec:<message id>`, no tool history and today's tool list, and starts it as an `EarlyReply`
+(held: nothing it produces is heard before adoption) with no `tool_choice`. It starts nothing while a memory save
+is in flight, in Wordle, during a memory question, outcome or forced line, or for an exact command, a consent
+answer, a clarify answer or an exact "remember that X" the direct path answers (`_explicit_fact`: the text test
+of `_direct_fact` alone, a recognised kind of fact, explicit, not negated and not referential). A context change (a
+`sarjy.context` notice or a command this worker published) clears the prediction first. It also starts nothing
+for a provider other than `deepseek_direct`, for a request over the size bound (`_require_deepseek_bounds`), or
+while a refused reservation (`reservation_refusal`) waits to be reported by the turn's own call.
+
+The call is paid once, in `_start_speculation` itself: it takes the prepayment the turn hook started for this
+message (`prepaid_generation`), or starts one background reservation when there is none, and records
+`llm_reserve_ms` (0) under the placeholder. The stream (`_stream_speculation`) then calls the provider without
+reserving again. Taking the prepayment there matters: the held stream first runs while `/turn/start` is in
+flight, when `reserving_message` still names the previous message. A discarded speculation keeps its
+reservation, so the daily budget counts it; the turn's own call then reserves for itself.
+
+`_start_reply_early` takes the speculation for this message (`_take_speculation`; one for another message is
+stopped). If the turn is one the early reply would not start for, it is stopped. Otherwise the turn's own request
+is built as before, and the speculation is used only when no `tool_choice` is set and `same_provider_request`
+holds; `speculation_used` records 1 or 0. On use, `_adopt_speculation` moves the timings recorded under the
+placeholder into the turn's stages (`setdefault`) and the token usage into `turn_usage`, and `speculation_alias`
+maps later records to the turn; `persist_playout` removes the alias. A discarded call is cancelled and nothing it
+recorded is kept or charged to the user (`_forget_speculation`). A failed `/turn/start` (including the usage limit)
+and `_end_serve` drop it too.
+
+A memory changed in the app reaches a live call as a `sarjy.context` notice in about 100–300 ms; a turn that starts
+inside that window may still send the old context to the provider, and that reply is discarded because the
+compiled request differs.
 
 ### Tests
 
 `tests/test_speculation_shadow.py`: exact prediction, a changed memory and a changed setting or tool as misses,
 the empty cases, and the worker recording the comparison on the next turn.
+`tests/test_worker_speculative_start.py`: an identical request uses the speculative reply (one model call, timings
+and usage moved to the turn), a different one discards it uncharged, the switch off, turns another path owns, a
+save in flight or a context change, a refused `/turn/start`, the two-turn pause after a data tool, one
+reservation per used speculation (with and without a prepayment), and a pending budget refusal left for the turn.

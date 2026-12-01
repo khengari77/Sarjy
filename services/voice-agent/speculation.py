@@ -8,6 +8,7 @@ turns out identical. This module only predicts and compares, so the match rate c
 
 import json
 from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import Any
 
 from prefix_stability import common_prefix_chars
@@ -57,3 +58,26 @@ def compare(predicted: Mapping[str, Any] | None, actual_request: Any, user_text:
 
 def _canonical(value: Any) -> str:
     return json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+
+
+# What the provider is sent from a request: everything else (ids, selection, memories metadata) never leaves the worker.
+PROVIDER_FIELDS = frozenset(
+    {"instructions", "messages", "tools", "tool_history", "settings", "response_policy", "language"}
+)
+
+
+def same_provider_request(speculative: Any, compiled: Any) -> bool:
+    """Whether a speculative request sends the provider exactly what the compiled one would."""
+    return speculative.model_dump(mode="json", include=PROVIDER_FIELDS) == compiled.model_dump(
+        mode="json", include=PROVIDER_FIELDS
+    )
+
+
+@dataclass
+class Speculation:
+    """A model call started from the predicted request before turn/start answered (SPECULATIVE_START)."""
+
+    message_id: str
+    turn_id: str
+    request: Any
+    early: Any

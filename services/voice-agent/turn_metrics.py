@@ -43,6 +43,7 @@ STAGE_FIELDS = (
     "predicted_prefix_hit_pct",
     "speculation_exact",
     "speculation_prefix_pct",
+    "speculation_used",
 )
 
 
@@ -83,6 +84,7 @@ class TurnStages(TypedDict, total=False):
     predicted_prefix_hit_pct: int | None
     speculation_exact: int | None
     speculation_prefix_pct: int | None
+    speculation_used: int | None
 
 
 class TurnMetricsPayload(TypedDict):

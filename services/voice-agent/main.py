@@ -30,6 +30,7 @@ from config import (
     read_worker_environment,
     reassurance_seconds,
     require_values,
+    speculative_start,
     vad_load_options,
 )
 from dotenv import load_dotenv
@@ -51,6 +52,7 @@ from livekit.agents import (
     room_io,
 )
 from livekit.agents.llm.utils import build_legacy_openai_schema
+from livekit.agents.utils import is_given
 from livekit.plugins import silero
 from loop_lag import LoopLagMonitor
 from preempt import EarlyTurn, RecentFinals, transcripts_equivalent
@@ -58,8 +60,8 @@ from prefix_stability import canonical_prompt, predicted_prefix_hit_pct
 from provider_factory import build_providers, speed_controller_for, tts_budget_provider
 from reassurance import PHRASES, ReassuranceTimer, with_reassurance
 from snapshot_request import snapshot_request
+from speculation import Speculation, predict_next, same_provider_request
 from speculation import compare as compare_speculation
-from speculation import predict_next
 from speech_budget import SpeechBudget
 from stream_completion import KEEPALIVE_LIMITS, CompletionState, TracedTransport, api_phase_state
 from turn_metrics import assistant_metrics, build_payload, elapsed_ms
@@ -213,6 +215,18 @@ def memory_change_command(change: object) -> dict | None:
 
 def deepseek_request_within_bounds(serialized: bytes) -> bool:
     return len(serialized) <= DEEPSEEK_MAX_REQUEST_BYTES
+
+
+def _explicit_fact(text: str) -> bool:
+    """An exact "remember that X" of a recognised kind: the direct memory path answers it without the model."""
+    capture = parse_capture(text)
+    return bool(
+        capture is not None
+        and capture.explicit
+        and not capture.negated
+        and not (capture.subject or "").startswith("explicit:")
+        and not is_referential(capture.text)
+    )
 
 
 def _memory_decision(text: str) -> str | None:
@@ -393,6 +407,8 @@ def _record_value(
     first_only: bool = False,
     second_name: str | None = None,
 ) -> None:
+    # A speculative model call carries a placeholder turn id until its turn adopts it.
+    turn_id = getattr(agent, "speculation_alias", {}).get(turn_id, turn_id)
     stages = getattr(agent, "turn_stages", {}).get(turn_id) if turn_id is not None else None
     if stages is None or value is None:
         return
@@ -419,6 +435,7 @@ class SarjyAgent(WordleTools, Agent):
         global_limits: bool = True,
         background_save: bool = False,
         early_memory_tool: bool = False,
+        speculative_start: bool = False,
     ):
         super().__init__(instructions=instructions)
         # Ask the propose tool for ``saving`` and commit automatic saves after the reply (MEMORY_BACKGROUND_SAVE).
@@ -470,6 +487,17 @@ class SarjyAgent(WordleTools, Agent):
         # from a request compiled after the latest change.
         self.compiled_at: dict[str, float] = {}
         self.context_changed_at: float | None = None
+        # SPECULATIVE_START: the next request is started from the prediction while turn/start runs, and used only when
+        # the compiled request is identical. One at a time; ``speculation_alias`` maps its placeholder turn id to the
+        # turn that adopted it, so its usage is charged like any reply.
+        self.speculative_start = speculative_start
+        self.predicted_base: dict[str, Any] | None = None
+        self.speculation: Speculation | None = None
+        self.speculation_alias: dict[str, str] = {}
+        # Turns whose data tool (weather, recall) completed: its result enters the next context as a record only the
+        # API renders, and may land a turn late, so the next two turns are not predicted.
+        self.data_tool_turns: set[str] = set()
+        self.data_tool_cooldown = 0
         self.pending: set[asyncio.Task] = set()
         self.speeches: set[str] = set()
         self.speaking_speed_control = speed_controller_for(pipeline)
@@ -527,6 +555,7 @@ class SarjyAgent(WordleTools, Agent):
         second_name: str | None = None,
     ) -> None:
         # Only the turn/start of a turn opens its entry; a late timing must not reopen a sent one.
+        turn_id = self.speculation_alias.get(turn_id, turn_id) if turn_id is not None else None
         stages = self.turn_stages.get(turn_id) if turn_id is not None else None
         if stages is None:
             return
@@ -555,6 +584,7 @@ class SarjyAgent(WordleTools, Agent):
         """Something the next prompt is built from changed outside this call's turns: predict nothing from before."""
         self.context_changed_at = time.perf_counter()
         self.predicted_request = None
+        self.predicted_base = None
 
     def apply_context_notice(self, packet) -> None:
         """Room data handler: only the server (no participant) may announce a context change."""
@@ -565,6 +595,109 @@ class SarjyAgent(WordleTools, Agent):
         started = self.compiled_at.pop(turn_id, None)
         return started is not None and (self.context_changed_at is None or self.context_changed_at < started)
 
+    def _start_speculation(self, message) -> None:
+        """Start the model from the predicted request while turn/start runs (SPECULATIVE_START).
+
+        Nothing it produces is used unless ``_start_reply_early`` finds the compiled request identical. Not for a turn
+        another path owns: a command, a consent answer, an exact "remember", a memory flow, Wordle, or a save still
+        landing (which changes the context).
+        """
+        self._drop_speculation()
+        text = message.text_content or ""
+        if (
+            not self.speculative_start
+            or self.pipeline["llm"]["provider"] != "deepseek_direct"
+            # A refused reservation is reported by the turn's own model call, never used up by a speculative one.
+            or self.reservation_refusal is not None
+            or self.predicted_request is None
+            or self.predicted_base is None
+            or self.memory_saves
+            or self.wordle_active()
+            or self.memory_proposal is not None
+            or self.memory_outcome is not None
+            or self.forced_speech is not None
+            or self.is_command(text)
+            or _memory_decision(text) is not None
+            or _clarify_decision(text) is not None
+            or (self.background_save and _explicit_fact(text))
+        ):
+            return
+        try:
+            messages = [*self.predicted_request["messages"], {"role": "user", "content": text}]
+            spec_id = f"spec:{message.id}"[:100]
+            request = ModelRequest.model_validate(
+                {**self.predicted_base, "messages": messages, "turn_id": spec_id, "tool_history": []}
+            )
+            tools = self._wordle_tools(list(self.tools))
+            schemas = [build_legacy_openai_schema(tool)["function"] for tool in tools]
+            request = _with_continuation(request, [], schemas)
+        except (ValueError, TypeError, KeyError):
+            return
+        # No tool_choice: the adapter then sends none, exactly as for a turn whose model settings leave it unset.
+        # Timings the call records before its turn exists are kept here, on the turn's own anchor, and moved over.
+        self.turn_stages[spec_id] = {}
+        try:
+            self._require_deepseek_bounds(request)
+        except ValueError:
+            self.turn_stages.pop(spec_id, None)
+            return
+        anchor = self.turn_anchor_pending.get(message.id)
+        if anchor is not None:
+            self.turn_anchor[spec_id] = anchor
+        # The reservation already started for this message pays for this call, taken now and not when the held
+        # stream first runs: by then ``reserving_message`` may still name the previous message, and a second
+        # reservation would be charged for the same turn.
+        prepaid = self.prepaid_generation
+        if prepaid is not None and prepaid[0] == "deepseek" and prepaid[1] == message.id:
+            self.prepaid_generation = None
+        else:
+            self._start_background_reservation("deepseek", 0)
+        _record_value(self, spec_id, "llm_reserve_ms", 0, first_only=True)
+        early = EarlyReply(lambda report: self._stream_speculation(request, tools))
+        self.speculation = Speculation(message.id, spec_id, request, early)
+
+    async def _stream_speculation(self, request, tools):
+        """The speculative call: already reserved and size-checked in ``_start_speculation``; no tool choice."""
+        attempt = self._stream_attempt(self.session.llm, "deepseek_direct", request, tools, None)
+        async with aclosing(attempt):
+            async for event in attempt:
+                chunk = livekit_chunk(event)
+                if chunk is not None:
+                    yield chunk
+
+    def _take_speculation(self, message_id: str):
+        """The speculation started for this message, or ``None``; any other one is stale and stopped."""
+        spec = self.speculation
+        self.speculation = None
+        if spec is not None and spec.message_id != message_id:
+            self._forget_speculation(spec)
+            return None
+        return spec
+
+    def _drop_speculation(self) -> None:
+        spec, self.speculation = self.speculation, None
+        if spec is not None:
+            self._forget_speculation(spec)
+
+    def _forget_speculation(self, spec) -> None:
+        """Stop an unused speculative call; nothing it recorded is kept or charged to a turn."""
+        spec.early.cancel()
+        self.turn_usage.pop(spec.turn_id, None)
+        self.turn_stages.pop(spec.turn_id, None)
+        self.turn_anchor.pop(spec.turn_id, None)
+
+    def _adopt_speculation(self, spec, turn_id: str) -> None:
+        """The turn uses the speculative reply: its usage and timings now belong to that turn."""
+        self.speculation_alias[spec.turn_id] = turn_id
+        self.turn_anchor.pop(spec.turn_id, None)
+        stages = self.turn_stages.get(turn_id)
+        for name, value in self.turn_stages.pop(spec.turn_id, {}).items():
+            if stages is not None:
+                stages.setdefault(name, value)
+        moved = self.turn_usage.pop(spec.turn_id, [])
+        if moved:
+            self.turn_usage.setdefault(turn_id, []).extend(moved)
+
     def _bind_turn_anchor(self, message_id: str, turn_id: str) -> None:
         anchor = self.turn_anchor_pending.get(message_id)
         if anchor is not None:
@@ -572,6 +705,7 @@ class SarjyAgent(WordleTools, Agent):
 
     def _record_offset(self, turn_id: str | None, name: str, at: float, *, first_only: bool = False) -> None:
         """Record an instant relative to the turn's hook anchor; a turn without one records nothing."""
+        turn_id = self.speculation_alias.get(turn_id, turn_id) if turn_id is not None else None
         anchor = self.turn_anchor.get(turn_id) if turn_id is not None else None
         if anchor is None:
             return
@@ -609,11 +743,16 @@ class SarjyAgent(WordleTools, Agent):
     async def compile(self, message, live=None):
         self.loop_lag.take()  # this turn's window starts here, not at the end of the last reply
         if message.id not in self.prepared:
+            self._start_speculation(message)
             # A save still committing from the last turn must land first, or this turn's context would miss it.
             await self._settle_memory_saves()
             started = time.perf_counter()
             turn_start_begin = started
-            response, phase = await self._post_turn_start(message)
+            try:
+                response, phase = await self._post_turn_start(message)
+            except BaseException:
+                self._drop_speculation()
+                raise
             self.prepared[message.id] = response.json()
             turn_id = self.prepared[message.id]["turn_id"]
             self._bind_turn_anchor(message.id, turn_id)
@@ -825,6 +964,7 @@ class SarjyAgent(WordleTools, Agent):
 
     def _record_usage(self, turn_id: str | None, event) -> None:
         """Keep each completed model call's token counts for this turn's metrics (charged to the usage window)."""
+        turn_id = self.speculation_alias.get(turn_id, turn_id) if turn_id else turn_id
         usage = model_usage(event)
         if turn_id and usage is not None:
             self.turn_usage.setdefault(turn_id, []).append(usage)
@@ -1021,6 +1161,11 @@ class SarjyAgent(WordleTools, Agent):
         self.retired_turns.add(turn_id)
         self.turn_stages.pop(turn_id, None)
         self.turn_anchor.pop(turn_id, None)
+        # Never persisted, so the per-turn prediction and speculation entries are released here.
+        self.compiled_at.pop(turn_id, None)
+        self.compiled_requests.pop(turn_id, None)
+        for placeholder in [key for key, owner in self.speculation_alias.items() if owner == turn_id]:
+            del self.speculation_alias[placeholder]
         self.reassurance.finish(turn_id)
         task = asyncio.create_task(self._finalize_turn(turn_id, "", "failed"))
         self.pending.add(task)
@@ -1389,7 +1534,9 @@ class SarjyAgent(WordleTools, Agent):
         return held
 
     async def _end_serve(self, user, early, peek) -> None:
-        """Stop whatever this turn held: the peek, the early reply and the early forced call."""
+        """Stop whatever this turn held: the peek, the early reply, the early forced call and an unused speculation."""
+        if self.speculation is not None and self.speculation.message_id == user.id:
+            self._drop_speculation()
         if peek is not None:
             peek.cancel()
         if early is not None:
@@ -1448,6 +1595,7 @@ class SarjyAgent(WordleTools, Agent):
         forcing a memory tool; the reply is then thrown away and asked for again.
         Nothing it produces, tool calls and failures included, is seen before that.
         """
+        spec = self._take_speculation(user.id)
         if (
             user.id in self.commands
             or self.command_blocked_turn == user.id
@@ -1456,9 +1604,20 @@ class SarjyAgent(WordleTools, Agent):
             or self._question_due()
             or self.wordle_active()
         ):
+            if spec is not None:
+                self._forget_speculation(spec)
             return None
         request, tools, _ = self._reply_request(user, snapshot, chat_ctx, tools)
         choice = model_settings.tool_choice if model_settings else None
+        turn_id = self.prepared[user.id]["turn_id"]
+        if spec is not None:
+            unforced = choice is None or not is_given(choice)
+            used = unforced and same_provider_request(spec.request, request)
+            _record_value(self, turn_id, "speculation_used", int(used), first_only=True)
+            if used:
+                self._adopt_speculation(spec, turn_id)
+                return spec.early
+            self._forget_speculation(spec)
         # Not in ``pending``: its owner stops it, and shutdown must not wait for a provider that will not close.
         return EarlyReply(lambda report: self._stream_reply(request, tools, choice, report))
 
@@ -1809,10 +1968,19 @@ class SarjyAgent(WordleTools, Agent):
             compiled = self.compiled_requests.pop(turn_id, None)
             # Popped for every persisted turn, finalized or not, so the map never outlives its turns.
             current = self._compiled_after_last_change(turn_id)
+            # A speculative call this turn used is finished with; its placeholder id is not seen again.
+            for placeholder in [key for key, owner in self.speculation_alias.items() if owner == turn_id]:
+                del self.speculation_alias[placeholder]
+            if turn_id in self.data_tool_turns:
+                self.data_tool_turns.discard(turn_id)
+                self.data_tool_cooldown = 2
+            predictable = current and self.data_tool_cooldown == 0
+            self.data_tool_cooldown = max(0, self.data_tool_cooldown - 1)
             if finalized:
                 self.predicted_request = (
-                    predict_next(compiled, text, completed=status == "completed") if current else None
+                    predict_next(compiled, text, completed=status == "completed") if predictable else None
                 )
+                self.predicted_base = compiled if self.predicted_request is not None else None
             await self._send_turn_metrics(turn_id, user, handle)
             if finalized and status == "completed":
                 # The observer must see this turn's own background save, not propose the same fact beside it.
@@ -1985,7 +2153,10 @@ class SarjyAgent(WordleTools, Agent):
                 json={"city": city, "country": country, "turn_id": turn_id, "request_id": key},
             )
             result.raise_for_status()
-            return result.json()
+            body = result.json()
+            if isinstance(body, dict) and "error" not in body:
+                self.data_tool_turns.add(turn_id)
+            return body
         finally:
             self._record_offset(turn_id, "t_tool_end_ms", time.perf_counter(), first_only=True)
 
@@ -2141,6 +2312,8 @@ class SarjyAgent(WordleTools, Agent):
     async def recall(self, ctx: RunContext, query: str):
         """Look up what is saved about the user for a topic (for example "my job"). Read-only."""
         body = await self._memory_tool("memory-recall", ctx, query=query)
+        if "error" not in body and self.current_turn:
+            self.data_tool_turns.add(self.current_turn)
         return json.dumps(body, ensure_ascii=False)
 
 
@@ -2399,6 +2572,7 @@ async def entrypoint(ctx: JobContext):
             preemptive=preemptive_generation(values),
             background_save=background_memory_save(values),
             early_memory_tool=early_memory_tool(values),
+            speculative_start=speculative_start(values),
         )
         agent.loop_lag.start()
         # Pay for the greeting's speech now, so its first words do not wait for a reserve round trip.
