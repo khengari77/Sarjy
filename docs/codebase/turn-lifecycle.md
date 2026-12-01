@@ -169,8 +169,7 @@ the SDK still calls the turn hook with the user message.
 `SarjyAgent.on_user_turn_completed` is the SDK turn hook. It clears the old
 final segments, adopts an early turn if one matches or retires it, and checks
 `is_command`. An exact client command is added to `suppressed` and returns
-without an API call or a model call. Otherwise it starts the model reservation
-with `_prepay_generation`, then awaits `compile`.
+without an API call or a model call. Otherwise it awaits `compile`.
 
 `compile` posts `/internal/agent/turn/start` once per message id through
 `_post_turn_start`. The API handler `turn_start`:

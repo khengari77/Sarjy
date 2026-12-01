@@ -31,8 +31,8 @@ flowchart TD
     U -->|suppressed| S[discard id, yield nothing]
     U -->|preemptive and final segment covers text and not prepared| O[_open_early_turn]
     O -->|mode wait or retired| N
-    O -->|opened| V[_serve with gate=entry, filler=false]
-    U -->|otherwise| V2[_serve with gate=None, filler=true]
+    O -->|opened| V[_serve with gate=entry]
+    U -->|otherwise| V2[_serve with gate=None]
     V --> R[reply chunks]
     V2 --> R
 ```
@@ -44,15 +44,16 @@ flowchart TD
    `recent_finals.covers(text)` is true, `_open_early_turn(user)` may open the turn before the
    hook. If the returned entry is in mode `"wait"` or already retired, the node yields nothing
    without entering `_serve`; the hook then retires the waiting entry and answers afresh.
-4. Otherwise it builds `_serve`. `filler` is true only when there is no early entry, and `gate` is
-   the early entry when one exists.
+4. Otherwise it builds `_serve`; `gate` is the early entry when one exists. An early reply yields
+   nothing until the turn adopts it, and from then on it gets the reassurance filler like any other
+   reply (the turn hook restarts the filler clock at adoption).
 5. On the opened path, the `finally` retires the early entry unless it was adopted. `_serve`
    itself returns without yielding when the gate decides false, and the same `finally` then closes
    the entry.
 
 ## Serving a turn
 
-`_serve(user, chat_ctx, tools, model_settings, *, filler, gate=None)`:
+`_serve(user, chat_ctx, tools, model_settings, *, gate=None)`:
 
 1. `await self.compile(user)` obtains or re-reads the frozen snapshot. The turn id comes from
    `prepared[user.id]`.
@@ -62,12 +63,23 @@ flowchart TD
    is disarmed (the comment: "The application owns Wordle speech; an armed memory question must not
    follow it"), `first_answer_ms` is recorded, one chunk with the exact text is yielded, and
    persistence is scheduled. There is no command lookup and no model call.
-4. `_start_reply_early` may start a held model reply before the command answer is known; it returns
-   `None` for a turn the application or a command owns.
-5. If a gate is present, `await asyncio.shield(gate.decided)` decides whether this early attempt is
-   adopted. A false gate returns; an early reply never acts on a transcript the turn may replace.
-6. `command_for(user)` runs unless `command_blocked_turn == user.id`, in which case the command
-   answer is suppressed and `command` is `None`.
+4. `_direct_fact` picks out an exact "remember that X" (`MEMORY_BACKGROUND_SAVE` on, a recognised kind
+   of fact from `parse_capture`, explicit and not negated, not a memory-mode command, and no consent
+   flow, decision, outcome, forced line or Wordle owning the turn). For such a turn no held model reply
+   starts. Otherwise `_start_reply_early` may start a held model reply before the command answer is
+   known; it returns `None` for a turn the application or a command owns.
+5. With `EARLY_MEMORY_TOOL` on and a gate present, `_start_forced_peek` asks
+   `/internal/agent/command/peek` for Jev's memory choice while the end of turn is still being decided. A confident
+   choice (`forced_tool_choice`, the same thresholds as `_forced_memory_choice`) starts a held forced model call,
+   kept in `forced_early`. `_held_reply` later releases it only when `/command` forces that same tool, and cancels
+   every held call it does not use; `_end_serve` stops the peek and discards anything left. If a gate is present,
+   `await asyncio.shield(gate.decided)` decides whether this early attempt is adopted. A false gate returns; an early reply never acts on a transcript the turn may replace.
+6. `_command_or_direct` runs `command_for(user)` unless `command_blocked_turn == user.id` (then
+   `command` is `None`). For a direct fact it posts the memory tool (`_direct_propose`, synthetic call id
+   `direct-remember`, `background_save: true`) beside the command lookup, after adoption; when no
+   command wins it applies the answer through `_take_propose_result` exactly as the model's own tool
+   call would: `saving` speaks the fixed line, `proposed` asks the question, `MEMORY_ALREADY_SAVED`
+   speaks the server's line, and anything else falls back to the model.
 7. `on_filler` records `reassurance_ms` and stores the phrase in
    `reassurance_fillers[turn_id]`; `on_answer` records `first_answer_ms`.
 8. `_reply(...)` is wrapped in `with_reassurance(reply, timer, turn_id, allowed=..., ...)`. The
@@ -203,7 +215,7 @@ closed with nothing charged.
 provider stream is read.
 
 1. `adapter_for(provider, provider_kind)` selects the DeepSeek adapter.
-2. `buffered_usage = None`, `emitted = False`, `continuation_prepaid = False`.
+2. `buffered_usage = None`, `emitted = False`.
 3. `overall_deadline = loop.time() + GENERATION_ATTEMPT_SECONDS` (30 s).
 4. `asyncio.timeout(min(FIRST_EVENT_SECONDS, 30))` opens the first-event window. The local
    `answering()` reschedules the timeout to `overall_deadline`; it is installed as
@@ -212,10 +224,9 @@ provider stream is read.
 5. Each event:
    - `text` or `tool` sets `emitted = True` and calls `answering()` again for adapters that do not
      report their first chunk.
-   - A `tool` whose name is in `MODEL_CONTINUATION_TOOLS` calls `_prepay_continuation(provider_kind)`
-     once. The next inference is now certain, so the reservation runs while the tool does.
    - `usage` is buffered and not yielded yet.
-   - `completed` yields the buffered usage first, then the completion event.
+   - `completed` records the buffered usage for the turn (`_record_usage`, with the adapter's
+     `prompt_cache_hit_tokens` as the cached-token fallback), yields it, then the completion event.
 6. After the loop, `prompt_cache_hit_tokens` and `prompt_cache_miss_tokens` are recorded with
    `first_only=True` and second names `..._2`. A failed attempt never reaches this block.
 7. `TimeoutError` becomes `GenerationFailure` with `error_code="timeout"` and `partial=emitted`.
@@ -261,70 +272,59 @@ sequenceDiagram
     end
 ```
 
-- The kind is `pipeline["llm"]["provider"]`. `deepseek_direct` enforces the DeepSeek bound and
-  reserves `deepseek`; any other value raises `ValueError("UNSUPPORTED_GENERATION_PROVIDER")` before any I/O.
+- The kind is `pipeline["llm"]["provider"]`. `deepseek_direct` enforces the DeepSeek bound; any other
+  value raises `ValueError("UNSUPPORTED_GENERATION_PROVIDER")` before any I/O. Nothing is reserved: the
+  API counts the model's daily spend from the turn's reported usage and refuses the next `/turn/start`
+  at the cap (see "Budget reservations").
 - The attempt is wrapped in `aclosing`, and `_stream_attempt` wraps `adapter.stream` the same way,
   so a reply closed mid-stream closes the provider stream in the task that set its context (#236).
-- A model `reserve` blocks delivery only when a refusal is already stored (raised once, then
-  cleared). A new 429 is stored by `_settle_reservation` for the next model call. The 500-character
-  guard and a synchronous TTS refusal belong to the speech path.
 - A `GenerationFailure` propagates out of `_stream_reply`; `_or_failure_line` turns it into the
   honest line or, after a word, ends the reply.
 
 | Symbol | What it does | Inputs → outputs | Invariants and failure handling |
 |---|---|---|---|
 | `GENERATION_FAILED_LINE` | The line spoken when the model fails before any word. | constant | "I couldn't answer that. Please try again." |
-| `_stream_reply` | Reserves and streams the one configured model. | request, tools, tool choice, optional report → `ChatChunk`s | Bounds and reservation before the provider; the attempt runs inside `aclosing`; failures propagate. |
+| `_stream_reply` | Streams the one configured model. | request, tools, tool choice → `ChatChunk`s | The size bound before the provider; the attempt runs inside `aclosing`; failures propagate. |
 | `_delivered` | The Wordle guard plus first-chunk timing. | stream, turn id, reply start, model start, early, used early → chunks | Records `release_wait_ms`, `model_first_chunk_ms` and early-chunk stages once. |
 | `_or_failure_line` | Speaks the honest failure line instead of silence. | chunks → chunks | Always publishes `GENERATION_FAILED` through `notify` on a failure; yields the line only when nothing was yielded. |
 
-`report` replaces the user-visible notice for a refused reservation. `_reply` passes
-`_report_reservation` explicitly when releasing a held stream, so a refusal queued by the early
-reply is announced only when that reply is used; `_start_reply_early` passes the report down
-through `EarlyReply`.
+`EarlyReply` still hands its factory a `report` callback (`_reply` passes `_report_reservation` when
+releasing a held stream); the model streams ignore it, since a model call no longer reserves.
 
 ## Budget reservations
 
-The ledger is `/internal/development/reserve`. A reservation is a charge, not a hold; it is never
-refunded. A model reservation is posted without being awaited, so it never delays the first token
-and its fresh answer cannot block the call it was made for; speech reservations are awaited
-synchronously on the TTS path because the text cannot be forwarded without paid characters.
+Only speech is reserved. The ledger is `/internal/development/reserve`; a reservation is a charge, not
+a hold, and is never refunded. Speech reservations are awaited on the TTS path because the text cannot
+be forwarded without paid characters.
+
+The model is not reserved per call. Each completed call's token counts (`prompt`, `completion`,
+`cached`) go to the API with the turn's metrics (`usage_calls`); the API adds the turn's real cost to
+the day's DeepSeek row and refuses the next `/turn/start` with 429 `DAILY_BUDGET_EXHAUSTED` once the
+day's spend reaches the cap. The worker handles that refusal like the per-user usage limit: `compile`
+raises `UsageLimitReached` with `code="DAILY_BUDGET_EXHAUSTED"`, the app is told that code, and the
+reply speaks `DAILY_BUDGET_LINE` ("The daily voice budget is used up. Please try again later.").
 
 ```mermaid
 flowchart TD
-    H[turn hook] --> PG[_prepay_generation]
-    PG --> BG[_start_background_reservation]
-    BG --> L[POST /reserve]
-    L -->|429| RR[reservation_refusal for the next model call]
-    L -->|other failure| W[log warning]
-    MC[model call] --> PR[_post_reservation: model provider]
-    PR -->|stored refusal| RA[raise it once]
-    PR -->|prepaid for this provider and message| TK[consume it, no wait]
-    PR -->|none| BG
+    MC[model call completes] --> RU[_record_usage: prompt, completion, cached]
+    RU --> TM[turn metrics usage_calls]
+    TM --> API[API adds the turn's cost to the day's DeepSeek row]
+    API --> TS[next /turn/start: 429 DAILY_BUDGET_EXHAUSTED at the cap]
+    TS --> UR[UsageLimitReached: notify the code, speak DAILY_BUDGET_LINE]
     TTS[tts_node] --> SB[SpeechBudget.take]
     SB --> RS[_reserve_speech]
-    RS --> PR2[_post_reservation: TTS]
-    PR2 -->|prepaid| AW[await the prepaid task]
-    PR2 -->|none| IL[send inline and await]
+    RS --> SR[_send_reservation: deepgram_tts, awaited]
 ```
 
 | Symbol | What it does | Inputs → outputs | Invariants and failure handling |
 |---|---|---|---|
-| `reserve` | Public reservation entry. | provider, characters, optional report → `None` | A TTS request above 500 characters notifies `DAILY_BUDGET_EXHAUSTED` when a notify callback exists, then raises `ValueError` without a POST. An `HTTPStatusError` is reported through `report` or `_report_reservation`, then re-raised. The only refusals that raise here are a stored model refusal, an inline TTS refusal and the size guard; a fresh model-ledger answer is backgrounded and never reaches this call. |
-| `_post_reservation` | Routes a reservation by provider. | provider, characters → `None` | Model providers consume a stored refusal first, then take the prepaid task without waiting for it, else start a background reservation; TTS takes and awaits a prepaid task, else sends inline and awaits it. Always records `llm_reserve_ms` for model providers, first-only. |
-| `_send_reservation` | Performs the POST. | provider, characters → `None` | Returns without a request when `global_limits` is off; `raise_for_status`; HTTP errors propagate to the caller or to `_settle_reservation`. |
-| `_take_prepaid` | Consumes the turn's prepayment. | provider → task or `None` | Requires both the provider and `reserving_message` to match, and clears the tuple, so it is single-use. A tool round pays for itself. |
-| `_prepay_generation` | Starts the turn's first model reservation. | message id → `None` | Maps `deepseek_direct` to `deepseek`; skips an unknown provider or stopped speech; discards another message's prepayment; starts a new one. The docstring accepts that a turn with no model call, and a replaced prepayment, stay charged. |
-| `_prepay_continuation` | Starts the reservation for a tool continuation. | provider kind → `None` | Skips unknown providers, stopped speech, a missing `reserving_message`, or an existing prepayment; one per call, so a second tool call is served by the same continuation. |
-| `_start_prepayment` | Starts a zero-character reservation and records the tuple. | provider, message id → `None` | The message id binds the prepayment to the turn. |
-| `_start_background_reservation` | Creates and tracks the reservation task. | provider, characters → task | Adds to `prepayments` and installs `_settle_reservation`. |
-| `_settle_reservation` | Handles a finished background reservation. | task → `None` | Removes the task; on exception clears the matching prepaid tuple; a 429 becomes `reservation_refusal`; any other failure is a warning because "any other failure … must never fail or delay a turn". |
-| `_discard_prepaid` | Cancels a prepayment that belongs to another message. | keep message id → `None` | Cancellation before send means no charge; a request already sent stays charged. |
-| `_report_reservation` | Tells the user why a reservation failed. | `HTTPStatusError` → `None` | 429 notifies `DAILY_BUDGET_EXHAUSTED`, anything else `BUDGET_SERVICE_UNAVAILABLE`. |
-| `_reserve_speech` | Reserves speech characters. | characters → `None` | Calls `_post_reservation` with `tts_budget_provider`, which is `deepgram_tts`. |
+| `model_usage` | One call's token counts from its usage event. | event, optional cache-hit count → `{prompt, completion, cached}` or `None` | `cached` is the plugin's `prompt_cached_tokens` when positive, else the given DeepSeek `prompt_cache_hit_tokens`, else 0; never more than `prompt`. `None` when prompt or completion is missing. |
+| `_record_usage` | Keeps a completed call's counts for the turn's metrics. | turn id, event, optional cache-hit count → `None` | Maps a speculative placeholder to its turn (`speculation_alias`). |
+| `_send_reservation` | Performs the POST. | provider, characters → `None` | Returns without a request when `global_limits` is off; `raise_for_status`; HTTP errors propagate to the caller. |
+| `_report_reservation` | Tells the user why a speech reservation failed. | `HTTPStatusError` → `None` | 429 notifies `DAILY_BUDGET_EXHAUSTED`, anything else `BUDGET_SERVICE_UNAVAILABLE`. |
+| `_reserve_speech` | Reserves speech characters. | characters → `None` | Sends `tts_budget_provider` (`deepgram_tts`) through `_send_reservation` and awaits it. |
 | `_spawn_refill` | Starts a speech refill task. | coroutine → task | After `stop_speech_refills`, closes the coroutine and raises `RuntimeError("SPEECH_STOPPED")`; otherwise tracks the task and its `settled` callback retrieves the exception. |
-| `stop_speech_refills` | Stops all speech spending. | none → `None` | Sets `speech_stopped`, clears the prepaid tuple and the stored refusal, cancels every prepayment and refill, extends the gather list with the prepayments, and awaits them all with `return_exceptions=True`. |
-| `_prepay_generation` / `_prepay_continuation` guard | Stopped speech cannot start a new reservation. | — | Checked at entry, before any task is created. |
+| `stop_speech_refills` | Stops all speech spending. | none → `None` | Sets `speech_stopped`, cancels every refill and awaits them with `return_exceptions=True`. |
 
 `SpeechBudget` itself (in `services/voice-agent/speech_budget.py`) owns the per-call character
 pool: block 160, low water 64, smallest block 20. `prefill()` starts the first grant; `take()` waits
@@ -409,25 +409,22 @@ never add a filler.
   converted only when the asyncio deadline expired; a user cancellation is re-raised.
 - **Prediction never delays the request.** Prefix metrics are computed in `finally`, after the
   attempt, and their exceptions are swallowed.
-- **Reservations are single-use per turn and provider.** `_take_prepaid` requires both the provider
-  and `reserving_message`.
-- **The ledger refusal is reported by the next model call.** A background 429 is stored; the call
-  it paid for already went out. Other ledger failures only log.
+- **The model's budget is checked before a turn, never during it.** The API refuses `/turn/start` once
+  the day's real spend reaches the cap; a turn already running is never cut off, so the day can end
+  above the cap by the turns in flight.
 - **TTS charges before forwarding.** A refused real text is not forwarded; a refused filler is not
   reported.
 - **Fillers are not context.** They are stripped from both the continuation and persistence.
 - **Speech stops for good at shutdown.** After `stop_speech_refills`, `_spawn_refill` raises
-  `RuntimeError("SPEECH_STOPPED")` and no model prepayment starts.
+  `RuntimeError("SPEECH_STOPPED")`.
 
 ## Tests
 
 - `tests/test_worker_budget.py`: reserve before TTS, exhausted budget forwards nothing, bounds.
-- `tests/test_worker_prepaid_generation.py`: prepayment timing, single use, refusal semantics,
-  shutdown cancellation.
-- `tests/test_worker_early_reply.py`: held reply start, early first words, command wins, refused
-  reservation announcement, interruption closes the provider stream.
-- `tests/test_worker_tool_reservation.py`: a tool event starts the continuation reservation; text
-  does not.
+- `tests/test_worker_usage.py`: the usage and daily-budget refusals at `/turn/start` are spoken and
+  announced without a model call; usage carries `cached` (the plugin's count, else DeepSeek's).
+- `tests/test_worker_early_reply.py`: held reply start, early first words, command wins, no model
+  reservation, interruption closes the provider stream.
 - `tests/test_worker_generation_failure.py`: the failure line before any word, no second voice
   after a word, pass-through on success, and stream closing in the opening task (#236).
 - `tests/test_reassurance.py`: filler timing, tool-call filler, owned turns, round-robin,

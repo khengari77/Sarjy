@@ -56,11 +56,10 @@ Sibling source files in `services/voice-agent/`: `config.py`, `endpointing.py`,
 ## The shape of the module
 
 **Import time.** `prewarm` loads the Silero VAD and stores it in `process.userdata["vad"]`;
-`AgentServer(setup_fnc=prewarm)` is assigned to `server`. The module also fixes the providers whose
-reservation never blocks the model call (`MODEL_RESERVATION_PROVIDERS`), the attempt deadlines
+`AgentServer(setup_fnc=prewarm)` is assigned to `server`. The module also fixes the attempt deadlines
 (`GENERATION_ATTEMPT_SECONDS`, `FIRST_EVENT_SECONDS`), the retryable transport errors
-(`STALE_CONNECTION_ERRORS`), the model tools whose result continues to the model
-(`MODEL_CONTINUATION_TOOLS`) and two fixed notes returned by memory tools
+(`STALE_CONNECTION_ERRORS`), the refusal codes and the daily-budget line (`USAGE_LIMIT_REACHED`,
+`DAILY_BUDGET_EXHAUSTED`, `DAILY_BUDGET_LINE`) and two fixed notes returned by memory tools
 (`DECISION_TURN_NOTE`, `FAILED_NOTE`). `load_dotenv()` runs only when the file is executed as a
 script; job configuration comes from `read_worker_environment`, which reads `os.environ` over the
 repository `.env` without mutating the process environment.
@@ -106,7 +105,7 @@ Grouped by where the symbol lives; each row points at the file that explains it.
 | `_usage_refusal` | function | Map a 429 `USAGE_LIMIT_REACHED` `HTTPStatusError` to `UsageLimitReached`, else `None`. | [`turn-lifecycle.md`](turn-lifecycle.md) |
 | `model_usage` | function | One model call's `{prompt, completion}` from its usage event, or `None` when unreported. | [`turn-lifecycle.md`](turn-lifecycle.md) |
 | `SarjyAgent` | class | The per-call agent: turn hook, model node, TTS node, tools, budgets, memory consent. | [`turn-lifecycle.md`](turn-lifecycle.md) |
-| `SarjyAgent.on_user_turn_completed` | method | LiveKit turn hook: adopt/cancel an early turn, suppress commands, prepay, compile. | [`turn-lifecycle.md`](turn-lifecycle.md) |
+| `SarjyAgent.on_user_turn_completed` | method | LiveKit turn hook: adopt/cancel an early turn, suppress commands, compile. | [`turn-lifecycle.md`](turn-lifecycle.md) |
 | `SarjyAgent.compile` | method | Idempotently obtain the turn snapshot and update all per-turn state. | [`turn-lifecycle.md`](turn-lifecycle.md) |
 | `SarjyAgent.llm_node` | method | Choose the direct, early or normal reply path for the last user message. | [`reply-pipeline.md`](reply-pipeline.md) |
 | `SarjyAgent.tts_node` | method | Charge speech characters before any text reaches the TTS provider. | [`reply-pipeline.md`](reply-pipeline.md) |
@@ -144,11 +143,11 @@ These hold across the whole module; the detail files explain and cite each one.
 4. **Consent is bound to the exact proposal revision and to clean playout.** The question key is
    set when the text is yielded; the prompted key only after the speech played out uninterrupted
    and with no exception.
-5. **Reservations are never refunded, and a model reservation is not awaited.** A model
-   reservation is prepaid at the turn hook or started at the model call (and again for a tool
-   continuation) and is single-use; a turn without a model call, a replaced prepayment or a
-   dropped early reply stays charged. A speech reservation is awaited on the TTS path, so a refusal forwards no text; a model
-   refusal is stored and raised by the next model call.
+5. **Only speech is reserved, and a reservation is never refunded.** A speech reservation is awaited
+   on the TTS path, so a refusal forwards no text. The model is not reserved: each turn reports its
+   calls' token counts with its metrics, the API adds the real cost to the day's DeepSeek row, and the
+   next `/turn/start` is refused with `DAILY_BUDGET_EXHAUSTED` at the cap, which the worker speaks and
+   announces like the usage limit.
 6. **The model reservation never delays the first token.** It runs as a background task that the
    model path never awaits; only a refusal stored by an earlier answer can raise there.
 7. **Request bounds fail closed before the provider and before the reservation.** An oversized
@@ -210,13 +209,11 @@ The data topics and RPC names are wire contracts shared with the web client; see
 | `tests/test_intro_greeting.py` | Full versus short intro marking, interrupted or failed speech, call-start stage logging, greeting ordering. |
 | `tests/test_intro_delivery.py` | The API side of intro delivery: bootstrap `intro` shaping and the completed-intro route, not worker speech. |
 | `tests/test_worker_budget.py` | Speech reserve before TTS, exhausted budget forwards nothing, tier caps, DeepSeek bound, oversized request stops before reserve. |
-| `tests/test_worker_prepaid_generation.py` | Reservation starts with the hook, single use, refusal semantics, gated reservation, shutdown cancels. |
 | `tests/test_worker_early_reply.py`, `tests/test_preempt.py` | Early reply opening, adoption, retirement, memory-state restore, gated serve, command precedence. |
 | `tests/test_worker_commands.py`, `tests/test_worker_command_followups.py` | Command speech and publication, retry, fallback to conversation, resync. |
 | `tests/test_worker_timing_stages.py`, `tests/test_worker_turn_metrics.py` | Stage recording, header parsing, request bytes, cache tokens, loop lag, finalize/metrics order and failure isolation. |
 | `tests/test_worker_memory_tools.py`, `tests/test_memory_capture.py`, `tests/test_memory_forced_tool.py` | Memory tools, consent arming and resolution, forced memory choice, no save before confirmation. |
 | `tests/test_worker_speaking_speed.py` | Snapshot pace reaches TTS. |
-| `tests/test_worker_tool_reservation.py` | A tool event starts the continuation reservation; text does not. |
 | `tests/test_worker_warm.py` | Warm route, rate limit, silent failures, no live metric pollution. |
 | `tests/test_worker_authoritative_context.py`, `tests/test_legacy_request.py` | Frozen snapshot replay and legacy snapshot handling. |
 | `tests/test_worker_generation_failure.py` | The failure line before any word, no second voice after a word, pass-through on success, stream closing in the opening task (#236). |
@@ -237,12 +234,9 @@ Plain terms are used in this directory as follows:
   runs, so the model can start sooner. It is either adopted by the hook or retired as failed.
 - **held reply** — an `EarlyReply` whose provider stream runs immediately but whose output stays
   hidden until the command answer is known and the reply is released.
-- **reservation** — one request to charge the shared development-budget ledger for a model or
-  speech call; it is never refunded. A model reservation is fire-and-forget, so a refusal is
-  reported by the next model call; a speech reservation is awaited on the TTS path, and a refusal
-  forwards no text.
-- **prepayment** — a reservation started early (with the turn or with a tool call) and consumed
-  by the next model call of that turn.
+- **reservation** — one request to charge the shared development-budget ledger for speech
+  characters; it is never refunded, it is awaited on the TTS path, and a refusal forwards no text.
+  The model is not reserved; its real spend is counted by the API from each turn's usage.
 - **reassurance filler** — one of `PHRASES`, spoken once per turn while the reply is slow or before
   a tool result.
 - **retired turn** — an early turn closed as `failed` and never finalized again.

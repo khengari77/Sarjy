@@ -3,15 +3,13 @@ from contextlib import asynccontextmanager
 from types import SimpleNamespace
 
 import httpx
-import pytest
 from app.domain.context import prompt_sha256
 from livekit.agents import llm
 from main import SarjyAgent
 from test_generation import request
 
 
-@pytest.mark.parametrize("denied", [False, True])
-def test_worker_replaces_stale_history_and_reserves_for_the_provider(monkeypatch, denied):
+def test_worker_replaces_stale_history_and_sends_no_model_reservation(monkeypatch):
     observed, order = [], []
 
     class Provider:
@@ -38,7 +36,7 @@ def test_worker_replaces_stale_history_and_reserves_for_the_provider(monkeypatch
         def backend(http_request):
             if http_request.url.path.endswith("/reserve"):
                 order.append("reserve")
-                return httpx.Response(429 if denied else 200, json={})
+                return httpx.Response(200, json={})
             messages = [item.model_dump() for item in request().messages]
             return httpx.Response(
                 200,
@@ -62,12 +60,8 @@ def test_worker_replaces_stale_history_and_reserves_for_the_provider(monkeypatch
             assert chunks[0].delta.content == "output"
             for _ in range(5):
                 await asyncio.sleep(0)
-            # One reservation was sent for the model call whether or not it was refused.
-            assert order.count("reserve") == 1
-            if denied:
-                # The refusal arrived after the model started; the next call raises it.
-                with pytest.raises(httpx.HTTPStatusError):
-                    await agent.reserve("deepseek")
+            # The model's spend is counted by the API from the turn's usage: no reservation is sent.
+            assert order == ["provider"]
 
     asyncio.run(run())
     assert observed == ["Protected rules", "Permitted memory: Tripoli; version 2", "Weather?"]

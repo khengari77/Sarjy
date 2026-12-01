@@ -9,16 +9,20 @@ from collections.abc import Mapping
 from contextlib import aclosing
 from datetime import UTC, datetime
 from functools import partial
+from types import SimpleNamespace
 from typing import Any, Literal
 from uuid import uuid4
 
 import httpx
 from app.domain.budget import DEEPSEEK_MAX_REQUEST_BYTES
-from app.domain.contracts import AssistantContinuation, ModelRequest, ModelToolItem, ToolSpec
-from app.domain.memory_capture import is_referential
+from app.domain.commands import parse_exact_command
+from app.domain.contracts import AssistantContinuation, ModelRequest, ModelToolItem, SetMemoryMode, ToolSpec
+from app.domain.memory_capture import is_referential, parse_capture
 from app.domain.tool_operations import operation_key
 from app.domain.ui_routing import FORCED_MEMORY_THRESHOLDS, FORCED_MEMORY_TOOLS
 from config import (
+    background_memory_save,
+    early_memory_tool,
     first_event_seconds,
     global_limits_enabled,
     preemptive_generation,
@@ -26,6 +30,7 @@ from config import (
     read_worker_environment,
     reassurance_seconds,
     require_values,
+    speculative_start,
     vad_load_options,
 )
 from dotenv import load_dotenv
@@ -47,6 +52,7 @@ from livekit.agents import (
     room_io,
 )
 from livekit.agents.llm.utils import build_legacy_openai_schema
+from livekit.agents.utils import is_given
 from livekit.plugins import silero
 from loop_lag import LoopLagMonitor
 from preempt import EarlyTurn, RecentFinals, transcripts_equivalent
@@ -54,6 +60,8 @@ from prefix_stability import canonical_prompt, predicted_prefix_hit_pct
 from provider_factory import build_providers, speed_controller_for, tts_budget_provider
 from reassurance import PHRASES, ReassuranceTimer, with_reassurance
 from snapshot_request import snapshot_request
+from speculation import Speculation, predict_next, same_provider_request
+from speculation import compare as compare_speculation
 from speech_budget import SpeechBudget
 from stream_completion import KEEPALIVE_LIMITS, CompletionState, TracedTransport, api_phase_state
 from turn_metrics import assistant_metrics, build_payload, elapsed_ms
@@ -85,7 +93,6 @@ def prewarm(process) -> None:
 
 server = AgentServer(setup_fnc=prewarm)
 
-MODEL_RESERVATION_PROVIDERS = frozenset({"deepseek"})
 GENERATION_ATTEMPT_SECONDS = 30.0
 FIRST_EVENT_SECONDS = 2.5
 STALE_CONNECTION_ERRORS = (httpx.RemoteProtocolError, httpx.ReadError, httpx.WriteError)
@@ -95,16 +102,34 @@ GENERATION_FAILED_LINE = "I couldn't answer that. Please try again."
 FAILED_NOTE = "The memory tool failed. Nothing was saved, excluded or changed; do not claim otherwise."
 
 
+# Server-sent notice that something a prompt is built from changed in the app (see apps/api/.../context_notice.py).
+CONTEXT_TOPIC = "sarjy.context"
 OBSERVE_TIMEOUT_SECONDS = 15.0
+# A peek waits at most this long; the API itself gives up after 2 s and answers "no choice yet".
+PEEK_TIMEOUT_SECONDS = 3.0
+# A background save commits with the same checks and writes as the synchronous one; it can take seconds.
+MEMORY_SAVE_TIMEOUT_SECONDS = 30.0
+# The longest the next turn, memory tool or observer waits for such a save. A save that takes longer keeps running and
+# still lands; only that next step proceeds without it (the same as before background saves, when a save the observer
+# made after the reply could also miss the next turn).
+MEMORY_SETTLE_SECONDS = 8.0
 USAGE_LIMIT_REACHED = "USAGE_LIMIT_REACHED"
+DAILY_BUDGET_EXHAUSTED = "DAILY_BUDGET_EXHAUSTED"
+# Spoken when turn start is refused because the day's model spend reached the cap; the app shows the same notice.
+DAILY_BUDGET_LINE = "The daily voice budget is used up. Please try again later."
 
 
 class UsageLimitReached(Exception):
-    """The API refused turn start: the owner's usage window is used up."""
+    """The API refused turn start: the owner's usage window, or the day's model budget, is used up.
 
-    def __init__(self, line: str):
-        super().__init__(USAGE_LIMIT_REACHED)
+    ``code`` is the refusal the app is told (``USAGE_LIMIT_REACHED`` or ``DAILY_BUDGET_EXHAUSTED``); ``line`` is
+    spoken instead of a reply.
+    """
+
+    def __init__(self, line: str, code: str = USAGE_LIMIT_REACHED):
+        super().__init__(code)
         self.line = line
+        self.code = code
 
 
 def usage_limit_line(resets_in_seconds: object) -> str:
@@ -128,21 +153,55 @@ def _usage_refusal(exc: httpx.HTTPStatusError) -> UsageLimitReached | None:
         detail = exc.response.json().get("detail")
     except (ValueError, AttributeError):
         return None
-    if not isinstance(detail, dict) or detail.get("code") != USAGE_LIMIT_REACHED:
+    if not isinstance(detail, dict):
+        return None
+    if detail.get("code") == DAILY_BUDGET_EXHAUSTED:
+        return UsageLimitReached(DAILY_BUDGET_LINE, DAILY_BUDGET_EXHAUSTED)
+    if detail.get("code") != USAGE_LIMIT_REACHED:
         return None
     return UsageLimitReached(usage_limit_line(detail.get("resets_in_seconds")))
 
 
-def model_usage(event) -> dict[str, int] | None:
-    """One model call's prompt and completion tokens from its usage event, or ``None`` when unreported."""
+def model_usage(event, cache_hit: int | None = None) -> dict[str, int] | None:
+    """One model call's prompt, completion and cached prompt tokens from its usage event, or ``None`` when unreported.
+
+    ``cached`` is the plugin's ``prompt_cached_tokens`` when it reports any, else ``cache_hit`` (DeepSeek's own
+    ``prompt_cache_hit_tokens``, read from the stream), else 0. The API prices cached tokens lower, so an
+    unreported count only overstates the cost.
+    """
     values = dict(getattr(event, "usage", ()) or ())
     prompt, completion = values.get("prompt_tokens"), values.get("completion_tokens")
     if not isinstance(prompt, int) or not isinstance(completion, int):
         return None
-    return {"prompt": max(0, prompt), "completion": max(0, completion)}
+    prompt = max(0, prompt)
+    reported = values.get("prompt_cached_tokens")
+    cached = reported if isinstance(reported, int) and reported > 0 else cache_hit
+    cached = min(prompt, max(0, cached)) if isinstance(cached, int) else 0
+    return {"prompt": prompt, "completion": max(0, completion), "cached": cached}
 
 
 _MEMORY_CHANGE_KINDS = frozenset({"memory_saved", "memory_updated"})
+
+
+def forced_tool_choice(answer: object, available: set[str]) -> dict | None:
+    """The ``tool_choice`` forcing the memory tool Jev named, or ``None`` when the answer is missing, unknown, below its
+    threshold or names a tool this turn does not offer."""
+    if not isinstance(answer, dict):
+        return None
+    choice = str(answer.get("choice"))
+    tool = FORCED_MEMORY_TOOLS.get(choice)
+    threshold = FORCED_MEMORY_THRESHOLDS.get(choice)
+    probability = answer.get("probability")
+    if (
+        tool is None
+        or threshold is None
+        or tool not in available
+        or isinstance(probability, bool)
+        or not isinstance(probability, (int, float))
+        or probability < threshold
+    ):
+        return None
+    return {"type": "function", "function": {"name": tool}}
 
 
 def memory_change_command(change: object) -> dict | None:
@@ -176,6 +235,18 @@ def memory_change_command(change: object) -> dict | None:
 
 def deepseek_request_within_bounds(serialized: bytes) -> bool:
     return len(serialized) <= DEEPSEEK_MAX_REQUEST_BYTES
+
+
+def _explicit_fact(text: str) -> bool:
+    """An exact "remember that X" of a recognised kind: the direct memory path answers it without the model."""
+    capture = parse_capture(text)
+    return bool(
+        capture is not None
+        and capture.explicit
+        and not capture.negated
+        and not (capture.subject or "").startswith("explicit:")
+        and not is_referential(capture.text)
+    )
 
 
 def _memory_decision(text: str) -> str | None:
@@ -342,11 +413,6 @@ def _header_int(response: httpx.Response, name: str) -> int | None:
         return None
 
 
-# Only these tools hand their result back to the model; the others (Wordle, memory proposals) answer with
-# deterministic speech, so a continuation reservation for them would be charged and never used.
-MODEL_CONTINUATION_TOOLS = frozenset({"get_current_weather", "recall"})
-
-
 def _record_value(
     agent,
     turn_id: str | None,
@@ -356,6 +422,8 @@ def _record_value(
     first_only: bool = False,
     second_name: str | None = None,
 ) -> None:
+    # A speculative model call carries a placeholder turn id until its turn adopts it.
+    turn_id = getattr(agent, "speculation_alias", {}).get(turn_id, turn_id)
     stages = getattr(agent, "turn_stages", {}).get(turn_id) if turn_id is not None else None
     if stages is None or value is None:
         return
@@ -380,8 +448,19 @@ class SarjyAgent(WordleTools, Agent):
         reassurance_seconds: float = 1.6,
         preemptive: bool = False,
         global_limits: bool = True,
+        background_save: bool = False,
+        early_memory_tool: bool = False,
+        speculative_start: bool = False,
     ):
         super().__init__(instructions=instructions)
+        # Ask the propose tool for ``saving`` and commit automatic saves after the reply (MEMORY_BACKGROUND_SAVE).
+        self.background_save = background_save
+        # Those commits in flight. The next turn, the next memory tool and the observer wait for them.
+        self.memory_saves: set[asyncio.Task] = set()
+        # EARLY_MEMORY_TOOL: during an early turn, peek at Jev's memory choice and hold a forced memory call. Keyed by
+        # user message id: (tool name, held reply). Used only when /command later forces the same tool.
+        self.early_memory_tool = early_memory_tool
+        self.forced_early: dict[str, tuple[str, EarlyReply]] = {}
         # False: the global daily ledgers are off, so no reservation request is sent at all.
         self.global_limits = global_limits
         self.turn_usage: dict[str, list[dict[str, int]]] = {}
@@ -414,6 +493,26 @@ class SarjyAgent(WordleTools, Agent):
         self.turn_anchor: dict[str, float] = {}
         self.turn_anchor_pending: dict[str, float] = {}
         self.previous_prompt: str | None = None
+        # Shadow measurement of a speculative model start (#264): each turn's compiled request, and the next turn's
+        # request as predicted from it once its reply is stored. Only compared and recorded; nothing is sent.
+        self.compiled_requests: dict[str, Any] = {}
+        self.predicted_request: dict[str, Any] | None = None
+        # When each turn's turn/start was sent, and when the context last changed outside the turn path (an app change
+        # announced on sarjy.context, or a memory change or command this worker published). A prediction is only made
+        # from a request compiled after the latest change.
+        self.compiled_at: dict[str, float] = {}
+        self.context_changed_at: float | None = None
+        # SPECULATIVE_START: the next request is started from the prediction while turn/start runs, and used only when
+        # the compiled request is identical. One at a time; ``speculation_alias`` maps its placeholder turn id to the
+        # turn that adopted it, so its usage is charged like any reply.
+        self.speculative_start = speculative_start
+        self.predicted_base: dict[str, Any] | None = None
+        self.speculation: Speculation | None = None
+        self.speculation_alias: dict[str, str] = {}
+        # Turns whose data tool (weather, recall) completed: its result enters the next context as a record only the
+        # API renders, and may land a turn late, so the next two turns are not predicted.
+        self.data_tool_turns: set[str] = set()
+        self.data_tool_cooldown = 0
         self.pending: set[asyncio.Task] = set()
         self.speeches: set[str] = set()
         self.speaking_speed_control = speed_controller_for(pipeline)
@@ -422,11 +521,7 @@ class SarjyAgent(WordleTools, Agent):
         self.speech_stopped = False
         self.speech_refills: set[asyncio.Task] = set()
         # The next model call's budget reservation, started with the turn rather than after it.
-        self.prepaid_generation: tuple[str, str, asyncio.Task[None]] | None = None
-        self.prepayments: set[asyncio.Task[None]] = set()
         # A background model reservation refused since the last model call; reported by the next one.
-        self.reservation_refusal: httpx.HTTPStatusError | None = None
-        self.reserving_message: str | None = None
         self.speech_budget = SpeechBudget(self._reserve_speech, self._report_reservation, self._spawn_refill)
         self.memory_proposal: dict | None = None
         self.memory_outcome: str | None = None
@@ -471,6 +566,7 @@ class SarjyAgent(WordleTools, Agent):
         second_name: str | None = None,
     ) -> None:
         # Only the turn/start of a turn opens its entry; a late timing must not reopen a sent one.
+        turn_id = self.speculation_alias.get(turn_id, turn_id) if turn_id is not None else None
         stages = self.turn_stages.get(turn_id) if turn_id is not None else None
         if stages is None:
             return
@@ -480,6 +576,129 @@ class SarjyAgent(WordleTools, Agent):
             name = second_name
         stages[name] = elapsed_ms(started, time.perf_counter())
 
+    def _shadow_speculation(self, turn_id: str, message) -> None:
+        """Compare this turn's compiled request with the one predicted from the last stored reply; record only."""
+        context = self.prepared[message.id].get("context")
+        actual = context.get("model_request") if isinstance(context, dict) else None
+        try:
+            outcome = compare_speculation(self.predicted_request, actual, message.text_content or "")
+        except (TypeError, ValueError):
+            outcome = None
+        if outcome is not None:
+            exact, prefix_pct = outcome
+            _record_value(self, turn_id, "speculation_exact", exact, first_only=True)
+            _record_value(self, turn_id, "speculation_prefix_pct", prefix_pct, first_only=True)
+        if isinstance(actual, dict):
+            self.compiled_requests[turn_id] = actual
+
+    def note_context_changed(self) -> None:
+        """Something the next prompt is built from changed outside this call's turns: predict nothing from before."""
+        self.context_changed_at = time.perf_counter()
+        self.predicted_request = None
+        self.predicted_base = None
+
+    def apply_context_notice(self, packet) -> None:
+        """Room data handler: only the server (no participant) may announce a context change."""
+        if getattr(packet, "topic", None) == CONTEXT_TOPIC and getattr(packet, "participant", 1) is None:
+            self.note_context_changed()
+
+    def _compiled_after_last_change(self, turn_id: str) -> bool:
+        started = self.compiled_at.pop(turn_id, None)
+        return started is not None and (self.context_changed_at is None or self.context_changed_at < started)
+
+    def _start_speculation(self, message) -> None:
+        """Start the model from the predicted request while turn/start runs (SPECULATIVE_START).
+
+        Nothing it produces is used unless ``_start_reply_early`` finds the compiled request identical. Not for a turn
+        another path owns: a command, a consent answer, an exact "remember", a memory flow, Wordle, or a save still
+        landing (which changes the context).
+        """
+        self._drop_speculation()
+        text = message.text_content or ""
+        if (
+            not self.speculative_start
+            or self.pipeline["llm"]["provider"] != "deepseek_direct"
+            or self.predicted_request is None
+            or self.predicted_base is None
+            or self.memory_saves
+            or self.wordle_active()
+            or self.memory_proposal is not None
+            or self.memory_outcome is not None
+            or self.forced_speech is not None
+            or self.is_command(text)
+            or _memory_decision(text) is not None
+            or _clarify_decision(text) is not None
+            or (self.background_save and _explicit_fact(text))
+        ):
+            return
+        try:
+            messages = [*self.predicted_request["messages"], {"role": "user", "content": text}]
+            spec_id = f"spec:{message.id}"[:100]
+            request = ModelRequest.model_validate(
+                {**self.predicted_base, "messages": messages, "turn_id": spec_id, "tool_history": []}
+            )
+            tools = self._wordle_tools(list(self.tools))
+            schemas = [build_legacy_openai_schema(tool)["function"] for tool in tools]
+            request = _with_continuation(request, [], schemas)
+        except (ValueError, TypeError, KeyError):
+            return
+        # No tool_choice: the adapter then sends none, exactly as for a turn whose model settings leave it unset.
+        # Timings the call records before its turn exists are kept here, on the turn's own anchor, and moved over.
+        self.turn_stages[spec_id] = {}
+        try:
+            self._require_deepseek_bounds(request)
+        except ValueError:
+            self.turn_stages.pop(spec_id, None)
+            return
+        anchor = self.turn_anchor_pending.get(message.id)
+        if anchor is not None:
+            self.turn_anchor[spec_id] = anchor
+        early = EarlyReply(lambda report: self._stream_speculation(request, tools))
+        self.speculation = Speculation(message.id, spec_id, request, early)
+
+    async def _stream_speculation(self, request, tools):
+        """The speculative call: size-checked in ``_start_speculation``; no tool choice. Its spend is counted by the API
+        from the usage of the turn that uses it."""
+        attempt = self._stream_attempt(self.session.llm, "deepseek_direct", request, tools, None)
+        async with aclosing(attempt):
+            async for event in attempt:
+                chunk = livekit_chunk(event)
+                if chunk is not None:
+                    yield chunk
+
+    def _take_speculation(self, message_id: str):
+        """The speculation started for this message, or ``None``; any other one is stale and stopped."""
+        spec = self.speculation
+        self.speculation = None
+        if spec is not None and spec.message_id != message_id:
+            self._forget_speculation(spec)
+            return None
+        return spec
+
+    def _drop_speculation(self) -> None:
+        spec, self.speculation = self.speculation, None
+        if spec is not None:
+            self._forget_speculation(spec)
+
+    def _forget_speculation(self, spec) -> None:
+        """Stop an unused speculative call; nothing it recorded is kept or charged to a turn."""
+        spec.early.cancel()
+        self.turn_usage.pop(spec.turn_id, None)
+        self.turn_stages.pop(spec.turn_id, None)
+        self.turn_anchor.pop(spec.turn_id, None)
+
+    def _adopt_speculation(self, spec, turn_id: str) -> None:
+        """The turn uses the speculative reply: its usage and timings now belong to that turn."""
+        self.speculation_alias[spec.turn_id] = turn_id
+        self.turn_anchor.pop(spec.turn_id, None)
+        stages = self.turn_stages.get(turn_id)
+        for name, value in self.turn_stages.pop(spec.turn_id, {}).items():
+            if stages is not None:
+                stages.setdefault(name, value)
+        moved = self.turn_usage.pop(spec.turn_id, [])
+        if moved:
+            self.turn_usage.setdefault(turn_id, []).extend(moved)
+
     def _bind_turn_anchor(self, message_id: str, turn_id: str) -> None:
         anchor = self.turn_anchor_pending.get(message_id)
         if anchor is not None:
@@ -487,6 +706,7 @@ class SarjyAgent(WordleTools, Agent):
 
     def _record_offset(self, turn_id: str | None, name: str, at: float, *, first_only: bool = False) -> None:
         """Record an instant relative to the turn's hook anchor; a turn without one records nothing."""
+        turn_id = self.speculation_alias.get(turn_id, turn_id) if turn_id is not None else None
         anchor = self.turn_anchor.get(turn_id) if turn_id is not None else None
         if anchor is None:
             return
@@ -524,14 +744,23 @@ class SarjyAgent(WordleTools, Agent):
     async def compile(self, message, live=None):
         self.loop_lag.take()  # this turn's window starts here, not at the end of the last reply
         if message.id not in self.prepared:
+            self._start_speculation(message)
+            # A save still committing from the last turn must land first, or this turn's context would miss it.
+            await self._settle_memory_saves()
             started = time.perf_counter()
             turn_start_begin = started
-            response, phase = await self._post_turn_start(message)
+            try:
+                response, phase = await self._post_turn_start(message)
+            except BaseException:
+                self._drop_speculation()
+                raise
             self.prepared[message.id] = response.json()
             turn_id = self.prepared[message.id]["turn_id"]
             self._bind_turn_anchor(message.id, turn_id)
             self.turn_stages[turn_id] = {}
             self._record_stage(turn_id, "turn_start_ms", started)
+            self.compiled_at[turn_id] = started
+            self._shadow_speculation(turn_id, message)
             self._record_offset(turn_id, "t_turn_start_begin_ms", turn_start_begin, first_only=True)
             self._record_offset(turn_id, "t_turn_start_end_ms", time.perf_counter(), first_only=True)
             _record_value(self, turn_id, "turn_start_server_ms", _header_int(response, "x-server-ms"), first_only=True)
@@ -545,9 +774,6 @@ class SarjyAgent(WordleTools, Agent):
             _record_value(self, turn_id, "api_body_ms", phase.provider_body_ms if phase else None, first_only=True)
         if live is not None and not live():
             return None  # an abandoned early turn must not touch the state the live turn owns
-        # Typed input never ran the turn hook: an earlier turn's prepayment is not this one's.
-        self._discard_prepaid(keep=message.id)
-        self.reserving_message = message.id
         result = self.prepared[message.id]
         previous_turn = self.current_turn
         self.current_turn = result["turn_id"]
@@ -694,38 +920,6 @@ class SarjyAgent(WordleTools, Agent):
             self.memory_question_key = None
             self.memory_outcome = "failed"
 
-    async def reserve(self, provider: str, characters: int = 0, report=None):
-        if provider == "deepgram_tts" and characters > 500:
-            if self.notify:
-                await self.notify("DAILY_BUDGET_EXHAUSTED")
-            raise ValueError("DAILY_BUDGET_EXHAUSTED")
-        try:
-            await self._post_reservation(provider, characters)
-        except httpx.HTTPStatusError as exc:
-            await (report or self._report_reservation)(exc)
-            raise
-
-    async def _post_reservation(self, provider: str, characters: int) -> None:
-        turn_id, started = self.current_turn, time.perf_counter()
-        try:
-            if provider in MODEL_RESERVATION_PROVIDERS:
-                # The model call never waits for the ledger: a refusal is raised by the next call.
-                refusal = self.reservation_refusal
-                if refusal is not None:
-                    self.reservation_refusal = None
-                    raise refusal
-                if self._take_prepaid(provider) is None:
-                    self._start_background_reservation(provider, characters)
-            else:
-                paid = self._take_prepaid(provider)
-                if paid is not None:
-                    await paid
-                else:
-                    await self._send_reservation(provider, characters)
-        finally:
-            if provider in MODEL_RESERVATION_PROVIDERS:
-                self._record_stage(turn_id, "llm_reserve_ms", started, first_only=True)
-
     async def _send_reservation(self, provider: str, characters: int) -> None:
         if not self.global_limits:
             return
@@ -734,80 +928,12 @@ class SarjyAgent(WordleTools, Agent):
         )
         response.raise_for_status()
 
-    def _record_usage(self, turn_id: str | None, event) -> None:
+    def _record_usage(self, turn_id: str | None, event, cache_hit: int | None = None) -> None:
         """Keep each completed model call's token counts for this turn's metrics (charged to the usage window)."""
-        usage = model_usage(event)
+        turn_id = self.speculation_alias.get(turn_id, turn_id) if turn_id else turn_id
+        usage = model_usage(event, cache_hit)
         if turn_id and usage is not None:
             self.turn_usage.setdefault(turn_id, []).append(usage)
-
-    def _take_prepaid(self, provider: str) -> asyncio.Task[None] | None:
-        """The reservation started for this turn's first model call; once, and only for that provider."""
-        prepaid = self.prepaid_generation
-        if prepaid is None or prepaid[0] != provider or prepaid[1] != self.reserving_message:
-            return None
-        self.prepaid_generation = None
-        return prepaid[2]
-
-    def _prepay_generation(self, message_id: str) -> None:
-        """Start the model reservation now; it does not depend on the turn's context.
-
-        A turn that ends without a model call (a memory question, an interruption, a request over the
-        provider's size bound) leaves this one request charged, and a prepayment already sent when a newer
-        turn replaces it stays charged too: the daily cap counts both, as it counts a dropped early reply.
-        """
-        provider = {"deepseek_direct": "deepseek"}.get(self.pipeline["llm"]["provider"])
-        if provider is None or self.speech_stopped:
-            return
-        self._discard_prepaid()
-        self._start_prepayment(provider, message_id)
-
-    def _prepay_continuation(self, provider_kind: str) -> None:
-        """Start the continuation's reservation once this model call returns a tool call.
-
-        The continuation asks for a model call only after the tool result exists, so waiting until then
-        puts the reservation round trip on that path. One reservation per call: a second tool call in the
-        same response is served by the same continuation.
-        """
-        provider = {"deepseek_direct": "deepseek"}.get(provider_kind)
-        if provider is None or self.speech_stopped or self.reserving_message is None:
-            return
-        if self.prepaid_generation is not None:
-            return
-        self._start_prepayment(provider, self.reserving_message)
-
-    def _start_prepayment(self, provider: str, message_id: str) -> None:
-        task = self._start_background_reservation(provider, 0)
-        self.prepaid_generation = (provider, message_id, task)
-
-    def _start_background_reservation(self, provider: str, characters: int) -> asyncio.Task[None]:
-        task = asyncio.create_task(self._send_reservation(provider, characters))
-        self.prepayments.add(task)
-        task.add_done_callback(self._settle_reservation)
-        return task
-
-    def _settle_reservation(self, done: asyncio.Task[None]) -> None:
-        self.prepayments.discard(done)
-        if done.cancelled():
-            return
-        exc = done.exception()
-        if exc is None:
-            return
-        # A failed prepayment is no longer the next model call's reservation.
-        if self.prepaid_generation is not None and self.prepaid_generation[2] is done:
-            self.prepaid_generation = None
-        if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 429:
-            # The daily cap: the call this paid for has already gone out; the next one reports the refusal.
-            self.reservation_refusal = exc
-        else:
-            # Any other failure (transport error, an unavailable ledger) must never fail or delay a turn.
-            logging.warning("Background budget reservation failed", exc_info=exc)
-
-    def _discard_prepaid(self, keep: str | None = None) -> None:
-        """Drop a prepayment that belongs to another turn."""
-        prepaid = self.prepaid_generation
-        if prepaid is not None and prepaid[1] != keep:
-            self.prepaid_generation = None
-            prepaid[2].cancel()
 
     async def _report_reservation(self, exc: httpx.HTTPStatusError) -> None:
         if self.notify:
@@ -816,7 +942,8 @@ class SarjyAgent(WordleTools, Agent):
             )
 
     async def _reserve_speech(self, characters: int) -> None:
-        await self._post_reservation(self.tts_budget_provider, characters)
+        # Speech characters only: the model's daily budget is counted by the API from each turn's reported usage.
+        await self._send_reservation(self.tts_budget_provider, characters)
 
     def _spawn_refill(self, refill) -> asyncio.Task[None]:
         if self.speech_stopped:
@@ -837,11 +964,6 @@ class SarjyAgent(WordleTools, Agent):
     async def stop_speech_refills(self) -> None:
         self.speech_stopped = True
         refills = list(self.speech_refills)
-        self.prepaid_generation = None
-        self.reservation_refusal = None
-        refills.extend(self.prepayments)
-        for prepayment in self.prepayments:
-            prepayment.cancel()
         for refill in refills:
             refill.cancel()
         await asyncio.gather(*refills, return_exceptions=True)
@@ -932,6 +1054,11 @@ class SarjyAgent(WordleTools, Agent):
         self.retired_turns.add(turn_id)
         self.turn_stages.pop(turn_id, None)
         self.turn_anchor.pop(turn_id, None)
+        # Never persisted, so the per-turn prediction and speculation entries are released here.
+        self.compiled_at.pop(turn_id, None)
+        self.compiled_requests.pop(turn_id, None)
+        for placeholder in [key for key, owner in self.speculation_alias.items() if owner == turn_id]:
+            del self.speculation_alias[placeholder]
         self.reassurance.finish(turn_id)
         task = asyncio.create_task(self._finalize_turn(turn_id, "", "failed"))
         self.pending.add(task)
@@ -975,14 +1102,17 @@ class SarjyAgent(WordleTools, Agent):
             logging.debug("preempt: hook %s early=%s", new_message.id[-6:], self.preempt is not None)
         self.recent_finals.clear()
         if self.preempt is not None:
+            early = self.preempt
             if await self._adopt_preempt(new_message.text_content or ""):
+                # The adopted reply is this turn's reply: its filler is timed from this hook, like any other turn's.
+                if early.turn_id is not None:
+                    self.reassurance.begin(early.turn_id, started)
                 return
             self._cancel_preemption()
             self._retire_preempt()
         if self.is_command(new_message.text_content or ""):
             self.suppressed.add(new_message.id)
             return
-        self._prepay_generation(new_message.id)
         self.turn_anchor_pending[new_message.id] = started
         try:
             await self.compile(new_message)
@@ -994,12 +1124,11 @@ class SarjyAgent(WordleTools, Agent):
         self.reassurance.begin(self.prepared[new_message.id]["turn_id"], started)
 
     async def _refuse_for_usage(self, message_id: str, refusal: UsageLimitReached) -> None:
-        """No turn was recorded: drop the prepayment, tell the app, and let the reply speak the fixed notice."""
-        self._discard_prepaid()
+        """No turn was recorded: tell the app, and let the reply speak the fixed notice."""
         # At most one pending notice: an early reply that already spoke it leaves nothing behind for later turns.
         self.usage_refusals = {message_id: refusal.line}
         if self.notify:
-            await self.notify(USAGE_LIMIT_REACHED)
+            await self.notify(refusal.code)
 
     async def command_for(self, message) -> dict | None:
         """Ask the API to interpret one finalized turn, once per turn.
@@ -1085,6 +1214,8 @@ class SarjyAgent(WordleTools, Agent):
         return command["spoken"]
 
     async def _publish_command(self, command: Mapping[str, Any]) -> None:
+        # An applied command or memory change can change what the next prompt is built from.
+        self.note_context_changed()
         if self.publish is None:
             return
         for attempt in range(2):
@@ -1151,7 +1282,7 @@ class SarjyAgent(WordleTools, Agent):
             if early_turn.mode == "wait" or early_turn.retired:
                 return
         try:
-            served = self._serve(user, chat_ctx, tools, model_settings, filler=early_turn is None, gate=early_turn)
+            served = self._serve(user, chat_ctx, tools, model_settings, gate=early_turn)
             async with aclosing(served):
                 async for chunk in served:
                     yield chunk
@@ -1217,7 +1348,7 @@ class SarjyAgent(WordleTools, Agent):
             self.preempt = entry
             self._retire_preempt()
 
-    async def _serve(self, user, chat_ctx, tools, model_settings, *, filler: bool, gate=None):
+    async def _serve(self, user, chat_ctx, tools, model_settings, *, gate=None):
         snapshot = await self.compile(user)
         turn_id = self.prepared[user.id]["turn_id"]
         self.reassurance.begin_if_missing(turn_id, time.perf_counter())
@@ -1231,7 +1362,12 @@ class SarjyAgent(WordleTools, Agent):
             yield llm.ChatChunk(id=str(uuid4()), delta=llm.ChoiceDelta(content=direct))
             self._schedule_persistence(user, self._speech_handle())
             return
-        early = self._start_reply_early(user, snapshot, chat_ctx, tools, model_settings)
+        # An exact "remember that X" is handed straight to the memory tool: no model call decides the obvious.
+        fact = self._direct_fact(user, turn_id)
+        early = None if fact is not None else self._start_reply_early(user, snapshot, chat_ctx, tools, model_settings)
+        peek = (
+            self._start_forced_peek(user, snapshot, chat_ctx, tools) if gate is not None and early is not None else None
+        )
         try:
             if gate is not None:
                 logging.debug("preempt: waiting for adoption of %s", user.id[-6:])
@@ -1239,7 +1375,12 @@ class SarjyAgent(WordleTools, Agent):
                 logging.debug("preempt: gate decided=%s for %s", decided, user.id[-6:])
                 if not decided:
                     return  # an early reply never acts on a transcript the turn may still replace
-            command = None if self.command_blocked_turn == user.id else await self.command_for(user)
+                # Adopted: nothing was spoken before this point, and the turn hook has restarted the filler clock.
+                started = self.reassurance.started_at(turn_id)
+            command = await self._command_or_direct(user, fact)
+            if peek is not None:
+                # /command has answered: a peek still running could only start a call nobody will use.
+                peek.cancel()
 
             def on_filler(phrase: str) -> None:
                 if started is not None:
@@ -1255,7 +1396,8 @@ class SarjyAgent(WordleTools, Agent):
                 reply,
                 self.reassurance,
                 turn_id,
-                allowed=filler and self._reassurance_allowed(user, command, turn_id),
+                # An early reply reaches this line only once the turn adopted it, so it gets the filler too.
+                allowed=self._reassurance_allowed(user, command, turn_id),
                 on_filler=on_filler,
                 on_answer=on_answer,
             )
@@ -1263,8 +1405,67 @@ class SarjyAgent(WordleTools, Agent):
                 async for chunk in chunks:
                     yield chunk
         finally:
-            if early is not None:
-                await early.discard()
+            await self._end_serve(user, early, peek)
+
+    def _held_reply(self, user, early, usable: bool, forced: dict | None):
+        """The held reply this turn may release, cancelling every other one.
+
+        The unforced early reply when nothing is forced; the forced call started during the end-of-turn wait
+        (EARLY_MEMORY_TOOL) when ``/command`` forced that very tool; otherwise none, and a fresh call is made.
+        """
+        forced_held = self.forced_early.get(user.id)
+        held = None
+        if usable and forced is None:
+            held = early
+        elif usable and forced_held is not None and forced is not None and forced_held[0] == forced["function"]["name"]:
+            held = forced_held[1]
+        for other in (early, forced_held[1] if forced_held is not None else None):
+            if other is not None and other is not held:
+                other.cancel()
+        return held
+
+    async def _end_serve(self, user, early, peek) -> None:
+        """Stop whatever this turn held: the peek, the early reply, the early forced call and an unused speculation."""
+        if self.speculation is not None and self.speculation.message_id == user.id:
+            self._drop_speculation()
+        if peek is not None:
+            peek.cancel()
+        if early is not None:
+            await early.discard()
+        held = self.forced_early.pop(user.id, None)
+        if held is not None:
+            await held[1].discard()
+
+    def _start_forced_peek(self, user, snapshot, chat_ctx, tools) -> asyncio.Task | None:
+        """While the end of turn is decided, ask which memory tool Jev would force, and hold that call already.
+
+        Read-only at the API. The held call yields nothing until the turn is adopted and ``/command`` forces the same
+        tool (``_reply``); otherwise it is discarded. Its tool call can only run after adoption, like any reply's.
+        """
+        turn_id = self.prepared[user.id]["turn_id"]
+        if not self.early_memory_tool or user.id in self.memory_forced or self.decision_turn == turn_id:
+            return None
+
+        async def peek() -> None:
+            try:
+                response = await self.backend.post(
+                    "/internal/agent/command/peek", json={"turn_id": turn_id}, timeout=PEEK_TIMEOUT_SECONDS
+                )
+                response.raise_for_status()
+                answer = response.json().get("memory_op")
+            except (httpx.HTTPError, ValueError, AttributeError):
+                return
+            request, filtered, schemas = self._reply_request(user, snapshot, chat_ctx, tools)
+            choice = forced_tool_choice(answer, {schema["name"] for schema in schemas})
+            if choice is None or user.id in self.forced_early:
+                return
+            name = choice["function"]["name"]
+            self.forced_early[user.id] = (
+                name,
+                EarlyReply(lambda report: self._stream_reply(request, filtered, choice)),
+            )
+
+        return asyncio.create_task(peek())
 
     def _reassurance_allowed(self, user, command, turn_id: str) -> bool:
         """Turns the model or application already owns speak deterministically, so never add a filler."""
@@ -1285,6 +1486,7 @@ class SarjyAgent(WordleTools, Agent):
         forcing a memory tool; the reply is then thrown away and asked for again.
         Nothing it produces, tool calls and failures included, is seen before that.
         """
+        spec = self._take_speculation(user.id)
         if (
             user.id in self.commands
             or self.command_blocked_turn == user.id
@@ -1293,11 +1495,22 @@ class SarjyAgent(WordleTools, Agent):
             or self._question_due()
             or self.wordle_active()
         ):
+            if spec is not None:
+                self._forget_speculation(spec)
             return None
         request, tools, _ = self._reply_request(user, snapshot, chat_ctx, tools)
         choice = model_settings.tool_choice if model_settings else None
+        turn_id = self.prepared[user.id]["turn_id"]
+        if spec is not None:
+            unforced = choice is None or not is_given(choice)
+            used = unforced and same_provider_request(spec.request, request)
+            _record_value(self, turn_id, "speculation_used", int(used), first_only=True)
+            if used:
+                self._adopt_speculation(spec, turn_id)
+                return spec.early
+            self._forget_speculation(spec)
         # Not in ``pending``: its owner stops it, and shutdown must not wait for a provider that will not close.
-        return EarlyReply(lambda report: self._stream_reply(request, tools, choice, report))
+        return EarlyReply(lambda report: self._stream_reply(request, tools, choice))
 
     def _question_due(self) -> bool:
         proposal = self.memory_proposal
@@ -1375,18 +1588,17 @@ class SarjyAgent(WordleTools, Agent):
         forced = self._forced_memory_choice(user.id, {schema["name"] for schema in schemas})
         if forced is not None:
             tool_choice = forced
-        used_early = early is not None and usable and forced is None
+        held = self._held_reply(user, early, usable, forced)
+        used_early = held is not None
         model_started = None
         if used_early:
-            self._record_offset(turn_id, "t_model_request_ms", early.started, first_only=True)
-            stream = early.released(self._report_reservation)
+            self._record_offset(turn_id, "t_model_request_ms", held.started, first_only=True)
+            stream = held.released(self._report_reservation)
         else:
-            if early is not None:
-                early.cancel()
             model_started = time.perf_counter()
             self._record_offset(turn_id, "t_model_request_ms", model_started, first_only=True)
             stream = self._stream_reply(request, tools, tool_choice)
-        delivered = self._delivered(stream, turn_id, reply_started, model_started, early, used_early)
+        delivered = self._delivered(stream, turn_id, reply_started, model_started, held, used_early)
         async with aclosing(self._or_failure_line(delivered)) as spoken:
             async for chunk in spoken:
                 yield chunk
@@ -1501,24 +1713,11 @@ class SarjyAgent(WordleTools, Agent):
         """
         if message_id in self.memory_forced or self.current_turn == self.decision_turn:
             return None
-        answer = self.memory_ops.get(message_id)
-        if not isinstance(answer, dict):
-            return None
-        choice = str(answer.get("choice"))
-        tool = FORCED_MEMORY_TOOLS.get(choice)
-        threshold = FORCED_MEMORY_THRESHOLDS.get(choice)
-        probability = answer.get("probability")
-        if (
-            tool is None
-            or threshold is None
-            or tool not in available
-            or isinstance(probability, bool)
-            or not isinstance(probability, (int, float))
-            or probability < threshold
-        ):
+        choice = forced_tool_choice(self.memory_ops.get(message_id), available)
+        if choice is None:
             return None
         self.memory_forced.add(message_id)
-        return {"type": "function", "function": {"name": tool}}
+        return choice
 
     def _schedule_prompt_confirmation(self, key: tuple[Any, Any], handle) -> None:
         async def mark_after_playout():
@@ -1555,6 +1754,60 @@ class SarjyAgent(WordleTools, Agent):
         command = memory_change_command(change)
         if command is not None:
             await self._publish_command(command)
+
+    async def _settle_memory_saves(self) -> None:
+        """Wait, at most ``MEMORY_SETTLE_SECONDS``, for background saves in flight.
+
+        Their outcome is shown or reported by the save itself. ``asyncio.wait`` neither cancels a save on timeout nor
+        when this waiter is cancelled, so a save always runs to its own end.
+        """
+        if not self.memory_saves:
+            return
+        _, still_running = await asyncio.wait(list(self.memory_saves), timeout=MEMORY_SETTLE_SECONDS)
+        if still_running:
+            logging.warning("Continuing before a background memory save finished")
+
+    def _start_memory_save(self, token: str) -> None:
+        task = asyncio.create_task(self._finish_memory_save(token))
+        self.memory_saves.add(task)
+        self.pending.add(task)
+        task.add_done_callback(self.memory_saves.discard)
+        task.add_done_callback(self.pending.discard)
+
+    async def _finish_memory_save(self, token: str) -> None:
+        """Commit a save the propose tool answered ``saving`` for; show it with Undo, or tell the app it failed.
+
+        The server runs its checks again before writing, so it may still refuse. A transport failure or a 5xx is
+        retried once: the commit is idempotent per proposal. Nothing here is spoken; the turn already said it is saving.
+        """
+        body = None
+        for attempt in range(2):
+            try:
+                response = await self.backend.post(
+                    "/internal/agent/memory/save", json={"token": token}, timeout=MEMORY_SAVE_TIMEOUT_SECONDS
+                )
+                response.raise_for_status()
+                body = response.json()
+                break
+            except httpx.HTTPStatusError as exc:
+                if attempt == 0 and exc.response.status_code >= 500:
+                    continue
+                break
+            except httpx.TransportError:
+                if attempt == 0:
+                    continue
+                break
+            except (httpx.HTTPError, ValueError):
+                break
+        if isinstance(body, dict) and body.get("status") == "saved":
+            if memory_change_command(body.get("change")) is not None:
+                await self._publish_memory_change(body.get("change"))
+            return
+        if isinstance(body, dict) and body.get("error") == "MEMORY_ALREADY_SAVED":
+            return
+        logging.warning("Background memory save did not complete")
+        if self.notify is not None:
+            await self.notify("MEMORY_SAVE_FAILED")
 
     async def _observe_memory(self, turn_id: str) -> None:
         """After the reply: the server's background memory observer, then its change for the app.
@@ -1603,8 +1856,26 @@ class SarjyAgent(WordleTools, Agent):
             text, status = await _playout_result(handle)
             text = _without_leading_filler(text, self.reassurance_fillers.pop(turn_id, None))
             finalized = await self._finalize_turn(turn_id, text, status)
+            compiled = self.compiled_requests.pop(turn_id, None)
+            # Popped for every persisted turn, finalized or not, so the map never outlives its turns.
+            current = self._compiled_after_last_change(turn_id)
+            # A speculative call this turn used is finished with; its placeholder id is not seen again.
+            for placeholder in [key for key, owner in self.speculation_alias.items() if owner == turn_id]:
+                del self.speculation_alias[placeholder]
+            if turn_id in self.data_tool_turns:
+                self.data_tool_turns.discard(turn_id)
+                self.data_tool_cooldown = 2
+            predictable = current and self.data_tool_cooldown == 0
+            self.data_tool_cooldown = max(0, self.data_tool_cooldown - 1)
+            if finalized:
+                self.predicted_request = (
+                    predict_next(compiled, text, completed=status == "completed") if predictable else None
+                )
+                self.predicted_base = compiled if self.predicted_request is not None else None
             await self._send_turn_metrics(turn_id, user, handle)
             if finalized and status == "completed":
+                # The observer must see this turn's own background save, not propose the same fact beside it.
+                await self._settle_memory_saves()
                 await self._observe_memory(turn_id)
 
         task = asyncio.create_task(persist_playout())
@@ -1629,8 +1900,6 @@ class SarjyAgent(WordleTools, Agent):
         adapter = adapter_for(provider, provider_kind)
         buffered_usage = None
         emitted = False
-        continuation_prepaid = False
-        prepay_continuation = getattr(self, "_prepay_continuation", None)
         overall_deadline = asyncio.get_running_loop().time() + GENERATION_ATTEMPT_SECONDS
         deadline: asyncio.Timeout | None = None
         try:
@@ -1648,20 +1917,11 @@ class SarjyAgent(WordleTools, Agent):
                         if event.kind in {"text", "tool"}:
                             emitted = True
                             answering()  # adapters that do not report their first chunk
-                        if (
-                            event.kind == "tool"
-                            and event.name in MODEL_CONTINUATION_TOOLS
-                            and not continuation_prepaid
-                            and prepay_continuation is not None
-                        ):
-                            # The next inference is now certain; reserve it while the tool runs.
-                            prepay_continuation(provider_kind)
-                            continuation_prepaid = True
                         if event.kind == "usage":
                             buffered_usage = event
                             continue
                         if event.kind == "completed" and buffered_usage is not None:
-                            self._record_usage(request.turn_id, buffered_usage)
+                            self._record_usage(request.turn_id, buffered_usage, adapter.prompt_cache_hit_tokens)
                             yield buffered_usage
                         yield event
             _record_value(
@@ -1738,8 +1998,8 @@ class SarjyAgent(WordleTools, Agent):
                 )
                 self.previous_prompt = prompt
 
-    async def _stream_reply(self, request, tools, tool_choice, report=None):
-        """Reserve and stream the one configured model; ``report`` replaces the notice of a refused reservation.
+    async def _stream_reply(self, request, tools, tool_choice):
+        """Stream the one configured model. Its spend is counted by the API from the turn's reported usage.
 
         There is no second provider: a failed attempt raises ``GenerationFailure`` and the reply path speaks the
         honest failure line (``GENERATION_FAILED_LINE``).
@@ -1747,7 +2007,6 @@ class SarjyAgent(WordleTools, Agent):
         primary_kind = self.pipeline["llm"]["provider"]
         if primary_kind == "deepseek_direct":
             self._require_deepseek_bounds(request)
-            await self.reserve("deepseek", report=report)
         else:
             raise ValueError("UNSUPPORTED_GENERATION_PROVIDER")
         # Close the attempt in this task, the one that set its context (#236).
@@ -1773,7 +2032,10 @@ class SarjyAgent(WordleTools, Agent):
                 json={"city": city, "country": country, "turn_id": turn_id, "request_id": key},
             )
             result.raise_for_status()
-            return result.json()
+            body = result.json()
+            if isinstance(body, dict) and "error" not in body:
+                self.data_tool_turns.add(turn_id)
+            return body
         finally:
             self._record_offset(turn_id, "t_tool_end_ms", time.perf_counter(), first_only=True)
 
@@ -1784,11 +2046,13 @@ class SarjyAgent(WordleTools, Agent):
         self.memory_prompted_key = None
         self.memory_question_key = None
 
-    async def _memory_tool(self, path: str, ctx: RunContext, **arguments: str) -> dict:
+    async def _memory_tool(self, path: str, ctx: RunContext, **arguments: object) -> dict:
         """POST one memory tool call; a failure is reported as not-done, never raised as success."""
         if not self.current_turn:
             raise ValueError("TOOL_TURN_REQUIRED")
         turn_id = self.current_turn
+        # Memory tools read what a background save writes (a second fact, a forget, a recall): let it land first.
+        await self._settle_memory_saves()
         call_id = getattr(ctx.function_call, "call_id", "")
         self._record_offset(turn_id, "t_tool_start_ms", time.perf_counter(), first_only=True)
         try:
@@ -1816,8 +2080,63 @@ class SarjyAgent(WordleTools, Agent):
         """Propose remembering a lasting fact the user stated about themselves, written in first person (for example "I live in Benghazi"). This only proposes: the user is asked to confirm and nothing is saved until they do."""
         if self.current_turn is not None and self.current_turn == self.decision_turn:
             return DECISION_TURN_NOTE
-        body = await self._memory_tool("memory-propose", ctx, fact=fact)
+        extra = {"background_save": True} if self.background_save else {}
+        body = await self._memory_tool("memory-propose", ctx, fact=fact, **extra)
+        self._take_propose_result(body)
+        return str(body.get("message") or FAILED_NOTE)
+
+    async def _command_or_direct(self, user, fact: str | None):
+        """The turn's command, after handing a direct fact to the memory tool beside the lookup.
+
+        Runs after adoption, so no side effect acts on a transcript the turn may still replace. A command still wins:
+        the tool's answer is then dropped and nothing is committed.
+        """
+        if self.command_blocked_turn == user.id:
+            return None
+        if fact is None:
+            return await self.command_for(user)
+        command, body = await asyncio.gather(self.command_for(user), self._direct_propose(fact))
+        if command is None:
+            self._take_propose_result(body)
+        return command
+
+    def _direct_fact(self, user, turn_id: str) -> str | None:
+        """The fact of an exact "remember that X" this turn hands to the memory tool without the model, or ``None``.
+
+        Only with background saves on, only for a recognised kind of fact (a free-form request such as "remember to
+        call mom" stays with the model, which judges whether it is a lasting fact), and only when no consent flow,
+        decision, spoken outcome, forced line or Wordle owns the turn. The server still decides: the tool call runs
+        every check the model's own tool call runs, and anything it does not clear falls back to the model.
+        """
+        if (
+            not self.background_save
+            or self.wordle_active()
+            or self.memory_proposal is not None
+            or self.memory_outcome is not None
+            or self.decision_turn == turn_id
+            or self.command_blocked_turn == user.id
+            or self.current_turn != turn_id
+            or (self.forced_speech is not None and self.forced_speech[0] == turn_id)
+        ):
+            return None
+        text = user.text_content or ""
+        if isinstance(parse_exact_command(text), SetMemoryMode):
+            return None
+        capture = parse_capture(text)
+        if capture is None or not capture.explicit or capture.negated:
+            return None
+        if (capture.subject or "").startswith("explicit:") or is_referential(capture.text):
+            return None
+        return capture.text
+
+    async def _direct_propose(self, fact: str) -> dict:
+        stub = SimpleNamespace(function_call=SimpleNamespace(call_id="direct-remember"))
+        return await self._memory_tool("memory-propose", stub, fact=fact, background_save=True)  # type: ignore[arg-type]
+
+    def _take_propose_result(self, body: dict) -> None:
+        """Apply a memory-propose answer, from the model's tool call or the direct path."""
         proposal = body.get("proposal")
+        token, spoken = body.get("token"), body.get("spoken")
         if body.get("status") == "proposed" and isinstance(proposal, dict) and isinstance(proposal.get("token"), str):
             self._disarm_memory_proposal()
             self.memory_proposal = proposal
@@ -1829,7 +2148,23 @@ class SarjyAgent(WordleTools, Agent):
             task = asyncio.create_task(self._publish_memory_change(body.get("change")))
             self.pending.add(task)
             task.add_done_callback(self.pending.discard)
-        return str(body.get("message") or FAILED_NOTE)
+        elif body.get("status") == "saving" and isinstance(token, str) and token and isinstance(spoken, str) and spoken:
+            # Cleared for an automatic save: say the fixed line now (no second model call) and commit after the reply.
+            # A consent question armed this turn (another fact in the same reply) is spoken instead: it must be heard,
+            # while this save still shows in the app with its Undo.
+            self.tool_armed_turn = self.current_turn
+            if not self._question_due():
+                self.forced_speech = (self.current_turn or "", spoken)
+            self._start_memory_save(token)
+        elif (
+            self.background_save
+            and body.get("error") == "MEMORY_ALREADY_SAVED"
+            and isinstance(spoken, str)
+            and spoken
+            and not self._question_due()
+        ):
+            # Nothing to save: the server's fixed line, not a second model call.
+            self.forced_speech = (self.current_turn or "", spoken)
 
     @function_tool()
     async def propose_forget(
@@ -1856,6 +2191,8 @@ class SarjyAgent(WordleTools, Agent):
     async def recall(self, ctx: RunContext, query: str):
         """Look up what is saved about the user for a topic (for example "my job"). Read-only."""
         body = await self._memory_tool("memory-recall", ctx, query=query)
+        if "error" not in body and self.current_turn:
+            self.data_tool_turns.add(self.current_turn)
         return json.dumps(body, ensure_ascii=False)
 
 
@@ -2112,6 +2449,9 @@ async def entrypoint(ctx: JobContext):
             reassurance_seconds=reassurance_seconds(values),
             global_limits=global_limits_enabled(values),
             preemptive=preemptive_generation(values),
+            background_save=background_memory_save(values),
+            early_memory_tool=early_memory_tool(values),
+            speculative_start=speculative_start(values),
         )
         agent.loop_lag.start()
         # Pay for the greeting's speech now, so its first words do not wait for a reserve round trip.
@@ -2134,6 +2474,7 @@ async def entrypoint(ctx: JobContext):
             return "ok"
 
         register_voice_controls(ctx, session, reveal)
+        ctx.room.on("data_received", agent.apply_context_notice)
 
         gone = asyncio.Event()
 

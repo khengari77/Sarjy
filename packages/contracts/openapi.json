@@ -1461,6 +1461,45 @@
         }
       }
     },
+    "/internal/agent/command/peek": {
+      "post": {
+        "summary": "Peek Command",
+        "description": "Read-only: Jev's memory choice for a turn whose classification turn/start already started.\n\nApplies nothing and starts nothing. ``/internal/agent/command`` stays the one place a command is applied and\nthe authority on ``memory_op`` (it drops it when the turn is a command); the worker uses this answer only to\nstart a held model call early, and keeps it only when ``/command`` later names the same tool. A turn with no\nearly classification, or one that takes longer than ``PEEK_WAIT_SECONDS``, answers no choice.",
+        "operationId": "peek_command_internal_agent_command_peek_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommandInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandPeekResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/internal/agent/tool/weather": {
       "post": {
         "summary": "Agent Weather",
@@ -1651,6 +1690,43 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/MemoryAuto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/agent/memory/save": {
+      "post": {
+        "summary": "Background Save Route",
+        "description": "Finish an automatic save the propose tool cleared (``saving``), after the reply.\n\nThe checks run again before the write, because memory mode, hidden facts or saved facts may have changed since\nthe tool answered. A fact that now needs the user's consent is not saved (``MEMORY_NEEDS_CONSENT``); the turn\nthat would have asked is over, so nothing is asked. An ended call may still finish its save.",
+        "operationId": "background_save_route_internal_agent_memory_save_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemorySave"
               }
             }
           },
@@ -2733,6 +2809,22 @@
           "unknown"
         ],
         "title": "CommandKind"
+      },
+      "CommandPeekResponse": {
+        "properties": {
+          "memory_op": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MemoryOpAnswer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "CommandPeekResponse"
       },
       "CommandResponse": {
         "properties": {
@@ -4325,6 +4417,11 @@
             "maxLength": 1000,
             "minLength": 1,
             "title": "Fact"
+          },
+          "background_save": {
+            "type": "boolean",
+            "title": "Background Save",
+            "default": false
           }
         },
         "type": "object",
@@ -4465,6 +4562,21 @@
         ],
         "title": "MemoryResult"
       },
+      "MemorySave": {
+        "properties": {
+          "token": {
+            "type": "string",
+            "maxLength": 20000,
+            "minLength": 1,
+            "title": "Token"
+          }
+        },
+        "type": "object",
+        "required": [
+          "token"
+        ],
+        "title": "MemorySave"
+      },
       "MemoryVisibility": {
         "properties": {
           "id": {
@@ -4542,6 +4654,13 @@
             "maximum": 1000000.0,
             "minimum": 0.0,
             "title": "Completion"
+          },
+          "cached": {
+            "type": "integer",
+            "maximum": 1000000.0,
+            "minimum": 0.0,
+            "title": "Cached",
+            "default": 0
           }
         },
         "additionalProperties": false,
@@ -5849,6 +5968,45 @@
               }
             ],
             "title": "Predicted Prefix Hit Pct"
+          },
+          "speculation_exact": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 1.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Speculation Exact"
+          },
+          "speculation_prefix_pct": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 100.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Speculation Prefix Pct"
+          },
+          "speculation_used": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 1.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Speculation Used"
           }
         },
         "additionalProperties": false,

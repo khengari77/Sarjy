@@ -33,6 +33,7 @@ RECALL_LIMIT = 20
 RECALL_SNIPPET_CHARS = 200
 RECALL_CHAR_BUDGET = 6000
 
+ALREADY_SAVED_LINE = "That's already saved."
 NOT_SAVED_NOTE = (
     "Nothing has been saved yet. The application will now ask the user to confirm; "
     "do not say or imply it is saved, and do not add your own question."
@@ -89,6 +90,8 @@ async def memory_propose_tool(
             "status": "rejected",
             "error": "MEMORY_ALREADY_SAVED",
             "message": "That is already saved. Tell the user it is already saved; do not propose it again.",
+            # A worker that speaks fixed memory lines says this instead of asking the model a second time.
+            "spoken": ALREADY_SAVED_LINE,
         }
     proposal = proposal_for_capture(
         capture,

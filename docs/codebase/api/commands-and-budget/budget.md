@@ -30,7 +30,8 @@ Source: [`services/budget.py`](../../../../apps/api/app/services/budget.py),
 
 ## Walkthrough
 
-`reserve_in_transaction` is the only writer. It rejects a provider outside
+`reserve_in_transaction` is the writer for reservations; `record_spend` is the second writer, for DeepSeek
+spend that already happened (see "DeepSeek: real spend"). `reserve_in_transaction` rejects a provider outside
 `DAILY_LIMITS`, chooses units (the explicit argument, else the character count for
 `deepgram_tts`, else `REQUEST_UNITS[provider]`), chooses the limit (explicit or the
 module cap), and rejects `units <= 0` or `units > limit` with
@@ -83,6 +84,8 @@ sequenceDiagram
 | Symbol | Behaviour | Inputs → outputs |
 |---|---|---|
 | `reserve_in_transaction` | Validates provider, units and limit, computes the Tripoli day, runs the single conditional upsert and returns the ledger snapshot. | `db`, `provider`, `characters`, `now`, `units`, `limit` → `dict` |
+| `record_spend` | Adds units already spent to the day's row in the caller's transaction; an unconditional upsert that is never refused and may pass the limit. `units <= 0` does nothing. | `db`, `provider`, `units`, `now` → `None` |
+| `spent_out` | Whether the day's recorded spend (`None`: nothing yet) has reached the limit. | spend or `None`, limit → `bool` |
 | `reserve` | Runs the same reservation in the caller's session, commits on success and rolls back on error. | `db`, `provider`, `characters`, keywords → `dict` |
 | `guarded_openai_request` | Commits an OpenAI reservation in a dedicated session before delivering the request; never touches the caller's session; delivery errors keep the reservation. | session or factory, request callable → request result |
 | `reserve_jev_request` | Reserves one Jev request in its own committed session; any error returns `False` and nothing raises. | factory, `limit` → `bool` |
@@ -124,6 +127,7 @@ Source: [`services/usage.py`](../../../../apps/api/app/services/usage.py),
 | `check` | `None` when disabled or not exhausted; else `{"code": USAGE_LIMIT_REACHED, "resets_at", "resets_in_seconds"}`. | `db`, owner, config, `now` → `dict \| None` |
 | `charge` | One `INSERT ... ON CONFLICT DO UPDATE` built with `insert_for`; its `CASE` restarts an expired window with this turn's tokens or adds them to the open one. Tokens `<= 0` return 0 with no SQL. | `db`, owner, tokens, config, `now` → new total `int` |
 | `USAGE_LIMIT_REACHED` | The refusal code string. | — |
+| `refusal` | `check` for a window row the caller already read (turn start reads it with its locked statement). | row or None, config → refusal detail or None |
 | `_window_seconds` / `_now` | Window length in seconds; the injected or current epoch second. | — |
 
 Rules: only a window that is already used up refuses a turn, so a reply is never cut off
@@ -132,13 +136,37 @@ the window edge never lose an update (`tests/test_action_leases_postgres.py`).
 Callers: `routes/worker.py` (`_refuse_if_used_up`, `_record_turn_metrics`) and
 `routes/usage.py`. Tests: `tests/test_usage_window.py`, `tests/test_worker_usage.py`.
 
+### DeepSeek: real spend
+
+The model's daily budget is not reserved per call. It is counted from what each turn reports:
+
+- **Counted** in `_record_turn_metrics` (`routes/worker.py`): `deepseek_cost_micro_usd(usage_calls)` is added
+  to the day's `deepseek` row with `record_spend`, in the transaction that inserts the metrics row, so a
+  replayed upload adds nothing. `record_spend` is an unconditional increment: the money is already spent,
+  so the row may pass the limit.
+- **Checked** at `POST /internal/agent/turn/start`: `_refuse_if_spent` reads the day's row from the locked
+  turn-start statement and answers 429 `DAILY_BUDGET_EXHAUSTED` when `spent_out(spent, deepseek_daily_micro_usd)`.
+- **Switch:** `deepseek_budget_enabled`. `GLOBAL_LIMITS_ENABLED` does not apply to it.
+
+`deepseek_cost_micro_usd` prices uncached prompt tokens at `DEEPSEEK_PEAK_INPUT_MICRO_USD_PER_MILLION`,
+cached ones at `DEEPSEEK_PEAK_CACHE_HIT_MICRO_USD_PER_MILLION` (6 000, from DeepSeek's price list for
+`deepseek-flash` on 1 Dec 2026) and completion tokens at `DEEPSEEK_PEAK_OUTPUT_MICRO_USD_PER_MILLION`, summed
+over the turn's calls and rounded up. Peak prices are used at every hour (off-peak is half), and a call that
+reports no cache split is priced as uncached, so a reported call is never understated.
+
+Consequences: the cap is applied to the next turn, so the day can end above it by the turns that were
+running. A model call cancelled before it reported usage, and a turn whose metrics upload never arrives, are
+not counted. Title generation still reserves a fixed estimate into the same row through `reserve`
+(`services/titles.py`), which follows `GLOBAL_LIMITS_ENABLED`.
+
+Tests: `tests/test_deepseek_budget.py`.
+
 ### Caller overrides
 
-`POST /internal/development/reserve` forwards `body.characters` and, for `deepseek`, the
-configured `deepseek_request_micro_usd` and `deepseek_daily_micro_usd`; for
-`deepgram_tts` it forwards `deepgram_daily_characters`. When
-`deepseek_budget_enabled` is false and the provider is `deepseek`, the route returns
-`enabled: false`, `reserved_units: 0` and `remaining_units: null` without charging. The
+`POST /internal/development/reserve` forwards `body.characters` and, for
+`deepgram_tts`, `deepgram_daily_characters`. For `deepseek` the route always returns
+`enabled: false`, `reserved_units: 0` and `remaining_units: null` without charging (see
+"DeepSeek: real spend" below). The
 Jev callback uses `jev_daily_requests`.
 
 ### Invariants and gotchas
@@ -181,6 +209,7 @@ invoice totals.
 | Symbol | Behaviour | Inputs → outputs |
 |---|---|---|
 | `deepseek_reservation_micro_usd` | Worst-case micro-USD for 16 384 input plus 1 024 output tokens at peak prices, rounded up. | input/output tokens → `int` |
+| `deepseek_cost_micro_usd` | What a turn's model calls cost at peak prices from their reported tokens (`prompt`, `completion`, optional `cached`), rounded up. | iterable of call mappings → `int` |
 | `budget_day` | Rejects a naive datetime, converts to `Africa/Tripoli` and returns the ISO date. | aware `datetime` → `str` |
 
 Constants: `OPENAI_DAILY_MICRO_USD = 1_000_000`,
@@ -190,6 +219,7 @@ Constants: `OPENAI_DAILY_MICRO_USD = 1_000_000`,
 `DEEPSEEK_MAX_OUTPUT_TOKENS = 1_024`,
 `DEEPSEEK_PEAK_INPUT_MICRO_USD_PER_MILLION = 300_000`,
 `DEEPSEEK_PEAK_OUTPUT_MICRO_USD_PER_MILLION = 1_200_000`,
+`DEEPSEEK_PEAK_CACHE_HIT_MICRO_USD_PER_MILLION = 6_000`,
 `DEEPSEEK_MINIMUM_REQUEST_MICRO_USD` (6144, computed at import),
 `DEEPSEEK_REQUEST_MICRO_USD = 7_000`, and
 `DEEPSEEK_MAX_REQUEST_BYTES = 192_000` (its own limit, no longer tied to the token cap).

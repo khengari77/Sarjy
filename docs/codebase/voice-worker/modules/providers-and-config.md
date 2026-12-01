@@ -47,6 +47,10 @@ values every value is handled as a string, and an unset key is returned as `""`.
 | `PREEMPTIVE_GENERATION` | off (`False`) | Enables the SDK's preemptive-generation turn-handling options and the worker's early-turn adoption path: `note_transcript` records final segments and `llm_node` opens an `EarlyTurn` only while it is on. It does not gate the held-reply stream, which `_start_reply_early` starts on every model turn. Only `1` or `true` after `strip().casefold()` turns it on; every other value leaves it off. |
 | `VAD_MIN_SILENCE_SECONDS` | plugin default | Silero `min_silence_duration`. Must parse as a number in 0.15–1.0; a blank, unparseable or out-of-range value returns `{}` and is silently ignored. |
 | `REASSURANCE_AFTER_SECONDS` | `1.6` (`REASSURANCE_SECONDS_DEFAULT`) | Slow-reply filler threshold. Must parse as a number in 0.0–10.0; a non-numeric or out-of-range value returns `0.0`, which disables the filler. An explicit `0` is also passed through and disables it. |
+| `MEMORY_BACKGROUND_SAVE` | off (`False`) | `background_memory_save`. When on, `propose_memory` sends `background_save: true`; an Automatic-mode save that passes the server's checks answers `saving`, the turn speaks the server's fixed line, and `_finish_memory_save` commits through `/internal/agent/memory/save` after the reply. Only `1` or `true` after `strip().casefold()` turns it on. |
+| `DEEPGRAM_API_HOST` | unset (plugin default `api.deepgram.com`) | `deepgram_host`: `api.deepgram.com` or `api.eu.deepgram.com` (case-insensitive, trimmed); any other value raises `ValueError` and fails the job. `provider_credentials` carries it as `DEEPGRAM_API_HOST`, and `deepgram_endpoint` in `provider_factory.py` turns it into the STT (`/v1/listen`) and TTS (`/v1/speak`) `base_url`. Unset passes no `base_url` at all. |
+| `SPECULATIVE_START` | off (`False`) | `speculative_start`. When on, the worker starts the model from the predicted request while `/turn/start` runs and keeps it only if the compiled request is identical (see `generation-and-streaming.md`, `speculation.py`). Only `1` or `true` turns it on. |
+| `EARLY_MEMORY_TOOL` | off (`False`) | `early_memory_tool`. When on, an early turn peeks at Jev's memory choice and holds the forced memory call during the end-of-turn wait (see `reply-pipeline.md`). Only `1` or `true` turns it on. |
 | `LIVEKIT_AGENT_NAME` | `"sarjy"` | Registers the RTC session under that agent name. Read with `os.environ.get` by the `rtc_session` decorator at import; it is not in `WORKER_KEYS` and is not read from `.env` by `read_worker_environment`. |
 
 Implementation notes:
@@ -65,7 +69,7 @@ Implementation notes:
 
 | Symbol | Signature | Behavior |
 |---|---|---|
-| `WORKER_KEYS` | tuple of 12 names | The only keys `read_worker_environment` returns: `API_INTERNAL_URL`, `AGENT_SERVICE_SECRET`, `DEEPGRAM_API_KEY`, `OPENAI_API_KEY`, `DEEPSEEK_API_KEY`, `ENDPOINTING_MIN_DELAY_SECONDS`, `ENDPOINTING_MAX_DELAY_SECONDS`, `GENERATION_FIRST_EVENT_SECONDS`, `PREEMPTIVE_GENERATION`, `VAD_MIN_SILENCE_SECONDS`, `REASSURANCE_AFTER_SECONDS`, `GLOBAL_LIMITS_ENABLED`. |
+| `WORKER_KEYS` | tuple of 16 names | The only keys `read_worker_environment` returns: `API_INTERNAL_URL`, `AGENT_SERVICE_SECRET`, `DEEPGRAM_API_KEY`, `OPENAI_API_KEY`, `DEEPSEEK_API_KEY`, `ENDPOINTING_MIN_DELAY_SECONDS`, `ENDPOINTING_MAX_DELAY_SECONDS`, `GENERATION_FIRST_EVENT_SECONDS`, `PREEMPTIVE_GENERATION`, `VAD_MIN_SILENCE_SECONDS`, `REASSURANCE_AFTER_SECONDS`, `GLOBAL_LIMITS_ENABLED`, `MEMORY_BACKGROUND_SAVE`, `DEEPGRAM_API_HOST`, `EARLY_MEMORY_TOOL`, `SPECULATIVE_START`. |
 | `FIRST_EVENT_SECONDS_DEFAULT` | `2.5` | Default first-event deadline. |
 | `FIRST_EVENT_SECONDS_MIN` / `FIRST_EVENT_SECONDS_MAX` | `0.5` / `30.0` | Accepted deadline range. |
 | `VAD_MIN_SILENCE_MIN` / `VAD_MIN_SILENCE_MAX` | `0.15` / `1.0` | Accepted Silero silence range. |

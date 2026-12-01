@@ -48,7 +48,7 @@ def test_the_refusal_says_how_long_not_what_time(seconds, line):
     assert usage_limit_line(seconds) == line
 
 
-def test_only_a_usage_refusal_becomes_the_spoken_notice():
+def test_only_a_usage_or_daily_budget_refusal_becomes_the_spoken_notice():
     request = httpx.Request("POST", "http://api" + TURN_START)
 
     def error(status, body):
@@ -57,13 +57,27 @@ def test_only_a_usage_refusal_becomes_the_spoken_notice():
 
     refusal = _usage_refusal(error(429, {"detail": {"code": "USAGE_LIMIT_REACHED", "resets_in_seconds": 120}}))
     assert isinstance(refusal, UsageLimitReached) and "2 minutes" in refusal.line
-    assert _usage_refusal(error(429, {"detail": {"code": "DAILY_BUDGET_EXHAUSTED"}})) is None
+    assert refusal.code == "USAGE_LIMIT_REACHED"
+    budget = _usage_refusal(error(429, {"detail": {"code": "DAILY_BUDGET_EXHAUSTED"}}))
+    assert isinstance(budget, UsageLimitReached) and budget.code == "DAILY_BUDGET_EXHAUSTED"
+    assert budget.line == "The daily voice budget is used up. Please try again later."
+    assert _usage_refusal(error(429, {"detail": {"code": "SOMETHING_ELSE"}})) is None
     assert _usage_refusal(error(500, {"detail": {"code": "USAGE_LIMIT_REACHED"}})) is None
 
 
-def test_a_refused_turn_speaks_the_notice_without_a_model_call_and_tells_the_app():
+@pytest.mark.parametrize(
+    ("refusal", "line"),
+    [
+        (
+            {"code": "USAGE_LIMIT_REACHED", "resets_in_seconds": 3 * 3600},
+            "You've reached your limit for now. You can talk again in about 3 hours.",
+        ),
+        ({"code": "DAILY_BUDGET_EXHAUSTED"}, "The daily voice budget is used up. Please try again later."),
+    ],
+)
+def test_a_refused_turn_speaks_the_notice_without_a_model_call_and_tells_the_app(refusal, line):
     notices: list[str] = []
-    backend = Backend(turn_start=(429, {"detail": {"code": "USAGE_LIMIT_REACHED", "resets_in_seconds": 3 * 3600}}))
+    backend = Backend(turn_start=(429, {"detail": refusal}))
 
     async def notify(code):
         notices.append(code)
@@ -85,8 +99,8 @@ def test_a_refused_turn_speaks_the_notice_without_a_model_call_and_tells_the_app
         return "".join(chunk.delta.content or "" for chunk in chunks), agent
 
     spoken, agent = asyncio.run(run())
-    assert spoken == "You've reached your limit for now. You can talk again in about 3 hours."
-    assert notices == ["USAGE_LIMIT_REACHED"]
+    assert spoken == line
+    assert notices == [refusal["code"]]
     assert "m1" not in agent.prepared and agent.usage_refusals == {}
 
 
@@ -96,7 +110,6 @@ def test_global_limits_off_send_no_reservation_request():
     async def run():
         agent = SarjyAgent(backend, {"llm": {"provider": "deepseek_direct"}}, "Rules", global_limits=False)
         await agent._send_reservation("deepgram_tts", 160)
-        await agent._send_reservation("deepseek", 0)
 
     asyncio.run(run())
     assert [path for path, _ in backend.calls if path == RESERVE] == []
@@ -122,9 +135,21 @@ def test_each_completed_model_call_is_kept_for_the_turn_metrics():
         usage=(("prompt_tokens", 2000), ("completion_tokens", 40), ("total_tokens", 2040)),
     )
     agent._record_usage("t1", usage)
-    agent._record_usage("t1", usage)
+    agent._record_usage("t1", usage, 1500)
     agent._record_usage("t1", GenerationEvent("usage", turn_id="t1", attempt_id="a2", usage=()))
-    assert agent.turn_usage == {"t1": [{"prompt": 2000, "completion": 40}] * 2}
+    # The cached count comes from the stream's DeepSeek cache-hit tokens when the plugin reports none.
+    assert agent.turn_usage == {
+        "t1": [{"prompt": 2000, "completion": 40, "cached": 0}, {"prompt": 2000, "completion": 40, "cached": 1500}]
+    }
+    reported = GenerationEvent(
+        "usage",
+        turn_id="t1",
+        attempt_id="a3",
+        usage=(("prompt_tokens", 2000), ("completion_tokens", 40), ("prompt_cached_tokens", 1800)),
+    )
+    assert model_usage(reported, 1500)["cached"] == 1800  # the plugin's own count wins
+    assert model_usage(reported, None)["cached"] == 1800
+    assert model_usage(usage, 99_999)["cached"] == 2000  # never more than the prompt
     assert model_usage(SimpleNamespace(usage=(("prompt_tokens", "x"),))) is None
 
 
@@ -133,7 +158,15 @@ def test_the_metrics_payload_carries_usage_only_when_there_is_some():
     assert "usage_calls" not in without
     calls = [{"prompt": 2000, "completion": 40, "extra": 1}]
     with_calls = build_payload("t1", user_metrics=None, assistant_metrics=None, stages={}, usage_calls=calls)
-    assert with_calls["usage_calls"] == [{"prompt": 2000, "completion": 40}]
+    assert with_calls["usage_calls"] == [{"prompt": 2000, "completion": 40, "cached": 0}]
+    cached = build_payload(
+        "t1",
+        user_metrics=None,
+        assistant_metrics=None,
+        stages={},
+        usage_calls=[{"prompt": 2000, "completion": 40, "cached": 1500}],
+    )
+    assert cached["usage_calls"] == [{"prompt": 2000, "completion": 40, "cached": 1500}]
 
 
 def test_the_worker_reads_the_global_limits_switch_from_its_environment(tmp_path):

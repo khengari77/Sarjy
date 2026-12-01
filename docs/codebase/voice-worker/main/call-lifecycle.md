@@ -15,9 +15,9 @@ import time:
 
 1. `prewarm(process)` is defined and registered as the `AgentServer` setup hook through
    `server = AgentServer(setup_fnc=prewarm)`.
-2. Constants are fixed: `MODEL_RESERVATION_PROVIDERS` (only `deepseek`), `GENERATION_ATTEMPT_SECONDS`,
-   `FIRST_EVENT_SECONDS`, `STALE_CONNECTION_ERRORS`, `DECISION_TURN_NOTE`, `FAILED_NOTE`,
-   `MODEL_CONTINUATION_TOOLS`, `PENDING_GRACE_SECONDS` and `INTRO_WAIT_SECONDS`.
+2. Constants are fixed: `GENERATION_ATTEMPT_SECONDS`, `FIRST_EVENT_SECONDS`, `STALE_CONNECTION_ERRORS`,
+   `DECISION_TURN_NOTE`, `FAILED_NOTE`, `USAGE_LIMIT_REACHED`, `DAILY_BUDGET_EXHAUSTED`,
+   `DAILY_BUDGET_LINE`, `PENDING_GRACE_SECONDS` and `INTRO_WAIT_SECONDS`.
 3. `wordle_commands` loads its command grammar at import; `wordle_tools` fixes the Wordle tool set
    and the deterministic lines.
 
@@ -111,7 +111,7 @@ The numbered steps in prose:
 16. The greeting task is created and tracked in `agent.pending`.
 17. The call waits for `gone`, bounded by the time left before `bootstrap["expires_at"]`.
 18. Shutdown closes the session first, then cancels the greeting, stops the loop-lag monitor, stops
-    speech refills and prepayments, closes the warm-up, drains `agent.pending`, and calls `ctx.shutdown()`.
+    speech refills, closes the warm-up, drains `agent.pending`, and calls `ctx.shutdown()`.
 
 ### Call-start stages
 
@@ -149,9 +149,8 @@ Shutdown ordering is deliberate:
 1. `session.aclose()` stops the SDK session and its speech.
 2. `greeting.cancel()` drops a greeting that is still waiting or playing.
 3. `agent.loop_lag.stop()` cancels the sampler.
-4. `await agent.stop_speech_refills()` sets `speech_stopped`, clears prepaid state and refusals,
-   cancels every speech refill and prepayment, and gathers them. After this point
-   `_spawn_refill` refuses to start a new refill and `_prepay_generation` does not start one.
+4. `await agent.stop_speech_refills()` sets `speech_stopped`, cancels every speech refill and
+   gathers them. After this point `_spawn_refill` refuses to start a new refill.
 5. `await warmup.aclose()` cancels warm-up tasks.
 6. `gather(*agent.pending, return_exceptions=True)` drains finalize, metrics, confirmation and
    greeting tasks. The gather retrieves and discards their exceptions, so a failed background task
@@ -202,6 +201,10 @@ used by tests and logs; `entrypoint` does not branch on it.
 | `PREEMPTIVE_GENERATION` | `preemptive_generation` | Only `1` or `true` (casefolded) enables early turns. |
 | `VAD_MIN_SILENCE_SECONDS` | `vad_load_options` | Unset or unusable keeps the plugin default. |
 | `REASSURANCE_AFTER_SECONDS` | `reassurance_seconds` | Default 1.6; invalid or above 10 disables fillers (0). |
+| `DEEPGRAM_API_HOST` | `deepgram_host` via `provider_credentials` | Unset keeps the default host; only the global or EU host is accepted, anything else fails the job. |
+| `EARLY_MEMORY_TOOL` | `early_memory_tool` | Off by default; `1` or `true` holds the forced memory call during the end-of-turn wait. |
+| `MEMORY_BACKGROUND_SAVE` | `background_memory_save` | Off by default; `1` or `true` finishes Automatic-mode saves after the reply. |
+| `SPECULATIVE_START` | `speculative_start` | Off by default; `1` or `true` starts the model from the predicted request while `/turn/start` runs. |
 | `LIVEKIT_AGENT_NAME` | the `rtc_session` decorator | Defaults to `sarjy`. |
 
 Pipeline values read later: `pipeline["llm"]["provider"]`, `pipeline["tts"]["voice_id"]` and the

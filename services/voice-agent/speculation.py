@@ -1,0 +1,83 @@
+"""Shadow measurement for starting the model before ``turn/start`` answers (#264). Nothing here sends anything.
+
+The idea under test: the context the API compiles for the next turn is, most of the time, the previous turn's
+context plus the reply as it was stored plus the new user message. If that prediction is exact often enough, the
+worker could start the model from it while ``turn/start`` runs, and use that reply only when the compiled context
+turns out identical. This module only predicts and compares, so the match rate can be measured on real turns first.
+"""
+
+import json
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Any
+
+from prefix_stability import common_prefix_chars
+
+# The parts of a compiled ``model_request`` that decide what the provider is sent.
+REQUEST_FIELDS = ("messages", "tools", "settings", "response_policy", "language")
+
+
+def request_shape(model_request: Mapping[str, Any]) -> dict[str, Any]:
+    return {field: model_request.get(field) for field in REQUEST_FIELDS}
+
+
+def predict_next(
+    previous_request: Mapping[str, Any] | None, reply_text: str, *, completed: bool = True
+) -> dict[str, Any] | None:
+    """The next turn's request as predicted from this turn's request and its stored reply, without the user text.
+
+    The API builds history from completed turns only, so a reply that did not finish playing (interrupted or failed)
+    is not part of the next request, and the prediction leaves it out too.
+    """
+    if not isinstance(previous_request, Mapping):
+        return None
+    shape = request_shape(previous_request)
+    messages = shape.get("messages")
+    if not isinstance(messages, list) or not messages:
+        return None
+    reply = [{"role": "assistant", "content": reply_text}] if completed else []
+    shape["messages"] = [*messages, *reply]
+    return shape
+
+
+def compare(predicted: Mapping[str, Any] | None, actual_request: Any, user_text: str) -> tuple[int, int] | None:
+    """``(exact, prefix_pct)``: whether the prediction plus the user text equals the compiled request, and how much of
+    the compiled messages it got right before the first difference. ``None`` when there is nothing to compare."""
+    if predicted is None or not isinstance(actual_request, Mapping):
+        return None
+    actual = request_shape(actual_request)
+    if not isinstance(actual.get("messages"), list) or not actual["messages"]:
+        return None
+    expected = {**predicted, "messages": [*predicted["messages"], {"role": "user", "content": user_text}]}
+    exact = int(_canonical(expected) == _canonical(actual))
+    expected_messages = _canonical(expected["messages"])
+    actual_messages = _canonical(actual["messages"])
+    prefix_pct = common_prefix_chars(expected_messages, actual_messages) * 100 // len(actual_messages)
+    return exact, prefix_pct
+
+
+def _canonical(value: Any) -> str:
+    return json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+
+
+# What the provider is sent from a request: everything else (ids, selection, memories metadata) never leaves the worker.
+PROVIDER_FIELDS = frozenset(
+    {"instructions", "messages", "tools", "tool_history", "settings", "response_policy", "language"}
+)
+
+
+def same_provider_request(speculative: Any, compiled: Any) -> bool:
+    """Whether a speculative request sends the provider exactly what the compiled one would."""
+    return speculative.model_dump(mode="json", include=PROVIDER_FIELDS) == compiled.model_dump(
+        mode="json", include=PROVIDER_FIELDS
+    )
+
+
+@dataclass
+class Speculation:
+    """A model call started from the predicted request before turn/start answered (SPECULATIVE_START)."""
+
+    message_id: str
+    turn_id: str
+    request: Any
+    early: Any

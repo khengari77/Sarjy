@@ -59,11 +59,12 @@ actions use `_apply_setting`; chat-scope `SetMemoryMode` uses
 
 `dispatch_setting` is the owner-scoped path. It rejects a non-setting action and rejects
 a chat-scope `SetMemoryMode` with `422 INVALID_SETTING_ACTION` because a chat-scoped mode
-would be a silent no-op at owner level. It checks the committed receipt with
-`_setting_receipt` before touching the voice catalogue, so a replay works while the
-catalogue is down. When the action names a voice id, it checks the approved set and calls
-`catalog.require`, then in one transaction takes the gate, checks the receipt again,
-applies the setting and inserts the receipt.
+would be a silent no-op at owner level. When the action names a voice id, it first checks
+the committed receipt with `_setting_receipt` (so a replay works while the catalogue is
+down), then checks the approved set and calls `catalog.require`. Every other action skips
+that separate session (#264): the replay check inside the transaction reads the same
+receipt. Then, in one transaction, it takes the gate, checks the receipt, applies the
+setting and inserts the receipt.
 
 ```mermaid
 flowchart TD

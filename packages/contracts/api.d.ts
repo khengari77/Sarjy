@@ -696,6 +696,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/internal/agent/command/peek": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Peek Command
+         * @description Read-only: Jev's memory choice for a turn whose classification turn/start already started.
+         *
+         *     Applies nothing and starts nothing. ``/internal/agent/command`` stays the one place a command is applied and
+         *     the authority on ``memory_op`` (it drops it when the turn is a command); the worker uses this answer only to
+         *     start a held model call early, and keeps it only when ``/command`` later names the same tool. A turn with no
+         *     early classification, or one that takes longer than ``PEEK_WAIT_SECONDS``, answers no choice.
+         */
+        post: operations["peek_command_internal_agent_command_peek_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/internal/agent/tool/weather": {
         parameters: {
             query?: never;
@@ -795,6 +820,30 @@ export interface paths {
          * @description Commit a proposal without a spoken question. Only valid in ``auto`` mode and only when the policy says save.
          */
         post: operations["auto_memory_route_internal_agent_memory_auto_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/internal/agent/memory/save": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Background Save Route
+         * @description Finish an automatic save the propose tool cleared (``saving``), after the reply.
+         *
+         *     The checks run again before the write, because memory mode, hidden facts or saved facts may have changed since
+         *     the tool answered. A fact that now needs the user's consent is not saved (``MEMORY_NEEDS_CONSENT``); the turn
+         *     that would have asked is over, so nothing is asked. An ended call may still finish its save.
+         */
+        post: operations["background_save_route_internal_agent_memory_save_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1250,6 +1299,10 @@ export interface components {
          * @enum {string}
          */
         CommandKind: "executed" | "unchanged" | "needs_confirmation" | "unsupported" | "failed" | "unknown";
+        /** CommandPeekResponse */
+        CommandPeekResponse: {
+            memory_op?: components["schemas"]["MemoryOpAnswer"] | null;
+        };
         /** CommandResponse */
         CommandResponse: {
             command?: components["schemas"]["CommandResult"] | null;
@@ -1758,6 +1811,11 @@ export interface components {
             request_id: string;
             /** Fact */
             fact: string;
+            /**
+             * Background Save
+             * @default false
+             */
+            background_save: boolean;
         };
         /** MemoryQuery */
         MemoryQuery: {
@@ -1801,6 +1859,11 @@ export interface components {
             /** Distance */
             distance?: number | null;
         };
+        /** MemorySave */
+        MemorySave: {
+            /** Token */
+            token: string;
+        };
         /** MemoryVisibility */
         MemoryVisibility: {
             /** Id */
@@ -1831,6 +1894,11 @@ export interface components {
             prompt: number;
             /** Completion */
             completion: number;
+            /**
+             * Cached
+             * @default 0
+             */
+            cached: number;
         };
         /** MuteMicrophone */
         MuteMicrophone: {
@@ -2236,6 +2304,12 @@ export interface components {
             loop_lag_ms?: number | null;
             /** Predicted Prefix Hit Pct */
             predicted_prefix_hit_pct?: number | null;
+            /** Speculation Exact */
+            speculation_exact?: number | null;
+            /** Speculation Prefix Pct */
+            speculation_prefix_pct?: number | null;
+            /** Speculation Used */
+            speculation_used?: number | null;
         };
         /** UnhandledAction */
         UnhandledAction: {
@@ -3741,6 +3815,39 @@ export interface operations {
             };
         };
     };
+    peek_command_internal_agent_command_peek_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CommandInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommandPeekResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     agent_weather_internal_agent_tool_weather_post: {
         parameters: {
             query?: never;
@@ -3916,6 +4023,39 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["MemoryAuto"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    background_save_route_internal_agent_memory_save_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MemorySave"];
             };
         };
         responses: {

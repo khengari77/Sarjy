@@ -29,10 +29,10 @@ makes a retried tool call idempotent at the API. The tools defined in `main.py` 
 
 ### Weather and recall continue to the model
 
-`get_current_weather` and `recall` are in `MODEL_CONTINUATION_TOOLS`, because their result is data
-the model must read before it can answer. `_stream_attempt` prepays the continuation reservation as
-soon as it sees one of those tool events. The other tools answer with deterministic speech, so a
-continuation reservation for them would be charged and never used.
+`get_current_weather` and `recall` return data the model must read before it can answer, so their
+result goes back to the model for a second call. The other tools answer with deterministic speech.
+A completed `get_current_weather` or `recall` result is also recorded in `data_tool_turns`, which
+pauses the next-request prediction for two turns (see `turn-lifecycle.md`).
 
 ## Memory tools
 
@@ -64,14 +64,29 @@ snapshot's `memory_proposal` (see the consent state machine below).
 1. On the turn that answered a previous confirmation (`current_turn == decision_turn`) it returns
    `DECISION_TURN_NOTE` without calling the API. The note tells the model the user is answering the
    previous confirmation and must not propose anything this turn.
-2. `_memory_tool("memory-propose", fact=fact)`.
+2. `_memory_tool("memory-propose", fact=fact)`, plus `background_save=True` when
+   `MEMORY_BACKGROUND_SAVE` is on. `_memory_tool` first waits for any background save in flight
+   (`_settle_memory_saves`), so a second fact, a forget or a recall sees it.
 3. When the body status is `"proposed"`, `proposal` is a dict and `proposal["token"]` is a string,
    it disarms any previous proposal, stores the new one, sets `memory_question_turn` and
    `tool_armed_turn` to the current turn, and clears `forced_speech`.
 4. When the body status is `"saved"` (the server's `auto` mode saved it at once) and the body's
    `change` is valid for `memory_change_command`, it publishes that change as a `MemoryChange`
    command in a tracked task, so the app shows "Remembered: … · Undo" without delaying the reply.
-5. It returns the body's `message` or `FAILED_NOTE`.
+5. When the body status is `"saving"` with a string `token` and `spoken` (Automatic mode, the
+   server's checks passed, nothing written yet), it sets `tool_armed_turn`, stores
+   `forced_speech = (current_turn, spoken)` so the continuation speaks the fixed line with no model
+   call (unless a consent question is due this turn, which is spoken instead), and starts `_finish_memory_save(token)` in `memory_saves` and `pending`. That task posts
+   `/internal/agent/memory/save` (`MEMORY_SAVE_TIMEOUT_SECONDS`, one retry on a transport error or
+   5xx; the commit is idempotent per proposal), publishes the returned change as a `MemoryChange`,
+   says nothing for `MEMORY_ALREADY_SAVED`, and otherwise notifies `MEMORY_SAVE_FAILED`. The next
+   turn's `compile`, any memory tool and the observer wait for it first, at most
+   `MEMORY_SETTLE_SECONDS` (8 s); a slower save keeps running and still lands.
+6. With background saves on, a `MEMORY_ALREADY_SAVED` rejection that carries the server's `spoken`
+   line ("That's already saved.") is spoken through `forced_speech` instead of a second model call,
+   unless a consent question is due.
+7. It returns the body's `message` or `FAILED_NOTE`. Steps 3–6 live in `_take_propose_result`, which
+   the direct path for an exact "remember that X" (`_direct_fact`, see `reply-pipeline.md`) shares.
 
 The worker itself never saves: in `ask` mode saving requires the user's confirmation through
 `_resolve_memory`, and in `auto` mode the server decides and the worker only shows the result. The SDK's

@@ -57,8 +57,9 @@ the SQLite bootstrap.
    `redoc_url` and `openapi_url` are all `None`, so the documentation endpoints
    are not served.
 8. Middleware registration: `add_middleware(InternalTimingMiddleware)` first,
-   then `app.middleware("http")` for the account gate and the
-   web-service gate. Starlette runs middleware in reverse registration order, so
+   then `app.middleware("http")` for the context notice (`_context_notice`), the account gate and the
+   web-service gate. The context notice sits inside the account gate so the identity the gate stashes is
+   visible to it. Starlette runs middleware in reverse registration order, so
    the web-service gate is outermost and timing is innermost; the code comment
    spells this out.
 9. State and dependencies: `app.state.settings`, `app.state.ui_classifier`,
@@ -111,6 +112,8 @@ weather client and finally the engine.
 | `InternalTimingMiddleware.__call__` | Sets a `StatementTiming` for the request, appends `x-server-ms`, `x-db-ms` and `x-db-statements` at `http.response.start`, resets the context token in `finally`. | ASGI triple -> `None` | Headers are integer milliseconds (server and DB) and a statement count; the DB figure is truncated, not rounded. |
 | `_account_gate` | Returns the HTTP middleware that requires an account session. | `Settings`, session factory, clock -> middleware | "Deny by default: a route added without its own dependency is still closed." Skips when account access is off, outside `/v1/`, or for `ACCOUNT_PUBLIC_PATHS`. `AccountSessionRequired` → 401 `ACCOUNT_SESSION_REQUIRED`; any other exception → 503 `ACCOUNT_SERVICE_UNAVAILABLE`. On success stores the `Identity` on `request.state._account_identity` so the dependency does not query twice. |
 | `_web_service_gate` | Returns the outermost `/v1/` gate that requires the proxy secret. | `Settings` -> middleware | Only when `development_protected` and the path starts with `/v1/`; compares `x-web-service-secret` with `secret_matches` (constant-time) and returns 401 `WEB_AUTH_REQUIRED` on mismatch. `/internal/` and `/healthz` are outside it. |
+| `_context_notice` | Returns the HTTP middleware that, after a successful app request that can change what a prompt is built from (`changes_context`), tells the owner's live calls in the background (#264). | `Settings`, session factory, LiveKit client factory, `NoticeTasks` -> middleware | Skipped when LiveKit is not configured; the owner is the stashed account identity or, in demo mode, the demo cookie's identity. Never delays or fails the response. |
+| `_notify_live_calls` | Finds the owner's live rooms and sends the notice. | session factory, owner id or `None`, demo token, client factory -> `None` | Every failure only logs. |
 | `_jev_ui_classifier` | Builds the in-process Jev UI-command classifier. | `Settings`, session factory -> `JevUiClient` or `None` | `None` when `jev_commands_enabled` is false or `jev_api_key` is blank after `strip()`. The reserve callback calls `reserve_jev_request(sessions, limit=config.jev_daily_requests)`. |
 | `engine_options` | Engine keyword arguments chosen by URL scheme. | url `str` -> `dict` | SQLite -> `{}`; otherwise `{"pool_recycle": 240, "pool_size": 5, "pool_use_lifo": True}`. The comment requires the session-mode pooler (its client limit respects pool size 5 plus the default 10 overflow), recycles before the pooler or network drops an idle connection, and uses LIFO so idle connections are the first to age out. |
 | `_warm_pool` | Opens three connections concurrently and runs `SELECT 1` on each. | engine, `log_level` -> `None` | The whole warm-up is bounded by 3 s; a timeout or any failed outcome is logged at `log_level` and never raised — "best effort and bounded, never a reason to start late". |
@@ -183,8 +186,8 @@ database and performs no network I/O.
 | `deepgram_api_key`, `deepseek_api_key`, `openai_api_key` | `str`, `""` | Provider keys; blank disables the dependent feature. |
 | `default_llm_provider` | `"deepseek_direct"`, `deepseek_direct` | Which provider answers turns and titles; DeepSeek is the only generation provider. |
 | `deepseek_budget_enabled` | `bool`, `True` | Enables the durable DeepSeek reservation. |
-| `deepseek_daily_micro_usd` | `int`, `250_000` | Daily reservation ceiling. |
-| `deepseek_request_micro_usd` | `int`, `7_000` | Per-request reservation. |
+| `deepseek_daily_micro_usd` | `int`, `250_000` | Daily ceiling on real DeepSeek spend, checked at turn start; also the limit for the title generator's reservation. |
+| `deepseek_request_micro_usd` | `int`, `7_000` | Fixed estimate the title generator reserves per request; voice turns count real spend instead. |
 | `deepgram_daily_characters` | `int`, `50_000`, `ge=1` | Shared daily Aura-2 character reservation (an application guard, not a provider quota). |
 | `jev_api_key`, `jev_commands_enabled`, `jev_daily_requests` | `str ""`, `bool True`, `int 2000` (`ge=1`) | Jev UI-command classifier; blank key or false flag disables it. |
 | `temporary_memory_producer_enabled`, `memory_observer_enabled`, `memory_producer_daily_units` | `bool False`, `bool False`, `int` (`ge=1`) | Automatic conversation-scoped facts after a reply and the background Jev observer for Automatic mode. |
@@ -279,3 +282,34 @@ dedicated INFO logger because uvicorn leaves ordinary app loggers at WARNING.
 `tests/test_db_diagnostic.py` (off without the variable, off for SQLite, a
 non-URL value is skipped, timings logged with nothing secret, failure logs only
 the class, pooler → direct → pooler order).
+
+## `apps/api/app/services/context_notice.py` — live-call context notices
+
+### Purpose
+
+The voice worker may start the model from a context it predicts from the previous turn (#264). An app request that
+changes what a prompt is built from, such as a memory hidden, deleted or edited in the app or a setting changed
+there, would not be in that prediction. After such a request succeeds, `_context_notice` sends a `sarjy.context` data
+message into each of the owner's live calls, and the worker predicts nothing for the next turn.
+
+### Symbols
+
+| Symbol | Behaviour |
+|---|---|
+| `CONTEXT_TOPIC`, `NOTICE` | `sarjy.context`; the payload `{"type": "context_changed"}`. |
+| `changes_context` | True for a `POST`/`PUT`/`PATCH`/`DELETE` with status below 400 under `/v1/actions`, `/v1/changes/`, `/v1/conversations/`, `/v1/memories/`, `/v1/settings/` or `/v1/wordle/`, except the read-only `/v1/memories/search`. |
+| `live_rooms` | The owner's voice-session room names for which `call_is_live` holds now. |
+| `send_notices` | One reliable `SendDataRequest` per room through the shared `LiveKitClients` client; a failed send only logs. |
+| `NoticeTasks` | Holds running notice tasks; the lifespan drains them before the LiveKit clients close. |
+
+### Invariants
+
+- Off the request path: the response is returned first; notices run as tasks.
+- Server-sent only. The worker accepts this topic only from a packet with no participant, which only a server SDK
+  can send.
+- Conservative by design: a request that changed nothing relevant only costs the next turn its prediction.
+
+### Tests
+
+`tests/test_context_notice.py`: which requests count, only the owner's live call is told, expired or ended calls
+and an unconfigured LiveKit send nothing, a failed notice never fails the request.
