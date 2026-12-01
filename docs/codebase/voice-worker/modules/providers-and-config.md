@@ -48,6 +48,7 @@ values every value is handled as a string, and an unset key is returned as `""`.
 | `VAD_MIN_SILENCE_SECONDS` | plugin default | Silero `min_silence_duration`. Must parse as a number in 0.15–1.0; a blank, unparseable or out-of-range value returns `{}` and is silently ignored. |
 | `REASSURANCE_AFTER_SECONDS` | `1.6` (`REASSURANCE_SECONDS_DEFAULT`) | Slow-reply filler threshold. Must parse as a number in 0.0–10.0; a non-numeric or out-of-range value returns `0.0`, which disables the filler. An explicit `0` is also passed through and disables it. |
 | `MEMORY_BACKGROUND_SAVE` | off (`False`) | `background_memory_save`. When on, `propose_memory` sends `background_save: true`; an Automatic-mode save that passes the server's checks answers `saving`, the turn speaks the server's fixed line, and `_finish_memory_save` commits through `/internal/agent/memory/save` after the reply. Only `1` or `true` after `strip().casefold()` turns it on. |
+| `DEEPGRAM_API_HOST` | unset (plugin default `api.deepgram.com`) | `deepgram_host`: `api.deepgram.com` or `api.eu.deepgram.com` (case-insensitive, trimmed); any other value raises `ValueError` and fails the job. `provider_credentials` carries it as `DEEPGRAM_API_HOST`, and `deepgram_endpoint` in `provider_factory.py` turns it into the STT (`/v1/listen`) and TTS (`/v1/speak`) `base_url`. Unset passes no `base_url` at all. |
 | `LIVEKIT_AGENT_NAME` | `"sarjy"` | Registers the RTC session under that agent name. Read with `os.environ.get` by the `rtc_session` decorator at import; it is not in `WORKER_KEYS` and is not read from `.env` by `read_worker_environment`. |
 
 Implementation notes:
@@ -66,7 +67,7 @@ Implementation notes:
 
 | Symbol | Signature | Behavior |
 |---|---|---|
-| `WORKER_KEYS` | tuple of 13 names | The only keys `read_worker_environment` returns: `API_INTERNAL_URL`, `AGENT_SERVICE_SECRET`, `DEEPGRAM_API_KEY`, `OPENAI_API_KEY`, `DEEPSEEK_API_KEY`, `ENDPOINTING_MIN_DELAY_SECONDS`, `ENDPOINTING_MAX_DELAY_SECONDS`, `GENERATION_FIRST_EVENT_SECONDS`, `PREEMPTIVE_GENERATION`, `VAD_MIN_SILENCE_SECONDS`, `REASSURANCE_AFTER_SECONDS`, `GLOBAL_LIMITS_ENABLED`, `MEMORY_BACKGROUND_SAVE`. |
+| `WORKER_KEYS` | tuple of 14 names | The only keys `read_worker_environment` returns: `API_INTERNAL_URL`, `AGENT_SERVICE_SECRET`, `DEEPGRAM_API_KEY`, `OPENAI_API_KEY`, `DEEPSEEK_API_KEY`, `ENDPOINTING_MIN_DELAY_SECONDS`, `ENDPOINTING_MAX_DELAY_SECONDS`, `GENERATION_FIRST_EVENT_SECONDS`, `PREEMPTIVE_GENERATION`, `VAD_MIN_SILENCE_SECONDS`, `REASSURANCE_AFTER_SECONDS`, `GLOBAL_LIMITS_ENABLED`, `MEMORY_BACKGROUND_SAVE`, `DEEPGRAM_API_HOST`. |
 | `FIRST_EVENT_SECONDS_DEFAULT` | `2.5` | Default first-event deadline. |
 | `FIRST_EVENT_SECONDS_MIN` / `FIRST_EVENT_SECONDS_MAX` | `0.5` / `30.0` | Accepted deadline range. |
 | `VAD_MIN_SILENCE_MIN` / `VAD_MIN_SILENCE_MAX` | `0.15` / `1.0` | Accepted Silero silence range. |
