@@ -103,10 +103,10 @@ flowchart TD
 - `tts_node` calls `await self.speech_budget.take(len(part), report=not filler)` and forwards
   `part[:covered]`, looping for the remainder. `report=False` for a reassurance filler, so a
   refused filler is dropped silently while the real answer still reports.
-- `_reserve_speech` posts the reservation through `_post_reservation`; `_report_reservation`
+- `_reserve_speech` posts the reservation through `_send_reservation` and awaits it; `_report_reservation`
   publishes `DAILY_BUDGET_EXHAUSTED` for a 429 and `BUDGET_SERVICE_UNAVAILABLE` otherwise.
 - `_spawn_refill` refuses to start after shutdown with `RuntimeError("SPEECH_STOPPED")` and tracks
-  the task; `stop_speech_refills` cancels outstanding refills and prepayments.
+  the task; `stop_speech_refills` cancels outstanding refills.
 
 ### Invariants and failure handling
 

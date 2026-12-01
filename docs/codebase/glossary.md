@@ -379,9 +379,6 @@ in a short-lived `sarjy_oauth` cookie and sends its S256 challenge to Supabase.
 **PostgreSQL twin** — A pytest file ending `_postgres.py` that runs the same
 suite against PostgreSQL in the `postgres` CI job. ([tests.md](ops/tests.md))
 
-**prepayment** — A model reservation started early, with the turn hook or a tool
-call, and consumed by the next model call of that turn. ([voice-worker/main/README.md](voice-worker/main/README.md))
-
 **projection receipt** — The user-safe view of one turn's snapshot returned by
 `get_turn_context_receipt`: projected records, excluded reasons, budget and a
 digest of the receipt's own content.

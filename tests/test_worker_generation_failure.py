@@ -94,12 +94,7 @@ def test_closing_a_reply_mid_stream_closes_the_attempt_in_the_same_context():
 
     async def run():
         agent = agent_with([])
-
-        async def reserve(provider, report=None):
-            events.append(f"reserved:{provider}")
-
-        agent.reserve = reserve
-        agent._require_deepseek_bounds = lambda request: None
+        agent._require_deepseek_bounds = lambda request: events.append("bounds")
         agent._stream_attempt = attempt
         reply = agent._stream_reply(SimpleNamespace(turn_id="t1"), [], None)
         first = await anext(reply)
@@ -109,4 +104,4 @@ def test_closing_a_reply_mid_stream_closes_the_attempt_in_the_same_context():
         assert state.get() == "idle"
 
     asyncio.run(run())
-    assert events == ["reserved:deepseek", "closed"]
+    assert events == ["bounds", "closed"]
