@@ -63,12 +63,19 @@ flowchart TD
    is disarmed (the comment: "The application owns Wordle speech; an armed memory question must not
    follow it"), `first_answer_ms` is recorded, one chunk with the exact text is yielded, and
    persistence is scheduled. There is no command lookup and no model call.
-4. `_start_reply_early` may start a held model reply before the command answer is known; it returns
-   `None` for a turn the application or a command owns.
+4. `_direct_fact` picks out an exact "remember that X" (`MEMORY_BACKGROUND_SAVE` on, a recognised kind
+   of fact from `parse_capture`, explicit and not negated, not a memory-mode command, and no consent
+   flow, decision, outcome, forced line or Wordle owning the turn). For such a turn no held model reply
+   starts. Otherwise `_start_reply_early` may start a held model reply before the command answer is
+   known; it returns `None` for a turn the application or a command owns.
 5. If a gate is present, `await asyncio.shield(gate.decided)` decides whether this early attempt is
    adopted. A false gate returns; an early reply never acts on a transcript the turn may replace.
-6. `command_for(user)` runs unless `command_blocked_turn == user.id`, in which case the command
-   answer is suppressed and `command` is `None`.
+6. `_command_or_direct` runs `command_for(user)` unless `command_blocked_turn == user.id` (then
+   `command` is `None`). For a direct fact it posts the memory tool (`_direct_propose`, synthetic call id
+   `direct-remember`, `background_save: true`) beside the command lookup, after adoption; when no
+   command wins it applies the answer through `_take_propose_result` exactly as the model's own tool
+   call would: `saving` speaks the fixed line, `proposed` asks the question, `MEMORY_ALREADY_SAVED`
+   speaks the server's line, and anything else falls back to the model.
 7. `on_filler` records `reassurance_ms` and stores the phrase in
    `reassurance_fillers[turn_id]`; `on_answer` records `first_answer_ms`.
 8. `_reply(...)` is wrapped in `with_reassurance(reply, timer, turn_id, allowed=..., ...)`. The

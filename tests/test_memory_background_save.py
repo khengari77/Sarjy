@@ -128,3 +128,17 @@ def test_the_commit_refuses_a_token_signed_for_another_conversation(tmp_path):
         assert active_contents(file) == [] and operations(file) == []
     finally:
         cm.__exit__(None, None, None)
+
+
+def test_an_already_saved_fact_carries_a_fixed_line_to_speak(tmp_path):
+    cm, client, file, headers = started(tmp_path, "auto")
+    try:
+        turn_id = turn(client, headers, "hello there", "t1").json()["turn_id"]
+        first = propose_in_background(client, headers, "I live in Benghazi", "p1", turn_id)
+        assert save(client, headers, first["token"]).json()["status"] == "saved"
+        again = propose_in_background(client, headers, "I live in Benghazi", "p2", turn_id)
+        assert again["status"] == "rejected" and again["error"] == "MEMORY_ALREADY_SAVED"
+        assert again["spoken"] == "That's already saved."
+        assert "already saved" in again["message"].lower()
+    finally:
+        cm.__exit__(None, None, None)
