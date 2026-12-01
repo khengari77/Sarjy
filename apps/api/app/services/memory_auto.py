@@ -64,6 +64,19 @@ async def _journalled(db: AsyncSession, owner_id: str, key: str) -> ContextOpera
     )
 
 
+async def committed_change(
+    db: AsyncSession, *, token: str, owner_id: str, conversation_id: str, secret: str
+) -> dict | None:
+    """The change an earlier automatic commit of this proposal journalled, or ``None`` if it was never committed.
+
+    Lets a retried commit answer with the same change instead of re-running checks the first commit already changed
+    the answer to (the saved fact would now look like a duplicate or a conflict of itself).
+    """
+    confirmation_id, _, _, _ = proposal_summary(token, secret, owner_id, conversation_id)
+    existing = await _journalled(db, owner_id, f"memauto:{confirmation_id}"[:100])
+    return None if existing is None else {"status": "saved", "change": _change_payload(existing)}
+
+
 async def auto_commit_memory(
     db: AsyncSession,
     memory_service: MemoryService,

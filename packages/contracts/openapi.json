@@ -1678,6 +1678,43 @@
         }
       }
     },
+    "/internal/agent/memory/save": {
+      "post": {
+        "summary": "Background Save Route",
+        "description": "Finish an automatic save the propose tool cleared (``saving``), after the reply.\n\nThe checks run again before the write, because memory mode, hidden facts or saved facts may have changed since\nthe tool answered. A fact that now needs the user's consent is not saved (``MEMORY_NEEDS_CONSENT``); the turn\nthat would have asked is over, so nothing is asked. An ended call may still finish its save.",
+        "operationId": "background_save_route_internal_agent_memory_save_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemorySave"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/internal/agent/memory/observe": {
       "post": {
         "summary": "Observe Memory Route",
@@ -4325,6 +4362,11 @@
             "maxLength": 1000,
             "minLength": 1,
             "title": "Fact"
+          },
+          "background_save": {
+            "type": "boolean",
+            "title": "Background Save",
+            "default": false
           }
         },
         "type": "object",
@@ -4464,6 +4506,21 @@
           "supersedes_id"
         ],
         "title": "MemoryResult"
+      },
+      "MemorySave": {
+        "properties": {
+          "token": {
+            "type": "string",
+            "maxLength": 20000,
+            "minLength": 1,
+            "title": "Token"
+          }
+        },
+        "type": "object",
+        "required": [
+          "token"
+        ],
+        "title": "MemorySave"
       },
       "MemoryVisibility": {
         "properties": {

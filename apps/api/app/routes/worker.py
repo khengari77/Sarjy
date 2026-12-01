@@ -65,7 +65,14 @@ from app.services.memory_capture import (
 from app.services.memory_mode import effective_memory_mode, load_effective_memory_mode
 from app.services.memory_observer import run_memory_observer
 from app.services.memory_producer import run_temporary_memory_producer
-from app.services.memory_save import MEMORY_OFF_NOTE, save_without_asking
+from app.services.memory_save import (
+    MEMORY_OFF_NOTE,
+    SAVING_LINE,
+    SAVING_NOTE,
+    auto_save_blocked,
+    finish_background_save,
+    save_without_asking,
+)
 from app.services.memory_scope import visible_in
 from app.services.memory_tools import (
     memory_forget_tool,
@@ -104,6 +111,10 @@ class MemoryConfirm(BaseModel):
 
 
 class MemoryAuto(BaseModel):
+    token: str = Field(min_length=1, max_length=20000)
+
+
+class MemorySave(BaseModel):
     token: str = Field(min_length=1, max_length=20000)
 
 
@@ -193,6 +204,9 @@ class MemoryObserveInput(BaseModel):
 
 class MemoryProposeInput(MemoryToolBase):
     fact: str = Field(min_length=1, max_length=1000)
+    # A worker that can finish the save itself after the reply (``memory/save``) asks for ``saving`` instead of
+    # waiting for the commit. An older worker leaves it false and keeps the synchronous save.
+    background_save: bool = False
 
 
 class MemoryQueryInput(MemoryToolBase):
@@ -308,6 +322,7 @@ def register_worker_routes(
     _register_memory_tool_routes(app, config=config, database=database, guard=guard, embedder=embedder)
     _register_memory_routes(app, config=config, database=database, guard=guard, embedder=embedder)
     _register_auto_memory_route(app, config=config, database=database, guard=guard, embedder=embedder)
+    _register_background_save_route(app, config=config, database=database, guard=guard, embedder=embedder)
     _register_observe_route(app, config=config, database=database, guard=guard, sessions=sessions, embedder=embedder)
     if wordle_source is not None:
 
@@ -481,6 +496,30 @@ def _register_auto_memory_route(app, *, config: Settings, database, guard, embed
             raise HTTPException(
                 429 if str(exc) == "DAILY_BUDGET_EXHAUSTED" else 422, detail={"code": str(exc)}
             ) from exc
+
+
+def _register_background_save_route(app, *, config: Settings, database, guard, embedder):
+    @app.post("/internal/agent/memory/save")
+    async def background_save_route(body: MemorySave, request: Request, db: AsyncSession = Depends(database)):
+        """Finish an automatic save the propose tool cleared (``saving``), after the reply.
+
+        The checks run again before the write, because memory mode, hidden facts or saved facts may have changed since
+        the tool answered. A fact that now needs the user's consent is not saved (``MEMORY_NEEDS_CONSENT``); the turn
+        that would have asked is over, so nothing is asked. An ended call may still finish its save.
+        """
+        voice = await guard(request, db, allow_ended=True)
+        conversation = await _live_conversation(db, voice.conversation_id)
+        try:
+            return await finish_background_save(
+                db,
+                embedder,
+                body.token,
+                owner_id=conversation.owner_id,
+                conversation_id=voice.conversation_id,
+                secret=_memory_secret(config),
+            )
+        except MemoryCaptureError as exc:
+            raise HTTPException(exc.status, detail={"code": exc.code, **exc.details}) from exc
 
 
 def _register_observe_route(app, *, config: Settings, database, guard, sessions, embedder):
@@ -1254,6 +1293,23 @@ async def _save_without_asking(db, config: Settings, embedder, proposed: dict, *
     )
 
 
+async def _clear_for_background_save(db, proposed: dict, *, owner_id, conversation_id, secret: str) -> dict:
+    """Run the automatic-save checks now; when they pass, answer ``saving`` and leave the commit to ``memory/save``.
+
+    The checks are the ones the synchronous save runs, so a fact that would be asked about is still asked about now.
+    The token is the worker's handle for the commit; the model only ever reads ``message``.
+    """
+    blocked = await auto_save_blocked(db, proposed, owner_id=owner_id, conversation_id=conversation_id, secret=secret)
+    if blocked is not None:
+        return blocked
+    return {
+        "status": "saving",
+        "token": proposed["proposal"]["token"],
+        "spoken": SAVING_LINE,
+        "message": SAVING_NOTE,
+    }
+
+
 def _register_memory_tool_routes(app, *, config: Settings, database, guard, embedder):
     """Model-facing memory tools. Propose asks, except in ``auto`` mode where the policy may save at once."""
     secret = _memory_secret(config)
@@ -1276,6 +1332,10 @@ def _register_memory_tool_routes(app, *, config: Settings, database, guard, embe
                 secret=secret,
             )
             if result.get("status") == "proposed" and mode == "auto":
+                if body.background_save:
+                    return await _clear_for_background_save(
+                        db, result, owner_id=owner_id, conversation_id=conversation_id, secret=secret
+                    )
                 return await _save_without_asking(
                     db, config, embedder, result, owner_id=owner_id, conversation_id=conversation_id
                 )
