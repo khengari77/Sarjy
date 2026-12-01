@@ -75,28 +75,6 @@ def saved_voice_outcome(code: str) -> Literal["removed", "transient"]:
     return "removed" if code in {"VOICE_NOT_APPROVED", "VOICE_UNAVAILABLE"} else "transient"
 
 
-def spoken_voice_language(source: str | None, requested: str, option: VoiceOption, default_language: str) -> str:
-    """Pick the TTS language belonging to the resolved voice.
-
-    The configured default speaks its configured language. An explicit request
-    names its own language. A saved preference stores only the voice id, so its
-    language comes from the catalog; when the catalog is silent or ambiguous the
-    configured default language wins, never the request language, because the
-    saved voice is a server-owned choice and the request may be for another
-    language entirely.
-    """
-
-    if source == "default":
-        return default_language
-    if source == "saved":
-        if requested in option.languages:
-            return requested
-        if len(option.languages) == 1:
-            return option.languages[0]
-        return default_language
-    return requested
-
-
 class VoiceProvider(Protocol):
     """The catalogue surface the API consumes from a voice provider."""
 

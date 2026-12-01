@@ -16,7 +16,7 @@ which is open only while `panels.memory_explorer` is true. The panel creates a
 calls [`apps/web/src/lib/memory/memory.ts`](../../../../apps/web/src/lib/memory/memory.ts) for all HTTP work through
 `request` in [`apps/web/src/lib/api.ts`](../../../../apps/web/src/lib/api.ts). [`apps/web/src/lib/memory/scope.ts`](../../../../apps/web/src/lib/memory/scope.ts)
 supplies the scope badge copy, and [`apps/web/src/lib/memory/memory.css`](../../../../apps/web/src/lib/memory/memory.css) styles
-the panel, rows, chips, dialogs, diff and proposal card.
+the panel, rows, chips, dialogs and proposal card.
 
 The explorer reads and writes the owner-scoped memory routes and the
 conversation-scoped exclusion routes. It does not read or write the database
@@ -214,16 +214,12 @@ present.
 | `ChatMemoryMode.svelte` | `conversationId`, `revision`, `arabic` | See [`memory-modes-and-proposals.md`](memory-modes-and-proposals.md). |
 | `ProposalCard.svelte` | `conversationId`, `revision`, `arabic` | See [`memory-modes-and-proposals.md`](memory-modes-and-proposals.md). |
 | `ScopeBadge.svelte` | `scope`, `arabic` | Renders `scopeBadge` as a label with the description as tooltip and accessible name; `data-scope` drives styling. |
-| `ContextDiff.svelte` | `diff`, `title`, `removedLabel`, `keptLabel` | Shows revision before and after, excluded and preserved counts, and the removed, kept and added id lists using short ids. Added ids are labelled "Restored". |
-| `ExclusionReview.svelte` | `preview`, `title`, `busy`, `error`, `onconfirm`, `oncancel` | Preview-only exclusion confirmation: matched facts, preserved records with reasons, an ambiguity warning, the diff and a Confirm button disabled while busy or when nothing would be removed. No component in [`apps/web/src`](../../../../apps/web/src) imports it. |
-| `ExclusionOutcome.svelte` | `confirmation`, `undoResult`, `undoBusy`, `undoError`, `onundo` | Shows a confirmed exclusion with its applied diff and Undo, then the undo result. A zero-length `restored_ids` explicitly says no fact became eligible and nothing is claimed as restored. No component in [`apps/web/src`](../../../../apps/web/src) imports it. |
-| `memory.css` | none | Shared styles for the panel, rows, chips, dialogs, diff and proposal card; imported by `MemoryDialog`, `MemoryPanel`, `ContextStrip`, `ContextReceiptPanel` and `TurnContextReceipt`. |
+| `memory.css` | none | Shared styles for the panel, rows, chips, dialogs and proposal card; imported by `MemoryDialog`, `MemoryPanel`, `ContextStrip`, `ContextReceiptPanel` and `TurnContextReceipt`. |
 
-The exclusion preview/confirm/undo path is exported by `memory.ts` through
+The exclusion preview/confirm/undo path is still exported by `memory.ts` through
 `previewExclusion`, `confirmExclusion`, `undoExclusion` and
-`newIdempotencyKey`, and its view components exist, but `MemoryPanel.svelte`
-mounts neither `ExclusionReview.svelte` nor `ExclusionOutcome.svelte`. The
-panel's mounted actions are search, hide, restore and delete.
+`newIdempotencyKey`, but no component calls it (its unmounted views were removed).
+The panel's mounted actions are search, hide, restore and delete.
 
 ## Source files
 
@@ -242,9 +238,6 @@ panel's mounted actions are search, hide, restore and delete.
 | [`apps/web/src/lib/memory/DeleteMemoryDialog.svelte`](../../../../apps/web/src/lib/memory/DeleteMemoryDialog.svelte) | Permanent-delete confirmation. |
 | [`apps/web/src/lib/memory/MemoryIconButton.svelte`](../../../../apps/web/src/lib/memory/MemoryIconButton.svelte) | Icon-only hide, restore and delete controls. |
 | [`apps/web/src/lib/memory/ScopeBadge.svelte`](../../../../apps/web/src/lib/memory/ScopeBadge.svelte) | Scope badge view. |
-| [`apps/web/src/lib/memory/ContextDiff.svelte`](../../../../apps/web/src/lib/memory/ContextDiff.svelte) | Revision and id diff view. |
-| [`apps/web/src/lib/memory/ExclusionReview.svelte`](../../../../apps/web/src/lib/memory/ExclusionReview.svelte) | Unmounted exclusion preview view. |
-| [`apps/web/src/lib/memory/ExclusionOutcome.svelte`](../../../../apps/web/src/lib/memory/ExclusionOutcome.svelte) | Unmounted exclusion outcome view. |
 | [`apps/web/src/lib/memory/memory.css`](../../../../apps/web/src/lib/memory/memory.css) | Shared memory, context and diff styles. |
 | [`apps/web/src/lib/memory/README.md`](../../../../apps/web/src/lib/memory/README.md) | Directory prose notes; its route examples use `/v1/...`, so they omit the `/api` prefix that `request` supplies, and the source modules above are authoritative. |
 

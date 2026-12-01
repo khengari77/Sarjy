@@ -56,7 +56,7 @@ def test_policy_module_stays_a_pure_functional_core():
 def config(**overrides):
     values = {
         "stt": {"provider": "deepgram_direct", "model": "nova-3", "language": "en"},
-        "llm": {"provider": "openai_direct", "model": "gpt-6-luna", "language": "en"},
+        "llm": {"provider": "deepseek_direct", "model": "deepseek-flash", "language": "en"},
         "tts": {"provider": "deepgram_direct", "model": "aura-2", "voice_id": "voice", "language": "en"},
     }
     values.update(overrides)

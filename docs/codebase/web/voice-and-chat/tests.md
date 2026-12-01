@@ -112,7 +112,6 @@ a fake runtime and scripted events.
 | `../../../../apps/web/test/layout-short-viewports.spec.ts` | Toast horizontal bounds in LTR and RTL. |
 | `../../../../apps/web/test/proxy.security.ts` | The built proxy forwards only allowed headers and refuses traversal/CSRF. |
 | `../../../../apps/web/test/proxy.deadline.ts` | A slow session start survives the normal deadline. |
-| `../../../../apps/web/test/auth-expired.spec.ts` | Reviewer access past `REVIEW_ACCESS_EXPIRES_AT` is refused and the token form returns. |
 
 Adjacent specs outside this area that exercise the same runtime or data channel:
 `../../../../apps/web/test/wordle-voice.spec.ts` and

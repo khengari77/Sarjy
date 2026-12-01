@@ -61,8 +61,8 @@ def build(tmp_path, monkeypatch, **overrides):
     settings = Settings(
         database_url=f"sqlite+aiosqlite:///{tmp_path}/lifecycle.db",
         openai_api_key="test-openai",
-        deepseek_api_key=overrides.pop("deepseek_api_key", ""),
-        default_llm_provider=overrides.pop("default_llm_provider", "openai_direct"),
+        deepseek_api_key=overrides.pop("deepseek_api_key", "test-deepseek"),
+        default_llm_provider=overrides.pop("default_llm_provider", "deepseek_direct"),
         deepgram_api_key="test-deepgram",
         approved_voice_ids="test-voice",
         livekit_url="https://fake.livekit",
@@ -156,7 +156,7 @@ def test_two_session_starts_reuse_one_livekit_client(tmp_path, monkeypatch):
 
 
 def test_failed_dispatch_releases_capacity_without_resetting_ledger(tmp_path, monkeypatch):
-    app, alice, state, db_path = build(tmp_path, monkeypatch)
+    app, alice, state, db_path = build(tmp_path, monkeypatch, max_concurrent_calls=2)  # a configured system-wide cap
     with alice, closing(TestClient(app)) as bob:
         chat_a = conversation(alice)
         chat_b = conversation(bob)
@@ -186,7 +186,7 @@ def test_failed_dispatch_releases_capacity_without_resetting_ledger(tmp_path, mo
 
 
 def test_expired_session_is_reaped_and_frees_capacity(tmp_path, monkeypatch):
-    app, alice, state, db_path = build(tmp_path, monkeypatch)
+    app, alice, state, db_path = build(tmp_path, monkeypatch, max_concurrent_calls=2)  # a configured system-wide cap
     with alice, closing(TestClient(app)) as bob:
         chat_a = conversation(alice)
         chat_b = conversation(bob)
@@ -522,9 +522,35 @@ def test_funded_default_is_persisted_in_new_session_and_bootstrap(tmp_path, monk
 
 
 def test_missing_deepseek_key_does_not_silently_select_openai(tmp_path, monkeypatch):
-    app, client, state, db_path = build(tmp_path, monkeypatch, default_llm_provider="deepseek_direct")
+    app, client, state, db_path = build(
+        tmp_path, monkeypatch, default_llm_provider="deepseek_direct", deepseek_api_key=""
+    )
     with client:
         chat = conversation(client)
         response = start(client, chat)
         assert response.status_code == 503
         assert state["dispatched"] == []
+
+
+def test_call_length_and_the_livekit_token_both_follow_call_max_minutes(tmp_path, monkeypatch):
+    import base64
+    import json as json_module
+    import sqlite3
+    from datetime import UTC, datetime
+
+    app, alice, state, db_path = build(tmp_path, monkeypatch, call_max_minutes=45)
+    with alice:
+        chat = conversation(alice)
+        before = datetime.now(UTC)
+        started = start(alice, chat)
+        after = datetime.now(UTC)
+        assert started.status_code == 201, started.text
+        body = started.json()
+    with closing(sqlite3.connect(db_path)) as db:
+        (expires_at,) = db.execute("SELECT expires_at FROM voice_sessions").fetchone()
+    expires = datetime.fromisoformat(expires_at)
+    assert (expires - after).total_seconds() <= 45 * 60 <= (expires - before).total_seconds()
+    token = next(value for value in body.values() if isinstance(value, str) and value.count(".") == 2)
+    claims_part = token.split(".")[1]
+    claims = json_module.loads(base64.urlsafe_b64decode(claims_part + "=" * (-len(claims_part) % 4)))
+    assert claims["exp"] - claims["nbf"] == 45 * 60

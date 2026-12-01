@@ -98,12 +98,12 @@ cannot supply it.
 | `PipelineConfig.max_output_tokens` | Derived provider ceiling | — -> `int` | `TIER_CAPS[response_tier - 1]`; never accepted as input |
 | `validate_pipeline` | Collect validation errors | `(PipelineConfig, set[str]) -> list[dict]` | Returns `{role, code}` entries and never raises; codes are `UNSUPPORTED_LANGUAGE`, `TTS_LANGUAGE_UNSUPPORTED`, `UNSUPPORTED_MODEL`, `MISSING_CREDENTIAL`, `VOICE_REQUIRED` |
 
-**Constants.** `DEEPGRAM_TTS` is `("deepgram_direct", "aura-2")`; `PRESET` maps
-STT to `("deepgram_direct", "nova-3")`, LLM to `("openai_direct", "gpt-6-luna")`
-and TTS to `DEEPGRAM_TTS`; `TTS_CHOICES` contains that pair; `TTS_KEYS` maps
-`deepgram_direct` to `DEEPGRAM_API_KEY`; `LLM_CHOICES` maps the OpenAI pair to
-`OPENAI_API_KEY` and the DeepSeek pair to `DEEPSEEK_API_KEY`; `KEYS` names the
-default key per role.
+**Constants.** `DEEPGRAM_TTS` is `("deepgram_direct", "aura-2")`; `DEEPSEEK_LLM`
+is `("deepseek_direct", "deepseek-flash")`, the only generation model; `PRESET` maps
+STT to `("deepgram_direct", "nova-3")`, LLM to `DEEPSEEK_LLM` and TTS to
+`DEEPGRAM_TTS`; `TTS_CHOICES` contains that pair; `TTS_KEYS` maps
+`deepgram_direct` to `DEEPGRAM_API_KEY`; `LLM_CHOICES` maps `DEEPSEEK_LLM` to
+`DEEPSEEK_API_KEY`; `KEYS` names the default key per role.
 
 **Validation order per role.** `UNSUPPORTED_LANGUAGE` if the language is not
 `ar` or `en`; for Arabic TTS on `deepgram_direct`, `TTS_LANGUAGE_UNSUPPORTED`

@@ -232,7 +232,7 @@ def test_the_filler_is_stripped_from_the_persisted_turn():
             raise AssertionError(request.url.path)
 
         async with httpx.AsyncClient(base_url="http://test", transport=httpx.MockTransport(backend)) as client:
-            agent = SarjyAgent(client, {"llm": {"provider": "openai_direct"}, "max_output_tokens": 128}, "Rules")
+            agent = SarjyAgent(client, {"llm": {"provider": "deepseek_direct"}, "max_output_tokens": 128}, "Rules")
             agent.prepared["m"] = {"turn_id": "turn"}
             agent.reassurance_fillers["turn"] = "One moment."
             message = llm.ChatMessage(role="assistant", content=["One moment. It is sunny."])

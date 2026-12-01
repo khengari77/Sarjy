@@ -160,7 +160,7 @@ async function exchange(
     const response = await call(path, {
       token: sessionToken(context.cookies),
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-reviewer-source': context.source },
+      headers: { 'content-type': 'application/json', 'x-client-source': context.source },
       body,
       ms: SUBMIT_TIMEOUT_MS,
     });

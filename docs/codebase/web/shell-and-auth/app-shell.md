@@ -194,7 +194,6 @@ File: [`apps/web/src/lib/preferences.ts`](../../../../apps/web/src/lib/preferenc
 
 | symbol | what it does | inputs -> outputs | notes |
 | --- | --- | --- | --- |
-| `storeCaptions` | Stores caption visibility. | `boolean` -> `void` | Writes `sarjy-captions` as `on`/`off`. |
 | `storeLanguage` | Stores the UI language. | `boolean` -> `void` | Writes `sarjy-language` as `ar`/`en`; called by the studio page's language toggle and read by the voice studio when restore is enabled. |
 
 Unlike `browserStorage`, these two write `localStorage` directly and do not

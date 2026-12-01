@@ -98,14 +98,13 @@ sequenceDiagram
 | `ProviderAdapter` | `ProviderAdapter(provider: Any)` | Holds the native plugin and the last attempt's `prompt_cache_hit_tokens`, `prompt_cache_miss_tokens`, `provider_connect_ms`, `provider_headers_ms`, plus the `on_first_chunk` callback. Class attribute `cap_field = "max_output_tokens"`. |
 | `ProviderAdapter.stream` | `(request: ModelRequest, tools: Sequence[Any] = (), tool_choice: Any = None) -> AsyncIterator[GenerationEvent]` | Validates, builds the chat context, opens `provider.chat`, emits normalized events, buffers tools, enforces the DeepSeek terminal-state check, and maps failures. |
 | `_chunk_events` | `(chunk, identity, buffered_tools) -> Iterator[GenerationEvent]` | Yields a `text` event for `chunk.delta.content`, appends a `tool` event per `chunk.delta.tool_calls` entry, and yields a `usage` event built from `chunk.usage.model_dump().items()`. |
-| `_incomplete_response` | `(token, state: CompletionState) -> bool` | True only when the adapter installed a completion-state token and the state is not done with reason `stop` or `tool_calls`. A no-op for the OpenAI adapter. |
+| `_incomplete_response` | `(token, state: CompletionState) -> bool` | True only when the adapter installed a completion-state token and the state is not done with reason `stop` or `tool_calls`. A no-op for an adapter whose `cap_field` is not `max_tokens`. |
 | `_validate_request` | `(request: ModelRequest, tools: Sequence[Any]) -> None` | Raises `MODEL_MESSAGES_REQUIRED` when there are no messages; compares `build_legacy_openai_schema(tool)["function"]` for the live tools with `request.tools` dumps and raises `MODEL_TOOL_SCHEMA_MISMATCH` on drift. |
 | `_build_context` | `(request: ModelRequest) -> llm.ChatContext` | Adds request messages with `add_message`, maps each `tool_history` item to an assistant message, `llm.FunctionCall`, or `llm.FunctionCallOutput` (including `interrupted` and `is_error`). |
 | `_error_code` | `(exc: BaseException) -> tuple[str, int \| None]` | `APITimeoutError` -> `timeout`; `APIStatusError` -> `invalid_request` (400), `authentication` (401/403), `insufficient_balance` (402), `rate_limit` (429), otherwise `provider_error`; `APIConnectionError` -> `connection_error`; anything else -> `invalid_response`. Returns the code and the HTTP status when one exists. |
 | `livekit_chunk` | `(event: GenerationEvent) -> llm.ChatChunk \| None` | `text` -> assistant `ChatChunk`; `tool` -> a `FunctionToolCall` chunk; `usage` -> `CompletionUsage`; every other kind -> `None`. |
-| `OpenAIResponsesAdapter` | subclass of `ProviderAdapter` | Sets `cap_field = "max_output_tokens"`, so no completion-state token is installed. |
 | `DeepSeekAdapter` | subclass of `ProviderAdapter` | Sets `cap_field = "max_tokens"`, so `stream` installs `completion_state` and applies `_incomplete_response`. |
-| `adapter_for` | `(provider: Any, kind: str) -> ProviderAdapter` | `openai_direct` -> `OpenAIResponsesAdapter`; `deepseek_direct` -> `DeepSeekAdapter`; anything else raises `UNSUPPORTED_GENERATION_PROVIDER`. |
+| `adapter_for` | `(provider: Any, kind: str) -> ProviderAdapter` | `deepseek_direct` -> `DeepSeekAdapter`; anything else raises `UNSUPPORTED_GENERATION_PROVIDER`. |
 
 ### Callers in `main.py`
 

@@ -192,7 +192,7 @@ Constants: `OPENAI_DAILY_MICRO_USD = 1_000_000`,
 `DEEPSEEK_PEAK_OUTPUT_MICRO_USD_PER_MILLION = 1_200_000`,
 `DEEPSEEK_MINIMUM_REQUEST_MICRO_USD` (6144, computed at import),
 `DEEPSEEK_REQUEST_MICRO_USD = 7_000`, and
-`DEEPSEEK_MAX_REQUEST_BYTES = 16_384`.
+`DEEPSEEK_MAX_REQUEST_BYTES = 192_000` (its own limit, no longer tied to the token cap).
 
 Gotcha: the charged DeepSeek amount (7 000) is larger than the computed minimum (6 144).
 `config.Settings` validates `minimum <= request <= daily` when the DeepSeek budget gate is
@@ -211,13 +211,12 @@ neighbour, not part of command or budget decisions.
 
 | Symbol | Behaviour | Inputs → outputs |
 |---|---|---|
-| `configured_keys` | Returns the credential attribute names that are set, from `KEYS.values()` plus `DEEPSEEK_API_KEY`. | `Settings` → `set[str]` |
+| `configured_keys` | Returns the credential attribute names that are set, from `KEYS.values()`. | `Settings` → `set[str]` |
 | `default_tts` | Returns the fixed TTS default `DEEPGRAM_TTS`. | → `tuple[str, str]` |
-| `tts_credential_key` | Returns the credential key for the default TTS provider. | `Settings` → `str` |
-| `default_llm` | Returns `("openai_direct", "gpt-6-luna")` when `default_llm_provider == "openai_direct"`, else `("deepseek_direct", "deepseek-flash")`. | `Settings` → `tuple[str, str]` |
+| `default_llm` | Returns `DEEPSEEK_LLM`, `("deepseek_direct", "deepseek-flash")`, the only generation model. | `Settings` → `tuple[str, str]` |
 
 `configured_keys` lowercases each key name to find the attribute, so it reports
-`DEEPGRAM_API_KEY`, `OPENAI_API_KEY` and `DEEPSEEK_API_KEY` when present. The module
+`DEEPGRAM_API_KEY` and `DEEPSEEK_API_KEY` when present. The module
 reads no table and makes no provider call.
 
 Tests: `tests/test_budget.py::test_settings_boot_without_voice_ids_and_fall_back_to_the_deepgram_default`

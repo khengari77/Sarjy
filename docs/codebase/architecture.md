@@ -13,7 +13,7 @@ and the direction of data. The per-function walkthrough is in
 | Component | What it owns | Where it is documented |
 | --- | --- | --- |
 | Browser app | One SvelteKit page, the call state machine, the LiveKit runtime, the orb, chat components and the HTTP client. | [web/voice-and-chat/README.md](web/voice-and-chat/README.md), [web/shell-and-auth/README.md](web/shell-and-auth/README.md), [web/memory-and-context/README.md](web/memory-and-context/README.md) |
-| Web edge | The SvelteKit server: the request gate in `handle`, the token/reviewer/account doors, the `/api/[...path]` proxy and signed cookies. | [web/shell-and-auth/request-proxy.md](web/shell-and-auth/request-proxy.md), [web/shell-and-auth/hooks-and-session.md](web/shell-and-auth/hooks-and-session.md), [web/shell-and-auth/accounts-and-oauth.md](web/shell-and-auth/accounts-and-oauth.md) |
+| Web edge | The SvelteKit server: the request gate in `handle`, the account gate, the `/api/[...path]` proxy and the account cookie. | [web/shell-and-auth/request-proxy.md](web/shell-and-auth/request-proxy.md), [web/shell-and-auth/hooks-and-session.md](web/shell-and-auth/hooks-and-session.md), [web/shell-and-auth/accounts-and-oauth.md](web/shell-and-auth/accounts-and-oauth.md) |
 | LiveKit | The real-time room, agent dispatch, the room-scoped JWT, audio tracks, transcription segments, data topics and RPC. | [api/routes/voice-sessions.md](api/routes/voice-sessions.md), [web/voice-and-chat/audio-runtime.md](web/voice-and-chat/audio-runtime.md) |
 | Voice worker | The LiveKit Agents process for one call: bootstrap, providers, `AgentSession`, greeting, per-turn context and commands, reply streaming, TTS, budget reservations and persistence calls. | [voice-worker/main/README.md](voice-worker/main/README.md), [voice-worker/modules/README.md](voice-worker/modules/README.md) |
 | API | FastAPI composition, `/v1` routes for the browser, `/internal` routes for the worker, request identity, the memory, context, command and budget services. | [api/routes/README.md](api/routes/README.md), [api/platform/README.md](api/platform/README.md) |
@@ -26,16 +26,16 @@ and the direction of data. The per-function walkthrough is in
 Every arrow that crosses a process boundary is authorized, and the guards differ
 by boundary.
 
-- **Browser to web edge.** The browser carries a signed session cookie, not an
-  API credential. In the web deployment its HTTP calls go to `/api/v1/...` on
+- **Browser to web edge.** The browser carries a session cookie (`sarjy_account`, or `sarjy_demo` in local
+  development), not an API credential. In the web deployment its HTTP calls go to `/api/v1/...` on
   the SvelteKit server. For non-GET requests the proxy checks the request
   origin; GET requests skip that check. It accepts only the allowed methods and
   paths through `resolveProxyTarget`, and forwards only `content-type`, `cookie`
   and `idempotency-key`; it adds `x-web-service-secret` itself. See
   [request-proxy.md](web/shell-and-auth/request-proxy.md).
-- **Web edge to API.** `/v1` is behind up to three middleware gates: the
-  web-service secret when development protection is on, the account gate in
-  account mode and the reviewer gate in reviewer mode. The gates are installed
+- **Web edge to API.** `/v1` is behind up to two middleware gates: the
+  web-service secret when development protection is on and the account gate in
+  account mode. The gates are installed
   in `create_app`, not per route. See
   [api/platform/README.md](api/platform/README.md) and
   [api/routes/README.md](api/routes/README.md).
@@ -106,7 +106,7 @@ flowchart LR
     Worker["voice worker\n(LiveKit Agents)"]
     DB[("SQLite or PostgreSQL")]
     STT["Deepgram STT"]
-    LLM["DeepSeek or OpenAI LLM"]
+    LLM["DeepSeek LLM"]
     TTS["Deepgram Aura-2 TTS"]
     Embed["OpenAI embeddings"]
     Weather["Open-Meteo"]

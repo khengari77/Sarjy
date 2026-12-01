@@ -20,8 +20,6 @@ key and therefore one-to-one.
 
 ```mermaid
 erDiagram
-    reviewer_invitations |o--o{ identities : "identities.invitation_id"
-    reviewer_invitations ||--o{ reviewer_creation_windows : "reviewer_creation_windows.invitation_id"
     identities ||--o| accounts : "accounts.identity_id (unique)"
     identities ||--o{ conversations : "conversations.owner_id"
     identities ||--o{ voice_sessions : "voice_sessions.owner_id"
@@ -57,7 +55,6 @@ erDiagram
     wordle_games ||--o{ wordle_guesses : "wordle_guesses.game_id"
 ```
 
-`reviewer_attempt_windows`, `reviewer_source_attempt_windows`,
 `account_attempt_windows`, `session_gate`, `development_budgets` and
 `wordle_puzzles` have no foreign key and therefore no edge.
 
@@ -81,10 +78,6 @@ search must undefer it.
 | Class | Table | Role |
 |---|---|---|
 | `MemoryCaptureDecision` | `memory_capture_decisions` | Consent and clarification state per proposal revision |
-| `ReviewerInvitation` | `reviewer_invitations` | Reviewer credential and its creation limits |
-| `ReviewerAttemptWindow` | `reviewer_attempt_windows` | Global admission attempts per UTC minute |
-| `ReviewerSourceAttemptWindow` | `reviewer_source_attempt_windows` | Admission attempts per source and UTC minute |
-| `ReviewerCreationWindow` | `reviewer_creation_windows` | Identity creations per invitation and UTC hour |
 | `Identity` | `identities` | One browser/worker identity |
 | `Account` | `accounts` | Provider user id mapped to exactly one identity |
 | `AccountSession` | `account_sessions` | Revocable account session tokens |
@@ -134,10 +127,6 @@ seeded by migration `0001_initial.py` and re-created on the SQLite bootstrap in
 - **Unindexed foreign key.** `wordle_games.owner_id` is a foreign key with no
   single-column index; lookups use `ix_wordle_games_owner_status` and the
   unique `(owner_id, puzzle_date)` constraint.
-- **Soft defaults.** `reviewer_invitations.max_calls` has a Python-side default
-  of 24 only; a raw SQL insert must supply it even though admission does not
-  enforce the cap. `reviewer_invitations.expires_at` is `NOT NULL` as a second
-  line of defence after the service check.
 - **JSON columns.** `turns.snapshot`, `memories.embedding`,
   `memory_write_requests.embedding`, `context_snapshots.*` and
   `wordle_guesses.marks` use the dialect-neutral `JSON` type; only

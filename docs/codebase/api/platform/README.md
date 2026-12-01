@@ -2,11 +2,11 @@
 
 This area is the part of the API that every other part stands on. It owns the
 FastAPI application object and its lifespan, the typed `Settings` object, the
-three request gates and the four request dependencies, the SQLAlchemy schema
+two request gates and the four request dependencies, the SQLAlchemy schema
 (`Base` and every ORM model), the per-request session factory, the dialect-aware
 upsert helpers, the statement-timing instrumentation, and the platform services
-those gates and routes call: accounts and their credential provider, reviewer
-invitations, owner-scoped reads, fenced leases, voice-session room cleanup, the
+those gates and routes call: accounts and their credential provider,
+owner-scoped reads, fenced leases, voice-session room cleanup, the
 introduction acknowledgement, the voice catalogue, conversation titles, the
 weather tool and Wordle. Route handlers, the voice worker and the domain rules
 they enforce are documented in their own areas; this area explains how a request
@@ -28,7 +28,6 @@ or on every request.
 | [`main.py`](../../../../apps/api/app/main.py) | App start, per request for its middleware | Composition, middleware registration and lifespan tasks; the middleware it installs runs per request. |
 | [`config.py`](../../../../apps/api/app/config.py) | App start | `Settings` is validated once, before the engine exists. |
 | [`services/accounts.py`](../../../../apps/api/app/services/accounts.py), [`services/account_auth.py`](../../../../apps/api/app/services/account_auth.py) | `/v1/auth/*` and the account gate | When account access is on, the gate authorizes the account cookie on every `/v1` request except `ACCOUNT_PUBLIC_PATHS` (`/v1/auth/sign-up`, `/v1/auth/sign-in`, `/v1/auth/sign-out`, `/v1/auth/oauth/exchange`). |
-| [`services/reviewer_access.py`](../../../../apps/api/app/services/reviewer_access.py) | Reviewer gate | When reviewer access is on, the gate authorizes the reviewer cookie on every `/v1` request except `REVIEWER_PUBLIC_PATHS` (`/v1/reviewer/session`) and the end-session regex `^/v1/voice/sessions/[^/]+/end$`. |
 | [`services/leases.py`](../../../../apps/api/app/services/leases.py) | Imported by the action dispatcher and memory capture | Supplies only timestamp helpers; the fenced writes themselves live in those services. |
 | [`services/voices.py`](../../../../apps/api/app/services/voices.py) | Every call start | Call admission resolves, approves and catalog-checks the voice; the catalogue itself is static. |
 | [`services/weather.py`](../../../../apps/api/app/services/weather.py) | Weather tool path | Called by the weather tool route after the durable tool claim, and by `GET /v1/weather`. |
@@ -48,7 +47,6 @@ or on every request.
 | [`apps/api/app/dependencies.py`](../../../../apps/api/app/dependencies.py) | [`request-identity-and-dependencies.md`](request-identity-and-dependencies.md) | The session, identity, cleanup-identity and ownership dependencies. |
 | [`apps/api/app/services/accounts.py`](../../../../apps/api/app/services/accounts.py) | [`request-identity-and-dependencies.md`](request-identity-and-dependencies.md) | Durable accounts, revocable sessions, durable attempt windows. |
 | [`apps/api/app/services/account_auth.py`](../../../../apps/api/app/services/account_auth.py) | [`request-identity-and-dependencies.md`](request-identity-and-dependencies.md) | Supabase Auth client: verify a credential, return a provider user id. |
-| [`apps/api/app/services/reviewer_access.py`](../../../../apps/api/app/services/reviewer_access.py) | [`reviewer-access.md`](reviewer-access.md) | Invitation admission, reviewer authorization, limits and operator operations. |
 | [`apps/api/app/services/authorization.py`](../../../../apps/api/app/services/authorization.py) | [`authorization-leases-and-cleanup.md`](authorization-leases-and-cleanup.md) | The single owner-scoped read boundary. |
 | [`apps/api/app/services/leases.py`](../../../../apps/api/app/services/leases.py) | [`authorization-leases-and-cleanup.md`](authorization-leases-and-cleanup.md) | Fenced-lease expiry helpers. |
 | [`apps/api/app/services/session_cleanup.py`](../../../../apps/api/app/services/session_cleanup.py) | [`authorization-leases-and-cleanup.md`](authorization-leases-and-cleanup.md) | Retryable LiveKit room deletion and batch reconciliation. |
@@ -65,19 +63,18 @@ or on every request.
 | [`apps/api/app/__init__.py`](../../../../apps/api/app/__init__.py), [`apps/api/app/infrastructure/__init__.py`](../../../../apps/api/app/infrastructure/__init__.py) | this file | Empty package markers; no behaviour. |
 
 Route-level detail lives in [`../routes/README.md`](../routes/README.md), with
-the account and reviewer endpoints in
-[`../routes/accounts-reviewer-routes.md`](../routes/accounts-reviewer-routes.md),
+the account endpoints in
+[`../routes/accounts-routes.md`](../routes/accounts-routes.md),
 call admission and end-of-call in [`../routes/voice-sessions.md`](../routes/voice-sessions.md)
 and the Wordle endpoints in
 [`../routes/wordle-actions-system-routes.md`](../routes/wordle-actions-system-routes.md).
 
 ## The request auth and admission path
 
-Three mutually exclusive access modes are fixed by configuration when the
-application is built: **demo/development** (neither flag), **account**
-(`account_access_enabled`) and **reviewer** (`reviewer_access_enabled`). `Settings`
-refuses account and reviewer access together, so account and reviewer are never
-sequential fallbacks. The gates are always registered; each one inspects its own
+Two mutually exclusive access modes are fixed by configuration when the
+application is built: **demo/development** (the `sarjy_demo` cookie, unprotected local
+development) and **account** (`account_access_enabled`). They are never sequential
+fallbacks. The gates are always registered; each one inspects its own
 flag and returns immediately when its mode is off.
 
 ```mermaid
@@ -87,19 +84,13 @@ flowchart LR
     W --> A["_account_gate<br/>no-op unless account_access_enabled"]
     A -->|"no live session"| E1[401 ACCOUNT_SESSION_REQUIRED]
     A -->|"unexpected failure"| E2[503 ACCOUNT_SERVICE_UNAVAILABLE]
-    A -->|"ok: stashes request.state._account_identity"| R["_reviewer_gate<br/>no-op unless reviewer_access_enabled"]
-    R -->|"ReviewerSessionRequired"| E3[401 REVIEWER_SESSION_REQUIRED]
-    R -->|"ReviewerAccessDenied"| E4[403 REVIEWER_ACCESS_DENIED]
-    R -->|"any other exception"| E5[503 REVIEWER_UNAVAILABLE]
-    R --> T["InternalTimingMiddleware<br/>/internal/ only, statements"]
+    A -->|"ok: stashes request.state._account_identity"| T["InternalTimingMiddleware<br/>/internal/ only, statements"]
     T --> H["route handler"]
     H --> DB["database dependency<br/>one AsyncSession, closed after the response"]
     DB --> ID{"identity dependency<br/>(mode chosen at startup)"}
     ID -->|"account mode"| IA["stashed identity,<br/>else _account_user -> authorize_account"]
-    ID -->|"reviewer mode"| IR["_reviewer_user -> authorize"]
     ID -->|"demo mode"| IDEMO["_demo_user<br/>sha256(sarjy_demo) + expiry"]
     IA --> OW["owned dependency<br/>(conversation-scoped routes)"]
-    IR --> OW
     IDEMO --> OW
     OW --> OC["authorization.owned_conversation<br/>owner match and not deleted"]
     OC -->|"missing, foreign or deleted"| E6[404 CONVERSATION_NOT_FOUND]
@@ -110,11 +101,10 @@ next component. Two details are easy to get wrong:
 
 - Starlette runs HTTP middleware in reverse registration order. `main.py`
   registers timing first and the web-service gate last, so the effective order
-  is web-service → account → reviewer → timing → router.
-- The reviewer gate exempts `/v1/reviewer/session` and the end-session path,
-  whose handler instead resolves `cleanup_user`. That variant authenticates the
-  reviewer identity without consulting invitation state, so a revoked reviewer
-  can still clean up their own call.
+  is web-service → account → timing → router.
+- The end-session handler resolves `cleanup_user` instead of `identity`. In
+  account mode both authorize the account session; in demo mode both look up the
+  `sarjy_demo` identity.
 
 ## Startup and shutdown
 
@@ -158,7 +148,6 @@ task is created before the `try` so shutdown always has a handle to cancel.
 The platform tests are
 [`tests/test_migrations.py`](../../../../tests/test_migrations.py),
 [`tests/test_accounts.py`](../../../../tests/test_accounts.py),
-[`tests/test_reviewer_access.py`](../../../../tests/test_reviewer_access.py),
 [`tests/test_budget.py`](../../../../tests/test_budget.py),
 [`tests/test_session_lifecycle.py`](../../../../tests/test_session_lifecycle.py),
 [`tests/test_server_timing.py`](../../../../tests/test_server_timing.py),

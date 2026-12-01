@@ -459,23 +459,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/pipelines/providers": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Providers */
-        get: operations["providers_v1_pipelines_providers_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/voices": {
         parameters: {
             query?: never;
@@ -487,23 +470,6 @@ export interface paths {
         get: operations["voices_v1_voices_get"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/pipelines/validate": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Validate */
-        post: operations["validate_v1_pipelines_validate_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1856,20 +1822,6 @@ export interface components {
             /** Idempotency Key */
             idempotency_key: string;
         };
-        /** ModelChoice */
-        ModelChoice: {
-            /** Provider */
-            provider: string;
-            /** Model */
-            model: string;
-            /**
-             * Language
-             * @default ar
-             */
-            language: string;
-            /** Voice Id */
-            voice_id?: string | null;
-        };
         /**
          * ModelUsage
          * @description One model call's token counts, as the provider reported them.
@@ -1937,35 +1889,6 @@ export interface components {
             /** Expires At */
             expires_at: string;
             replaces?: components["schemas"]["MemoryProposalReplacement"] | null;
-        };
-        /**
-         * PipelineConfig
-         * @description Already-resolved session configuration, including valid preference overrides.
-         *
-         *     The output cap is derived, never supplied.
-         */
-        PipelineConfig: {
-            /**
-             * Runtime
-             * @default livekit_remote
-             * @constant
-             */
-            runtime: "livekit_remote";
-            stt: components["schemas"]["ModelChoice"];
-            llm: components["schemas"]["ModelChoice"];
-            tts: components["schemas"]["ModelChoice"];
-            /**
-             * Response Tier
-             * @default 2
-             */
-            response_tier: number;
-            /** @default automatic */
-            response_preference: components["schemas"]["ResponsePreference"];
-            /**
-             * Revision
-             * @default 2
-             */
-            revision: number;
         };
         /** ProposeContextExclusion */
         ProposeContextExclusion: {
@@ -3436,26 +3359,6 @@ export interface operations {
             };
         };
     };
-    providers_v1_pipelines_providers_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-        };
-    };
     voices_v1_voices_get: {
         parameters: {
             query?: {
@@ -3475,39 +3378,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["VoiceCatalog"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    validate_v1_pipelines_validate_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PipelineConfig"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */

@@ -29,7 +29,7 @@ binaries are present), `shell: bash`.
 | Web | `pnpm --dir apps/web lint`, `format:check`, `test:unit`, `check`, `build` | ESLint, Prettier, Vitest, `svelte-check`, production build. |
 | Python tests | `uv run pytest -q` with `CI=true` | The whole default suite (SQLite settings, external boundaries mocked). |
 | Browser | `pnpm --dir apps/web test:browser` | Default Playwright suite. |
-| Doors and proxy | `test:account`, `test:proxy`, then the step named "Reviewer gate (dev + production build)" running `test:auth` (auth, auth-expired, auth-prod), then `test:deadline` | Account pages, the built-server proxy boundary, reviewer access in dev and against the production build, proxy deadlines. |
+| Doors and proxy | `test:account`, `test:proxy`, then `test:deadline` | Account pages, the built-server proxy boundary, proxy deadlines. |
 | Smoke options | `pnpm --dir apps/web test:smoke-setup` | Offline validation of the live smoke script's options. |
 
 Any non-zero step fails the job; there is no `continue-on-error` anywhere in the file.
@@ -48,7 +48,6 @@ locally.
 | Migration preservation | `uv run pytest -q tests/test_migrations.py` against `migration_tests` | Migrations run and preserve data. |
 | Prepare service databases | `uv run python -m alembic upgrade head` against `memory_tests` and `integration_tests` | The schema the next steps assume. |
 | Dispatcher lease recovery | `tests/test_action_leases_postgres.py` | Lease recovery and fencing, with `REQUIRE_DAY2_INTEGRATION=1`. |
-| Reviewer admission concurrency | `tests/test_reviewer_access_postgres.py` (`-v`) | Invitation admission under concurrency; `-v` so a silent skip cannot look like a gate. |
 | Memory claim concurrency | `tests/test_memory_claims_postgres.py` | The write ledger's duplicate-request guarantee on a real database. |
 | Wordle per-game concurrency | `tests/test_wordle_postgres.py` (`-v`) with `REQUIRE_WORDLE_POSTGRES=1` | `FOR UPDATE` game-row serialization, which SQLite cannot model. |
 | Conversation delete fence | `tests/test_conversation_delete_postgres.py` (`-v`) | A delete waiting for a late worker write on a shared row lock. |
@@ -94,8 +93,7 @@ setting also applies to linked worktrees.
 
 Hooks are bypassable: `CONTRIBUTING.md` says so explicitly ("Local hooks are bypassable
 (`--no-verify` or not installing them), so they never replace CI or final-SHA review") and
-lists what the hooks never run: `*_postgres.py`, `tests/test_web_access.py`,
-`tests/test_web_accounts.py`, the browser/Playwright suites and the complete pytest suite.
+lists what the hooks never run: `*_postgres.py`, `tests/test_web_accounts.py`, the browser/Playwright suites and the complete pytest suite.
 
 ## Review and merge convention (as the repository states it)
 

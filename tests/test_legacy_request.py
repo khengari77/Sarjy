@@ -102,7 +102,7 @@ def test_api_replay_adapts_legacy_snapshot_without_rewriting_history(tmp_path):
                 ) as backend_client:
                     agent = SarjyAgent(
                         backend_client,
-                        {"llm": {"provider": "openai_direct"}},
+                        {"llm": {"provider": "deepseek_direct"}},
                         "Current rules must not replace frozen rules",
                     )
                     context = llm.ChatContext()

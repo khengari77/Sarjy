@@ -39,8 +39,6 @@ Scripts:
 | `test:unit` | `svelte-kit sync && vitest run` | One Vitest run over `src/**/*.test.ts`. |
 | `test:browser` | `playwright test` | Default Playwright suite. |
 | `test:account` | `playwright test --config playwright.account.config.ts` | Account form suite. |
-| `test:auth` | token config, then expired config, then production config | The three auth suites in order. |
-| `test:auth:prod` | `playwright test --config playwright.auth-prod.config.ts` | Production-build auth suite only. |
 | `test:deadline` | `playwright test --config playwright.deadline.config.ts` | Slow-upstream proxy suite. |
 | `test:proxy` | `playwright test --config playwright.proxy.config.ts` | Built proxy-security suite; expects a prior build. |
 | `test:smoke-setup` | `node --test scripts/live-smoke-setup.test.mjs` | Offline checks for the live smoke script. |
@@ -109,8 +107,7 @@ Imports `./build/handler.js` and binds it with
 `createServer(handler).listen(Number(process.env.PORT || 3000),
 process.env.HOST || '0.0.0.0')`. The comment: the request gate lives in the
 SvelteKit `handle` hook; this wrapper only binds the adapter-node handler. It
-expects a prior `pnpm build`; `playwright.auth-prod.config.ts` runs
-`npm run build && node server.js`, and `playwright.proxy.config.ts` runs
+expects a prior `pnpm build`; `playwright.proxy.config.ts` runs
 `node build/index.js` (the adapter's own entry) instead.
 
 ## Prettier
@@ -156,21 +153,18 @@ the absence of non-English selectors or copy in the script.
 
 ## Playwright configurations at a glance
 
-All configs use `testDir: 'test'`. The auth, expired, production and account
-configs run one worker; the auth, expired, production, account and proxy
+All configs use `testDir: 'test'`. The account
+config runs one worker; the account and proxy
 configs set `reuseExistingServer: false`. The default, deadline and recording
 configs leave the defaults. The default suite starts both
-the real API and the Vite dev server; the auth/account configs point
+the real API and the Vite dev server; the account config points
 `API_INTERNAL_URL` at `http://127.0.0.1:1` so no test can silently reach a real
 API; the proxy and deadline configs use `scripts/fake_api.py`.
 
 | config | spec | port | servers and notable env |
 | --- | --- | --- | --- |
-| `playwright.config.ts` | all except the four gate specs | 4173 | real API on 8000 (SQLite, cookies not secure, protection off, provider keys empty) plus `npm run dev`; 180 s boot timeout; `expect.timeout` 15 s. |
+| `playwright.config.ts` | all except `account-form.spec.ts` | 4173 | real API on 8000 (SQLite, cookies not secure, protection off, provider keys empty) plus `npm run dev`; 180 s boot timeout; `expect.timeout` 15 s. |
 | `playwright.account.config.ts` | `account-form.spec.ts` | 4179 | dev server; `ACCOUNT_ACCESS_ENABLED=true`, `DEVELOPMENT_PROTECTED=true`, `ADDRESS_HEADER=x-forwarded-for`, a test web-service secret, unreachable API. Readiness `/sign-in`. |
-| `playwright.auth.config.ts` | `auth.spec.ts` | 4176 | dev server; shared token, max uses 2, future absolute expiry, a state file under `test-results/`, session and web-service secrets. |
-| `playwright.auth-expired.config.ts` | `auth-expired.spec.ts` | 4178 | same shape with the absolute expiry in the past, so the token and even a valid-signature cookie are dead. |
-| `playwright.auth-prod.config.ts` | `auth-prod.spec.ts` | 4181 | `npm run build && node server.js`; `ORIGIN` declared for the local HTTP build so form posts pass production CSRF; max uses 10; readiness `/healthz`; 300 s boot. |
 | `playwright.deadline.config.ts` | `proxy.deadline.ts` | 4174 | `fake_api.py` on 8010 with a 20 s delay plus the dev server; suite timeout 90 s, expect 20 s. |
 | `playwright.proxy.config.ts` | `proxy.security.ts` | 4175 | `fake_api.py` on 8011 with no delay plus `node build/index.js`; web-service secret, `ORIGIN`, `HOST`, `PORT`; suite timeout 60 s. |
 | `playwright.recording.config.ts` | spreads the default config | 4180 | API on 8001 with `browser-video.db`, dev server with `--strictPort`; viewport 1280×800, video on, `slowMo` 180, output under `artifacts/test-videos/ui-raw`. |
@@ -188,9 +182,9 @@ API; the proxy and deadline configs use `scripts/fake_api.py`.
   rather than exempted.
 - `server.js` does nothing without `build/handler.js`; `test:proxy` likewise
   needs a prior `pnpm build`, which the script itself does not run.
-- The auth and account configs deliberately make the API unreachable so a test
+- The account config deliberately makes the API unreachable so a test
   cannot pass by talking to a live service.
-- Ports 4173–4181 and 8000/8001/8010/8011 are reserved for these suites; the
+- Ports 4173–4175, 4179, 4180 and 8000/8001/8010/8011 are reserved for these suites; the
   browser suites bind them and are serialised with a `flock` lock in the
   project's test instructions.
 

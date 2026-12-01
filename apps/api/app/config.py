@@ -21,7 +21,7 @@ class Settings(BaseSettings):
     deepgram_api_key: str = ""
     deepseek_api_key: str = ""
     openai_api_key: str = ""
-    default_llm_provider: Literal["openai_direct", "deepseek_direct"] = "deepseek_direct"
+    default_llm_provider: Literal["deepseek_direct"] = "deepseek_direct"
     deepseek_budget_enabled: bool = True
     deepseek_daily_micro_usd: int = 250_000
     deepseek_request_micro_usd: int = 7_000
@@ -42,6 +42,12 @@ class Settings(BaseSettings):
     usage_input_divisor: int = Field(default=50, ge=1)
     # The global daily ledgers (development_budgets). False skips every global reservation without a ledger write.
     global_limits_enabled: bool = True
+    # How long one call may last; also the LiveKit token's lifetime. The worker closes the call at expires_at.
+    call_max_minutes: int = Field(default=60, ge=1, le=240)
+    # Calls running at once across all users; 0 means no system-wide cap. One call per user always applies.
+    max_concurrent_calls: int = Field(default=0, ge=0)
+    # SQLAlchemy pool size for Postgres (overflow stays at the default 10); must fit the pooler's client limit.
+    db_pool_size: int = Field(default=15, ge=1, le=100)
     approved_voice_ids: str = ""
     default_voice_id: str = Field(default="", pattern=r"^$|^[A-Za-z0-9_-]{1,100}$")
     default_voice_language: Literal["ar", "en"] = "en"
@@ -51,8 +57,7 @@ class Settings(BaseSettings):
     livekit_api_key: str = ""
     livekit_api_secret: str = ""
     agent_service_secret: str = ""
-    reviewer_access_enabled: bool = False
-    # Accounts replace the reviewer/demo identities as the way in. Credentials live in Supabase Auth.
+    # Accounts are the way in outside local development (demo cookie). Credentials live in Supabase Auth.
     account_access_enabled: bool = False
     supabase_url: str = ""
     supabase_publishable_key: str = ""
@@ -112,8 +117,6 @@ class Settings(BaseSettings):
     def validate_account_access(self):
         if not self.account_access_enabled:
             return self
-        if self.reviewer_access_enabled:
-            raise ValueError("ACCOUNT_ACCESS_EXCLUDES_REVIEWER_ACCESS")
         if not self.cookie_secure:
             raise ValueError("ACCOUNT_ACCESS_REQUIRES_SECURE_COOKIES")
         if not (self.development_protected and self.web_service_secret):
@@ -123,16 +126,4 @@ class Settings(BaseSettings):
         if not self.supabase_publishable_key.startswith("sb_publishable_"):
             # Refuses secret keys and legacy JWT keys, which may carry the service role.
             raise ValueError("ACCOUNT_ACCESS_REQUIRES_PUBLISHABLE_KEY")
-        return self
-
-    @model_validator(mode="after")
-    def validate_reviewer_access(self):
-        if not self.reviewer_access_enabled:
-            return self
-        if not self.cookie_secure:
-            raise ValueError("REVIEWER_ACCESS_REQUIRES_SECURE_COOKIES")
-        if not self.development_protected:
-            raise ValueError("REVIEWER_ACCESS_REQUIRES_API_PROTECTION")
-        if not self.web_service_secret:
-            raise ValueError("REVIEWER_ACCESS_REQUIRES_WEB_SERVICE_SECRET")
         return self

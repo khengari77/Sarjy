@@ -310,7 +310,7 @@ def test_attempts_are_limited_per_email_and_source_before_the_provider_is_called
     assert world.credentials.calls == EMAIL_SOURCE_LIMIT.attempts
     assert post(world.browser(), "sign-in", email="other@example.test").status_code == 401
     # The owner of the address, elsewhere, is not locked out by that source.
-    elsewhere = post(world.browser(), "sign-in", headers={"x-reviewer-source": "198.51.100.9"})
+    elsewhere = post(world.browser(), "sign-in", headers={"x-client-source": "198.51.100.9"})
     assert elsewhere.status_code == 401
     world.clock.advance(seconds=EMAIL_SOURCE_LIMIT.window.total_seconds())
     assert post(world.browser(), "sign-in").status_code == 401
@@ -323,7 +323,7 @@ def test_a_stranger_cannot_lock_an_owner_out_from_elsewhere(world, monkeypatch):
     # 15 foreign sources x 2 failures: 30 failed sign-ins against the owner's email, enough to trip any
     # plausible email-only cap, while each source key stays under its own limit.
     for index in range(15):
-        source = {"x-reviewer-source": f"192.0.2.{index}"}
+        source = {"x-client-source": f"192.0.2.{index}"}
         for _ in range(limit.attempts):
             post(world.browser(), "sign-in", password="wrong password", headers=source)
     assert post(world.browser(), "sign-in").status_code == 200
@@ -356,23 +356,23 @@ def test_ended_sessions_are_removed_at_the_next_sign_in(world):
 
 def test_sign_ups_and_sources_are_limited_and_the_source_comes_from_the_proxy(world):
     def sign_up(index, source):
-        return post(world.browser(), "sign-up", email=f"u{index}@example.test", headers={"x-reviewer-source": source})
+        return post(world.browser(), "sign-up", email=f"u{index}@example.test", headers={"x-client-source": source})
 
     for index in range(SIGN_UP_LIMIT.attempts):
         assert sign_up(index, "203.0.113.7").status_code == 200
     assert code(sign_up(90, "203.0.113.7")) == "ACCOUNT_ATTEMPT_LIMIT"
     assert sign_up(91, "198.51.100.9").status_code == 200
     for index in range(SOURCE_LIMIT.attempts):
-        post(world.browser(), "sign-in", email=f"x{index}@example.test", headers={"x-reviewer-source": "192.0.2.1"})
-    last = post(world.browser(), "sign-in", email="y@example.test", headers={"x-reviewer-source": "192.0.2.1"})
+        post(world.browser(), "sign-in", email=f"x{index}@example.test", headers={"x-client-source": "192.0.2.1"})
+    last = post(world.browser(), "sign-in", email="y@example.test", headers={"x-client-source": "192.0.2.1"})
     assert code(last) == "ACCOUNT_ATTEMPT_LIMIT"
 
 
 def test_no_email_password_address_or_token_is_stored_or_logged(world, caplog):
     client = world.browser()
     with caplog.at_level(logging.DEBUG):
-        post(client, "sign-up", headers={"x-reviewer-source": "203.0.113.7"})
-        post(client, "sign-in", password="wrong password", headers={"x-reviewer-source": "203.0.113.7"})
+        post(client, "sign-up", headers={"x-client-source": "203.0.113.7"})
+        post(client, "sign-in", password="wrong password", headers={"x-client-source": "203.0.113.7"})
     stored = world.path.read_bytes()
     for secret in (b"ada@example.test", PASSWORD.encode(), b"203.0.113.7", client.cookies[ACCOUNT_COOKIE].encode()):
         assert secret not in stored
@@ -414,7 +414,6 @@ def test_concurrent_first_sign_ins_share_one_account(tmp_path):
 @pytest.mark.parametrize(
     "overrides",
     [
-        {"reviewer_access_enabled": True},
         {"cookie_secure": False},
         {"development_protected": False},
         {"web_service_secret": ""},
@@ -656,3 +655,36 @@ def test_the_code_exchange_request_is_exact_and_refusals_map_to_our_code():
                 ).exchange_code(CODE, VERIFIER)
             )
         assert caught.value.code == "ACCOUNT_OAUTH_FAILED" and "private" not in str(caught.value)
+
+
+def test_root_path_prefix_does_not_bypass_the_account_gate():
+    import app.main as main
+    from fastapi.responses import JSONResponse
+
+    class Unavailable:
+        async def __aenter__(self):
+            raise RuntimeError("storage unavailable")
+
+        async def __aexit__(self, *exc):
+            return False
+
+    calls = []
+
+    async def call_next(request):
+        calls.append(request.url.path)
+        return JSONResponse({"ok": True})
+
+    config = Settings(account_access_enabled=False).model_copy(update={"account_access_enabled": True})
+    gate = main._account_gate(config, lambda: Unavailable(), lambda: datetime.now(UTC))
+    scope = {
+        "type": "http",
+        "method": "GET",
+        "path": "/proxy/v1/conversations",
+        "root_path": "/proxy",
+        "headers": [],
+        "query_string": b"",
+    }
+    assert main._route_path(scope) == "/v1/conversations"
+    response = asyncio.run(gate(Request(scope), call_next))
+    assert response.status_code == 503
+    assert calls == []

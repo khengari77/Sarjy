@@ -27,7 +27,7 @@ class ToolAdapter:
 
 
 def _agent(client):
-    return SarjyAgent(client, {"llm": {"provider": "openai_direct"}, "max_output_tokens": 128}, "Rules")
+    return SarjyAgent(client, {"llm": {"provider": "deepseek_direct"}, "max_output_tokens": 128}, "Rules")
 
 
 def _run(kind, monkeypatch):
@@ -45,12 +45,12 @@ def _run(kind, monkeypatch):
             agent.current_turn = "turn"
             agent.reserving_message = "message"
             agent.turn_stages["turn"] = {}
-            events = [event async for event in agent._stream_attempt(object(), "openai_direct", request(), [], None)]
+            events = [event async for event in agent._stream_attempt(object(), "deepseek_direct", request(), [], None)]
             await asyncio.gather(*agent.prepayments, return_exceptions=True)
             before_continuation = list(paths)
             prepaid = agent.prepaid_generation
-            if prepaid is not None and prepaid[0] == "openai":
-                await agent.reserve("openai")
+            if prepaid is not None and prepaid[0] == "deepseek":
+                await agent.reserve("deepseek")
             return agent, before_continuation, paths, events, prepaid
 
     return asyncio.run(run())
@@ -63,7 +63,7 @@ def test_a_tool_event_starts_the_continuation_reservation(monkeypatch):
     assert before_continuation == ["/internal/development/reserve"]
     assert prepaid is not None
     provider, message_id, task = prepaid
-    assert (provider, message_id) == ("openai", "message")
+    assert (provider, message_id) == ("deepseek", "message")
     assert task.done()
     # The continuation took the prepayment instead of issuing another request.
     assert paths == ["/internal/development/reserve"]
