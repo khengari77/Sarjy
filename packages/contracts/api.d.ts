@@ -1894,6 +1894,11 @@ export interface components {
             prompt: number;
             /** Completion */
             completion: number;
+            /**
+             * Cached
+             * @default 0
+             */
+            cached: number;
         };
         /** MuteMicrophone */
         MuteMicrophone: {

@@ -13,7 +13,7 @@ from app.domain.budget import (
     budget_day,
 )
 from app.infrastructure.database import DevelopmentBudget
-from app.infrastructure.upsert import insert_or_increment
+from app.infrastructure.upsert import insert_for, insert_or_increment
 
 REQUEST_UNITS = {
     "openai": OPENAI_REQUEST_MICRO_USD,
@@ -90,6 +90,30 @@ async def reserve_in_transaction(
         "remaining_units": limit - total,
         "unit": UNIT_LABELS.get(provider, "micro_usd"),
     }
+
+
+async def record_spend(db: AsyncSession, provider: str, units: int, *, now: datetime | None = None) -> None:
+    """Add money already spent to the day's row, in the caller's transaction.
+
+    Never refused: the spend has happened, so the row may pass the limit. The limit is applied to the next
+    turn (``spent_out``), not to this one.
+    """
+    if units <= 0:
+        return
+    statement = (
+        insert_for(db)(DevelopmentBudget)
+        .values(day=budget_day(now or datetime.now(UTC)), provider=provider, reserved_units=units)
+        .on_conflict_do_update(
+            index_elements=["day", "provider"],
+            set_={"reserved_units": DevelopmentBudget.reserved_units + units},
+        )
+    )
+    await db.execute(statement)
+
+
+def spent_out(spent: int | None, limit: int) -> bool:
+    """Whether the day's recorded spend (``None``: nothing yet) has reached the limit."""
+    return (spent or 0) >= limit
 
 
 async def reserve(
