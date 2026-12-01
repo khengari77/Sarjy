@@ -4,9 +4,10 @@ Pure policy. The model picks the city (and its country) from the conversation:
 a city the user named in an earlier turn, the one Sarjy offered and the user
 accepted, or a misheard name the model corrected. That choice is allowed.
 
-The privacy guard stays: a location from a memory the user excluded, hid or
-deleted is never looked up unless the user names that city again in the
-current turn. When the turn's snapshot carries no location evidence at all
+The privacy guard stays: a location from a memory the user excluded or hid
+is never looked up unless the user names that city again in the current
+turn. (A deleted memory is erased: its text is blanked, so it carries no
+location left to match.) When the turn's snapshot carries no location evidence at all
 (a turn compiled before the policy existed), exclusions are unknown, so only
 an explicitly named city is allowed. The imperative shell performs the actual
 boundary call only after this decision.
@@ -91,7 +92,7 @@ def decide_weather_request(
 
     * a missing city is refused (``CITY_REQUIRED``): the model must ask, never invent one;
     * an explicit city in the current user turn always works;
-    * an excluded, hidden or deleted memory's city is denied when the model supplies it without the user saying
+    * an excluded or hidden memory's city is denied when the model supplies it without the user saying
       it, so a remembered city cannot silently bypass an exclusion;
     * if a city appears in both included and excluded sets, the included wins (explicit allowance overrides
       exclusion);

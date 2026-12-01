@@ -99,8 +99,10 @@ def test_misheard_city_corrected_by_the_model_is_looked_up(tmp_path, lookups):
     assert lookups == [("Riyadh", "SA")]
 
 
-@pytest.mark.parametrize("status,exclusions", [("active", ("trip",)), ("hidden", ()), ("deleted", ())])
-def test_an_excluded_hidden_or_deleted_location_is_still_refused(tmp_path, lookups, status, exclusions):
+# Deleted memories are erased (content blanked), so no location survives to match; only excluded and hidden ones
+# keep text the guard can compare.
+@pytest.mark.parametrize("status,exclusions", [("active", ("trip",)), ("hidden", ())])
+def test_an_excluded_or_hidden_location_is_still_refused(tmp_path, lookups, status, exclusions):
     file, client = _client(tmp_path)
     with client:
         owner, chat = _session(client)
@@ -247,7 +249,9 @@ def test_exact_name_beats_fuzzy_matches_in_the_same_country():
         {"name": "Riyadh al Khabra", "country": "Saudi Arabia", "country_code": "SA"},
     ]
     assert select_location(results, "SA", "Riyadh")["name"] == "Riyadh"
-    assert select_location(results, None, "riyadh")["name"] == "Riyadh"
+    # Without a country the preference does not apply: a lone exact name must not win silently.
+    with pytest.raises(WeatherError, match="AMBIGUOUS_LOCATION"):
+        select_location(results, None, "riyadh")
 
 
 def test_city_and_country_still_ambiguous_when_several_places_match():

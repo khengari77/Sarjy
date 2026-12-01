@@ -100,7 +100,8 @@ def select_location(results: list[dict], country: str | None = None, city: str |
     ]
     if not matches:
         raise WeatherError("LOCATION_NOT_FOUND")
-    if len(matches) > 1 and city:
+    # Only with a country: without one, a lone exact name ("Real") would win silently over the place meant.
+    if len(matches) > 1 and city and wanted:
         exact = [r for r in matches if str(r.get("name", "")).casefold() == city.strip().casefold()]
         if exact:
             matches = exact

@@ -333,7 +333,7 @@ Policy comes from the frozen `turn.snapshot.weather_policy` through
 `decide_weather_request`: the city the model chose (with its country) is
 allowed — a city named earlier, one Sarjy offered and the user accepted with
 "Yes.", or a misheard name the model corrected. The privacy guard stays: a city
-that belongs only to an excluded, hidden or deleted memory is refused
+that belongs only to an excluded or hidden memory is refused
 (`LOCATION_EXCLUDED`) unless the user names it in the current turn; a city in
 both included and excluded sets is allowed. A blank city is refused
 (`CITY_REQUIRED`). A snapshot without `weather_policy` cannot say what was

@@ -251,7 +251,8 @@ each refusal and lookup code to its message; `MAX_LISTED_PLACES` is 5.
 **Invariants.** An explicit current-turn city always wins, so the user can
 name a city even when a memory about it was excluded. The model chooses the
 city otherwise (it must ask when there is none), but a location the user
-excluded, hid or deleted is never looked up on the model's say-so. Included evidence wins over
+excluded or hid is never looked up on the model's say-so (a deleted memory is erased, so its text
+is blank and carries no location to match). Included evidence wins over
 excluded evidence when both match; the tests pin that case.
 
 **Tests.** `tests/test_context_review_fixes.py`
