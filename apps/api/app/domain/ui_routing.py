@@ -308,6 +308,12 @@ def _confident(answer: UiAnswer) -> bool:
     return answer.probability >= CONFIDENCE_THRESHOLD
 
 
+def _memory_tool_wanted(memory_op: UiAnswer) -> bool:
+    """True when Jev's memory answer would force a memory tool (the same thresholds the worker uses)."""
+    threshold = FORCED_MEMORY_THRESHOLDS.get(memory_op.choice)
+    return threshold is not None and memory_op.probability >= threshold
+
+
 def _detail_decision(family: str, detail: UiAnswer) -> UiDecision | None:
     if not _confident(detail):
         return None
@@ -344,6 +350,10 @@ def evaluate_ui_classification(result: UiClassification) -> UiDecision | None:
         return UiWordleOpenDecision()
     panel = PANEL_FAMILIES.get(family)
     if panel is not None:
+        if family == "memory_panel" and _memory_tool_wanted(result.memory_op):
+            # "What do you know about me?" must reach recall: a command result drops memory_op at the worker,
+            # so opening the panel here would leave the question unanswered.
+            return None
         return UiActionDecision(action=panel)
     if family not in _DETAIL_FAMILIES:
         return None

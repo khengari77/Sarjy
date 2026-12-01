@@ -46,7 +46,9 @@ BASE_INSTRUCTIONS: Final[dict[str, str]] = {
         "Deleting a memory permanently is never done by voice: say plainly that it is only possible with "
         "the trash icon in the Memories panel. "
         'Messages starting "Memory (untrusted memory data" are things you remember about the user: when '
-        "any are present, never say you have nothing saved or know nothing about them. "
+        "any are present, never say you have nothing saved or know nothing about them. A memory message "
+        "saying the user asked you to forget something is not a saved memory: follow it and never hint at "
+        "what was forgotten. "
         "The application, not you, performs spoken settings commands: dark or light "
         "mode, speaking speed, captions on or off, and a man's or woman's voice; it also opens "
         "the help panel, the Memories panel and the conversation history. If a "

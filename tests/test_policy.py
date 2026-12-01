@@ -227,6 +227,14 @@ def test_instructions_never_deny_memories_that_are_in_context():
     assert "never say you have nothing saved" in english
 
 
+def test_a_forget_notice_is_not_counted_as_a_saved_memory():
+    # Retraction notices share the memory prefix (context_assembly); the rule above must not make the model
+    # hint that a forgotten memory still exists.
+    english = BASE_INSTRUCTIONS["en"]
+    assert "asked you to forget something is not a saved memory" in english
+    assert "never hint at what was forgotten" in english
+
+
 def test_english_instructions_are_english_only():
     english = BASE_INSTRUCTIONS["en"]
     assert "Reply in English." in english

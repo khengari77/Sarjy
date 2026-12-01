@@ -122,6 +122,11 @@ TABLE = [
     (classification(family="help", p=CONFIDENCE_THRESHOLD - 0.01), None),
     (classification(family="memory_panel", p=CONFIDENCE_THRESHOLD - 0.01), None),
     (classification(family="history", p=CONFIDENCE_THRESHOLD - 0.01), None),
+    # A memory question answered as the panel would lose its forced recall/forget tool: the tool wins.
+    (classification(family="memory_panel", memory_op="recall"), None),  # "what do you know about me?"
+    (classification(family="memory_panel", memory_op="forget"), None),
+    (classification(family="memory_panel", memory_op="remember"), None),
+    (classification(family="help", memory_op="recall"), UiActionDecision(action=ShowHelp())),
 ]
 
 
