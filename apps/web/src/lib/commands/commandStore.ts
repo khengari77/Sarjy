@@ -246,7 +246,10 @@ export function createCommandStore(state: CommandState, options: CommandStoreOpt
   function hydrate(settings: Partial<SettingsSnapshot>) {
     // A late bootstrap read must never clobber a newer applied command.
     if (settings.revision !== undefined && settings.revision < state.settings.revision) return;
-    state.settings = { ...state.settings, ...settings };
+    const next = { ...state.settings, ...settings };
+    // The server leaves an empty tone out, so a full snapshot without one means Sarjy's own self, not "unchanged".
+    if (isSettings(settings) && settings.tone === undefined) delete next.tone;
+    state.settings = next;
   }
 
   /** Record a failed GUI gesture without changing state or the trace. */

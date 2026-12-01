@@ -40,6 +40,21 @@ describe('tone copy matches the voice command', () => {
   });
 });
 
+describe('a settings refresh without a tone clears a tone shown from before', () => {
+  it('treats a full snapshot without tone as no tone, and leaves the tone alone for a partial update', () => {
+    const state = initialCommandState();
+    const store = createCommandStore(state);
+    store.hydrate({ ...state.settings, tone: 'critical', revision: 1 });
+    expect(state.settings.tone).toBe('critical');
+    store.hydrate({ captions_visible: false });
+    expect(state.settings.tone).toBe('critical');
+    const cleared: Partial<typeof state.settings> = { ...state.settings, revision: 2 };
+    delete cleared.tone;
+    store.hydrate(cleared);
+    expect(state.settings.tone).toBeUndefined();
+  });
+});
+
 describe('the command store applies a tone result', () => {
   it('accepts SetTone with its authoritative settings and keeps the tone', () => {
     const state = initialCommandState();
