@@ -412,3 +412,16 @@ one of two outcomes: adopted, or retired.
 - `tests/test_worker_memory_tools.py`, `tests/test_memory_capture.py`: compile-time decisions,
   double compile, tool-armed turns, decision turns.
 - `tests/test_worker_callbacks.py`: turn retry snapshots and finalization at the API.
+
+## Context-change tracking (#264)
+
+The shadow prediction (and a later speculative start) must never be built from a context compiled before
+something changed outside the turn path. `compile` records when each turn's `/turn/start` was sent
+(`compiled_at`). `note_context_changed` sets `context_changed_at` and drops `predicted_request`; it is called
+by `apply_context_notice` for a server-sent `sarjy.context` packet (registered on the room's `data_received`;
+a packet from any participant is ignored) and by `_publish_command`, so every command or memory change this
+worker publishes counts. After a finalize, `persist_playout` predicts the next request only when
+`_compiled_after_last_change` holds for the turn.
+
+Tests: `tests/test_worker_context_notice.py`.
+

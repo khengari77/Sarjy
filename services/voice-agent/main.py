@@ -101,6 +101,8 @@ GENERATION_FAILED_LINE = "I couldn't answer that. Please try again."
 FAILED_NOTE = "The memory tool failed. Nothing was saved, excluded or changed; do not claim otherwise."
 
 
+# Server-sent notice that something a prompt is built from changed in the app (see apps/api/.../context_notice.py).
+CONTEXT_TOPIC = "sarjy.context"
 OBSERVE_TIMEOUT_SECONDS = 15.0
 # A peek waits at most this long; the API itself gives up after 2 s and answers "no choice yet".
 PEEK_TIMEOUT_SECONDS = 3.0
@@ -463,6 +465,11 @@ class SarjyAgent(WordleTools, Agent):
         # request as predicted from it once its reply is stored. Only compared and recorded; nothing is sent.
         self.compiled_requests: dict[str, Any] = {}
         self.predicted_request: dict[str, Any] | None = None
+        # When each turn's turn/start was sent, and when the context last changed outside the turn path (an app change
+        # announced on sarjy.context, or a memory change or command this worker published). A prediction is only made
+        # from a request compiled after the latest change.
+        self.compiled_at: dict[str, float] = {}
+        self.context_changed_at: float | None = None
         self.pending: set[asyncio.Task] = set()
         self.speeches: set[str] = set()
         self.speaking_speed_control = speed_controller_for(pipeline)
@@ -544,6 +551,20 @@ class SarjyAgent(WordleTools, Agent):
         if isinstance(actual, dict):
             self.compiled_requests[turn_id] = actual
 
+    def note_context_changed(self) -> None:
+        """Something the next prompt is built from changed outside this call's turns: predict nothing from before."""
+        self.context_changed_at = time.perf_counter()
+        self.predicted_request = None
+
+    def apply_context_notice(self, packet) -> None:
+        """Room data handler: only the server (no participant) may announce a context change."""
+        if getattr(packet, "topic", None) == CONTEXT_TOPIC and getattr(packet, "participant", 1) is None:
+            self.note_context_changed()
+
+    def _compiled_after_last_change(self, turn_id: str) -> bool:
+        started = self.compiled_at.pop(turn_id, None)
+        return started is not None and (self.context_changed_at is None or self.context_changed_at < started)
+
     def _bind_turn_anchor(self, message_id: str, turn_id: str) -> None:
         anchor = self.turn_anchor_pending.get(message_id)
         if anchor is not None:
@@ -598,6 +619,7 @@ class SarjyAgent(WordleTools, Agent):
             self._bind_turn_anchor(message.id, turn_id)
             self.turn_stages[turn_id] = {}
             self._record_stage(turn_id, "turn_start_ms", started)
+            self.compiled_at[turn_id] = started
             self._shadow_speculation(turn_id, message)
             self._record_offset(turn_id, "t_turn_start_begin_ms", turn_start_begin, first_only=True)
             self._record_offset(turn_id, "t_turn_start_end_ms", time.perf_counter(), first_only=True)
@@ -1156,6 +1178,8 @@ class SarjyAgent(WordleTools, Agent):
         return command["spoken"]
 
     async def _publish_command(self, command: Mapping[str, Any]) -> None:
+        # An applied command or memory change can change what the next prompt is built from.
+        self.note_context_changed()
         if self.publish is None:
             return
         for attempt in range(2):
@@ -1783,8 +1807,12 @@ class SarjyAgent(WordleTools, Agent):
             text = _without_leading_filler(text, self.reassurance_fillers.pop(turn_id, None))
             finalized = await self._finalize_turn(turn_id, text, status)
             compiled = self.compiled_requests.pop(turn_id, None)
+            # Popped for every persisted turn, finalized or not, so the map never outlives its turns.
+            current = self._compiled_after_last_change(turn_id)
             if finalized:
-                self.predicted_request = predict_next(compiled, text, completed=status == "completed")
+                self.predicted_request = (
+                    predict_next(compiled, text, completed=status == "completed") if current else None
+                )
             await self._send_turn_metrics(turn_id, user, handle)
             if finalized and status == "completed":
                 # The observer must see this turn's own background save, not propose the same fact beside it.
@@ -2393,6 +2421,7 @@ async def entrypoint(ctx: JobContext):
             return "ok"
 
         register_voice_controls(ctx, session, reveal)
+        ctx.room.on("data_received", agent.apply_context_notice)
 
         gone = asyncio.Event()
 
