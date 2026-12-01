@@ -202,6 +202,7 @@ used by tests and logs; `entrypoint` does not branch on it.
 | `PREEMPTIVE_GENERATION` | `preemptive_generation` | Only `1` or `true` (casefolded) enables early turns. |
 | `VAD_MIN_SILENCE_SECONDS` | `vad_load_options` | Unset or unusable keeps the plugin default. |
 | `REASSURANCE_AFTER_SECONDS` | `reassurance_seconds` | Default 1.6; invalid or above 10 disables fillers (0). |
+| `MEMORY_BACKGROUND_SAVE` | `background_memory_save` | Off by default; `1` or `true` finishes Automatic-mode saves after the reply. |
 | `LIVEKIT_AGENT_NAME` | the `rtc_session` decorator | Defaults to `sarjy`. |
 
 Pipeline values read later: `pipeline["llm"]["provider"]`, `pipeline["tts"]["voice_id"]` and the

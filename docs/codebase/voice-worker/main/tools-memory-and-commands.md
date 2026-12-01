@@ -64,14 +64,24 @@ snapshot's `memory_proposal` (see the consent state machine below).
 1. On the turn that answered a previous confirmation (`current_turn == decision_turn`) it returns
    `DECISION_TURN_NOTE` without calling the API. The note tells the model the user is answering the
    previous confirmation and must not propose anything this turn.
-2. `_memory_tool("memory-propose", fact=fact)`.
+2. `_memory_tool("memory-propose", fact=fact)`, plus `background_save=True` when
+   `MEMORY_BACKGROUND_SAVE` is on. `_memory_tool` first waits for any background save in flight
+   (`_settle_memory_saves`), so a second fact, a forget or a recall sees it.
 3. When the body status is `"proposed"`, `proposal` is a dict and `proposal["token"]` is a string,
    it disarms any previous proposal, stores the new one, sets `memory_question_turn` and
    `tool_armed_turn` to the current turn, and clears `forced_speech`.
 4. When the body status is `"saved"` (the server's `auto` mode saved it at once) and the body's
    `change` is valid for `memory_change_command`, it publishes that change as a `MemoryChange`
    command in a tracked task, so the app shows "Remembered: … · Undo" without delaying the reply.
-5. It returns the body's `message` or `FAILED_NOTE`.
+5. When the body status is `"saving"` with a string `token` and `spoken` (Automatic mode, the
+   server's checks passed, nothing written yet), it sets `tool_armed_turn`, stores
+   `forced_speech = (current_turn, spoken)` so the continuation speaks the fixed line with no model
+   call, and starts `_finish_memory_save(token)` in `memory_saves` and `pending`. That task posts
+   `/internal/agent/memory/save` (`MEMORY_SAVE_TIMEOUT_SECONDS`, one retry on a transport error or
+   5xx; the commit is idempotent per proposal), publishes the returned change as a `MemoryChange`,
+   says nothing for `MEMORY_ALREADY_SAVED`, and otherwise notifies `MEMORY_SAVE_FAILED`. The next
+   turn's `compile` and the observer wait for it first.
+6. It returns the body's `message` or `FAILED_NOTE`.
 
 The worker itself never saves: in `ask` mode saving requires the user's confirmation through
 `_resolve_memory`, and in `auto` mode the server decides and the worker only shows the result. The SDK's

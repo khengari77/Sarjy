@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.memory_policy import Decision, has_long_number, plan_for_proposal
 from app.services.memory import MemoryService
-from app.services.memory_auto import auto_commit_memory
+from app.services.memory_auto import auto_commit_memory, committed_change
 from app.services.memory_capture import (
     MemoryCaptureError,
     proposal_conflicts,
@@ -28,10 +28,39 @@ AUTO_SAVED_NOTE = (
     "Do not ask a question and do not offer to save it again."
 )
 ALREADY_SAVED_NOTE = "That is already saved. Tell the user it is already saved; do not propose it again."
+SAVING_NOTE = (
+    "Saving now; the app shows it with an undo once it is saved. Do not claim it was saved, do not ask a question "
+    "and do not offer to save it again."
+)
+SAVING_LINE = "Got it, saving that now."
+NEEDS_CONSENT_NOTE = "Not saved: this fact now needs the user's confirmation, and the turn that could ask is over."
 AUTO_SAVE_FAILED_NOTE = (
     "The save could not be confirmed. Tell the user you could not confirm it was saved; do not claim it was saved "
     "and do not ask them to confirm."
 )
+
+
+async def finish_background_save(
+    db: AsyncSession, embedder, token: str, *, owner_id: str, conversation_id: str, secret: str
+) -> dict:
+    """The second half of a save the propose tool answered ``saving`` for: the checks again, then the commit.
+
+    A retry of a commit that already happened returns the same change. Memory mode, hidden or saved facts may have
+    changed since the tool answered, so the checks run again; a fact that now needs consent is not saved, because the
+    turn that could have asked is over.
+    """
+    replay = await committed_change(db, token=token, owner_id=owner_id, conversation_id=conversation_id, secret=secret)
+    if replay is not None:
+        return {**replay, "change_id": replay["change"]["id"], "message": AUTO_SAVED_NOTE}
+    proposed = {"proposal": {"token": token}}
+    blocked = await auto_save_blocked(db, proposed, owner_id=owner_id, conversation_id=conversation_id, secret=secret)
+    if blocked is proposed:
+        return {"status": "rejected", "error": "MEMORY_NEEDS_CONSENT", "message": NEEDS_CONSENT_NOTE}
+    if blocked is not None:
+        return blocked
+    return await commit_auto_save(
+        db, embedder, token, owner_id=owner_id, conversation_id=conversation_id, secret=secret
+    )
 
 
 def latin_only(text: str) -> bool:
@@ -58,6 +87,27 @@ async def save_without_asking(
     keyword net cannot judge (another script). The mode is re-read just before the write. Once a save was attempted
     a failure never falls back to a question or to a claim that it was saved.
     """
+    blocked = await auto_save_blocked(db, proposed, owner_id=owner_id, conversation_id=conversation_id, secret=secret)
+    if blocked is not None:
+        return blocked
+    return await commit_auto_save(
+        db,
+        embedder,
+        proposed["proposal"]["token"],
+        owner_id=owner_id,
+        conversation_id=conversation_id,
+        secret=secret,
+        idempotency_key=idempotency_key,
+    )
+
+
+async def auto_save_blocked(
+    db: AsyncSession, proposed: dict, *, owner_id: str, conversation_id: str, secret: str
+) -> dict | None:
+    """The checks before an automatic commit. ``None`` means it may be committed now; otherwise the response to give.
+
+    Reads only: nothing is written, so a caller may run these now and the commit later (the commit runs them again).
+    """
     proposal = proposed["proposal"]
     _, fact, _, negated = proposal_summary(proposal["token"], secret, owner_id, conversation_id)
     if (
@@ -77,11 +127,25 @@ async def save_without_asking(
         return {"status": "rejected", "error": "MEMORY_OFF", "message": MEMORY_OFF_NOTE}
     if mode != "auto":
         return proposed
+    return None
+
+
+async def commit_auto_save(
+    db: AsyncSession,
+    embedder,
+    token: str,
+    *,
+    owner_id: str,
+    conversation_id: str,
+    secret: str,
+    idempotency_key: str | None = None,
+) -> dict:
+    """Commit a proposal that ``auto_save_blocked`` cleared. Idempotent per proposal (or per ``idempotency_key``)."""
     try:
         saved = await auto_commit_memory(
             db,
             MemoryService(db, embedder),
-            token=proposal["token"],
+            token=token,
             owner_id=owner_id,
             conversation_id=conversation_id,
             secret=secret,
