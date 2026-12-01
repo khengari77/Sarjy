@@ -489,8 +489,9 @@ trailing space and a fresh UUID.
 
 - `SarjyAgent.__init__` creates `ReassuranceTimer(reassurance_seconds)` and the
   `reassurance_fillers` map.
-- `on_user_turn_completed` calls `begin(turn_id, started)` after `compile`.
-- `_serve` calls `begin_if_missing`, `started_at`, and `with_reassurance(..., allowed=filler and self._reassurance_allowed(...))`;
+- `on_user_turn_completed` calls `begin(turn_id, started)` after `compile`, or after `_adopt_preempt` when the turn
+  adopts an early reply.
+- `_serve` calls `begin_if_missing`, `started_at`, and `with_reassurance(..., allowed=self._reassurance_allowed(...))`;
   `on_filler` records `reassurance_ms` and stores the phrase; `on_answer` records
   `first_answer_ms`.
 - `_reassurance_allowed` requires no command (`command is None`), no blocked command turn, no
