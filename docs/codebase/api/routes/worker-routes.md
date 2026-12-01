@@ -473,6 +473,18 @@ An invalid or foreign token is the `MemoryCaptureError` status (4xx).
 - Critical path: none. The worker calls it after the reply (#264).
 - Registered by `_register_background_save_route`.
 
+### `POST /internal/agent/command/peek` — `peek_command`
+
+Read-only. The same joined session, conversation and turn read as the tool routes (`_tool_turn`), then the
+classification `turn/start` already started for this turn (`classification_store.take`, the same key `/command`
+uses). It waits at most `PEEK_WAIT_SECONDS` (2 s, shielded, so the task `/command` will reuse is never cancelled)
+and answers `{"memory_op": {"choice", "probability"} | null}`. It applies nothing and starts no classification:
+`/internal/agent/command` stays the one place a command is applied and the authority on `memory_op`. The worker
+uses the answer only to start a held forced model call early (`EARLY_MEMORY_TOOL`).
+
+- Tables: read only (`voice_sessions`, `conversations`, `turns`).
+- Registered by `_register_command_peek_route`.
+
 ## Finalize and metrics (hot)
 
 ### `POST /internal/agent/turn/finalize` — `finalize`

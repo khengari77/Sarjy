@@ -203,6 +203,7 @@ used by tests and logs; `entrypoint` does not branch on it.
 | `VAD_MIN_SILENCE_SECONDS` | `vad_load_options` | Unset or unusable keeps the plugin default. |
 | `REASSURANCE_AFTER_SECONDS` | `reassurance_seconds` | Default 1.6; invalid or above 10 disables fillers (0). |
 | `DEEPGRAM_API_HOST` | `deepgram_host` via `provider_credentials` | Unset keeps the default host; only the global or EU host is accepted, anything else fails the job. |
+| `EARLY_MEMORY_TOOL` | `early_memory_tool` | Off by default; `1` or `true` holds the forced memory call during the end-of-turn wait. |
 | `MEMORY_BACKGROUND_SAVE` | `background_memory_save` | Off by default; `1` or `true` finishes Automatic-mode saves after the reply. |
 | `LIVEKIT_AGENT_NAME` | the `rtc_session` decorator | Defaults to `sarjy`. |
 

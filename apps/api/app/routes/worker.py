@@ -239,6 +239,15 @@ class CommandResponse(BaseModel):
     memory_op: MemoryOpAnswer | None = None
 
 
+class CommandPeekResponse(BaseModel):
+    # Jev's memory choice for the turn, read before the turn is adopted; ``/command`` stays the authority.
+    memory_op: MemoryOpAnswer | None = None
+
+
+# How long a peek waits for the classification turn/start already started; a slower one answers "nothing yet".
+PEEK_WAIT_SECONDS = 2.0
+
+
 def _require_agent_secret(request: Request, config: Settings) -> None:
     secret = request.headers.get("x-agent-secret", "")
     if not secret_matches(secret, config.agent_service_secret):
@@ -322,6 +331,7 @@ def register_worker_routes(
         approved_voice_ids=approved_voice_ids,
         secret=_memory_secret(config),
     )
+    _register_command_peek_route(app, config=config, database=database, guard=guard)
     _register_tool_routes(app, config=config, database=database, guard=guard)
     _register_memory_tool_routes(app, config=config, database=database, guard=guard, embedder=embedder)
     _register_memory_routes(app, config=config, database=database, guard=guard, embedder=embedder)
@@ -1131,6 +1141,35 @@ def _register_command_routes(app, *, config, database, guard, catalog, approved_
             # The one classification of this turn, shared with the worker so it can force a memory tool.
             "memory_op": classifier.memory_op() if result is None else None,
         }
+
+
+def _register_command_peek_route(app, *, config, database, guard):
+    @app.post("/internal/agent/command/peek", response_model=CommandPeekResponse)
+    async def peek_command(body: CommandInput, request: Request, db: AsyncSession = Depends(database)):
+        """Read-only: Jev's memory choice for a turn whose classification turn/start already started.
+
+        Applies nothing and starts nothing. ``/internal/agent/command`` stays the one place a command is applied and
+        the authority on ``memory_op`` (it drops it when the turn is a command); the worker uses this answer only to
+        start a held model call early, and keeps it only when ``/command`` later names the same tool. A turn with no
+        early classification, or one that takes longer than ``PEEK_WAIT_SECONDS``, answers no choice.
+        """
+        _, _, turn = await _tool_turn(guard, config, db, request, body.turn_id)
+        if turn.role != "user":
+            raise HTTPException(404)
+        task = app.state.classification_store.take(
+            classification_key(turn.conversation_id, turn.request_id), turn.text or ""
+        )
+        if task is None:
+            return {"memory_op": None}
+        # Nothing else is read: give the pooled connection back before waiting on Jev, so a peek never holds one.
+        await db.rollback()
+        try:
+            # Shielded: a cancelled peek must not cancel the classification /command will reuse.
+            result = await asyncio.wait_for(asyncio.shield(task), PEEK_WAIT_SECONDS)
+        except TimeoutError:
+            return {"memory_op": None}
+        answer = None if result is None else result.memory_op
+        return {"memory_op": None if answer is None else {"choice": answer.choice, "probability": answer.probability}}
 
 
 class _RecordingClassifier:

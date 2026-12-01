@@ -1461,6 +1461,45 @@
         }
       }
     },
+    "/internal/agent/command/peek": {
+      "post": {
+        "summary": "Peek Command",
+        "description": "Read-only: Jev's memory choice for a turn whose classification turn/start already started.\n\nApplies nothing and starts nothing. ``/internal/agent/command`` stays the one place a command is applied and\nthe authority on ``memory_op`` (it drops it when the turn is a command); the worker uses this answer only to\nstart a held model call early, and keeps it only when ``/command`` later names the same tool. A turn with no\nearly classification, or one that takes longer than ``PEEK_WAIT_SECONDS``, answers no choice.",
+        "operationId": "peek_command_internal_agent_command_peek_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommandInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandPeekResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/internal/agent/tool/weather": {
       "post": {
         "summary": "Agent Weather",
@@ -2770,6 +2809,22 @@
           "unknown"
         ],
         "title": "CommandKind"
+      },
+      "CommandPeekResponse": {
+        "properties": {
+          "memory_op": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MemoryOpAnswer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "CommandPeekResponse"
       },
       "CommandResponse": {
         "properties": {
