@@ -474,3 +474,34 @@ appended within a turn), and the prediction is recorded for the turn's first att
 `tests/test_prefix_stability.py` pins full, partial and no-hit predictions, block alignment, the
 no-previous and empty cases, performance on a large prompt, and that the canonical JSON shape
 excludes selection.
+
+## `speculation.py`
+
+### Purpose
+
+Shadow measurement for starting the model before `/turn/start` answers (#264). The compiled context of the next
+turn is usually this turn's context, plus the reply as it was stored, plus the new user message. If that prediction
+is exact often enough, a later change could start the model from it while `/turn/start` runs and keep that reply
+only when the compiled request turns out identical. This module only predicts and compares; nothing is sent.
+
+### Symbols
+
+| Symbol | Signature | Behaviour |
+|---|---|---|
+| `REQUEST_FIELDS` | tuple | The compiled `model_request` fields that decide the provider request: `messages`, `tools`, `settings`, `response_policy`, `language`. |
+| `request_shape` | `(model_request) -> dict` | Those fields only; ids such as `turn_id` and `attempt_id` are left out. |
+| `predict_next` | `(previous_request, reply_text) -> dict \| None` | The previous request's shape with an assistant message holding the stored reply appended; `None` for no request or no messages. |
+| `compare` | `(predicted, actual_request, user_text) -> (exact, prefix_pct) \| None` | Appends the user message to the prediction. `exact` is 1 only when every field in `REQUEST_FIELDS` matches; `prefix_pct` is the share of the compiled messages (canonical JSON) before the first difference. `None` when there is nothing to compare. |
+
+### Callers in `main.py`
+
+`SarjyAgent._shadow_speculation` runs in `compile` when `/turn/start` creates a turn. It records
+`speculation_exact` and `speculation_prefix_pct` for the turn when a prediction exists, and keeps the turn's
+compiled request in `compiled_requests`. After a successful finalize, `persist_playout` sets
+`predicted_request = predict_next(compiled, text)` from the stored text (filler stripped). The first turn of a
+call, a legacy snapshot without `model_request`, and an early turn that was never finalized record nothing.
+
+### Tests
+
+`tests/test_speculation_shadow.py`: exact prediction, a changed memory and a changed setting or tool as misses,
+the empty cases, and the worker recording the comparison on the next turn.

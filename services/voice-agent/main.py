@@ -57,6 +57,8 @@ from prefix_stability import canonical_prompt, predicted_prefix_hit_pct
 from provider_factory import build_providers, speed_controller_for, tts_budget_provider
 from reassurance import PHRASES, ReassuranceTimer, with_reassurance
 from snapshot_request import snapshot_request
+from speculation import compare as compare_speculation
+from speculation import predict_next
 from speech_budget import SpeechBudget
 from stream_completion import KEEPALIVE_LIMITS, CompletionState, TracedTransport, api_phase_state
 from turn_metrics import assistant_metrics, build_payload, elapsed_ms
@@ -428,6 +430,10 @@ class SarjyAgent(WordleTools, Agent):
         self.turn_anchor: dict[str, float] = {}
         self.turn_anchor_pending: dict[str, float] = {}
         self.previous_prompt: str | None = None
+        # Shadow measurement of a speculative model start (#264): each turn's compiled request, and the next turn's
+        # request as predicted from it once its reply is stored. Only compared and recorded; nothing is sent.
+        self.compiled_requests: dict[str, Any] = {}
+        self.predicted_request: dict[str, Any] | None = None
         self.pending: set[asyncio.Task] = set()
         self.speeches: set[str] = set()
         self.speaking_speed_control = speed_controller_for(pipeline)
@@ -494,6 +500,21 @@ class SarjyAgent(WordleTools, Agent):
             name = second_name
         stages[name] = elapsed_ms(started, time.perf_counter())
 
+    def _shadow_speculation(self, turn_id: str, message) -> None:
+        """Compare this turn's compiled request with the one predicted from the last stored reply; record only."""
+        context = self.prepared[message.id].get("context")
+        actual = context.get("model_request") if isinstance(context, dict) else None
+        try:
+            outcome = compare_speculation(self.predicted_request, actual, message.text_content or "")
+        except (TypeError, ValueError):
+            outcome = None
+        if outcome is not None:
+            exact, prefix_pct = outcome
+            _record_value(self, turn_id, "speculation_exact", exact, first_only=True)
+            _record_value(self, turn_id, "speculation_prefix_pct", prefix_pct, first_only=True)
+        if isinstance(actual, dict):
+            self.compiled_requests[turn_id] = actual
+
     def _bind_turn_anchor(self, message_id: str, turn_id: str) -> None:
         anchor = self.turn_anchor_pending.get(message_id)
         if anchor is not None:
@@ -548,6 +569,7 @@ class SarjyAgent(WordleTools, Agent):
             self._bind_turn_anchor(message.id, turn_id)
             self.turn_stages[turn_id] = {}
             self._record_stage(turn_id, "turn_start_ms", started)
+            self._shadow_speculation(turn_id, message)
             self._record_offset(turn_id, "t_turn_start_begin_ms", turn_start_begin, first_only=True)
             self._record_offset(turn_id, "t_turn_start_end_ms", time.perf_counter(), first_only=True)
             _record_value(self, turn_id, "turn_start_server_ms", _header_int(response, "x-server-ms"), first_only=True)
@@ -1682,6 +1704,9 @@ class SarjyAgent(WordleTools, Agent):
             text, status = await _playout_result(handle)
             text = _without_leading_filler(text, self.reassurance_fillers.pop(turn_id, None))
             finalized = await self._finalize_turn(turn_id, text, status)
+            compiled = self.compiled_requests.pop(turn_id, None)
+            if finalized:
+                self.predicted_request = predict_next(compiled, text)
             await self._send_turn_metrics(turn_id, user, handle)
             if finalized and status == "completed":
                 # The observer must see this turn's own background save, not propose the same fact beside it.
