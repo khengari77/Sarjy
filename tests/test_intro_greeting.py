@@ -182,7 +182,11 @@ def test_failed_mark_is_reported_without_breaking_the_call():
 
 def test_entrypoint_starts_the_greeting_after_the_session_runs(monkeypatch):
     events = []
-    room = SimpleNamespace(remote_participants={}, local_participant=SimpleNamespace(), on=lambda event: lambda cb: cb)
+    room = SimpleNamespace(
+        remote_participants={},
+        local_participant=SimpleNamespace(),
+        on=lambda event, cb=None: cb if cb is not None else (lambda registered: registered),
+    )
     room.local_participant.register_rpc_method = lambda name: lambda function: function
     ctx = SimpleNamespace(
         job=SimpleNamespace(metadata=json.dumps({"session_id": "s"}), room=SimpleNamespace(name="r")),
