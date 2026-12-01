@@ -29,10 +29,10 @@ makes a retried tool call idempotent at the API. The tools defined in `main.py` 
 
 ### Weather and recall continue to the model
 
-`get_current_weather` and `recall` are in `MODEL_CONTINUATION_TOOLS`, because their result is data
-the model must read before it can answer. `_stream_attempt` prepays the continuation reservation as
-soon as it sees one of those tool events. The other tools answer with deterministic speech, so a
-continuation reservation for them would be charged and never used.
+`get_current_weather` and `recall` return data the model must read before it can answer, so their
+result goes back to the model for a second call. The other tools answer with deterministic speech.
+A completed `get_current_weather` or `recall` result is also recorded in `data_tool_turns`, which
+pauses the next-request prediction for two turns (see `turn-lifecycle.md`).
 
 ## Memory tools
 

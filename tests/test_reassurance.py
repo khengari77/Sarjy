@@ -34,8 +34,6 @@ def context(text="Hello there.", message_id="m"):
 
 async def start_turn(agent, chat_ctx):
     await agent.on_user_turn_completed(chat_ctx, chat_ctx.items[-1])
-    while agent.prepayments:
-        await asyncio.sleep(0)
 
 
 async def heard(agent, chat_ctx):

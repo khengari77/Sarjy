@@ -622,7 +622,7 @@ Hot-path statement and replay behaviour:
 `tests/test_worker_connections.py`, `tests/test_early_classification.py`,
 `tests/test_worker_authoritative_context.py`,
 `tests/test_worker_turn_metrics.py`, `tests/test_worker_usage.py`, `tests/test_worker_warm.py`,
-`tests/test_worker_budget.py`, `tests/test_worker_prepaid_generation.py`.
+`tests/test_worker_budget.py`.
 
 Commands and tools: `tests/test_worker_commands.py`,
 `tests/test_worker_command_followups.py`, `tests/test_tool_operation_routes.py`,

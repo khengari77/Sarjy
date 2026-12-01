@@ -28,7 +28,6 @@ sequenceDiagram
     alt message is an exact client command
         A->>A: suppressed.add(message.id); return
     else conversational turn
-        A->>A: _prepay_generation(message.id)
         A->>API: POST /internal/agent/turn/start (once)
         API-->>A: turn_id, context, memory_proposal
         A->>A: compile state, resolve/arm memory consent
@@ -80,11 +79,10 @@ decided the user finished speaking. In order:
 4. If `is_command(text)` accepts the utterance, add the message id to `suppressed` and return. No
    `/turn/start`, no reservation, no command lookup and no model call run for this message. The
    web client answers exact Wordle commands itself through `sarjy.say`.
-5. `_prepay_generation(new_message.id)` starts the turn's model reservation in the background.
-6. Stash the hook start in `turn_anchor_pending[new_message.id]`, await `compile(new_message)`,
+5. Stash the hook start in `turn_anchor_pending[new_message.id]`, await `compile(new_message)`,
    and always pop the pending anchor in `finally`. `compile` binds the anchor to the API-assigned
    turn id.
-7. `reassurance.begin(turn_id, started)` starts the slow-reply clock from the hook, not from the
+6. `reassurance.begin(turn_id, started)` starts the slow-reply clock from the hook, not from the
    model call.
 
 Errors from `compile` propagate out of the hook; this module adds no fallback reply for a turn whose
@@ -117,16 +115,13 @@ per-turn state to that turn. It is called twice on a normal turn (hook and `_ser
    turn's state. This is how an early turn retired during its own compile is prevented from moving
    `current_turn`, memory state or `current_text`. The snapshot it already fetched stays in
    `prepared` so a later finalize can close the turn.
-4. `_discard_prepaid(keep=message.id)` drops a prepayment that belongs to another message; typed
-   input never ran the hook, so an earlier turn's reservation is not this turn's.
-5. Set `reserving_message = message.id`. This is the identity `_take_prepaid` checks.
-6. Read the prepared result. Save `previous_turn`, set `current_turn` to the API turn id, and when
+4. Read the prepared result. Save `previous_turn`, set `current_turn` to the API turn id, and when
    the turn actually changed call `reassurance.finish(previous_turn)`. The comment explains the
    filler phrase stays until that turn's playout is persisted, so a fast next turn must not lose
    it.
-7. Set `current_text`, await `_publish_resync()` (at most one UI resync per turn boundary), and
+5. Set `current_text`, await `_publish_resync()` (at most one UI resync per turn boundary), and
    apply the snapshot's speaking speed with `_apply_speaking_speed`.
-8. Memory consent, once per message id (`message.id != self.memory_message`):
+6. Memory consent, once per message id (`message.id != self.memory_message`):
    - Set `memory_message` and clear `memory_outcome`.
    - If a proposal is armed and its `_proposal_key` differs from `memory_prompted_key`, the exact
      question was never heard: disarm the proposal and set `memory_outcome = "not_saved"`.
@@ -134,11 +129,11 @@ per-turn state to that turn. It is called twice on a normal turn (hook and `_ser
      `_memory_decision`. A decision calls `_resolve_memory`, sets `decided = True`,
      `command_blocked_turn = message.id` and `decision_turn = turn_id`.
    - No decision means the one-shot proposal is disarmed with `memory_outcome = "not_saved"`.
-9. Arm a new proposal from `result["memory_proposal"]` only when the turn was not a decision, the
+7. Arm a new proposal from `result["memory_proposal"]` only when the turn was not a decision, the
    utterance is not itself a decision phrase, the turn was not armed by a typed memory tool, a
    proposal exists, and its text is not referential. A changed proposal identity clears the
    prompted and question keys. The proposal and `memory_question_turn` are then stored.
-10. Return `result["context"]`, the frozen turn context used to build the model request.
+8. Return `result["context"]`, the frozen turn context used to build the model request.
 
 The decision-phrase check is computed for every compile: `_memory_decision(text) is not None or
 _clarify_decision(text) is not None`. The code comment states the intent: a confirmation or
@@ -261,7 +256,7 @@ so a late timing cannot reopen a turn that was already sent.
 | `command_server_ms`, `command_db_ms`, `command_api_headers_ms` | `command_for` | Command lookup server, DB and header timings. |
 | `command_ms` | `command_for` | Whole command lookup, including a retry. |
 | `t_command_begin_ms`, `t_command_end_ms` | `command_for` | Command lookup offsets from the hook anchor. |
-| `llm_reserve_ms` | `_post_reservation` | Time the model reservation step took. |
+| `llm_reserve_ms` | none | No longer recorded: the model is not reserved per call. Kept in the stage list so it matches the API schema. |
 | `request_bytes` | `_require_deepseek_bounds` | Serialized request-bearing fields. |
 | `tts_reserve_ms` | `tts_node` | How long the first words waited for paid characters. |
 | `t_tts_first_ms` | `tts_node` | Offset of the first granted speech text. |
@@ -322,9 +317,8 @@ one of two outcomes: adopted, or retired.
 - Its `/turn/start` is the same idempotent request, keyed by the user message id.
 - It does not yield model text until adopted: `_serve` waits on `entry.decided` and returns when
   the gate is false.
-- Its budget prepayment may already be charged; the code accepts this and documents it in
-  `_prepay_generation` ("a prepayment already sent when a newer turn replaces it stays charged
-  too").
+- Its model call, if one already started, is cancelled before it reports usage, so it is not counted
+  in the API's daily spend.
 - Memory state armed by the interim compile is restored on retirement, so a discarded early turn
   cannot leave a proposal armed for the next real turn.
 - A turn that opened after its retirement is still closed with a failed finalize (`_close_orphan`).
@@ -336,7 +330,7 @@ one of two outcomes: adopted, or retired.
 | Symbol | What it does | Inputs → outputs | Notes |
 |---|---|---|---|
 | `SarjyAgent` | The per-call agent class. | — | Mixes `WordleTools` into the SDK `Agent`; overrides the turn hook, model node and TTS node. |
-| `SarjyAgent.__init__` | Initializes all per-call state. | backend client, pipeline, instructions, notify, publish callbacks, wordle callbacks, reassurance threshold, preemptive flag → instance | Creates the metric maps, consent state, budget/prepayment state, pending-task set, speech-handle set, loop-lag monitor and the speech budget wired to `_reserve_speech`, `_report_reservation` and `_spawn_refill`. Defaults make Wordle inactive, commands absent and the agent non-preemptive. `global_limits` (default `True`, from `config.global_limits_enabled`) is stored for `_send_reservation`; `turn_usage` and `usage_refusals` start empty. |
+| `SarjyAgent.__init__` | Initializes all per-call state. | backend client, pipeline, instructions, notify, publish callbacks, wordle callbacks, reassurance threshold, preemptive flag → instance | Creates the metric maps, consent state, pending-task set, speech-handle set, loop-lag monitor and the speech budget wired to `_reserve_speech`, `_report_reservation` and `_spawn_refill`. Defaults make Wordle inactive, commands absent and the agent non-preemptive. `global_limits` (default `True`, from `config.global_limits_enabled`) is stored for `_send_reservation`; `turn_usage` and `usage_refusals` start empty. |
 
 ### Hook and snapshot
 
@@ -347,7 +341,7 @@ one of two outcomes: adopted, or retired.
 | `compile` | Freezes and applies the turn snapshot. | message, optional `live` callback → context or `None` | One POST per message id; a retired early turn returns before mutating state; memory consent is decided once per message id. |
 | `_bind_turn_anchor` | Moves the pending hook start to the API turn id. | message id, turn id → `None` | Needed because the API assigns the turn id after the hook start. |
 | `_apply_speaking_speed` | Applies the snapshot's pace to TTS. | context → `None` | Reads `model_request.settings.speaking_speed`; a `RuntimeError` from `self.session` means a unit caller outside a session, so it returns; the controller clamps and refuses unsupported voices. |
-| `_refuse_for_usage` | Handles a usage refusal. | message id, `UsageLimitReached` → `None` | Discards the prepayment, stores the line in `usage_refusals[message_id]` and notifies the app with `USAGE_LIMIT_REACHED`. |
+| `_refuse_for_usage` | Handles a `/turn/start` refusal: the per-user usage limit or the day's model budget. | message id, `UsageLimitReached` → `None` | Stores the line in `usage_refusals[message_id]` and notifies the app with the refusal's `code` (`USAGE_LIMIT_REACHED` or `DAILY_BUDGET_EXHAUSTED`). |
 | `_record_usage` | Keeps one completed model call's tokens. | turn id, usage event → `None` | Appends `model_usage(event)` to `turn_usage[turn_id]`; nothing without a turn id or usage. |
 | `_proposal_key` | Returns `(confirmation_id, confirmation_revision)`. | proposal or `None` → tuple | `(None, None)` for no proposal; the identity consent is bound to. |
 
