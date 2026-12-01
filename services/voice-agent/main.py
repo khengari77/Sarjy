@@ -85,13 +85,7 @@ def prewarm(process) -> None:
 
 server = AgentServer(setup_fnc=prewarm)
 
-# D2.9 tier 5 ceiling. The worker refuses anything above the published caps even
-# if a stale or tampered backend payload asks for it.
-MAX_TIER_OUTPUT_TOKENS = 1024
-MAX_CONTEXT_BYTES = 64000
-MODEL_RESERVATION_PROVIDERS = frozenset({"openai", "deepseek"})
-# The agent defines 9 tools (weather, three memory, five Wordle); raise this with the tool list.
-MAX_TOOLS = 9
+MODEL_RESERVATION_PROVIDERS = frozenset({"deepseek"})
 GENERATION_ATTEMPT_SECONDS = 30.0
 FIRST_EVENT_SECONDS = 2.5
 STALE_CONNECTION_ERRORS = (httpx.RemoteProtocolError, httpx.ReadError, httpx.WriteError)
@@ -182,13 +176,6 @@ def memory_change_command(change: object) -> dict | None:
 
 def deepseek_request_within_bounds(serialized: bytes) -> bool:
     return len(serialized) <= DEEPSEEK_MAX_REQUEST_BYTES
-
-
-def openai_request_within_bounds(serialized: bytes, tools: list, max_output_tokens: int) -> bool:
-    """Pure budget guard: 64KB context, fixed tools and at most the tier-5 cap."""
-    return (
-        len(serialized) <= MAX_CONTEXT_BYTES and len(tools) <= MAX_TOOLS and max_output_tokens <= MAX_TIER_OUTPUT_TOKENS
-    )
 
 
 def _memory_decision(text: str) -> str | None:
@@ -768,7 +755,7 @@ class SarjyAgent(WordleTools, Agent):
         provider's size bound) leaves this one request charged, and a prepayment already sent when a newer
         turn replaces it stays charged too: the daily cap counts both, as it counts a dropped early reply.
         """
-        provider = {"openai_direct": "openai", "deepseek_direct": "deepseek"}.get(self.pipeline["llm"]["provider"])
+        provider = {"deepseek_direct": "deepseek"}.get(self.pipeline["llm"]["provider"])
         if provider is None or self.speech_stopped:
             return
         self._discard_prepaid()
@@ -781,7 +768,7 @@ class SarjyAgent(WordleTools, Agent):
         puts the reservation round trip on that path. One reservation per call: a second tool call in the
         same response is served by the same continuation.
         """
-        provider = {"openai_direct": "openai", "deepseek_direct": "deepseek"}.get(provider_kind)
+        provider = {"deepseek_direct": "deepseek"}.get(provider_kind)
         if provider is None or self.speech_stopped or self.reserving_message is None:
             return
         if self.prepaid_generation is not None:
@@ -1637,19 +1624,6 @@ class SarjyAgent(WordleTools, Agent):
         if not deepseek_request_within_bounds(serialized):
             raise ValueError("DEEPSEEK_REQUEST_EXCEEDS_DEVELOPMENT_BOUNDS")
 
-    def _require_openai_bounds(self, request: ModelRequest, tools) -> None:
-        serialized = json.dumps(
-            {
-                key: value
-                for key, value in request.model_dump(mode="json").items()
-                if key in {"messages", "tool_history", "tools"}
-            },
-            ensure_ascii=False,
-        ).encode()
-        _record_value(self, request.turn_id, "request_bytes", len(serialized), first_only=True)
-        if not openai_request_within_bounds(serialized, tools, request.response_policy.max_output_tokens):
-            raise ValueError("OPENAI_REQUEST_EXCEEDS_DEVELOPMENT_BOUNDS")
-
     async def _stream_attempt(self, provider, provider_kind, request, tools, tool_choice):
         """Stream one attempt; buffer usage so a failed attempt cannot leak it."""
         adapter = adapter_for(provider, provider_kind)
@@ -1771,10 +1745,7 @@ class SarjyAgent(WordleTools, Agent):
         honest failure line (``GENERATION_FAILED_LINE``).
         """
         primary_kind = self.pipeline["llm"]["provider"]
-        if primary_kind == "openai_direct":
-            self._require_openai_bounds(request, tools)
-            await self.reserve("openai", report=report)
-        elif primary_kind == "deepseek_direct":
+        if primary_kind == "deepseek_direct":
             self._require_deepseek_bounds(request)
             await self.reserve("deepseek", report=report)
         else:

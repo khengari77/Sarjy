@@ -206,14 +206,11 @@ type them.
   `{"status":"ok"}`. Used by readiness probes.
 - `POST /v1/demo-session` — `demo`. In account mode it calls
   `authorize_account` and echoes the signed-in identity (401
-  `ACCOUNT_SESSION_REQUIRED`), never creating one. In reviewer mode it calls
-  `authorize` and echoes the reviewer identity (401/403/503 reviewer codes),
-  never creating or renewing one. In demo mode it hashes the `sarjy_demo` cookie
+  `ACCOUNT_SESSION_REQUIRED`), never creating one. In demo mode it hashes the `sarjy_demo` cookie
   and returns the existing unexpired identity; otherwise it mints
   `secrets.token_urlsafe(32)`, inserts `identities` with the SHA-256 token hash
   and `demo_ttl_hours` expiry, and sets the HttpOnly cookie. Repeated calls with a
-  live cookie return the same id. Tables: `identities` (and the account/reviewer
-  tables in those modes).
+  live cookie return the same id. Tables: `identities` (and the account tables in account mode).
 
 ### Conversations
 
@@ -244,18 +241,10 @@ type them.
 
 ### Catalog
 
-- `GET /v1/pipelines/providers` — `providers`: **no identity dependency**.
-  Returns, per role (`stt`,`llm`,`tts`), `{"provider","model","configured"}`;
-  `llm`/`tts` are overridden with the runtime defaults and `configured` checks the
-  matching API-key setting. Cold.
 - `GET /v1/voices` — `voices`: `identity`; query `search` ≤120 and
   `next_page_token` ≤2000; response model `VoiceCatalog`
   (`{"voices":[…],"next_page_token"}`) from the provider catalog; a
   `VoiceCatalogError` keeps its status (default 503). Cold.
-- `POST /v1/pipelines/validate` — `validate`: **no identity dependency**; body
-  `PipelineConfig` (`extra="forbid"`) and response
-  `{"valid": bool, "errors":[{"role","code"}]}`. An unsupported pipeline is a
-  normal answer, not an error; only a malformed body is 422. Cold.
 - `GET /v1/weather` — `weather`: `identity`; `city` required, `country`
   optional. A blank city or one over 120 chars is 422 `CITY_REQUIRED`;
   `get_current_weather` errors become 422 with their code, except
@@ -271,13 +260,9 @@ type them.
 - **Guess idempotency is two-level**: the tool claim keyed by the turn's
   `request_id`, then the game's `(owner_id, request_id)` /
   `(game_id, attempt)` uniqueness with `tool-` prefixed keys.
-- **Only `providers` and `validate` are unauthenticated `/v1/` routes.**
-  `/v1/demo-session`, the account routes and both `/v1/reviewer/session` methods
-  also have no `identity` dependency, but they establish or read the
-  account/reviewer/demo cookie themselves; the four sign-up/in/out/exchange auth
-  paths and both reviewer-session methods are exempted from their gate by path.
-  In demo mode the pipeline routes are open; in protected modes the middleware
-  gates still apply.
+- **`/v1/demo-session` and the account routes** have no `identity` dependency,
+  but they establish or read the account/demo cookie themselves; the four
+  sign-up/in/out/exchange auth paths are exempted from their gate by path.
 - **`SetTheme` writes nothing**; `SelectApprovedVoice` is routed to the single
   settings writer even from a conversation.
 - **Deleting a conversation is a two-phase erase** and is safe to repeat, but it

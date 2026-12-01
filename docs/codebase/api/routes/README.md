@@ -18,7 +18,7 @@ This file is the index. The other files in this directory describe the groups:
 | [`voice-sessions.md`](voice-sessions.md) | call admission, caps, token minting, dispatch, cleanup |
 | [`memory-routes.md`](memory-routes.md) | `/v1/memories`, proposals, hide/delete, undo |
 | [`context-routes.md`](context-routes.md) | context inspection, proposals, exclusions, receipts |
-| [`accounts-reviewer-routes.md`](accounts-reviewer-routes.md) | sign-up/in/out, OAuth exchange, reviewer invitations |
+| [`accounts-routes.md`](accounts-routes.md) | sign-up/in/out, OAuth exchange, session |
 | [`wordle-actions-system-routes.md`](wordle-actions-system-routes.md) | Wordle HTTP and tools, settings/actions, health and conversation CRUD |
 
 ## Where it sits
@@ -32,8 +32,8 @@ functions. The dependencies come from `build_dependencies`
 | Dependency | Behaviour |
 |---|---|
 | `database` | one `AsyncSession` per request, closed after the response |
-| `identity` | the current owner: account session, reviewer invitation identity, or demo cookie, depending on mode; raises 401/403/503 with a coded body |
-| `cleanup_user` | like `identity`, but a reviewer whose invitation was revoked still passes (used only by the end-call route) |
+| `identity` | the current owner: account session or demo cookie, depending on mode; raises 401/403/503 with a coded body |
+| `cleanup_user` | the same lookup as `identity` (account session or demo cookie), kept as its own dependency for the end-call route |
 | `owned` | `identity` plus `owned_conversation(...)`; missing, foreign or deleted conversation → 404 `CONVERSATION_NOT_FOUND` |
 
 Two details matter for reading any handler:
@@ -42,8 +42,7 @@ Two details matter for reading any handler:
   name in the index (for example `turn_start`) is the name FastAPI records as
   the endpoint; the closures capture `config`, `database`, the guard and the
   classifiers.
-- The `/v1/` middleware gates (web-service secret, account session, reviewer
-  identity) are installed in `main.py`, not per route, and `/internal/` is
+- The `/v1/` middleware gates (web-service secret, account session) are installed in `main.py`, not per route, and `/internal/` is
   outside them. `/internal/` handlers authenticate themselves with
   `x-agent-secret`. See [`apps/api/app/main.py`](../../../../apps/api/app/main.py)
   for the gate middleware.
@@ -51,24 +50,21 @@ Two details matter for reading any handler:
 ## Conventions shared by all routes
 
 - **Auth is per handler.** A route that has no `identity` dependency is open
-  unless a middleware gate is enabled. `/v1/pipelines/providers` and
-  `/v1/pipelines/validate` are the unauthenticated `/v1/` routes: their handlers
-  do no auth and only the enabled middleware gates protect them.
-  `/v1/demo-session`, the account routes (`/v1/auth/sign-up`, `sign-in`,
-  `sign-out`, `oauth/exchange` and `session`) and both `/v1/reviewer/session`
-  methods also take no `identity` dependency, but they establish or read the
-  account/reviewer/demo cookie themselves: the four auth paths that establish or
-  revoke a session (`sign-up`, `sign-in`, `sign-out`, `oauth/exchange`) and
-  `/v1/reviewer/session` are exempted from their gate by path, while
+  unless a middleware gate is enabled. `/v1/demo-session` and the account routes
+  (`/v1/auth/sign-up`, `sign-in`, `sign-out`, `oauth/exchange` and `session`)
+  take no `identity` dependency, but they establish or read the account/demo
+  cookie themselves: the four auth paths that establish or revoke a session
+  (`sign-up`, `sign-in`, `sign-out`, `oauth/exchange`) are exempted from their
+  gate by path, while
   `/v1/auth/session` stays behind the account gate and reads the account
   cookie. `/internal/` is never behind the `/v1/` gates.
 - **Errors are typed.** A service failure becomes
   `HTTPException(status, detail={"code": CODE, ...})`. Pydantic body/query
   failures use FastAPI's 422 shape instead, unless the handler validates by hand
-  (accounts, reviewer, weather city).
-- **feature flags decide registration, not just behaviour.** The account and
-  reviewer routers are only added when `account_access_enabled` /
-  `reviewer_access_enabled` is on, so their paths 404 otherwise. Wordle routes
+  (accounts, weather city).
+- **feature flags decide registration, not just behaviour.** The account
+  router is only added when `account_access_enabled` is on, so its paths 404
+  otherwise. Wordle routes
   are always registered and answer 503 (or a 200 `available: false`) when
   `wordle_enabled` is off.
 - **`/internal/` responses carry timing headers** (`x-server-ms`, `x-db-ms`,
@@ -93,9 +89,7 @@ secret plus a live `VoiceSession` matched to `x-session-id`/`x-room-name`.
 | DELETE | `/v1/conversations/{conversation_id}` | identity +owned | erase a chat and its text (204) | `delete` |
 | GET | `/v1/conversations/{conversation_id}/turns` | identity +owned | transcript of one chat | `turns` |
 | GET | `/v1/conversations/{conversation_id}/tool-calls` | identity +owned | completed tool results of one chat | `tool_calls` |
-| GET | `/v1/pipelines/providers` | none | provider/model per role and whether it is configured | `providers` |
 | GET | `/v1/voices` | identity | one page of the voice catalog | `voices` |
-| POST | `/v1/pipelines/validate` | none | report pipeline validation errors | `validate` |
 | GET | `/v1/weather` | identity | current weather for a city | `weather` |
 
 ### `routes/voice.py` — call start, end, browser intro
@@ -222,21 +216,11 @@ Tests: `tests/test_onboarding.py`.
 | POST | `/v1/auth/sign-out` | none | revoke the cookie's session | `sign_out` |
 | GET | `/v1/auth/session` | account cookie | echo the signed-in identity | `session` |
 
-### `routes/reviewer.py` — reviewer access (registered only in reviewer mode)
-
-Both methods on `/v1/reviewer/session` are exempt from the reviewer middleware
-by path, so the handlers are the gate.
-
-| Method | Path | Auth | Purpose | Handler |
-|---|---|---|---|---|
-| POST | `/v1/reviewer/session` | none (invitation token) | exchange an invitation for a reviewer identity | `create_reviewer_session` |
-| GET | `/v1/reviewer/session` | reviewer cookie | inspect the current reviewer session | `read_reviewer_session` |
-
 ## What is deliberately absent
 
 - **No global router prefix and no global CORS middleware.**
 - **No request-body size limit** except the hand-rolled readers in the account
-  routes (4096 bytes) and reviewer invite route (1024 bytes) plus Pydantic field
+  routes (4096 bytes) plus Pydantic field
   caps.
 - **No `/v1/` auth dependency on the two pipeline routes**; they are the only
   `/v1/` handlers that neither take `identity` nor authenticate themselves, so
@@ -248,5 +232,4 @@ Route behaviour is pinned by the repository-root `tests/` directory (there is no
 `apps/api/tests`): `test_identity.py`, `test_worker_callbacks.py`,
 `test_command_statements.py`, `test_turn_start_statements.py`,
 `test_session_lifecycle.py`, `test_actions.py`, `test_memory_routes.py`,
-`test_context_workflow.py`, `test_wordle_api.py`, `test_accounts.py`,
-`test_reviewer_access.py`, and the others named in each group file.
+`test_context_workflow.py`, `test_wordle_api.py`, `test_accounts.py`, and the others named in each group file.

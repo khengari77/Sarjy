@@ -43,14 +43,14 @@ def test_voice_configuration_is_not_a_boot_requirement():
 
 def configured(tmp_path):
     return Settings(
-        default_llm_provider="openai_direct",
+        default_llm_provider="deepseek_direct",
         database_url=f"sqlite+aiosqlite:///{tmp_path}/voice.db",
         livekit_url="wss://test.invalid",
         livekit_api_key="test-key",
         livekit_api_secret="test-secret-with-enough-characters",
         agent_service_secret="worker-secret",
         deepgram_api_key="stt-test",
-        openai_api_key="llm-test",
+        deepseek_api_key="llm-test",
         approved_voice_ids="aura-2-thalia-en,aura-2-apollo-en,aura-2-missing-en",
         _env_file=None,
     )

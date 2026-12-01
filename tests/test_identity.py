@@ -42,4 +42,3 @@ def test_unconfigured_voice_and_worker_spoofing(tmp_path):
         assert result.status_code == 503
         assert result.json()["detail"]["code"] == "PIPELINE_NOT_CONFIGURED"
         assert client.post("/internal/agent/bootstrap").status_code == 401
-        assert client.get("/v1/pipelines/providers").json()["llm"]["configured"] is False

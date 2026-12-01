@@ -186,7 +186,7 @@ finalizes cannot both call the provider; the claim is discarded in `finally`.
 rename during the call wins, provider failure or timeout keeps the sentinel,
 sanitization cases including the length cap, Arabic first message, truncated
 sources, finalize schedules after commit, titles always use DeepSeek, finalize
-passes the DeepSeek key even when OpenAI is the reply model, failure bound,
+passes the DeepSeek key and never the OpenAI key, failure bound,
 concurrent finalizes make one call, no assistant turn is not marked attempted, a
 missing key means no title, a settled title is not re-read).
 

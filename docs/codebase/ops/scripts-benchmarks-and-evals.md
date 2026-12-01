@@ -1,41 +1,11 @@
 # Benchmark, evaluation and profiling scripts
 
-Manual tools for measuring routing quality, memory policy, provider reachability, greeting
-assets and per-turn CPU cost. Two of them spend money (`check_openai.py`, and
-`generate_greetings.py --live`), and the Jev evaluation scripts use a metered/quota API.
+Manual tools for measuring routing quality, memory policy, greeting
+assets and per-turn CPU cost. One of them spends money (`generate_greetings.py --live`),
+and the Jev evaluation scripts use a metered/quota API.
 None is part of CI.
 
 [Back to the ops index](README.md)
-
-## `scripts/check_openai.py`
-
-- **Purpose**: one tiny paid OpenAI smoke request, reserved against Sarjy's real daily
-  budget ledger first (module docstring).
-- **Usage**: `uv run python scripts/check_openai.py` (no flags). Needs `OPENAI_API_KEY`
-  and a migrated database.
-- **What it does**: builds `Settings()`, exits with
-  `OPENAI_API_KEY is not configured` when the key is empty, opens the database and calls
-  `app.services.budget.reserve(db, "openai")`. A ledger failure fails closed: it prints
-  `{"check": "stopped", "reason": "DAILY_BUDGET_EXHAUSTED"}` for that exact `ValueError`
-  and `BUDGET_SERVICE_FAILED` otherwise, without printing the exception text (which may
-  contain secrets). On success it prints the reserved/remaining/`day` values, then sends
-  one `POST https://api.openai.com/v1/responses` with model `gpt-6-luna`,
-  `max_output_tokens: 32`, `reasoning: {"effort": "none"}`, `service_tier: "default"` and
-  `store: false`. It prints the HTTP status, and on success validates that `usage` carries
-  non-negative integer `input_tokens`, `output_tokens`, `total_tokens` before printing
-  `{"check": "completed", "success": True, ...}`. No retries.
-- **Inputs/outputs**: `Settings` + the ledger -> JSON status lines on stdout.
-- **Env vars**: `OPENAI_API_KEY`, `DATABASE_URL` (through `Settings`).
-- **Money / hosted services**: **spends money** — one paid OpenAI request after a
-  reservation, and it writes the ledger in the database `DATABASE_URL` names. The
-  reservation is `OPENAI_REQUEST_MICRO_USD` (20,000 micro-USD, $0.02) in
-  `apps/api/app/domain/budget.py`, and the script never synthesizes audio.
-- **Who runs it**: an operator checking OpenAI-only access after migrations.
-- **Symbols**:
-
-| Symbol | What it does |
-|---|---|
-| `main` | The async flow above: guard, reserve, request, validate usage, print status. |
 
 ## `scripts/generate_greetings.py`
 

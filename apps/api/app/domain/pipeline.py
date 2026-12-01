@@ -35,18 +35,16 @@ class PipelineConfig(BaseModel):
 
 
 DEEPGRAM_TTS = ("deepgram_direct", "aura-2")
+DEEPSEEK_LLM = ("deepseek_direct", "deepseek-flash")
 PRESET = {
     "stt": ("deepgram_direct", "nova-3"),
-    "llm": ("openai_direct", "gpt-6-luna"),
+    "llm": DEEPSEEK_LLM,
     "tts": DEEPGRAM_TTS,
 }
 TTS_CHOICES = {DEEPGRAM_TTS}
 TTS_KEYS = {"deepgram_direct": "DEEPGRAM_API_KEY"}
-LLM_CHOICES = {
-    ("openai_direct", "gpt-6-luna"): "OPENAI_API_KEY",
-    ("deepseek_direct", "deepseek-flash"): "DEEPSEEK_API_KEY",
-}
-KEYS = {"stt": "DEEPGRAM_API_KEY", "llm": "OPENAI_API_KEY", "tts": "DEEPGRAM_API_KEY"}
+LLM_CHOICES = {DEEPSEEK_LLM: "DEEPSEEK_API_KEY"}
+KEYS = {"stt": "DEEPGRAM_API_KEY", "llm": "DEEPSEEK_API_KEY", "tts": "DEEPGRAM_API_KEY"}
 
 
 def validate_pipeline(config: PipelineConfig, configured: set[str]) -> list[dict[str, Any]]:
