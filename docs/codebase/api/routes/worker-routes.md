@@ -342,9 +342,12 @@ operation unknown and returns 503.
 
 ### Memory tools — `agent_memory_propose`, `agent_memory_forget`, `agent_memory_recall`
 
-All three call `_run_memory_tool`, which applies the guard (no ended grace), the
-live-conversation check, and requires the turn to exist in the session's
-conversation with `role="user"` (404). It then claims `tool_calls` with the
+All three call `_run_memory_tool`, which reads the session, its live
+conversation and the turn in one joined statement (`_tool_turn`; the weather
+route uses it too). Anything unusual (wrong secret, inactive session, deleted
+conversation, a turn of another conversation) falls back to the guard (no ended
+grace), the live-conversation check and the turn read in that order, so the
+401/403/404 answers are unchanged. The turn must have `role="user"` (404). It then claims `tool_calls` with the
 route's `name` and arguments, replays through `_claim_replay`, commits the
 claim, and runs the effect inside `_finish_tool_operation`. That helper runs the
 effect exactly once after the durable claim: a `MemoryCaptureError` is rolled
@@ -362,7 +365,8 @@ rather than claiming success.
   or a rejection (`MEMORY_FACT_NOT_REMEMBERABLE`, `MEMORY_ALREADY_SAVED`). In
   `auto` mode a proposed result goes through `_save_without_asking` (below).
   With `background_save: true` it goes through `_clear_for_background_save`
-  instead: the same checks (`auto_save_blocked`) run now and a fact that needs
+  instead: the same checks (`auto_save_blocked`, reusing the mode this request
+  already read; `memory/save` reads it again before writing) run now and a fact that needs
   consent still comes back `proposed`; when they all pass the answer is
   `{"status":"saving","token","spoken","message"}` with nothing written yet, and
   the worker finishes it through `memory/save`. The arguments recorded in
