@@ -205,6 +205,7 @@ used by tests and logs; `entrypoint` does not branch on it.
 | `DEEPGRAM_API_HOST` | `deepgram_host` via `provider_credentials` | Unset keeps the default host; only the global or EU host is accepted, anything else fails the job. |
 | `EARLY_MEMORY_TOOL` | `early_memory_tool` | Off by default; `1` or `true` holds the forced memory call during the end-of-turn wait. |
 | `MEMORY_BACKGROUND_SAVE` | `background_memory_save` | Off by default; `1` or `true` finishes Automatic-mode saves after the reply. |
+| `SPECULATIVE_START` | `speculative_start` | Off by default; `1` or `true` starts the model from the predicted request while `/turn/start` runs. |
 | `LIVEKIT_AGENT_NAME` | the `rtc_session` decorator | Defaults to `sarjy`. |
 
 Pipeline values read later: `pipeline["llm"]["provider"]`, `pipeline["tts"]["voice_id"]` and the

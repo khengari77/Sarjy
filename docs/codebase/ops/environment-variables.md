@@ -93,7 +93,7 @@ Read outside `Settings`:
 `OPENAI_API_KEY`, `DEEPSEEK_API_KEY`, `ENDPOINTING_MIN_DELAY_SECONDS`,
 `ENDPOINTING_MAX_DELAY_SECONDS`, `GENERATION_FIRST_EVENT_SECONDS`, `PREEMPTIVE_GENERATION`,
 `VAD_MIN_SILENCE_SECONDS`, `REASSURANCE_AFTER_SECONDS`, `GLOBAL_LIMITS_ENABLED`, `MEMORY_BACKGROUND_SAVE`,
-`DEEPGRAM_API_HOST`, `EARLY_MEMORY_TOOL`.
+`DEEPGRAM_API_HOST`, `EARLY_MEMORY_TOOL`, `SPECULATIVE_START`.
 
 The API never forwards provider keys: `/internal/agent/bootstrap` returns only `pipeline`,
 `instructions`, `expires_at` and `intro`. The worker process therefore needs its own
@@ -117,6 +117,7 @@ The API never forwards provider keys: `/internal/agent/bootstrap` returns only `
 | `DEEPGRAM_API_HOST` | unset (`api.deepgram.com`) | Deepgram host for speech to text and text to speech. Only `api.deepgram.com` or `api.eu.deepgram.com` (Frankfurt, same key); anything else fails the job. | no | yes |
 | `EARLY_MEMORY_TOOL` | off; only `1`/`true` (case-insensitive) turns it on | Start a forced memory model call during the end-of-turn wait when Jev's early classification names one; used only if `/command` agrees. Needs an API with `/internal/agent/command/peek`. | no | yes |
 | `MEMORY_BACKGROUND_SAVE` | off; only `1`/`true` (case-insensitive) turns it on | Finish Automatic-mode memory saves after the reply (`/internal/agent/memory/save`); the turn speaks a fixed line instead of waiting. Needs an API with that route. | no | yes |
+| `SPECULATIVE_START` | off; only `1`/`true` (case-insensitive) turns it on | Start the model from the request predicted from the previous turn while `/turn/start` runs; the reply is used only when the compiled request is identical, otherwise discarded. Needs an API that sends `sarjy.context` notices. | no | yes |
 
 Read directly in `services/voice-agent/main.py`: `LIVEKIT_AGENT_NAME` (default `sarjy`) as
 the `server.rtc_session(agent_name=...)` registration name. `LIVEKIT_URL`,

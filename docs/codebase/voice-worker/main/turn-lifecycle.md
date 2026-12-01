@@ -276,6 +276,7 @@ so a late timing cannot reopen a turn that was already sent.
 | `loop_lag_ms` | `_stream_attempt` | Worst event-loop overshoot, without resetting the window. |
 | `predicted_prefix_hit_pct` | `_stream_attempt` | Prefix-cache prediction against the previous prompt, computed after the attempt. |
 | `speculation_exact`, `speculation_prefix_pct` | `_shadow_speculation` in `compile` | Shadow check of a speculative model start: whether the request predicted from the previous stored reply equals the compiled one (0/1), and how much of its messages matched. Nothing is sent. |
+| `speculation_used` | `_start_reply_early` | `SPECULATIVE_START` only: 1 when the turn used the reply started from the prediction, 0 when one was started and discarded because the compiled request differed. Absent when none was started. |
 
 `turn_metrics.build_payload` also carries `stt_ms`, `eot_ms`, `llm_ttft_ms`, `tts_ttfb_ms` and
 `ttfa_ms`, converted from the SDK's user and first assistant metrics. It drops non-finite,
@@ -421,7 +422,9 @@ something changed outside the turn path. `compile` records when each turn's `/tu
 by `apply_context_notice` for a server-sent `sarjy.context` packet (registered on the room's `data_received`;
 a packet from any participant is ignored) and by `_publish_command`, so every command or memory change this
 worker publishes counts. After a finalize, `persist_playout` predicts the next request only when
-`_compiled_after_last_change` holds for the turn.
+`_compiled_after_last_change` holds for the turn, and not for the two turns after one whose data tool
+(`get_current_weather`, `recall`) returned a result (`data_tool_turns`, `data_tool_cooldown`): the API renders
+those tool records into history, sometimes a turn late, so the worker cannot predict them.
 
 Tests: `tests/test_worker_context_notice.py`.
 

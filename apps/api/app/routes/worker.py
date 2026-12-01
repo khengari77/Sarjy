@@ -172,6 +172,9 @@ class TurnStageMetrics(BaseModel):
     # matched the compiled one exactly (0/1), and the share of its messages it got right before the first difference.
     speculation_exact: StrictInt | None = Field(default=None, ge=0, le=1)
     speculation_prefix_pct: StrictInt | None = Field(default=None, ge=0, le=100)
+    # SPECULATIVE_START: 1 when this turn used the reply started from the prediction, 0 when one was started and thrown
+    # away because the compiled request differed.
+    speculation_used: StrictInt | None = Field(default=None, ge=0, le=1)
 
 
 class ModelUsage(BaseModel):

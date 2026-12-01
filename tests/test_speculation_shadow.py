@@ -1,5 +1,6 @@
 """Shadow measurement for a speculative model start (#264): predict the next request, compare, record, send nothing."""
 
+import time
 from types import SimpleNamespace
 
 from main import SarjyAgent
@@ -136,6 +137,7 @@ def test_persistence_sets_the_prediction_from_how_the_reply_ended(monkeypatch):
         agent._send_turn_metrics = quiet
         agent._observe_memory = quiet
         agent.prepared["u1"] = {"turn_id": "t1"}
+        agent.compiled_at["t1"] = time.perf_counter()
         agent.compiled_requests["t1"] = request(SYSTEM, {"role": "user", "content": "Tell me a story"})
         agent._schedule_persistence(SimpleNamespace(id="u1"), SimpleNamespace(id=f"h-{status}"))
         await asyncio.gather(*agent.pending)

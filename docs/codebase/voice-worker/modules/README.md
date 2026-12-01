@@ -27,7 +27,7 @@ database table.
 
 | File | Covers |
 |---|---|
-| [`generation-and-streaming.md`](generation-and-streaming.md) | `generation.py`, `stream_completion.py`, `held_stream.py`, `preempt.py`, `prefix_stability.py`, `speculation.py`: the provider stream boundary, terminal-SSE and phase observation, held early replies, interim/final transcript comparison, prefix-cache prediction, and the shadow prediction of the next request. |
+| [`generation-and-streaming.md`](generation-and-streaming.md) | `generation.py`, `stream_completion.py`, `held_stream.py`, `preempt.py`, `prefix_stability.py`, `speculation.py`: the provider stream boundary, terminal-SSE and phase observation, held early replies, interim/final transcript comparison, prefix-cache prediction, and the prediction and speculative start of the next request. |
 | [`turn-timing-and-budget.md`](turn-timing-and-budget.md) | `speech_budget.py`, `endpointing.py`, `warm.py`, `loop_lag.py`, `turn_metrics.py`, `reassurance.py`: prepaid speech characters, turn-handling options, connection warm-up, event-loop lag, metric conversion, and the one-filler rule. |
 | [`providers-and-config.md`](providers-and-config.md) | `config.py`, `provider_factory.py`, `snapshot_request.py`: the environment table, credential requirements, native provider construction, and frozen-snapshot replay. |
 | [`wordle.md`](wordle.md) | `wordle_tools.py`, `wordle_commands.py`: the model-facing Wordle tools and the shared voice-command grammar. |
