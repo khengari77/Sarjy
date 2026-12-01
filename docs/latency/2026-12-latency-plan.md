@@ -5,8 +5,9 @@ Tracks #264. Follows the 29 November benchmark in #363.
 **Target:** server-clock time to first audio (TTFA) p50 ≤ 1,500 ms and p95 < 2,500 ms, at no cost (code and
 environment variables only).
 
-**Status:** not met. This document says where the time goes today, what was found, and the order of fixes.
-Fixes 1 to 3 are open as #383, #384 and #385; none is deployed, so none has a live number yet.
+**Status:** not met. Fixes 1 to 3 (#383, #384, #385) and the filler threshold (`REASSURANCE_AFTER_SECONDS=2.0`)
+are merged and deployed. The benchmark after them is **1,738 ms p50 / 3,536 ms p95** (section 7). Round 2 is in
+section 8.
 
 Every number below names its source. "Benchmark" means `scripts/voice_latency_probe.py --live --rounds 6`
 (6 calls of 20 scripted turns on a throwaway production account). "Real turns" means production `turn_metrics`
@@ -234,3 +235,69 @@ Either one is needed to reach a 1,500 ms median; together with the fixes above t
 The dead ends listed in #363 (merging the lock and history reads, trimming the snapshot for transfer time,
 prefilling the speech budget, `turn/start` on the provisional transcript, a direct database connection, moving
 hosts) were not revisited. F7 adds evidence for the second.
+
+## 7. Result of round 1 (benchmark, 1 December 2026, 06:00–06:22 UTC)
+
+Deployed: API and worker from `main` b9a2c5b (#383, #384, #385), worker secret `REASSURANCE_AFTER_SECONDS=2.0`.
+Same protocol as section 1. 119 turns with stage timings, 113 with a TTFA.
+
+| | Before (30 Nov, 22:51 UTC) | After (1 Dec, 06:00 UTC) |
+|---|---|---|
+| **TTFA p50 / p95** | **2,171 / 4,819** | **1,738 / 3,536** |
+| First audio within 1.5 s | 1% | 20% |
+| First audio within 2.0 s | 34% | 72% |
+| First audio within 2.5 s | 75% | 86% |
+| `turn/start` p50 / p95 | 745 / 1,231 | 389 / 651 |
+| ↳ database statements p50 / p95 | 335 / 595 | 154 / 308 |
+| ↳ outside the handler p50 | 276 | 185 |
+| Model first chunk p50 / p95 | 621 / 991 | 659 / 1,129 |
+| `/command` p50 / p95 | 421 / 1,026 | 260 / 582 |
+| TTS first byte p50 / p95 | 222 / 481 | 218 / 437 |
+
+| Kind of turn | Before p50 / p95 | After p50 / p95 |
+|---|---|---|
+| ui_command | 1,910 / 2,403 | 1,582 / – |
+| chat | 2,148 / 3,337 | 1,798 / 2,328 |
+| negative | 2,259 / 4,000 | 1,707 / – |
+| memory | 2,696 / 6,057 | 2,270 / 7,005 |
+| weather | 3,685 / 7,253 | 1,896 / 2,572 |
+
+**What can be credited to the fixes.** Three things changed between the runs: the fixes, a cleanup deploy two hours
+earlier (#375, #377–#380, `DB_POOL_SIZE=5`, migration 0024) and the hour of day. `/command`, which no fix touched,
+also got faster (database 165 → 92 ms), so most of the `turn/start` gain is the cleanup deploy or the hour, not
+these fixes. Per fix:
+
+- **#385 (filler on early replies): confirmed.** Weather turns over 2.5 s fell from 6 of 12 to 1 of 12; their first
+  audio is the filler at about 1.4–2.0 s.
+- **#384 (usage read in the lock):** one statement fewer, worth about 50–85 ms; this run cannot isolate it.
+- **#383 (provenance keys only): not exercised.** The scripted calls never leave a hidden memory in place.
+
+**What sets the tail now.** 12 of the 16 turns over 2.5 s are memory turns. Round 2 found why (F8).
+
+## 8. Round 2 (started 1 December 2026)
+
+### F8. An automatic memory save makes about 74 sequential database round trips
+
+- **Evidence:** CranL request log for both probes: `POST /internal/agent/tool/memory-propose` takes 3.7–10.5 s
+  when it saves (5 of 5), 0.4–1.0 s when the fact was already saved. Locally that request issues 52 statements in
+  11 transactions, plus an OpenAI embedding on a new connection.
+- **Effect:** "Remember that I prefer tea" turns: TTFA p50 4,148 ms, p95 8,696 ms, all 6 over 2.5 s.
+- **Fix, part 1 (owner's choice):** run the save's checks synchronously, speak a fixed line, commit after the reply
+  (`MEMORY_BACKGROUND_SAVE`). The tool call drops to about 21 round trips.
+- **Fix, part 2:** cut the round trips of the save itself, behaviour unchanged.
+
+### Measured and dropped
+
+- **Flushing the TTS stream after the first sentence or clause:** Deepgram already starts audio at the first sentence
+  boundary without a flush (offline, n=36: 408 ms with today's single flush, 402 and 416 ms with an early flush).
+- **An instruction for a short first sentence:** 26 ms at p50 (n=18 each), inside the noise.
+
+### Decided, not yet built
+
+- **Speculative model start** from a context the API compiles ahead of time, used only when `turn/start` returns
+  the same hash. Shadow mode first (match rate only, nothing sent). Chosen over a per-chat SQLite copy in the worker,
+  which would make the worker a second authority over erasure, saves and the usage limit.
+- **Using the end-of-turn wait** for the classification and the forced memory call.
+- **Deepgram Flux** for speech to text, behind a switch. The owner accepted that it may cost slightly more than
+  Nova-3 (list prices match; the current promotion is $0.0065 against $0.0048 per minute).
+
