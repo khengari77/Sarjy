@@ -58,8 +58,9 @@ joins `wordle_spoken[turn]`. It returns that line, or `None` when the tool produ
 may already have moved `current_turn`.
 
 The five tool methods are thin wrappers: `play_wordle` refuses when a game is already active;
-`submit_wordle_guess` passes `confirm = not spelled_out(current_text)` so a spoken word is read
-back for a yes while spelled letters count immediately; `wordle_status` reads the board;
+`submit_wordle_guess` passes `confirm = not counts_at_once(current_text)` so a spoken word, or letters
+that came with a negation, a question or other words, is read back for a yes while a clean spelling
+counts immediately; `wordle_status` reads the board;
 `reset_wordle` only asks the API to arm a confirmation; `close_wordle` closes the popup and leaves
 the game saved.
 
@@ -83,7 +84,7 @@ the game saved.
 | `WordleTools._wordle_direct` | `async (path: str, *, turn: str \| None = None, **arguments) -> str \| None` | Runs a tool without the model using a stub `RunContext` whose `call_id` is `direct-<path>`; pops and joins `wordle_spoken[turn]`; returns `None` when there is no spoken line. |
 | `WordleTools._wordle_tool` | `async (path: str, ctx: RunContext, *, turn: str \| None = None, **arguments) -> str` | Core implementation: turn resolution, guess guard, `wordle_calls` bookkeeping, idempotent POST, spoken-line capture, UI publish and failure honesty. |
 | `WordleTools.play_wordle` | `async (ctx: RunContext)` | Refuses when `wordle_active()`; otherwise posts `wordle-play`. |
-| `WordleTools.submit_wordle_guess` | `async (ctx: RunContext, word: str)` | Posts `wordle-guess` with `confirm = not spelled_out(current_text)`. |
+| `WordleTools.submit_wordle_guess` | `async (ctx: RunContext, word: str)` | Posts `wordle-guess` with `confirm = not counts_at_once(current_text)`. |
 | `WordleTools.wordle_status` | `async (ctx: RunContext)` | Posts `wordle-status` and returns the server's line. |
 | `WordleTools.reset_wordle` | `async (ctx: RunContext)` | Posts `wordle-reset`; it only asks the user to confirm by voice. |
 | `WordleTools.close_wordle` | `async (ctx: RunContext)` | Posts `wordle-close`. |
@@ -92,8 +93,13 @@ the game saved.
 | `LETTER_RUN` | compiled regex | Five single letters in a row in model prose ("S, A, U, C, E"). |
 | `CONFIRM_QUESTION` | compiled regex | "is that/this/it/<word> your guess", "say yes" in model prose. |
 | `ASKS_FOR_GUESS` | compiled regex | Prose asking for a guess ("five-letter", "say ... guess"). |
-| `_spelled_letters` | `(raw: list[str]) -> str \| None` | The one run of exactly five single-letter tokens (a leading pronoun `i` in a run of six is dropped); `None` for no run, two runs, or a non-filler stray letter. |
-| `extract_guess` | `(text: str) -> str \| None` | A plain guess: five spelled letters with at most two other non-filler words (the letters win: "Source, s a u c e." is `SAUCE`), or one five-letter word (possibly repeated) after removing fillers; returns uppercase. |
+| `NEGATIONS` | frozenset | `no`, `not`, `wrong`, `don't`, `isn't` and similar: around spelled letters they make a rejection or a doubt. |
+| `QUESTION_STARTS` | frozenset | First words (`is`, `can`, `what`, ...) that make an utterance a question when speech-to-text drops the `?`. |
+| `_spelled_run` | `(raw: list[str]) -> tuple[str, int, int] \| None` | The one run of exactly five single-letter tokens as (letters, start, end) (a leading pronoun `i` in a run of six is dropped); `None` for no run, two runs, or a non-filler stray letter. |
+| `_could_be_spoken_as` | `(word: str, letters: str) -> bool` | A possible spoken form of the spelled guess: same first letter, 3-8 letters ("source" for SAUCE). |
+| `_spelled_guess` | `(text: str) -> tuple[str, bool] \| None` | Spelled letters plainly offered as a guess, with whether they need a read-back. Besides fillers, at most two other words, each a possible spoken form of the letters or a negation of an earlier different word ("No, not crane, c r a n e"). A `?`, a negation right before or anywhere after the letters ("not s a u c e", "s a u c e is wrong") or any other word ("my initials are j r r t k") gives `None`. A negation or a question opening ("is it s a u c e") needs a read-back. |
+| `extract_guess` | `(text: str) -> str \| None` | A plain guess: the letters of `_spelled_guess`, or one five-letter word (possibly repeated) after removing fillers; returns uppercase. |
+| `counts_at_once` | `(text: str) -> bool` | True only for a clean spelling (`_spelled_guess` without a read-back); every other guess is submitted with `confirm=True`. |
 | `spelled_out` | `(text: str) -> bool` | True when five single-letter tokens occur in a row. |
 | `has_guess_candidate` | `(text: str) -> bool` | True when the utterance holds five single-letter tokens or any five-letter non-`NOT_GUESSES` word. |
 | `said_word` | `(utterance: str, word: str) -> bool` | True when the word's letters occur literally in the utterance after removing non-letters. |
@@ -108,7 +114,7 @@ the game saved.
   keeps the whole list; while the popup is open it keeps `WORDLE_GAME_TOOLS - {"play_wordle"}`;
   while the popup is closed it removes every `WORDLE_GAME_TOOLS` entry.
 - `_wordle_turn_speech` pops `wordle_spoken`, calls `_wordle_direct("wordle-close")` for a close
-  request (`wordle_commands.is_close_request`), and calls `_wordle_direct("wordle-guess", word=..., confirm=not spelled_out(text))` for
+  request (`wordle_commands.is_close_request`), and calls `_wordle_direct("wordle-guess", word=..., confirm=not counts_at_once(text))` for
   an extracted guess.
 - `_guard_wordle_prose` buffers prose and, when no tool ran, `_wordle_prose_replacement` turns a
   read-back (`reads_back_guess`) into the real submit (`extract_guess` or `read_back_letters`) or the

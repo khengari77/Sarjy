@@ -77,11 +77,11 @@ from wordle_tools import (
     WORDLE_OPEN_DETAIL,
     WordleTools,
     claims_game_state,
+    counts_at_once,
     extract_guess,
     publish_wordle,
     read_back_letters,
     reads_back_guess,
-    spelled_out,
 )
 
 
@@ -1662,8 +1662,8 @@ class SarjyAgent(WordleTools, Agent):
         """While a Wordle game is open, prose may not play the game: only a Wordle tool result may.
 
         The reply is buffered. Without a tool call, a read-back or confirmation question becomes the real
-        submit (the guess the user said, or the letters the model read back if the user said them) or else the
-        nudge; a claimed mark, count or outcome becomes the server's real status; and once the game is won or
+        submit, read back for a yes (the guess the user said, or the letters the model read back if the user said
+        them), or else the nudge; a claimed mark, count or outcome becomes the server's real status; and once the game is won or
         lost a line asking for a guess becomes the offer to close.
         """
         if not self.wordle_active():
@@ -1685,10 +1685,11 @@ class SarjyAgent(WordleTools, Agent):
         text = self.current_text
         if reads_back_guess(said):
             word = extract_guess(text) or read_back_letters(said)
-            # The submit guard still refuses letters the user did not say; then nothing is recorded or asked.
+            # The model only asked, so the guess is always read back for a yes (the server speaks the same question
+            # and the client arms it); the submit guard still refuses letters the user did not say.
             if word is None:
                 return self._wordle_nudge()
-            spoken = await self._wordle_direct("wordle-guess", word=word, confirm=not spelled_out(text))
+            spoken = await self._wordle_direct("wordle-guess", word=word, confirm=True)
             return spoken or self._wordle_nudge()
         if claims_game_state(said):
             return await self._wordle_direct("wordle-status")
@@ -1714,8 +1715,9 @@ class SarjyAgent(WordleTools, Agent):
         word = extract_guess(text)
         if word is None:
             return None
-        # Spelled letters count straight away; a spoken word is read back and counts only after a yes.
-        return await self._wordle_direct("wordle-guess", word=word, confirm=not spelled_out(text))
+        # Cleanly spelled letters count straight away; a spoken word, or letters with a negation or a question
+        # opening, are read back and count only after a yes.
+        return await self._wordle_direct("wordle-guess", word=word, confirm=not counts_at_once(text))
 
     def _wordle_tools(self, tools):
         """Offer Wordle tools only while the popup is open, and then only the ones that fit.

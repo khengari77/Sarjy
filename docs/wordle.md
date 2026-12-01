@@ -170,8 +170,10 @@ While the popup is open the worker reports `wordle_open` on every `turn/start` a
   when the user said those letters, otherwise the nudge ("We're playing Wordle. Say a five-letter guess,
   or say close Wordle to chat."); a claimed mark, count or outcome becomes the server's real status.
 - A guess that was **spelled** ("C R A N E", "guess c-r-a-n-e") counts at once, also when one or two
-  other words come with the letters ("Source, s a u c e." is speech-to-text for "Sauce, S A U C E"):
-  the worker records those itself, since the client grammar leaves them alone.
+  words that could be its spoken form come with the letters ("Source, s a u c e." is speech-to-text for
+  "Sauce, S A U C E"): the worker records those itself, since the client grammar leaves them alone.
+  Letters with a negation or a question ("No, not S A U C E", "is it s a u c e") are never recorded
+  without a yes: they are read back, or left to the model.
 - A **spoken** word ("crane", "guess crane", "I think it's crane") is read back
   ("C, R, A, N, E. Is that your guess?") and counts only after "yes". "No" drops it, and a new
   spelled or spoken guess replaces it. The pending word lives in the web client

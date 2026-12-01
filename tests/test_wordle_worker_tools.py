@@ -18,6 +18,7 @@ from wordle_tools import (
     WORDLE_MODE_NUDGE,
     WORDLE_OPEN_DETAIL,
     claims_game_state,
+    counts_at_once,
     extract_guess,
     has_guess_candidate,
     publish_wordle,
@@ -143,6 +144,8 @@ def test_only_whole_utterance_guesses_are_extracted():
         ("Source, s a u c e.", "SAUCE"),
         ("Source. Source. S a u c e.", "SAUCE"),
         ("No, not crane, c r a n e.", "CRANE"),
+        ("No, s a u c e", "SAUCE"),
+        ("Is it s a u c e", "SAUCE"),
     ):
         assert extract_guess(text) == word, text
     for text in (
@@ -158,8 +161,39 @@ def test_only_whole_utterance_guesses_are_extracted():
         "I was thinking about q u i e t but not sure",
         "c r a n e c r a n e",
         "x then s a u c e",
+        # Review of 052ab61: a negated or questioned spelling, or letters that are not a word, is never a guess.
+        "No, not S A U C E. Source.",
+        "No, that's not s a u c e",
+        "Wrong, not s a u c e",
+        "S a u c e is wrong.",
+        "Don't use s a u c e",
+        "I don't think it's s a u c e",
+        "Is s a u c e valid?",
+        "Is it s a u c e?",
+        "my initials are j r r t k",
+        "is it s a u c e or s a u t e",
     ):
         assert extract_guess(text) is None, text
+
+
+def test_only_a_clean_spelling_counts_without_a_read_back():
+    for text in (
+        "S N A K E.",
+        "uh, C R A N E",
+        "I think it's c-r-a-n-e",
+        "Source, s a u c e.",
+        "Source. Source. S a u c e.",
+    ):
+        assert counts_at_once(text), text
+    # A negation or a question opening around the letters is read back for a yes, and so is any spoken word.
+    for text in (
+        "No, not crane, c r a n e.",
+        "No, s a u c e",
+        "Is it s a u c e",
+        "crane",
+        "No, not S A U C E. Source.",
+    ):
+        assert not counts_at_once(text), text
 
 
 def test_state_claims_are_detected():
@@ -281,7 +315,13 @@ def _guard(active: bool, reply: str, *, said: str = "", finished: bool = False, 
         if seen is not None:
             seen.append((request.url.path, json.loads(request.content)))
         if request.url.path.endswith("wordle-guess"):
-            return httpx.Response(200, json={"status": "in_progress", "ui": "open", "spoken": "SAUCE: S green."})
+            word = json.loads(request.content)["word"]
+            if json.loads(request.content)["confirm"]:
+                spoken = f"{', '.join(word)}. Is that your guess?"
+                return httpx.Response(
+                    200, json={"status": "confirm", "ui": "confirm_guess", "word": word, "spoken": spoken}
+                )
+            return httpx.Response(200, json={"status": "in_progress", "ui": "open", "spoken": f"{word}: S green."})
         return httpx.Response(200, json={"spoken": "Real board."})
 
     async def run():
@@ -305,13 +345,19 @@ def test_read_back_prose_becomes_the_real_submit_or_the_nudge():
     read_back = "S, A, U, C, E. Is that your guess?"
     assert reads_back_guess(read_back) and read_back_letters(read_back) == "SAUCE"
     assert reads_back_guess("Is SAUCE your guess?") and not reads_back_guess("I can't give hints about letters.")
-    # The user spelled it: the letters the model read back are submitted for real, without a second read-back.
+    # The letters the model read back go to the real submit, always for a yes: the model only asked, so nothing is
+    # recorded until the user confirms (the server speaks the same read-back and the client arms it).
     seen: list = []
     said = "Sauce, I mean the sauce you eat, s a u c e"
-    assert _guard(True, read_back, said=said, seen=seen) == "SAUCE: S green."
+    assert _guard(True, read_back, said=said, seen=seen) == read_back
     assert [(path, body["word"], body["confirm"]) for path, body in seen] == [
-        ("/internal/agent/tool/wordle-guess", "SAUCE", False)
+        ("/internal/agent/tool/wordle-guess", "SAUCE", True)
     ]
+    # Review of 052ab61: the user asked between two spellings; the model's pick is only read back, never recorded.
+    seen.clear()
+    saute = "S, A, U, T, E. Is that your guess?"
+    assert _guard(True, saute, said="is it s a u c e or s a u t e", seen=seen) == saute
+    assert [(body["word"], body["confirm"]) for _, body in seen] == [("SAUTE", True)]
     # Letters the user never said are refused by the submit guard: nothing is recorded and the nudge is spoken.
     seen.clear()
     assert _guard(True, read_back, said="Is there an S in it?", seen=seen) == WORDLE_MODE_NUDGE
@@ -585,3 +631,29 @@ def test_worker_and_api_agree_on_the_wordle_mode_nudge():
     from app.domain.policy import WORDLE_MODE_NUDGE as API_NUDGE
 
     assert API_NUDGE["en"] == WORDLE_MODE_NUDGE
+
+
+def test_a_spelled_rejection_or_question_is_never_recorded_without_a_yes():
+    """Review of 052ab61: correcting a read-back echoes the letters ("No, not S A U C E, source")."""
+    bodies: list[dict] = []
+
+    def handler(request):
+        body = json.loads(request.content)
+        bodies.append(body)
+        status = "confirm" if body["confirm"] else "in_progress"
+        return httpx.Response(200, json={"status": status, "ui": "refresh", "spoken": f"{body['word']} {status}."})
+
+    async def run():
+        client, agent = build(handler, [], active=True)
+        async with client:
+            for index, text in enumerate(
+                ("No, not S A U C E. Source.", "Wrong, not s a u c e", "my initials are j r r t k", "No, s a u c e")
+            ):
+                agent.current_turn, agent.current_text = f"t{index}", text
+                await agent._wordle_turn_speech(llm.ChatMessage(id=f"m{index}", role="user", content=[text]))
+            # The model may still submit letters from a question; the tool then reads them back for a yes.
+            agent.current_turn, agent.current_text = "t9", "is it s a u c e or s a u t e"
+            await agent.submit_wordle_guess._func(agent, ctx("c9"), word="saute")
+
+    asyncio.run(run())
+    assert [(body["word"], body["confirm"]) for body in bodies] == [("SAUCE", True), ("saute", True)]

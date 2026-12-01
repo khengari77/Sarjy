@@ -176,8 +176,9 @@ class WordleTools:
     @function_tool()
     async def submit_wordle_guess(self, ctx: RunContext, word: str):
         """Submit the user's Wordle guess (for example "I think the word might be crane" or "sauce, s a u c e"). Call it whenever the user's latest message contains a five-letter word or spelled-out letters meant as a guess, and pass exactly those letters as one word; the tool itself reads a spoken word back for a yes, so never read letters back or ask for confirmation yourself. Never call it for anything else (questions, chat, greetings, hints, closing) and never reuse an earlier word. Marks, guesses left and outcomes come only from this tool's result."""
-        # A word that was spoken (not spelled) is read back for a yes first: speech-to-text mishears words.
-        return await self._wordle_tool("wordle-guess", ctx, word=word, confirm=not spelled_out(self.current_text))
+        # A spoken word is read back for a yes first (speech-to-text mishears words), and so are letters that came
+        # with a negation, a question or other words: only a clean spelling counts at once.
+        return await self._wordle_tool("wordle-guess", ctx, word=word, confirm=not counts_at_once(self.current_text))
 
     @function_tool()
     async def wordle_status(self, ctx: RunContext):
@@ -247,44 +248,79 @@ STATE_CLAIM = re.compile(
 )
 
 
-def _spelled_letters(raw: list[str]) -> str | None:
-    """The letters of the one run of exactly five single-letter tokens, or ``None``.
+# Words that turn spelled letters into a rejection or a doubt ("not s a u c e", "s a u c e is wrong").
+NEGATIONS = frozenset(
+    ["no", "nope", "nah", "not", "never", "wrong", "don't", "dont", "isn't", "isnt", "doesn't", "wasn't", "didn't"]
+)
+# First words that make an utterance a question even when speech-to-text drops the "?" ("is it s a u c e").
+QUESTION_STARTS = frozenset(["is", "are", "was", "can", "could", "would", "should", "does", "do", "what"])
+
+
+def _spelled_run(raw: list[str]) -> tuple[str, int, int] | None:
+    """The one run of exactly five single-letter tokens as (letters, start, end), or ``None``.
 
     A run of six that starts with the pronoun ("I c r a n e") drops it. A single letter outside the run must be a
     filler ("a", "i"); anything else, or a second run, means the utterance is not a clean spelling.
     """
-    runs: list[list[str]] = []
+    runs: list[tuple[str, int, int]] = []
     strays: list[str] = []
     current: list[str] = []
-    for token in [*raw, ""]:
+    for index, token in enumerate([*raw, ""]):
         if len(token) == 1:
             current.append(token)
             continue
         if len(current) == 6 and current[0] == "i":
             current = current[1:]
         if len(current) == 5:
-            runs.append(current)
+            runs.append(("".join(current).upper(), index - 5, index))
         else:
             strays.extend(current)
         current = []
     if len(runs) != 1 or any(t not in FILLER for t in strays):
         return None
-    return "".join(runs[0]).upper()
+    return runs[0]
+
+
+def _could_be_spoken_as(word: str, letters: str) -> bool:
+    """A word that can be how the spelled guess was said aloud ("source" for SAUCE): same first letter, similar length."""
+    return word.isalpha() and word[0] == letters[0].lower() and 3 <= len(word) <= 8
+
+
+def _spelled_guess(text: str) -> tuple[str, bool] | None:
+    """Five spelled letters the utterance plainly offers as a guess, as (letters, needs_confirmation), or ``None``.
+
+    Besides fillers, at most two other words may come with the letters, each one a possible spoken form of them
+    ("Source, s a u c e" is how speech-to-text hears "Sauce, S A U C E"), or a negation of an earlier, different
+    word ("No, not crane, c r a n e"). A question, a negation of the letters themselves ("not s a u c e", "s a u c e
+    is wrong") or any other word ("my initials are j r r t k") is not a guess: the model decides. A negation of
+    another word, or a question opening ("is it s a u c e"), means the guess is read back for a yes instead of
+    counting at once.
+    """
+    raw = re.findall(r"[a-z']+", text.lower().replace("-", " "))
+    found = _spelled_run(raw)
+    if found is None or "?" in text:
+        return None
+    letters, start, end = found
+    before = [t for t in raw[:start] if len(t) > 1 and (t not in FILLER or t in NEGATIONS)]
+    after = [t for t in raw[end:] if len(t) > 1 and (t not in FILLER or t in NEGATIONS)]
+    if any(t in NEGATIONS for t in after) or (before and before[-1] in NEGATIONS - {"no", "nope", "nah"}):
+        return None
+    others = {t for t in before + after if t not in {"no", "nope", "nah"}}
+    if len(others) > 2 or not all(t in NEGATIONS or _could_be_spoken_as(t, letters) for t in others):
+        return None
+    return letters, raw[0] in QUESTION_STARTS or any(t in NEGATIONS for t in before)
 
 
 def extract_guess(text: str) -> str | None:
     """The guess when the utterance is plainly one: a five-letter word (possibly repeated) or five spelled letters.
 
-    Fillers ("uh", "my word is", "I think it's") are ignored. Spelled letters may come with at most two other words,
-    usually the word being spelled ("Source, s a u c e" is how speech-to-text hears "Sauce, S A U C E"): the
-    letters win. Anything else in the sentence means the model decides.
+    Fillers ("uh", "my word is", "I think it's") are ignored. Spelled letters follow ``_spelled_guess``. Anything
+    else in the sentence means the model decides.
     """
-    raw = re.findall(r"[a-z']+", text.lower().replace("-", " "))
-    spelled = _spelled_letters(raw)
+    spelled = _spelled_guess(text)
     if spelled is not None:
-        others = {t for t in raw if len(t) > 1 and t not in FILLER}
-        if len(others) <= 2:
-            return spelled
+        return spelled[0]
+    raw = re.findall(r"[a-z']+", text.lower().replace("-", " "))
     tokens = [t for t in raw if t not in FILLER]
     words = set(tokens)
     if len(words) == 1:
@@ -292,6 +328,12 @@ def extract_guess(text: str) -> str | None:
         if len(word) == 5 and word.isalpha() and word not in NOT_GUESSES:
             return word.upper()
     return None
+
+
+def counts_at_once(text: str) -> bool:
+    """True when the utterance cleanly spells its guess, with no negation or doubt: it needs no read-back."""
+    spelled = _spelled_guess(text)
+    return spelled is not None and not spelled[1]
 
 
 def spelled_out(text: str) -> bool:
