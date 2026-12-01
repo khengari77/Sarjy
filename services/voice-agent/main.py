@@ -1784,7 +1784,7 @@ class SarjyAgent(WordleTools, Agent):
             finalized = await self._finalize_turn(turn_id, text, status)
             compiled = self.compiled_requests.pop(turn_id, None)
             if finalized:
-                self.predicted_request = predict_next(compiled, text)
+                self.predicted_request = predict_next(compiled, text, completed=status == "completed")
             await self._send_turn_metrics(turn_id, user, handle)
             if finalized and status == "completed":
                 # The observer must see this turn's own background save, not propose the same fact beside it.
