@@ -1,5 +1,7 @@
 """Automatic saves finished after the reply: the propose tool answers ``saving`` and ``memory/save`` commits (#264)."""
 
+from app.domain.memory_capture import parse_capture
+from app.services.memory_capture import proposal_for_capture
 from test_memory_auto import active_contents, operations, propose_tool, session_identity
 from test_memory_capture import turn
 from test_memory_mode_routes import set_mode, started
@@ -101,6 +103,27 @@ def test_the_commit_refuses_a_token_it_did_not_sign_for_this_conversation(tmp_pa
     try:
         turn(client, headers, "hello there", "t1")
         refused = save(client, headers, "not-a-signed-token")
+        assert 400 <= refused.status_code < 500, refused.text
+        assert active_contents(file) == [] and operations(file) == []
+    finally:
+        cm.__exit__(None, None, None)
+
+
+def test_the_commit_refuses_a_token_signed_for_another_conversation(tmp_path):
+    cm, client, file, headers = started(tmp_path, "auto")
+    try:
+        started_turn = turn(client, headers, "hello there", "t1").json()
+        owner_id, _ = session_identity(file)
+        other_chat = client.post("/v1/conversations").json()["id"]
+        capture = parse_capture("I live in Benghazi")
+        foreign = proposal_for_capture(
+            capture,
+            owner_id=owner_id,
+            conversation_id=other_chat,
+            source_turn_id=started_turn["turn_id"],
+            secret="proposal-secret",
+        )
+        refused = save(client, headers, foreign["token"])
         assert 400 <= refused.status_code < 500, refused.text
         assert active_contents(file) == [] and operations(file) == []
     finally:
