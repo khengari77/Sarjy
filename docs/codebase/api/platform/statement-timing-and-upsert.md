@@ -122,7 +122,7 @@ compiles to a single statement, so concurrent writers cannot lose an increment.
 
 ### Where it sits
 
-Used by `accounts.py`, `reviewer_access.py`, `intro.py`, `wordle.py`, the turn
+Used by `accounts.py`, `intro.py`, `wordle.py`, the turn
 and tool routes, budget reservations and several memory services. It has no
 tables of its own; it writes whatever model it is given. Callers must be inside a
 transaction that they commit.
@@ -139,8 +139,8 @@ transaction that they commit.
 
 - A brand-new row has no existing total to compare, so the `WHERE` bound applies
   only to the conflict path; callers must pre-check the initial value against the
-  limit. Both the account and reviewer services do this by construction (their
-  limits are positive and their first increment is `1`).
+  limit. The account service does this by construction (its
+  limits are positive and its first increment is `1`).
 - `None` means "refused", not "error": the caller is expected to translate it into
   its own coded exception.
 - `tests/test_architecture.py::test_dialect_specific_imports_live_in_infrastructure`
@@ -153,7 +153,7 @@ transaction that they commit.
 
 ### Tests
 
-`tests/test_accounts.py`, `tests/test_reviewer_access.py`,
+`tests/test_accounts.py`,
 `tests/test_wordle_source.py` (claim insert race), `tests/test_wordle_api.py`
 (idempotent guesses), `tests/test_intro_delivery.py`,
 `tests/test_budget_transactions.py`, `tests/test_architecture.py`.

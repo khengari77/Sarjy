@@ -95,7 +95,7 @@ class Harness:
 
     async def run(self, steps):
         async with httpx.AsyncClient(base_url="http://test", transport=httpx.MockTransport(self.backend)) as client:
-            agent = SarjyAgent(client, {"llm": {"provider": "openai_direct"}, "max_output_tokens": 128}, "Rules")
+            agent = SarjyAgent(client, {"llm": {"provider": "deepseek_direct"}, "max_output_tokens": 128}, "Rules")
             self.agent = agent
             return await steps(self, agent)
 

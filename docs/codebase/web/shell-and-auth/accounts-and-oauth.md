@@ -1,7 +1,7 @@
 # Accounts, sign-in pages and OAuth
 
-Account mode replaces the shared token and reviewer invitations with an
-API-owned account session. The web edge keeps one cookie (`sarjy_account`),
+Account mode is the only way into a protected deployment (it replaced the
+shared token and reviewer invitations) and uses an API-owned account session. The web edge keeps one cookie (`sarjy_account`),
 asks the API whether it is still valid before rendering a page, and posts
 credentials or an OAuth code to the API over a server-only HTTP conversation.
 This module group covers that conversation (`account.server.ts`), the pure
@@ -65,7 +65,7 @@ status or thrown error is `unavailable` with one rate-limited diagnostic per
 ten seconds (reason, status, name, code, attempts and elapsed milliseconds;
 never the URL, headers, cookie or secret).
 
-`exchange` POSTs JSON to an auth path with `x-reviewer-source`, copies a
+`exchange` POSTs JSON to an auth path with `x-client-source`, copies a
 non-OK JSON `detail.code` back to the caller (default
 `ACCOUNT_SERVICE_UNAVAILABLE`), and on success requires exactly one account
 cookie, which the web server adopts with `path:'/'`, `httpOnly`, `secure`,
@@ -214,7 +214,7 @@ error styles.
 
 ## Invariants and gotchas
 
-- Account mode requires protected mode, reviewer mode off, a web-service
+- Account mode and protected mode require each other, plus a web-service
   secret and `ADDRESS_HEADER`; boot fails otherwise (`ACCOUNT_ACCESS_CONFIGURATION_INVALID`,
   `ACCOUNT_ACCESS_REQUIRES_ADDRESS_HEADER`). Without `ADDRESS_HEADER` every
   visitor would look like the proxy and could spend everyone's attempts.

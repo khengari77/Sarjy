@@ -45,7 +45,6 @@ scheduling, after cancelling any automatic timer. `dispose()` marks the store
 disposed, bumps the epoch and cancels the timer.
 
 The auth codes that do not retry are `ACCOUNT_SESSION_REQUIRED`,
-`REVIEWER_SESSION_REQUIRED`, `REVIEWER_ACCESS_DENIED`,
 `DEMO_SESSION_REQUIRED`, `HTTP_401` and `HTTP_403`.
 
 `ChatHistorySidebar` shows the error block when `error` is non-empty; the

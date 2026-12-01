@@ -5,6 +5,7 @@ import sqlite3
 from contextlib import closing
 
 import pytest
+from app.services.memory_tools import RECALL_LIMIT
 from fastapi.testclient import TestClient
 from test_context_assembly import seed_memories, start_turn
 from test_context_workflow import configured, create_app, seed
@@ -365,7 +366,8 @@ def test_recall_is_bounded_owner_scoped_and_respects_exclusions(tmp_path):
         # memories, still bounded, owner-scoped and respecting exclusions.
         assert call(client, headers, RECALL, turn, "r2", query="nonexistent topic").json()["memories"] == []
         listed = [item["content"] for item in call(client, headers, RECALL, turn, "r3", query="me").json()["memories"]]
-        assert len(listed) == 5
+        # Seven memories are visible (eight seeded, one excluded); the browse path returns at most RECALL_LIMIT.
+        assert len(listed) == min(RECALL_LIMIT, 7)
         assert all("secret" not in text for text in listed)
         assert "I like tea number 0" not in listed
         assert table_count(file, "memories", "status='active'") == 9

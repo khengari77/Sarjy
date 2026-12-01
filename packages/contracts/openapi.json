@@ -1011,22 +1011,6 @@
         }
       }
     },
-    "/v1/pipelines/providers": {
-      "get": {
-        "summary": "Providers",
-        "operationId": "providers_v1_pipelines_providers_get",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          }
-        }
-      }
-    },
     "/v1/voices": {
       "get": {
         "summary": "Voices",
@@ -1069,42 +1053,6 @@
                 "schema": {
                   "$ref": "#/components/schemas/VoiceCatalog"
                 }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/pipelines/validate": {
-      "post": {
-        "summary": "Validate",
-        "operationId": "validate_v1_pipelines_validate_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PipelineConfig"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
               }
             }
           },
@@ -4581,41 +4529,6 @@
         ],
         "title": "MemoryWrite"
       },
-      "ModelChoice": {
-        "properties": {
-          "provider": {
-            "type": "string",
-            "title": "Provider"
-          },
-          "model": {
-            "type": "string",
-            "title": "Model"
-          },
-          "language": {
-            "type": "string",
-            "title": "Language",
-            "default": "ar"
-          },
-          "voice_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Voice Id"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "provider",
-          "model"
-        ],
-        "title": "ModelChoice"
-      },
       "ModelUsage": {
         "properties": {
           "prompt": {
@@ -4769,50 +4682,6 @@
           "expires_at"
         ],
         "title": "PendingMemoryProposal"
-      },
-      "PipelineConfig": {
-        "properties": {
-          "runtime": {
-            "type": "string",
-            "const": "livekit_remote",
-            "title": "Runtime",
-            "default": "livekit_remote"
-          },
-          "stt": {
-            "$ref": "#/components/schemas/ModelChoice"
-          },
-          "llm": {
-            "$ref": "#/components/schemas/ModelChoice"
-          },
-          "tts": {
-            "$ref": "#/components/schemas/ModelChoice"
-          },
-          "response_tier": {
-            "type": "integer",
-            "maximum": 5.0,
-            "minimum": 1.0,
-            "title": "Response Tier",
-            "default": 2
-          },
-          "response_preference": {
-            "$ref": "#/components/schemas/ResponsePreference",
-            "default": "automatic"
-          },
-          "revision": {
-            "type": "integer",
-            "title": "Revision",
-            "default": 2
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "stt",
-          "llm",
-          "tts"
-        ],
-        "title": "PipelineConfig",
-        "description": "Already-resolved session configuration, including valid preference overrides.\n\nThe output cap is derived, never supplied."
       },
       "ProposeContextExclusion": {
         "additionalProperties": false,

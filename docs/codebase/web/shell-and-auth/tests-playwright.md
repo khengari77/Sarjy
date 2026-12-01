@@ -1,11 +1,10 @@
 # Browser tests (Playwright)
 
-Playwright covers the parts that only exist in a browser: the token door and its
-cookie, the account form's client behaviour, the built proxy boundary and its
+Playwright covers the parts that only exist in a browser: the account form's client behaviour, the built proxy boundary and its
 deadline, the shell's focus and modal rules, theme application and contrast,
 layout on short and narrow viewports, and the daily Wordle with mouse, keyboard,
 tool events and voice. Each behaviour gets the server it needs: the default
-suite starts a real Python API and the Vite dev server; the gate suites start
+suite starts a real Python API and the Vite dev server; the account suite starts
 only the web server and point the API at an unreachable port; the proxy suites
 start the Python fake API.
 
@@ -15,7 +14,6 @@ From the repository root, after `pnpm --dir apps/web install --frozen-lockfile`:
 
 ```sh
 flock /tmp/sarjy-browser-tests.lock pnpm --dir apps/web test:browser
-pnpm --dir apps/web test:auth
 pnpm --dir apps/web test:account
 pnpm --dir apps/web build && pnpm --dir apps/web test:proxy
 pnpm --dir apps/web test:deadline
@@ -23,24 +21,19 @@ pnpm --dir apps/web test:videos
 ```
 
 The browser suites bind reserved ports and are serialised with the `flock`
-lock in the project's test instructions. `test:proxy` needs a build first;
-`test:auth` runs the token, expired and production suites in that order.
+lock in the project's test instructions. `test:proxy` needs a build first.
 
 ## Configurations
 
-All configs use `testDir: 'test'`. The auth, expired, production and account
-configs use one worker; the auth, expired, production, account and proxy
+All configs use `testDir: 'test'`. The account config uses one worker; the account and proxy
 configs set `reuseExistingServer: false`. The default, deadline and recording
 configs leave parallel, worker and server-reuse settings at Playwright's
 defaults.
 
 | config | `testMatch`/`testIgnore` | base URL | web servers and environment |
 | --- | --- | --- | --- |
-| [`playwright.config.ts`](../../../../apps/web/playwright.config.ts) | ignores `account-form.spec.ts`, `auth.spec.ts`, `auth-expired.spec.ts`, `auth-prod.spec.ts` | `http://127.0.0.1:4173` | API `uvicorn app.main:create_app --factory --app-dir ../api` on 8000 with SQLite `browser-test.db`, `COOKIE_SECURE=false`, `DEVELOPMENT_PROTECTED=false`, provider keys and agent secret empty; web `npm run dev -- --host 127.0.0.1 --port 4173` with `API_INTERNAL_URL=http://127.0.0.1:8000` and protection off. Both have a 180 s boot timeout; `expect.timeout` is 15 s. |
+| [`playwright.config.ts`](../../../../apps/web/playwright.config.ts) | ignores `account-form.spec.ts` | `http://127.0.0.1:4173` | API `uvicorn app.main:create_app --factory --app-dir ../api` on 8000 with SQLite `browser-test.db`, `COOKIE_SECURE=false`, `DEVELOPMENT_PROTECTED=false`, provider keys and agent secret empty; web `npm run dev -- --host 127.0.0.1 --port 4173` with `API_INTERNAL_URL=http://127.0.0.1:8000` and protection off. Both have a 180 s boot timeout; `expect.timeout` is 15 s. |
 | [`playwright.account.config.ts`](../../../../apps/web/playwright.account.config.ts) | `account-form.spec.ts` | `http://localhost:4179` | dev server on 4179 with readiness `/sign-in`; `API_INTERNAL_URL=http://127.0.0.1:1`, `DEVELOPMENT_PROTECTED=true`, `ACCOUNT_ACCESS_ENABLED=true`, `ADDRESS_HEADER=x-forwarded-for`, a fixed test web-service secret. |
-| [`playwright.auth.config.ts`](../../../../apps/web/playwright.auth.config.ts) | `auth.spec.ts` | `http://localhost:4176` | dev server on 4176; `API_INTERNAL_URL=http://127.0.0.1:1`, protection on, a fixed test token, `REVIEW_ACCESS_MAX_USES=2`, a future absolute expiry, a state file under `test-results/`, session and web-service secrets. |
-| [`playwright.auth-expired.config.ts`](../../../../apps/web/playwright.auth-expired.config.ts) | `auth-expired.spec.ts` | `http://localhost:4178` | same shape on 4178, with the absolute expiry in the past so the token and every session are dead. |
-| [`playwright.auth-prod.config.ts`](../../../../apps/web/playwright.auth-prod.config.ts) | `auth-prod.spec.ts` | `http://localhost:4181` | `npm run build && node server.js` on 4181, readiness `/healthz`, 300 s timeout; `HOST`, `PORT`, `ORIGIN=http://localhost:4181` (so native form posts pass production CSRF), protection on, max uses 10, future expiry, a state file, secrets. |
 | [`playwright.deadline.config.ts`](../../../../apps/web/playwright.deadline.config.ts) | `proxy.deadline.ts` | `http://127.0.0.1:4174` | `scripts/fake_api.py` on `FAKE_API_PORT` (default 8010) with `FAKE_API_DELAY=20`; dev server on 4174 pointing at it, protection off. Suite timeout 90 s, expect 20 s. |
 | [`playwright.proxy.config.ts`](../../../../apps/web/playwright.proxy.config.ts) | `proxy.security.ts` | `http://127.0.0.1:<PROXY_PORT>` (default 4175) | `fake_api.py` on `FAKE_API_PORT` (default 8011) with delay 0; `node build/index.js` on the proxy port with `API_INTERNAL_URL`, a fixed web-service secret, protection off, `PORT`, `HOST`, `ORIGIN`. Suite timeout 60 s. |
 | [`playwright.recording.config.ts`](../../../../apps/web/playwright.recording.config.ts) | inherits the default ignore list | `http://127.0.0.1:4180` | spreads the default config, changes `outputDir` to `artifacts/test-videos/ui-raw`, forces one project `recorded-ui`, viewport 1280×800, video on, `slowMo` 180; the API runs on 8001 with `browser-video.db`, the dev server on 4180 with `--strictPort`. |
@@ -53,13 +46,10 @@ serves `/healthz`, `/v1/echo` (returning the path and which of
 
 ## Specs in this area
 
-### Token door and accounts
+### Accounts
 
 | spec | what it asserts |
 | --- | --- |
-| [`test/auth.spec.ts`](../../../../apps/web/test/auth.spec.ts) | Unauthenticated `/` is the door: 200, `#access-token`, a `role="alert"` line, no `#voice-stage`, no "Conversations", no `Set-Cookie`, `referrer-policy: same-origin`, `cache-control: no-store`. One `<title>` ("Sarjy — Access") and no skip link. A wrong token shows the generic copy and sets no cookie. A valid token answers `303 /`, `no-referrer`/`no-store`, and `sarjy_review_session` with HttpOnly, Secure, SameSite=Lax, Path=/ and a Max-Age. The browser flow lands on `/` with no token in the URL and consumes one use; a reload consumes none. A mid-string cookie flip and an expired signed cookie both return the door. With max uses 2, two exchanges succeed and the third is refused; eight concurrent exchanges at the last use produce exactly one `303` and seven `200`s. `next=https://evil.example` becomes `/`; a token on a non-root path is stripped from `next` (`/?next=%2Fsome%2Fpage%3Fkeep%3D1`). Logout clears the cookie and returns to the door; on a 390×844 phone the icon-only sign-out is at least 44 px, the header does not scroll sideways and the right trigger stays at least 36 px. The form is labelled and keyboard-operable, the password→text toggle is at least 44 px with `aria-pressed`, Enter works through the Tab order, and the door works with JavaScript disabled. 100 tokens from one `X-Forwarded-For` address block that address ("Too many attempts…") while a different address with the valid token still gets `303`. |
-| [`test/auth-expired.spec.ts`](../../../../apps/web/test/auth-expired.spec.ts) | With the absolute deadline in the past, the token exchange is refused with the generic copy and no cookie; a cookie with a valid signature but a future expiry is still treated as absent; the refused exchange created no state file, proving expiry is checked before accounting. |
-| [`test/auth-prod.spec.ts`](../../../../apps/web/test/auth-prod.spec.ts) | In the built adapter-node server the door sends `same-origin` and `no-store`; manual token entry works with JavaScript disabled (no CSRF 403); a `#token=` fragment lands in the app; a token on a non-root path is stripped from `next`. |
 | [`test/account-form.spec.ts`](../../../../apps/web/test/account-form.spec.ts) | `/sign-in` and `/sign-up` each have exactly one title ("Sarjy — Sign in", "Sarjy — Create your account") and no skip link. The password toggle flips the input type and `aria-pressed`, keeps the stable accessible name "Show password", is at least 44 px, has a CSS tooltip and no native `title`. An enhanced submit shows "Signing in..." / "Creating account..." and disables the button; a POST route holds the request for 2 s so the pending state is observable. |
 
 ### Proxy
@@ -73,7 +63,7 @@ serves `/healthz`, `/v1/echo` (returning the path and which of
 
 | spec | what it asserts |
 | --- | --- |
-| [`test/shell-a11y.spec.ts`](../../../../apps/web/test/shell-a11y.spec.ts) | An overlay drawer's 44 px close control is focused on open and returns focus to its toggle; Escape leaves a docked rail open with focus inside it; the drawer tabs are renamed while the ARIA ids stay stable; the conversation row menu follows the menu-button keyboard pattern and Tab does not strand focus; the viewport meta and both theme-colour values are declared; the studio has exactly one title and `/review` exactly one; the theme-color meta collapses to one and follows the resolved theme (dark `#080f29`, light `#dceaf7`); "Skip to voice" is the first Tab stop, targets `#voice-stage` and moves focus there; the help dialog traps Tab, closes on Escape and returns focus to the "?" button; with a coarse pointer the theme buttons, header toggles, drawer tabs, conversation rows, row menu and search clear are at least 44 px. |
+| [`test/shell-a11y.spec.ts`](../../../../apps/web/test/shell-a11y.spec.ts) | An overlay drawer's 44 px close control is focused on open and returns focus to its toggle; Escape leaves a docked rail open with focus inside it; the drawer tabs are renamed while the ARIA ids stay stable; the conversation row menu follows the menu-button keyboard pattern and Tab does not strand focus; the viewport meta and both theme-colour values are declared; the studio has exactly one title; the theme-color meta collapses to one and follows the resolved theme (dark `#080f29`, light `#dceaf7`); "Skip to voice" is the first Tab stop, targets `#voice-stage` and moves focus there; the help dialog traps Tab, closes on Escape and returns focus to the "?" button; with a coarse pointer the theme buttons, header toggles, drawer tabs, conversation rows, row menu and search clear are at least 44 px. |
 | [`test/shell-drawer.spec.ts`](../../../../apps/web/test/shell-drawer.spec.ts) | At 390×844 and 900×720 opening each drawer focuses its close button, sets `role="dialog"`, `aria-modal` and `aria-expanded`, makes `.topbar` and `.stage-content` inert (property and attribute), leaves `.stage-controls` interactive, keeps 16 Tab presses inside the drawer plus controls, refuses programmatic focus on inert background controls, and closes with Escape restoring focus. Every trigger's `aria-controls` resolves to exactly one labelled `ASIDE` with no dangling reference. At ≥1200 the left menu button is hidden and the rail docked. Resizing across 1200 keeps focus inside a panel or restores it to the trigger. Docking with only the right drawer open opens the left rail. Escape in the stage does not close a docked panel behind a stage dialog. |
 | [`test/shell-drawer-live.spec.ts`](../../../../apps/web/test/shell-drawer-live.spec.ts) | During a live call, switching or creating a conversation hands the modal layer to the confirmation dialog (focusable and usable); Mute and End stay reachable and operable while the drawer is modal; Escape leaves both docked rails open with focus in place. |
 | [`test/shell-storage.spec.ts`](../../../../apps/web/test/shell-storage.spec.ts) | A throwing `localStorage` getter, a throwing `getItem` and a throwing `setItem` (quota) never abort shell initialisation; the left dock still hydrates and opens; unreadable storage degrades to the system theme; a failed write still advances the preference; there are no uncaught `SecurityError`/`QuotaExceededError` page errors. |
@@ -133,18 +123,12 @@ Listed so their coverage is not duplicated here: `call-greeting.spec.ts`,
 
 ## Invariants and gotchas
 
-- The default suite excludes the four gate specs because they need different
-  servers and because account mode is off there (`/sign-in` is a 404).
-- The auth, expired, production and account configs point
-  `API_INTERNAL_URL` at `http://127.0.0.1:1`, so a test cannot pass by reaching
-  a real API.
-- `playwright.auth-prod.config.ts` must declare `ORIGIN` for its local HTTP
-  build: adapter-node otherwise assumes `https`, and a native form POST would
-  fail SvelteKit's CSRF self-origin check.
+- The default suite excludes the account-form spec because it needs a different
+  server and because account mode is off there (`/sign-in` is a 404).
+- The account config points `API_INTERNAL_URL` at `http://127.0.0.1:1`, so a
+  test cannot pass by reaching a real API.
 - `playwright.proxy.config.ts` runs the built `build/index.js`; without a prior
   `pnpm build` the server cannot start.
-- The auth and expired configs share no state file; each uses its own path
-  under `test-results/`, and the specs delete it in `beforeEach`/at start.
 - Tests wait for hydration (an orb with a non-`static` renderer, a password
   toggle that flips the input type, a hydrated shell) before asserting, because
   SSR markup exists before Svelte has attached handlers.

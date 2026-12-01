@@ -51,7 +51,7 @@ def speak(monkeypatch, ledger, scenario):
 
     async def run():
         async with httpx.AsyncClient(base_url="http://test", transport=httpx.MockTransport(ledger)) as client:
-            agent = SarjyAgent(client, {"llm": {"provider": "openai_direct"}}, instructions="x", notify=notify)
+            agent = SarjyAgent(client, {"llm": {"provider": "deepseek_direct"}}, instructions="x", notify=notify)
 
             async def say(*parts):
                 async def text():

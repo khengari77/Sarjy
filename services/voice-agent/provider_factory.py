@@ -102,24 +102,9 @@ class OwnedDeepSeekLLM(OwnedClientMixin, openai.LLM):
     pass
 
 
-class OwnedOpenAIResponsesLLM(OwnedClientMixin, openai.responses.LLM):
-    pass
-
-
 def build_llm(config: dict, credentials: dict[str, str], *, client=None):
     choice = config["llm"]
-    if choice["provider"] == "openai_direct" and choice["model"] == "gpt-6-luna":
-        llm = OwnedOpenAIResponsesLLM(
-            owns_client=client is None,
-            model="gpt-6-luna",
-            client=client or openai_sdk.AsyncOpenAI(api_key=credentials["OPENAI_API_KEY"], max_retries=0),
-            use_websocket=False,
-            reasoning={"effort": "none"},
-            service_tier="default",
-            store=False,
-            prompt_cache_breakpoints=False,
-        )
-    elif choice["provider"] == "deepseek_direct" and choice["model"] == "deepseek-flash":
+    if choice["provider"] == "deepseek_direct" and choice["model"] == "deepseek-flash":
         http_client = None
         if client is None:
             http_client = httpx.AsyncClient(

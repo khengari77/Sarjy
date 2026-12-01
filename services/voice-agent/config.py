@@ -105,5 +105,4 @@ def require_values(values: Mapping[str, str], *names: str) -> dict[str, str]:
 
 def provider_credentials(values: Mapping[str, str], primary_provider: str) -> dict[str, str]:
     """Return the credentials the primary model and speech need; there is no second generation provider."""
-    provider_key = "OPENAI_API_KEY" if primary_provider == "openai_direct" else "DEEPSEEK_API_KEY"
-    return require_values(values, "DEEPGRAM_API_KEY", provider_key)
+    return require_values(values, "DEEPGRAM_API_KEY", "DEEPSEEK_API_KEY")

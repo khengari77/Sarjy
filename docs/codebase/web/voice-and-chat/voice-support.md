@@ -401,8 +401,8 @@ swallowed because "The delete is confirmed".
 - "a stale list on screen is better than a retry loop" (code comment on the
   retry condition).
 - Auth codes never auto-retry: `AUTH_ERROR_CODES` includes
-  `ACCOUNT_SESSION_REQUIRED`, `REVIEWER_SESSION_REQUIRED`,
-  `REVIEWER_ACCESS_DENIED`, `DEMO_SESSION_REQUIRED`, `HTTP_401`, `HTTP_403`.
+  `ACCOUNT_SESSION_REQUIRED`,
+  `DEMO_SESSION_REQUIRED`, `HTTP_401`, `HTTP_403`.
 - Title polling stops as soon as the chat no longer has the sentinel title.
 - `refresh` does not catch its own errors; callers (`endCall`, the poll) swallow
   them.

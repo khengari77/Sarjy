@@ -76,7 +76,7 @@ def observe_with(backend: Backend) -> list[dict]:
 
     async def go():
         async with httpx.AsyncClient(base_url="http://test", transport=httpx.MockTransport(backend)) as client:
-            agent = SarjyAgent(client, {"llm": {"provider": "openai_direct"}}, "Rules", publish=publish)
+            agent = SarjyAgent(client, {"llm": {"provider": "deepseek_direct"}}, "Rules", publish=publish)
             await agent._observe_memory("turn-1")
 
     asyncio.run(go())
@@ -104,7 +104,7 @@ def test_only_a_completed_and_persisted_reply_is_observed(monkeypatch):
 
     async def go(status, finalized):
         async with httpx.AsyncClient(base_url="http://test", transport=httpx.MockTransport(Backend())) as client:
-            agent = SarjyAgent(client, {"llm": {"provider": "openai_direct"}}, "Rules")
+            agent = SarjyAgent(client, {"llm": {"provider": "deepseek_direct"}}, "Rules")
 
             async def fake_finalize(turn_id, text, playout_status):
                 return finalized

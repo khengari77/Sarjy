@@ -50,103 +50,67 @@ def request(tools=(), history=()):
     )
 
 
-def events(kind, tool=False):
-    if kind == "deepseek_direct":
-        chunks = [
-            {
-                "id": "r",
-                "choices": [{"index": 0, "delta": {"role": "assistant", "content": "Hello"}, "finish_reason": None}],
-            }
-        ]
-        if tool:
-            chunks += [
-                {
-                    "id": "r",
-                    "choices": [
-                        {
-                            "index": 0,
-                            "delta": {
-                                "tool_calls": [
-                                    {
-                                        "index": 0,
-                                        "id": "call",
-                                        "type": "function",
-                                        "function": {"name": "weather", "arguments": '{"city":'},
-                                    }
-                                ]
-                            },
-                            "finish_reason": None,
-                        }
-                    ],
-                },
-                {
-                    "id": "r",
-                    "choices": [
-                        {
-                            "index": 0,
-                            "delta": {"tool_calls": [{"index": 0, "function": {"arguments": '"Tripoli"}'}}]},
-                            "finish_reason": "tool_calls",
-                        }
-                    ],
-                },
-            ]
-        else:
-            chunks += [{"id": "r", "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]}]
-        chunks += [
-            {"id": "r", "choices": [], "usage": {"prompt_tokens": 10, "completion_tokens": 2, "total_tokens": 12}}
-        ]
-        return "".join("data: " + json.dumps(chunk) + "\n\n" for chunk in chunks) + "data: [DONE]\n\n"
-    response = {
-        "id": "r",
-        "output": [],
-        "usage": {
-            "input_tokens": 10,
-            "output_tokens": 2,
-            "total_tokens": 12,
-            "input_tokens_details": {"cached_tokens": 0, "cache_write_tokens": 0},
-            "output_tokens_details": {"reasoning_tokens": 0},
-        },
-    }
+def events(tool=False):
     chunks = [
-        {"type": "response.created", "response": {"id": "r"}},
-        {"type": "response.output_text.delta", "delta": "Hello"},
+        {
+            "id": "r",
+            "choices": [{"index": 0, "delta": {"role": "assistant", "content": "Hello"}, "finish_reason": None}],
+        }
     ]
     if tool:
-        item = {
-            "type": "function_call",
-            "id": "fc",
-            "call_id": "call",
-            "name": "weather",
-            "arguments": '{"city":"Tripoli"}',
-            "status": "completed",
-        }
         chunks += [
-            {"type": "response.function_call_arguments.delta", "item_id": "fc", "delta": '{"city":'},
-            {"type": "response.function_call_arguments.delta", "item_id": "fc", "delta": '"Tripoli"}'},
-            {"type": "response.output_item.done", "item": item},
+            {
+                "id": "r",
+                "choices": [
+                    {
+                        "index": 0,
+                        "delta": {
+                            "tool_calls": [
+                                {
+                                    "index": 0,
+                                    "id": "call",
+                                    "type": "function",
+                                    "function": {"name": "weather", "arguments": '{"city":'},
+                                }
+                            ]
+                        },
+                        "finish_reason": None,
+                    }
+                ],
+            },
+            {
+                "id": "r",
+                "choices": [
+                    {
+                        "index": 0,
+                        "delta": {"tool_calls": [{"index": 0, "function": {"arguments": '"Tripoli"}'}}]},
+                        "finish_reason": "tool_calls",
+                    }
+                ],
+            },
         ]
-        response["output"] = [item]
-    chunks += [{"type": "response.completed", "response": response}]
-    return "".join("event: " + chunk["type"] + "\ndata: " + json.dumps(chunk) + "\n\n" for chunk in chunks)
+    else:
+        chunks += [{"id": "r", "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]}]
+    chunks += [{"id": "r", "choices": [], "usage": {"prompt_tokens": 10, "completion_tokens": 2, "total_tokens": 12}}]
+    return "".join("data: " + json.dumps(chunk) + "\n\n" for chunk in chunks) + "data: [DONE]\n\n"
 
 
-async def run_stream(kind, transport, req, tools=()):
+async def run_stream(transport, req, tools=()):
     async with httpx.AsyncClient(transport=ObservedTransport(transport)) as http:
         client = sdk.AsyncOpenAI(api_key="test", base_url="https://provider.test/v1", max_retries=0, http_client=http)
         provider = build_llm(
-            {"llm": {"provider": kind, "model": "gpt-6-luna" if kind == "openai_direct" else "deepseek-flash"}},
-            {"OPENAI_API_KEY": "test", "DEEPSEEK_API_KEY": "test"},
+            {"llm": {"provider": "deepseek_direct", "model": "deepseek-flash"}},
+            {"DEEPSEEK_API_KEY": "test"},
             client=client,
         )
         try:
-            return [event async for event in adapter_for(provider, kind).stream(req, tools)]
+            return [event async for event in adapter_for(provider, "deepseek_direct").stream(req, tools)]
         finally:
             await provider.aclose()
 
 
-@pytest.mark.parametrize("kind", ["openai_direct", "deepseek_direct"])
 @pytest.mark.parametrize("with_tool", [False, True])
-def test_native_transport_payload_and_normalized_stream(kind, with_tool):
+def test_native_transport_payload_and_normalized_stream(with_tool):
     captured = []
     tools = [weather] if with_tool else []
     req = request(tools)
@@ -154,24 +118,20 @@ def test_native_transport_payload_and_normalized_stream(kind, with_tool):
 
     def transport(http_request):
         captured.append(json.loads(http_request.content))
-        return httpx.Response(200, headers={"content-type": "text/event-stream"}, text=events(kind, with_tool))
+        return httpx.Response(200, headers={"content-type": "text/event-stream"}, text=events(with_tool))
 
-    result = asyncio.run(run_stream(kind, httpx.MockTransport(transport), req, tools))
+    result = asyncio.run(run_stream(httpx.MockTransport(transport), req, tools))
     assert req.model_dump_json() == before
     assert len(captured) == 1
     payload = captured[0]
     assert payload["stream"] is True
     assert "Protected rules" in json.dumps(payload) and "Permitted memory" in json.dumps(payload)
-    wire_messages = payload["messages"] if kind == "deepseek_direct" else payload["input"]
+    wire_messages = payload["messages"]
     assert [message["role"] for message in wire_messages] == ["system", "user", "user"]
     assert "Permitted memory" in wire_messages[1]["content"]
     assert "excluded" not in json.dumps(payload)
-    assert payload["max_output_tokens" if kind == "openai_direct" else "max_tokens"] == 128
-    if kind == "deepseek_direct":
-        assert payload["thinking"] == {"type": "disabled"}
-    else:
-        assert payload["store"] is False and payload["reasoning"]["effort"] == "none"
-        assert "previous_response_id" not in payload
+    assert payload["max_tokens"] == 128
+    assert payload["thinking"] == {"type": "disabled"}
     assert "".join(event.text for event in result if event.kind == "text") == "Hello"
     assert [event.kind for event in result][-1] == "completed"
     assert dict(next(event.usage for event in result if event.kind == "usage"))["total_tokens"] == 12
@@ -182,8 +142,7 @@ def test_native_transport_payload_and_normalized_stream(kind, with_tool):
         assert json.loads(call.arguments) == {"city": "Tripoli"}
 
 
-@pytest.mark.parametrize("kind", ["openai_direct", "deepseek_direct"])
-def test_provider_error_has_no_hidden_retry(kind):
+def test_provider_error_has_no_hidden_retry():
     calls = []
 
     def transport(http_request):
@@ -191,14 +150,13 @@ def test_provider_error_has_no_hidden_retry(kind):
         return httpx.Response(503, json={"error": {"message": "unavailable"}})
 
     with pytest.raises(GenerationFailure) as error:
-        asyncio.run(run_stream(kind, httpx.MockTransport(transport), request()))
+        asyncio.run(run_stream(httpx.MockTransport(transport), request()))
     assert len(calls) == 1 and error.value.event.partial is False
     assert error.value.event.error_code == "provider_error"
     assert error.value.event.status_code == 503
 
 
-@pytest.mark.parametrize("kind", ["openai_direct", "deepseek_direct"])
-def test_tool_continuation_preserves_call_identity(kind):
+def test_tool_continuation_preserves_call_identity():
     history = (
         {"kind": "call", "call_id": "original-call", "name": "weather", "content": '{"city":"Tripoli"}'},
         {"kind": "result", "call_id": "original-call", "name": "weather", "content": '{"temperature":20}'},
@@ -207,41 +165,33 @@ def test_tool_continuation_preserves_call_identity(kind):
 
     def transport(http_request):
         captured.append(json.loads(http_request.content))
-        return httpx.Response(200, headers={"content-type": "text/event-stream"}, text=events(kind))
+        return httpx.Response(200, headers={"content-type": "text/event-stream"}, text=events())
 
-    asyncio.run(run_stream(kind, httpx.MockTransport(transport), request([weather], history), [weather]))
+    asyncio.run(run_stream(httpx.MockTransport(transport), request([weather], history), [weather]))
     wire = json.dumps(captured[0])
     assert wire.count("original-call") == 2
     assert "temperature" in wire and "Tripoli" in wire
 
 
-@pytest.mark.parametrize("kind", ["openai_direct", "deepseek_direct"])
 @pytest.mark.parametrize("tier", range(1, 6))
-def test_every_tier_reaches_wire_exactly(kind, tier):
+def test_every_tier_reaches_wire_exactly(tier):
     req = request().model_copy(update={"response_policy": ResponsePolicy.for_tier(tier)})
     captured = []
 
     def transport(http_request):
         captured.append(json.loads(http_request.content))
-        return httpx.Response(200, headers={"content-type": "text/event-stream"}, text=events(kind))
+        return httpx.Response(200, headers={"content-type": "text/event-stream"}, text=events())
 
-    asyncio.run(run_stream(kind, httpx.MockTransport(transport), req))
-    assert (
-        captured[0]["max_output_tokens" if kind == "openai_direct" else "max_tokens"]
-        == req.response_policy.max_output_tokens
-    )
+    asyncio.run(run_stream(httpx.MockTransport(transport), req))
+    assert captured[0]["max_tokens"] == req.response_policy.max_output_tokens
 
 
-@pytest.mark.parametrize("kind", ["openai_direct", "deepseek_direct"])
-def test_partial_stream_failure_is_not_retried(kind):
+def test_partial_stream_failure_is_not_retried():
     calls, closed = [], []
 
     class Broken(httpx.AsyncByteStream):
         async def __aiter__(self):
-            if kind == "deepseek_direct":
-                yield b'data: {"id":"r","choices":[{"index":0,"delta":{"content":"Hello"},"finish_reason":null}]}\n\n'
-            else:
-                yield b'event: response.output_text.delta\ndata: {"type":"response.output_text.delta","delta":"Hello"}\n\n'
+            yield b'data: {"id":"r","choices":[{"index":0,"delta":{"content":"Hello"},"finish_reason":null}]}\n\n'
             raise httpx.ReadError("connection lost")
 
         async def aclose(self):
@@ -252,13 +202,12 @@ def test_partial_stream_failure_is_not_retried(kind):
         return httpx.Response(200, headers={"content-type": "text/event-stream"}, stream=Broken())
 
     with pytest.raises(GenerationFailure) as error:
-        asyncio.run(run_stream(kind, httpx.MockTransport(transport), request()))
+        asyncio.run(run_stream(httpx.MockTransport(transport), request()))
     assert error.value.event.partial is True
     assert len(calls) == 1 and closed
 
 
-@pytest.mark.parametrize("kind", ["openai_direct", "deepseek_direct"])
-def test_cancellation_closes_native_stream_without_retry(kind):
+def test_cancellation_closes_native_stream_without_retry():
     async def run():
         entered, closed = asyncio.Event(), asyncio.Event()
         calls = []
@@ -276,7 +225,7 @@ def test_cancellation_closes_native_stream_without_retry(kind):
             calls.append(True)
             return httpx.Response(200, headers={"content-type": "text/event-stream"}, stream=Stalled())
 
-        task = asyncio.create_task(run_stream(kind, httpx.MockTransport(transport), request()))
+        task = asyncio.create_task(run_stream(httpx.MockTransport(transport), request()))
         await asyncio.wait_for(entered.wait(), 3)
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
@@ -286,8 +235,7 @@ def test_cancellation_closes_native_stream_without_retry(kind):
     asyncio.run(run())
 
 
-@pytest.mark.parametrize("kind", ["openai_direct", "deepseek_direct"])
-def test_malformed_stream_fails_without_retry(kind):
+def test_malformed_stream_fails_without_retry():
     calls = []
 
     def transport(http_request):
@@ -295,7 +243,7 @@ def test_malformed_stream_fails_without_retry(kind):
         return httpx.Response(200, headers={"content-type": "text/event-stream"}, text="data: {invalid-json}\n\n")
 
     with pytest.raises(GenerationFailure):
-        asyncio.run(run_stream(kind, httpx.MockTransport(transport), request()))
+        asyncio.run(run_stream(httpx.MockTransport(transport), request()))
     assert len(calls) == 1
 
 
@@ -322,7 +270,7 @@ def test_request_rejects_mixed_revisions_and_fabricated_tool_results():
 
 @pytest.mark.parametrize("mode", ["missing_finish", "missing_done", "length"])
 def test_deepseek_incomplete_stream_never_reports_completed(mode):
-    payload = events("deepseek_direct")
+    payload = events()
     if mode == "missing_finish":
         payload = payload.replace('"finish_reason": "stop"', '"finish_reason": null')
     elif mode == "missing_done":
@@ -334,13 +282,12 @@ def test_deepseek_incomplete_stream_never_reports_completed(mode):
         return httpx.Response(200, headers={"content-type": "text/event-stream"}, text=payload)
 
     with pytest.raises(GenerationFailure) as error:
-        asyncio.run(run_stream("deepseek_direct", httpx.MockTransport(transport), request()))
+        asyncio.run(run_stream(httpx.MockTransport(transport), request()))
     assert error.value.event.error_code == "incomplete_response"
     assert error.value.event.partial
 
 
-@pytest.mark.parametrize("kind", ["openai_direct", "deepseek_direct"])
-def test_assistant_text_survives_tool_continuation_in_order(kind):
+def test_assistant_text_survives_tool_continuation_in_order():
     history = (
         {"kind": "assistant", "content": "Already explained the lookup.", "interrupted": True},
         {"kind": "call", "call_id": "call", "name": "weather", "content": '{"city":"Tripoli"}'},
@@ -350,9 +297,9 @@ def test_assistant_text_survives_tool_continuation_in_order(kind):
 
     def transport(req):
         captured.append(req.content.decode())
-        return httpx.Response(200, headers={"content-type": "text/event-stream"}, text=events(kind))
+        return httpx.Response(200, headers={"content-type": "text/event-stream"}, text=events())
 
-    asyncio.run(run_stream(kind, httpx.MockTransport(transport), request([weather], history), [weather]))
+    asyncio.run(run_stream(httpx.MockTransport(transport), request([weather], history), [weather]))
     wire = captured[0]
     assert wire.index("Already explained") < wire.index("temperature")
 
@@ -446,14 +393,14 @@ def test_terminal_state_is_isolated_between_concurrent_attempts():
             count += 1
             number = count
             await asyncio.sleep(0)
-            body = events("deepseek_direct")
+            body = events()
             if number == 2:
                 body = body.replace("data: [DONE]\n\n", "")
             return httpx.Response(200, headers={"content-type": "text/event-stream"}, text=body)
 
         results = await asyncio.gather(
-            run_stream("deepseek_direct", httpx.MockTransport(transport), request()),
-            run_stream("deepseek_direct", httpx.MockTransport(transport), request()),
+            run_stream(httpx.MockTransport(transport), request()),
+            run_stream(httpx.MockTransport(transport), request()),
             return_exceptions=True,
         )
         assert sum(isinstance(result, GenerationFailure) for result in results) == 1
@@ -462,12 +409,11 @@ def test_terminal_state_is_isolated_between_concurrent_attempts():
     asyncio.run(run())
 
 
-@pytest.mark.parametrize("kind", ["openai_direct", "deepseek_direct"])
-def test_factory_owned_provider_client_is_closed(kind):
+def test_factory_owned_provider_client_is_closed():
     async def run():
         provider = build_llm(
-            {"llm": {"provider": kind, "model": "deepseek-flash" if kind == "deepseek_direct" else "gpt-6-luna"}},
-            {"DEEPSEEK_API_KEY": "test", "OPENAI_API_KEY": "test"},
+            {"llm": {"provider": "deepseek_direct", "model": "deepseek-flash"}},
+            {"DEEPSEEK_API_KEY": "test"},
         )
         client = provider.application_client
         await provider.aclose()
@@ -503,7 +449,7 @@ def test_terminal_observer_handles_compressed_wire_streams(encoding):
     import gzip
     import zlib
 
-    raw = events("deepseek_direct").encode()
+    raw = events().encode()
     compressed = gzip.compress(raw) if encoding == "gzip" else zlib.compress(raw)
     closed = []
 
@@ -520,5 +466,5 @@ def test_terminal_observer_handles_compressed_wire_streams(encoding):
             200, headers={"content-type": "text/event-stream", "content-encoding": encoding}, stream=Wire()
         )
 
-    result = asyncio.run(run_stream("deepseek_direct", httpx.MockTransport(transport), request()))
+    result = asyncio.run(run_stream(httpx.MockTransport(transport), request()))
     assert result[-1].kind == "completed" and closed

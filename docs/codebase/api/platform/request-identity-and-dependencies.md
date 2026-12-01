@@ -9,8 +9,7 @@ owns durable accounts and revocable sessions
 Auth boundary that verifies a password or exchanges a PKCE code
 ([`account_auth.py`](../../../../apps/api/app/services/account_auth.py)). The
 gates that run *before* these dependencies are in
-[`composition-and-lifecycle.md`](composition-and-lifecycle.md); reviewer
-invitations are in [`reviewer-access.md`](reviewer-access.md).
+[`composition-and-lifecycle.md`](composition-and-lifecycle.md).
 
 ---
 
@@ -27,27 +26,25 @@ changes while the app runs.
 ### Where it sits
 
 Called by `main.create_app`, which passes the returned tuple to every route
-registration. It calls `accounts.authorize_account`,
-`reviewer_access.authorize`/`cleanup_identity` and
+registration. It calls `accounts.authorize_account` and
 `authorization.owned_conversation`, and reads `identities`, `accounts`,
 `account_sessions` and `conversations`. `database` and `identity` run on every
 `/v1` request (HOT); `owned` runs on every conversation-scoped request.
 
 ### Cookies
 
-- `COOKIE = "sarjy_demo"` — demo or reviewer identity cookie.
+- `COOKIE = "sarjy_demo"` — demo identity cookie (unprotected local development).
 - `ACCOUNT_COOKIE = "sarjy_account"` — account session cookie.
 
 ### Symbol table
 
 | Symbol | Behaviour | Inputs -> outputs | Invariants / errors / side effects |
 |---|---|---|---|
-| `_reviewer_user` | Resolves a reviewer identity, or the cleaner cleanup identity when `cleanup=True`. | session, token, clock value, `cleanup` flag -> `Identity` | `ReviewerSessionRequired` → `HTTPException(401, {"code": "REVIEWER_SESSION_REQUIRED"})`; `ReviewerAccessDenied` → 403 `REVIEWER_ACCESS_DENIED`; `SQLAlchemyError` → 503 `REVIEWER_UNAVAILABLE`. Any other exception propagates. |
 | `_account_user` | Resolves an account-session identity. | session, token, clock value -> `Identity` | `AccountSessionRequired` → 401 `ACCOUNT_SESSION_REQUIRED`; `SQLAlchemyError` → 503 `ACCOUNT_SERVICE_UNAVAILABLE`. |
 | `_demo_user` | Looks up an `Identity` by the SHA-256 of the cookie and checks its expiry. | session, token -> `Identity` | Missing or expired → 401 `DEMO_SESSION_REQUIRED`. Uses the wall clock (`datetime.now(UTC)`), not the injected clock. |
 | `_database_dependency` | Returns the async generator dependency that opens one `AsyncSession` and closes it after the response. | session factory -> dependency | One session per request; the dependency never commits on its own. |
-| `_identity_dependency` | Chooses the owner by configured mode. | `Settings`, clock, database dependency -> dependency | Account mode reuses `request.state._account_identity` when the gate already authorized, else calls `_account_user`; reviewer mode calls `_reviewer_user(cleanup=False)`; otherwise `_demo_user`. |
-| `_cleanup_dependency` | The end-call variant of the identity dependency. | `Settings`, clock, database dependency -> dependency | Reviewer mode uses `cleanup=True`: `cleanup_identity` ignores invitation revocation and expiry, but the identity itself must be unexpired and reviewer-linked. Account mode authorizes normally; demo mode is `_demo_user`. |
+| `_identity_dependency` | Chooses the owner by configured mode. | `Settings`, clock, database dependency -> dependency | Account mode reuses `request.state._account_identity` when the gate already authorized, else calls `_account_user`; otherwise `_demo_user`. |
+| `_cleanup_dependency` | The end-call variant of the identity dependency. | `Settings`, clock, database dependency -> dependency | Resolves exactly like the identity dependency: account mode authorizes the account session, otherwise `_demo_user`. It is kept separate so the end-call route has its own dependency. |
 | `_owned_dependency` | Returns `owned(conversation_id, user, db)`. | none -> dependency | Delegates to `owned_conversation`; a missing, foreign or deleted conversation becomes 404 `CONVERSATION_NOT_FOUND`. |
 | `build_dependencies` | Builds the database dependency first, then the identity and cleanup dependencies over it, plus `owned`. | session factory, `Settings`, clock -> `(database, identity, cleanup_user, owned)` | The same session factory is shared by all four; a test that injects a factory gets all of them. |
 
@@ -57,19 +54,17 @@ registration. It calls `accounts.authorize_account`,
   gate writes `request.state._account_identity` and the dependency returns it.
   A route that the gate skips (a public auth path, or account mode off) falls
   back to authorizing in the dependency.
-- Reviewer mode re-reads the invitation on every dependency call, so a revoked
-  reviewer is denied even though the gate already passed for the same request.
 - Only `_demo_user` bypasses the injected clock: it compares the identity's
   expiry with `datetime.now(UTC)`. `_cleanup_dependency` uses the injected
-  `clock()` for account and reviewer modes and calls `_demo_user` only in demo
-  mode, so tests that freeze the clock exercise the account and reviewer paths;
+  `clock()` for account mode and calls `_demo_user` only in demo
+  mode, so tests that freeze the clock exercise the account path;
   the demo expiry check always uses wall time.
 - Ownership has exactly one definition; `tests/test_architecture.py` asserts the
   app declares `owned_conversation` only once.
 
 ### Tests
 
-`tests/test_accounts.py`, `tests/test_reviewer_access.py`,
+`tests/test_accounts.py`,
 `tests/test_day2_boundaries.py`, `tests/test_identity.py`,
 `tests/test_architecture.py`.
 
@@ -180,7 +175,7 @@ by the route, so a disabled account cannot even sign in.
 ### Tests
 
 `tests/test_accounts.py`, `tests/test_web_accounts.py`,
-`tests/test_reviewer_access.py` (mode interaction), `tests/test_migrations.py`
+`tests/test_migrations.py`
 (tables and foreign keys), `tests/test_development_access.py` (auth paths behind
 the web-service gate).
 

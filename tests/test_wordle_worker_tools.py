@@ -30,7 +30,7 @@ def build(handler, published, active=False):
     client = httpx.AsyncClient(base_url="http://test", transport=httpx.MockTransport(handler))
     agent = SarjyAgent(
         client,
-        {"llm": {"provider": "openai_direct"}, "max_output_tokens": 128},
+        {"llm": {"provider": "deepseek_direct"}, "max_output_tokens": 128},
         instructions="Authoritative instructions.",
         publish_wordle=publish,
         wordle_active=lambda: active,

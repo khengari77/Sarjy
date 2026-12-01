@@ -10,7 +10,7 @@ TIMING = {"x-server-ms": "812", "x-db-ms": "455", "x-db-statements": "9"}
 
 
 def _agent(client):
-    return SarjyAgent(client, {"llm": {"provider": "openai_direct"}, "max_output_tokens": 128}, "Rules")
+    return SarjyAgent(client, {"llm": {"provider": "deepseek_direct"}, "max_output_tokens": 128}, "Rules")
 
 
 def test_turn_start_and_command_record_the_servers_own_timing():

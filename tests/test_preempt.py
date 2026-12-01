@@ -11,7 +11,7 @@ from preempt import RecentFinals, transcripts_equivalent
 
 def _agent(client, *, preemptive=True):
     return SarjyAgent(
-        client, {"llm": {"provider": "openai_direct"}, "max_output_tokens": 128}, "Rules", preemptive=preemptive
+        client, {"llm": {"provider": "deepseek_direct"}, "max_output_tokens": 128}, "Rules", preemptive=preemptive
     )
 
 

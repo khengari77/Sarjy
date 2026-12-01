@@ -196,17 +196,11 @@ def livekit_chunk(event: GenerationEvent) -> llm.ChatChunk | None:
     return None
 
 
-class OpenAIResponsesAdapter(ProviderAdapter):
-    cap_field = "max_output_tokens"
-
-
 class DeepSeekAdapter(ProviderAdapter):
     cap_field = "max_tokens"
 
 
 def adapter_for(provider: Any, kind: str) -> ProviderAdapter:
-    if kind == "openai_direct":
-        return OpenAIResponsesAdapter(provider)
     if kind == "deepseek_direct":
         return DeepSeekAdapter(provider)
     raise ValueError("UNSUPPORTED_GENERATION_PROVIDER")

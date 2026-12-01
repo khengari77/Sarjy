@@ -1,14 +1,14 @@
 # Web shell, auth and the SvelteKit edge
 
 This area is the frame around Sarjy's browser app: the SvelteKit routes that
-serve pages, the request gate in `hooks.server.ts`, the three ways a visitor is
-admitted (a shared access token, a reviewer invitation, or an account), the
+serve pages, the request gate in `hooks.server.ts`, the two ways a visitor is
+admitted (an account, or the unprotected demo cookie in local development), the
 `/api/*` proxy that is the only door from the browser to the Python API, the
 application shell with its drawers and dialogs, the theme and design-token
 system, the daily Wordle client, and the build and test configuration of
-`apps/web`. Nothing here stores or scores user data: accounts, reviewer
-sessions and the Wordle puzzle are owned by the API and reached over HTTP, and
-the one piece of local server state is the reviewer use-counter file.
+`apps/web`. Nothing here stores or scores user data: accounts, sessions
+and the Wordle puzzle are owned by the API and reached over HTTP, and the web
+server keeps no state of its own.
 
 ## Where it sits
 
@@ -37,10 +37,7 @@ A **page** request (for example `/`) passes the gate in
 load in
 [`routes/+layout.server.ts`](../../../../apps/web/src/routes/+layout.server.ts),
 then the page component. In unprotected development the gate returns
-`resolve(event)` immediately. In token/reviewer mode a page needs a valid
-signed session cookie (or, in reviewer mode, the API-issued reviewer cookie)
-before the shell renders; otherwise the visitor sees the token door, or a
-`303` redirect to `/?next=…`. In account mode the gate asks the API about the
+`resolve(event)` immediately. In a protected deployment (account mode) the gate asks the API about the
 account cookie for every non-public page request and answers `503` when it cannot tell,
 rather than pretending the visitor is signed out.
 
@@ -57,8 +54,8 @@ The browser never calls the Python API directly. The route:
    `[A-Za-z0-9._~-]+`, and refuses a path that still changes after four
    decoding layers (`404` when unsafe);
 4. copies the browser's query string and builds a fresh header set: the
-   web-service secret when configured, `x-reviewer-source` only for the
-   reviewer-session and `/v1/auth/*` endpoints, and from the client only
+   web-service secret when configured, `x-client-source` only for the
+   `/v1/auth/*` endpoints, and from the client only
    `content-type`, `cookie` and `idempotency-key` — `authorization`,
    `x-agent-secret` and every custom header are dropped;
 5. reads the body as an `ArrayBuffer` for `POST`/`PUT` only (never for
@@ -100,36 +97,20 @@ sequenceDiagram
 
 ## Sign-in and sessions
 
-Three mutually exclusive modes are chosen by environment:
+Two modes are chosen by environment:
 
 | mode | switch | who authorises |
 | --- | --- | --- |
-| unprotected (development default) | `DEVELOPMENT_PROTECTED` unset or `false` | nobody; the gate is bypassed |
-| shared token, optionally with reviewer invitations | `DEVELOPMENT_PROTECTED=true`, `ACCOUNT_ACCESS_ENABLED` not true | the web edge for pages (signed cookie), the API for every `/v1/*` call |
+| unprotected (development default) | `DEVELOPMENT_PROTECTED` unset or `false` | nobody; the gate is bypassed and the API uses the `sarjy_demo` cookie |
 | accounts | `DEVELOPMENT_PROTECTED=true`, `ACCOUNT_ACCESS_ENABLED=true` | the API, through `/v1/auth/session` for pages and for every `/v1/*` call |
 
 A misconfigured switch fails boot: `parseProtectedMode`/`parseAccountMode`
 treat `true` as on and `false`, unset or null as off, and throw on any other
-value; `assertAccessConfigured` is called at module load of `hooks.server.ts`.
-
-**The token door.** A visitor opens `/?token=…`; the root load
-`+layout.server.ts` validates the `next` destination with `safeNextPath`,
-redeems the token through `redeemAccessToken` (constant-time comparison, then
-the absolute expiry, then a file-backed use counter), and on success sets
-`sarjy_review_session` and answers `303 next`. The cookie is a signed
-`<nonce>.<issued>.<expires>.<hmac>` value; the HMAC includes a keyed
-fingerprint of the access token, so rotating the token invalidates every
-outstanding cookie. A wrong, expired or exhausted token renders the same
-generic message, and a per-address and per-(address, token) failure cap stops
-volume guessing. A token typed into the door posts to
-`routes/+page.server.ts`, which runs the same policy; that form is what keeps
-the door working with JavaScript disabled.
-
-**Reviewer invitations.** With `REVIEWER_ACCESS_ENABLED=true`, `/review`
-reads a 43-character token from the URL fragment, POSTs it to
-`/api/v1/reviewer/session` through the proxy, and the API sets `sarjy_demo`.
-The edge accepts the presence of that cookie as enough to show the shell; the
-API still authorises every data call.
+value; `assertAccessConfigured` is called at module load of `hooks.server.ts`
+and refuses `DEVELOPMENT_PROTECTED=true` without `ACCOUNT_ACCESS_ENABLED=true`
+(and the reverse). The shared access token, the reviewer invitations and the
+signed review-session cookie that earlier deployments used were removed once
+accounts and OAuth replaced them.
 
 **Accounts.** `/sign-in` and `/sign-up` share
 `accountEntry.server.ts`. A load checks the API session (one retry for a GET)
@@ -147,12 +128,6 @@ sequenceDiagram
   participant H as hooks.server.ts
   participant L as Page load
   participant API as Internal API
-  Note over B,API: Shared access token
-  B->>H: GET /?token=... (or POST the door form)
-  H->>L: protected token mode, session invalid
-  L->>L: safeNextPath(next), redeem(token), failure cap
-  L->>L: issueSession (signed cookie)
-  L-->>B: 303 next + Set-Cookie sarjy_review_session
   Note over B,API: Account sign-in
   B->>H: GET /sign-in
   H->>H: isAccountPublicPath, no account check
@@ -161,7 +136,7 @@ sequenceDiagram
   API-->>L: 401 none / 2xx valid / otherwise unavailable
   B->>H: POST /sign-in (email, password, next)
   H->>L: accountEntry.submit
-  L->>API: POST /v1/auth/sign-in (web-service secret, x-reviewer-source)
+  L->>API: POST /v1/auth/sign-in (web-service secret, x-client-source)
   API-->>L: Set-Cookie sarjy_account
   L->>L: adopt one cookie, httpOnly, secure, lax
   L-->>B: 303 next
@@ -217,16 +192,13 @@ attributes, and the CSS fallback is dark.
 
 Playwright is split by the environment each behaviour needs. The default
 `playwright.config.ts` starts a real API on 8000 and the Vite dev server on
-4173, and runs everything except the four gate specs. `playwright.auth.config.ts`
-(4176), `playwright.auth-expired.config.ts` (4178),
-`playwright.auth-prod.config.ts` (4181, built adapter-node output) and
+4173, and runs everything except the account-form spec.
 `playwright.account.config.ts` (4179, accounts on, API deliberately
-unreachable) each start their own server and run one spec.
+unreachable) starts its own server and runs that one spec.
 `playwright.proxy.config.ts` (4175) and `playwright.deadline.config.ts` (4174)
 use the Python `scripts/fake_api.py`, one with no delay and one with a
 20-second delay. `playwright.recording.config.ts` spreads the default suite,
-turns video on at 1280×800 and runs on 4180. The auth, auth-expired, auth-prod
-and account configs set `workers: 1`; the auth, account and proxy servers are
+turns video on at 1280×800 and runs on 4180. The account config sets `workers: 1`; the account and proxy servers are
 never reused. Tests are in [`tests-playwright.md`](tests-playwright.md).
 
 ## Files
@@ -243,7 +215,7 @@ this area; adjacent web modules are referenced from the module pages.
 | [`apps/web/src/env.ts`](../../../../apps/web/src/env.ts) | `variables`: the server env schema registry. |
 | [`apps/web/src/hooks.server.ts`](../../../../apps/web/src/hooks.server.ts) | `handle`: the request gate and security headers for all three modes. |
 | [`apps/web/src/lib/api.ts`](../../../../apps/web/src/lib/api.ts) | `request<T>`: the browser's JSON client for `/api/v1/`. |
-| [`apps/web/src/lib/preferences.ts`](../../../../apps/web/src/lib/preferences.ts) | `storeCaptions`, `storeLanguage`: display preferences in `localStorage`. |
+| [`apps/web/src/lib/preferences.ts`](../../../../apps/web/src/lib/preferences.ts) | `storeLanguage`: the display language preference in `localStorage`. |
 | [`apps/web/src/lib/storage.ts`](../../../../apps/web/src/lib/storage.ts) | `browserStorage`: a local-storage wrapper whose operations cannot throw. |
 | [`apps/web/src/lib/proxy-deadline.ts`](../../../../apps/web/src/lib/proxy-deadline.ts) | `proxyTimeoutMs`: 15 s normally, 45 s for session creation. |
 | [`apps/web/src/lib/proxy-path.ts`](../../../../apps/web/src/lib/proxy-path.ts) | `decodeProxyPath`, `resolveProxyTarget`: path allow-list and upstream URL. |
@@ -253,32 +225,23 @@ this area; adjacent web modules are referenced from the module pages.
 
 | file | role |
 | --- | --- |
-| [`access.ts`](../../../../apps/web/src/lib/auth/access.ts) | `redeemAccessToken`: validation, expiry and counter order. |
-| [`access-state.ts`](../../../../apps/web/src/lib/auth/access-state.ts) | `createAccessStateStore`: file-backed use counters keyed by token hash. |
 | [`account.ts`](../../../../apps/web/src/lib/auth/account.ts) | `ACCOUNT_COOKIE`, account-public paths, failure copy, `issuedSession`. |
 | [`account.server.ts`](../../../../apps/web/src/lib/auth/account.server.ts) | `accountSession`, `enterAccount`, `exchangeOAuthCode`, `leaveAccount`. |
 | [`accountEntry.server.ts`](../../../../apps/web/src/lib/auth/accountEntry.server.ts) | `accountEntry`: the shared load/action for sign-in and sign-up. |
 | [`config.ts`](../../../../apps/web/src/lib/auth/config.ts) | `parseProtectedMode`, `parseAccountMode`, `isLocalOrigin`. |
-| [`entry.css`](../../../../apps/web/src/lib/auth/entry.css) | Shared door/account background, panel, field and error styles. |
-| [`EntryGate.svelte`](../../../../apps/web/src/lib/auth/EntryGate.svelte) | The token door form and `#token=` handling. |
-| [`expiry.ts`](../../../../apps/web/src/lib/auth/expiry.ts) | `resolveAccessExpiry`: absolute deadline parsing. |
-| [`guard.server.ts`](../../../../apps/web/src/lib/auth/guard.server.ts) | Env wiring, boot assertions, cookie issue/verify/clear. |
-| [`messages.ts`](../../../../apps/web/src/lib/auth/messages.ts) | `GENERIC_ACCESS_ERROR`, the single door failure copy. |
+| [`entry.css`](../../../../apps/web/src/lib/auth/entry.css) | Account entry background, panel, field and error styles. |
+| [`guard.server.ts`](../../../../apps/web/src/lib/auth/guard.server.ts) | Env wiring and the boot assertions. |
 | [`oauth.ts`](../../../../apps/web/src/lib/auth/oauth.ts) | Provider allowlist, PKCE material, authorize URL, cookie parse. |
-| [`rate-limit.ts`](../../../../apps/web/src/lib/auth/rate-limit.ts) | `failureKey`, `createFailureTrackers`, `createRateLimiter`. |
 | [`redirect.ts`](../../../../apps/web/src/lib/auth/redirect.ts) | `safeNextPath`: same-origin post-login destinations only. |
-| [`reviewer.ts`](../../../../apps/web/src/lib/auth/reviewer.ts) | `REVIEWER_COOKIE`, `isReviewerMode`, `isReviewerPublicPath`. |
-| [`session.ts`](../../../../apps/web/src/lib/auth/session.ts) | Signed session format, `signSession`, `verifySession`, `secureEqual`. |
 | [`AccountForm.svelte`](../../../../apps/web/src/lib/auth/AccountForm.svelte) | Sign-in/sign-up form, password toggle and OAuth links. |
 | [`account.css`](../../../../apps/web/src/lib/auth/account.css) | Account title, hint, switch and provider-list styling. |
 | [`SignOut.svelte`](../../../../apps/web/src/lib/auth/SignOut.svelte) | The header sign-out form posting to `/logout`. |
 | [`signout.css`](../../../../apps/web/src/lib/auth/signout.css) | Icon-only sign-out button and its single tooltip. |
 
-### Reviewer invite and Wordle
+### Wordle
 
 | file | role |
 | --- | --- |
-| [`apps/web/src/lib/reviewer/invite.ts`](../../../../apps/web/src/lib/reviewer/invite.ts) | `openInvitation` and the fragment-token exchange for `/review`. |
 | [`wordle.md`](wordle.md) | Module page for `apps/web/src/lib/wordle/` with every file and symbol. |
 
 ### `lib/ui`
@@ -341,16 +304,14 @@ this area; adjacent web modules are referenced from the module pages.
 
 | file | role |
 | --- | --- |
-| [`routes/+layout.server.ts`](../../../../apps/web/src/routes/+layout.server.ts) | `load`: entry decision and the `?token=` exchange. |
-| [`routes/+layout.svelte`](../../../../apps/web/src/routes/+layout.svelte) | Chooses `EntryGate` or the page, adds the skip link and description. |
-| [`routes/+page.server.ts`](../../../../apps/web/src/routes/+page.server.ts) | `actions.default`: the no-JavaScript token form. |
+| [`routes/+layout.server.ts`](../../../../apps/web/src/routes/+layout.server.ts) | `load`: returns `{protectedMode}` for the shell. |
+| [`routes/+layout.svelte`](../../../../apps/web/src/routes/+layout.svelte) | Renders the page, adds the skip link and description. |
 | [`routes/+page.svelte`](../../../../apps/web/src/routes/+page.svelte) | The studio page that binds every shell snippet. |
 | [`routes/api/[...path]/+server.ts`](<../../../../apps/web/src/routes/api/[...path]/+server.ts>) | `GET`/`POST`/`PUT`/`DELETE`: the API proxy. |
 | [`routes/auth/[provider]/+server.ts`](<../../../../apps/web/src/routes/auth/[provider]/+server.ts>) | Starts OAuth: PKCE cookies and the authorize redirect. |
 | [`routes/auth/callback/+server.ts`](../../../../apps/web/src/routes/auth/callback/+server.ts) | Finishes OAuth: single-use cookies and code exchange. |
 | [`routes/healthz/+server.ts`](../../../../apps/web/src/routes/healthz/+server.ts) | `GET` readiness JSON. |
 | [`routes/logout/+server.ts`](../../../../apps/web/src/routes/logout/+server.ts) | `GET`/`POST` sign-out. |
-| [`routes/review/+page.svelte`](../../../../apps/web/src/routes/review/+page.svelte) | Exchanges an invitation fragment and boots the app. |
 | [`routes/sign-in/+page.server.ts`](../../../../apps/web/src/routes/sign-in/+page.server.ts) | Sign-in `load` and `actions` from `accountEntry`. |
 | [`routes/sign-in/+page.svelte`](../../../../apps/web/src/routes/sign-in/+page.svelte) | Renders `AccountForm` for sign-in. |
 | [`routes/sign-up/+page.server.ts`](../../../../apps/web/src/routes/sign-up/+page.server.ts) | Sign-up `load` and `actions` from `accountEntry`. |
@@ -370,9 +331,6 @@ this area; adjacent web modules are referenced from the module pages.
 | [`apps/web/.prettierignore`](../../../../apps/web/.prettierignore) | Build output, reports and the lockfile. |
 | [`playwright.config.ts`](../../../../apps/web/playwright.config.ts) | Default studio suite on 4173 with a real API on 8000. |
 | [`playwright.account.config.ts`](../../../../apps/web/playwright.account.config.ts) | Account form suite on 4179. |
-| [`playwright.auth.config.ts`](../../../../apps/web/playwright.auth.config.ts) | Token door suite on 4176. |
-| [`playwright.auth-expired.config.ts`](../../../../apps/web/playwright.auth-expired.config.ts) | Expired-deadline suite on 4178. |
-| [`playwright.auth-prod.config.ts`](../../../../apps/web/playwright.auth-prod.config.ts) | Built output suite on 4181. |
 | [`playwright.deadline.config.ts`](../../../../apps/web/playwright.deadline.config.ts) | Slow-upstream suite on 4174. |
 | [`playwright.proxy.config.ts`](../../../../apps/web/playwright.proxy.config.ts) | Built proxy-security suite on 4175. |
 | [`playwright.recording.config.ts`](../../../../apps/web/playwright.recording.config.ts) | Video-recording variant on 4180. |
@@ -393,17 +351,11 @@ Run with `pnpm --dir apps/web test:unit`. Full descriptions are in
 | [`lib/proxyFetch.retry.test.ts`](../../../../apps/web/src/lib/proxyFetch.retry.test.ts) | Three attempts, jitter, shared budget and resendable body. |
 | [`lib/proxyFetch.post.test.ts`](../../../../apps/web/src/lib/proxyFetch.post.test.ts) | Allow-list matches the normalized pathname only. |
 | [`routes/api/[...path]/+server.test.ts`](<../../../../apps/web/src/routes/api/[...path]/+server.test.ts>) | Route status, headers, origin gate and 503. |
-| [`lib/auth/access.test.ts`](../../../../apps/web/src/lib/auth/access.test.ts) | N uses, one concurrency winner, fail-closed state. |
 | [`lib/auth/account.test.ts`](../../../../apps/web/src/lib/auth/account.test.ts) | Public paths, message map and cookie shape. |
 | [`lib/auth/account.server.test.ts`](../../../../apps/web/src/lib/auth/account.server.test.ts) | Session retry, unavailable logging and redaction. |
 | [`lib/auth/config.test.ts`](../../../../apps/web/src/lib/auth/config.test.ts) | Strict mode parsing and local origins. |
-| [`lib/auth/expiry.test.ts`](../../../../apps/web/src/lib/auth/expiry.test.ts) | Deterministic absolute deadline. |
 | [`lib/auth/oauth.test.ts`](../../../../apps/web/src/lib/auth/oauth.test.ts) | Provider list, PKCE vector, URL and cookie. |
-| [`lib/auth/rate-limit.test.ts`](../../../../apps/web/src/lib/auth/rate-limit.test.ts) | Keys, windows and the two-layer caps. |
 | [`lib/auth/redirect.test.ts`](../../../../apps/web/src/lib/auth/redirect.test.ts) | `safeNextPath` table. |
-| [`lib/auth/reviewer.test.ts`](../../../../apps/web/src/lib/auth/reviewer.test.ts) | Literal switch and public paths. |
-| [`lib/auth/session.test.ts`](../../../../apps/web/src/lib/auth/session.test.ts) | Format, tampering, expiry, rotation and cap. |
-| [`lib/reviewer/invite.test.ts`](../../../../apps/web/src/lib/reviewer/invite.test.ts) | Fragment parsing and exchange outcomes. |
 | [`lib/ui/dockGeometry.test.ts`](../../../../apps/web/src/lib/ui/dockGeometry.test.ts) | Toast band measurement and fallbacks. |
 | [`lib/ui/theme.test.ts`](../../../../apps/web/src/lib/ui/theme.test.ts) | Parsing, resolution, cycle and guarded storage. |
 | [`lib/ui/tokens.contrast.test.ts`](../../../../apps/web/src/lib/ui/tokens.contrast.test.ts) | Contrast of the token blocks. |
@@ -422,9 +374,6 @@ Full descriptions, ports and environment are in
 
 | file | covers |
 | --- | --- |
-| [`test/auth.spec.ts`](../../../../apps/web/test/auth.spec.ts) | Token door, cookie, limits, logout and keyboard use. |
-| [`test/auth-expired.spec.ts`](../../../../apps/web/test/auth-expired.spec.ts) | A past absolute deadline refuses everything. |
-| [`test/auth-prod.spec.ts`](../../../../apps/web/test/auth-prod.spec.ts) | The built server's door, no-JS form and hash token. |
 | [`test/account-form.spec.ts`](../../../../apps/web/test/account-form.spec.ts) | Account form pending state, title and password toggle. |
 | [`test/proxy.security.ts`](../../../../apps/web/test/proxy.security.ts) | Forwarded path/headers, traversal, origin and methods. |
 | [`test/proxy.deadline.ts`](../../../../apps/web/test/proxy.deadline.ts) | 45 s session creation versus the 15 s default. |
@@ -449,8 +398,8 @@ Full descriptions, ports and environment are in
 
 - [`request-proxy.md`](request-proxy.md) — the proxy route, `api.ts`,
   `proxyFetch`, `proxy-path`, `proxy-deadline` and `env.ts`.
-- [`hooks-and-session.md`](hooks-and-session.md) — the request gate, the token
-  door, the signed cookie, reviewer invitations and logout.
+- [`hooks-and-session.md`](hooks-and-session.md) — the request gate, the two
+  admission modes and logout.
 - [`accounts-and-oauth.md`](accounts-and-oauth.md) — account mode, sessions,
   the sign-in/sign-up pages and PKCE OAuth.
 - [`app-shell.md`](app-shell.md) — the shell, drawers, dialogs and focus rules.

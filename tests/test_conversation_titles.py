@@ -496,12 +496,12 @@ def test_missing_key_means_no_title_and_no_request(tmp_path):
     assert _stored_title(file) == titles.SENTINEL_TITLE
 
 
-def test_finalize_titles_with_the_deepseek_key_even_when_openai_is_the_reply_model(tmp_path, monkeypatch):
+def test_finalize_titles_with_the_deepseek_key_not_the_openai_key(tmp_path, monkeypatch):
     file = tmp_path / "provider.db"
     settings = Settings(
         database_url=f"sqlite+aiosqlite:///{file}",
         agent_service_secret="test-service-secret",
-        default_llm_provider="openai_direct",
+        default_llm_provider="deepseek_direct",
         openai_api_key="openai-key",
         deepseek_api_key="deepseek-key",
         _env_file=None,
