@@ -324,3 +324,71 @@ def test_app_spoken_tools_never_get_a_filler():
     assert not has_tool_call(chunk("propose_memory"))
     assert not has_tool_call(chunk("propose_forget"))
     assert has_tool_call(chunk("get_current_weather"))
+
+
+async def early_reply(agent, chat_ctx):
+    """Start the reply on a final speech segment, before the turn hook, and wait until it has opened its turn."""
+    agent.note_transcript(SimpleNamespace(is_final=True, transcript=chat_ctx.items[-1].text_content))
+    reply = asyncio.ensure_future(heard(agent, chat_ctx))
+    while agent.preempt is None or not agent.preempt.ready.done():
+        await asyncio.sleep(0)
+    assert not reply.done()
+    return reply
+
+
+def test_an_adopted_early_reply_gets_the_filler_for_a_tool_call(monkeypatch):
+    async def main():
+        worker = Worker(monkeypatch, {"command": None}, reassurance_seconds=1.0, preemptive=True)
+
+        async def scenario(agent, chat_ctx):
+            worker.gate.set()
+            agent._stream_attempt = tool_attempt("get_current_weather")
+            reply = await early_reply(agent, chat_ctx)
+            await agent.on_user_turn_completed(chat_ctx, SimpleNamespace(id="final", text_content="hello there"))
+            chunks = await reply
+            assert chunks[0].delta.content.strip() in PHRASES
+            assert chunks[1].delta.tool_calls[0].name == "get_current_weather"
+
+        await worker.run(scenario)
+
+    asyncio.run(main())
+
+
+def test_an_adopted_early_reply_that_is_slow_gets_the_filler_timed_from_the_turn_hook(monkeypatch):
+    async def main():
+        worker = Worker(monkeypatch, {"command": None}, reassurance_seconds=0.15, preemptive=True)
+
+        async def scenario(agent, chat_ctx):
+            worker.gate.set()
+            agent._stream_attempt = slow_attempt(0.6)
+            reply = await early_reply(agent, chat_ctx)
+            # The user keeps the floor a little longer; the wait before the hook is not the reply being slow.
+            await asyncio.sleep(0.2)
+            hook = time.perf_counter()
+            await agent.on_user_turn_completed(chat_ctx, SimpleNamespace(id="final", text_content="hello there"))
+            assert agent.reassurance.started_at("turn") >= hook
+            chunks = [chunk.delta.content for chunk in await reply if chunk.delta.content]
+            assert chunks[0].strip() in PHRASES
+            assert chunks[1:] == ["hello", "world"]
+
+        await worker.run(scenario)
+
+    asyncio.run(main())
+
+
+def test_an_early_reply_the_turn_does_not_adopt_speaks_no_filler(monkeypatch):
+    async def main():
+        worker = Worker(monkeypatch, {"command": None}, reassurance_seconds=0.01, preemptive=True)
+
+        async def scenario(agent, chat_ctx):
+            worker.gate.set()
+            agent._stream_attempt = slow_attempt(0.2)
+            reply = await early_reply(agent, chat_ctx)
+            await asyncio.sleep(0.05)  # well past the filler threshold while it waits to be adopted
+            agent._retire_preempt()
+            assert await reply == []
+            await asyncio.gather(*agent.pending)
+
+        await worker.run(scenario)
+
+    asyncio.run(main())

@@ -73,8 +73,9 @@ decided the user finished speaking. In order:
 1. Record `started = time.perf_counter()` and, when preemptive, a debug line.
 2. `recent_finals.clear()`: the segments before this hook belong to earlier turns.
 3. If `self.preempt` exists, try `_adopt_preempt(text)`. Adoption returns `True` when the early
-   turn opened from the same transcript and is still current; the hook then returns immediately,
-   because the early reply already opened the turn. Otherwise it calls `_cancel_preemption()` so
+   turn opened from the same transcript and is still current; the hook then restarts that turn's
+   reassurance clock at its own start (`reassurance.begin`) and returns, because the early reply
+   already opened the turn. Otherwise it calls `_cancel_preemption()` so
    the SDK abandons its own early reply, retires the entry, and continues.
 4. If `is_command(text)` accepts the utterance, add the message id to `suppressed` and return. No
    `/turn/start`, no reservation, no command lookup and no model call run for this message. The
