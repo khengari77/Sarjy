@@ -1873,7 +1873,10 @@ class SarjyAgent(WordleTools, Agent):
                 )
                 self.predicted_base = compiled if self.predicted_request is not None else None
             await self._send_turn_metrics(turn_id, user, handle)
-            if finalized and status == "completed":
+            # An interrupted reply is observed too: when the prompt left facts in passing to the observer (PERSONA_ENABLED)
+            # no save tool ran, so this is what keeps them, with the usual Remembered note and Undo. The API accepts it
+            # only for such a turn. A failed reply (including a retired early turn) is never observed.
+            if finalized and status in ("completed", "interrupted"):
                 # The observer must see this turn's own background save, not propose the same fact beside it.
                 await self._settle_memory_saves()
                 await self._observe_memory(turn_id)
