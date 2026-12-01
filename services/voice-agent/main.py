@@ -975,7 +975,11 @@ class SarjyAgent(WordleTools, Agent):
             logging.debug("preempt: hook %s early=%s", new_message.id[-6:], self.preempt is not None)
         self.recent_finals.clear()
         if self.preempt is not None:
+            early = self.preempt
             if await self._adopt_preempt(new_message.text_content or ""):
+                # The adopted reply is this turn's reply: its filler is timed from this hook, like any other turn's.
+                if early.turn_id is not None:
+                    self.reassurance.begin(early.turn_id, started)
                 return
             self._cancel_preemption()
             self._retire_preempt()
@@ -1151,7 +1155,7 @@ class SarjyAgent(WordleTools, Agent):
             if early_turn.mode == "wait" or early_turn.retired:
                 return
         try:
-            served = self._serve(user, chat_ctx, tools, model_settings, filler=early_turn is None, gate=early_turn)
+            served = self._serve(user, chat_ctx, tools, model_settings, gate=early_turn)
             async with aclosing(served):
                 async for chunk in served:
                     yield chunk
@@ -1217,7 +1221,7 @@ class SarjyAgent(WordleTools, Agent):
             self.preempt = entry
             self._retire_preempt()
 
-    async def _serve(self, user, chat_ctx, tools, model_settings, *, filler: bool, gate=None):
+    async def _serve(self, user, chat_ctx, tools, model_settings, *, gate=None):
         snapshot = await self.compile(user)
         turn_id = self.prepared[user.id]["turn_id"]
         self.reassurance.begin_if_missing(turn_id, time.perf_counter())
@@ -1239,6 +1243,8 @@ class SarjyAgent(WordleTools, Agent):
                 logging.debug("preempt: gate decided=%s for %s", decided, user.id[-6:])
                 if not decided:
                     return  # an early reply never acts on a transcript the turn may still replace
+                # Adopted: nothing was spoken before this point, and the turn hook has restarted the filler clock.
+                started = self.reassurance.started_at(turn_id)
             command = None if self.command_blocked_turn == user.id else await self.command_for(user)
 
             def on_filler(phrase: str) -> None:
@@ -1255,7 +1261,8 @@ class SarjyAgent(WordleTools, Agent):
                 reply,
                 self.reassurance,
                 turn_id,
-                allowed=filler and self._reassurance_allowed(user, command, turn_id),
+                # An early reply reaches this line only once the turn adopted it, so it gets the filler too.
+                allowed=self._reassurance_allowed(user, command, turn_id),
                 on_filler=on_filler,
                 on_answer=on_answer,
             )

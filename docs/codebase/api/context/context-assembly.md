@@ -76,11 +76,13 @@ Signature: `read_context_inputs(db, *, owner_id, conversation_id, memory_reader=
    `memories.excluded_ids` or `memories.blocked_sources` is non-empty.
 3. **Admit tool parents and snapshots (policy only).** Every window tool's
    parent turn is inserted into the evaluated map with `by_id.setdefault`, then
-   one select loads every snapshot for `by_id`. No policy means no snapshot load.
+   one select (`_provenance_snapshots`) reads, for every turn in `by_id`, only the two snapshot keys propagation
+   uses (`included_record_ids` and `derivation`), never the stored prompt. No policy means no snapshot read.
 4. **Close dependencies (policy only).** `_dependency_closure` walks the
    snapshot references, loading referenced turns and tool provenance through
    `_discover_closure_candidates` and `_admit_closure_candidates` inside
-   `_closure_page`, within `DEPENDENCY_CLOSURE_LIMIT`.
+   `_closure_page`, within `DEPENDENCY_CLOSURE_LIMIT`. The instruction id and the memory ids the default reads
+   already loaded are passed as `resolved` and cost no lookup; an injected reader's ids are looked up as before.
 5. **Compute direct blocks.** `blocked` starts as the denied memory ids plus
    `memories.blocked_sources`; `restating_turn_ids` adds every loaded turn whose
    text shares enough distinctive words with a denied memory.
@@ -122,7 +124,7 @@ Signature: `read_context_inputs(db, *, owner_id, conversation_id, memory_reader=
 | Active candidates | `memories`: owner, `status == "active"`, `visible_in` | `updated_at DESC, id DESC`, limit 200 | Non-combined memory read |
 | Tool results | `tool_calls JOIN turns`: conversation, completed turn and tool | parent `created_at DESC, tool.id`, limit 50 | Both paths |
 | History window | `turns`: conversation, `status == "completed"` | `created_at DESC, id DESC`, limit `history_limit * 5`, reversed | Non-combined path |
-| Snapshots | `turns.id, turns.snapshot` for the loaded ids | none | Policy active |
+| Snapshots | `turns.id` plus the `included_record_ids` and `derivation` keys of `turns.snapshot` for the loaded ids | none | Policy active |
 | Closure discovery | `turns.id`; `tool_calls.id, turn_id JOIN turns`, both completed and conversation-scoped | turns `created_at, id`; tools `ToolCall.id` only; `LIMIT remaining` each | Policy active |
 | Unresolved references | `memories.id`: owner, `visible_in` | none | Policy active, unresolved chunk ids |
 | Admitted turns | `turns`: conversation, completed, exact ids | `created_at, id` | Policy active |
@@ -179,7 +181,9 @@ the four orders afterwards.
 | `_discover_closure_candidates` | Scalar-only discovery of referenced turns and tools. | db, conversation, chunk, remaining -> `(turn_ids, tool_pairs)` | No ORM instances; only completed turns; the join keeps a foreign-conversation tool out; `LIMIT remaining` each. |
 | `_admit_closure_candidates` | Charges the shared budget deterministically. | discovered ids, loaded maps, remaining -> `(turns, tools, parents, cost, exceeded)` | A new turn or tool costs 1; a tool's parent costs 1 only when neither loaded nor admitted earlier in the page. Stops before overspending. |
 | `_closure_page` | Resolves one id chunk of turns, tools and memory references. | db, ids, loaded maps, frontier, budget, fetched -> `(exceeded, fetched)` | Unresolved ids are allowed only when they are visible memory ids or `"system"`; a short row set or missing tool parent returns `exceeded`; cost is charged before full rows load. |
-| `_dependency_closure` | Loops closure pages until the frontier is exhausted. | db, conversation, loaded, budget, snapshots -> `(exceeded, tools)` | Returns `True` on any failure; the caller fails closed for derived content while a policy exists. |
+| `_provenance_snapshots` | Reads the two provenance keys of the given turns' snapshots. | db, turn ids -> `{turn id: {key: value}}` | A key the stored snapshot lacks stays absent, so unknown provenance still reads as unknown. |
+| `_admitted_turns` | Loads the closure's admitted turns, oldest first. | db, conversation, ids, snapshots -> `list[Turn]` | With a snapshot map: turn columns plus the two provenance keys (recorded in the map). Without one: whole rows. |
+| `_dependency_closure` | Loops closure pages until the frontier is exhausted. | db, conversation, loaded, budget, snapshots, resolved -> `(exceeded, tools)` | Returns `True` on any failure; the caller fails closed for derived content while a policy exists. |
 | `_recent_turns` | Deterministic recent window in chronological order. | db, conversation, limit -> `list[Turn]` | `load_only` excludes `snapshot`; newest-first query reversed. |
 
 ### Combined read

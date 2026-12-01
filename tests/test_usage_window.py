@@ -141,6 +141,55 @@ def test_a_used_up_window_refuses_turn_start_with_the_reset_time(tmp_path):
         assert client.get("/v1/usage").json() == {"enabled": True, "percent_used": 0, "resets_at": None}
 
 
+def test_the_usage_check_rides_the_locked_read_and_costs_turn_start_no_statement(tmp_path):
+    import time
+
+    from test_turn_start_statements import STATEMENTS_AFTER, capture_statements
+
+    file, app = _app(tmp_path)
+    with TestClient(app) as client:
+        owner = client.post("/v1/demo-session").json()["id"]
+        chat = client.post("/v1/conversations").json()["id"]
+        headers = add_turn_session(file, chat, owner)
+        _set_window(file, owner, int(time.time()) - HOUR, 999)
+        with capture_statements() as statements:
+            allowed = client.post(
+                "/internal/agent/turn/start", headers=headers, json={"request_id": "r1", "text": "Hi"}
+            )
+        assert allowed.status_code == 200, allowed.text
+        # Lock (with the owner's window joined), combined read, insert: the limit adds no round trip.
+        assert len(statements) == STATEMENTS_AFTER
+        assert sum("usage_windows" in statement for statement in statements) == 1
+        # Read with the lock statement, but only the conversation row is locked.
+        assert "LEFT OUTER JOIN usage_windows" in statements[0]
+        assert statements[0].rstrip().endswith("FOR UPDATE OF conversations") or "FOR UPDATE" not in statements[0]
+        _set_window(file, owner, int(time.time()) - HOUR, 1_000)
+        with capture_statements() as statements:
+            refused = client.post(
+                "/internal/agent/turn/start", headers=headers, json={"request_id": "r2", "text": "Hi"}
+            )
+        assert refused.status_code == 429 and refused.json()["detail"]["code"] == USAGE_LIMIT_REACHED
+        assert len(statements) == 1
+
+
+def test_a_used_up_window_still_replays_a_turn_it_already_started(tmp_path):
+    import time
+
+    file, app = _app(tmp_path)
+    with TestClient(app) as client:
+        owner = client.post("/v1/demo-session").json()["id"]
+        chat = client.post("/v1/conversations").json()["id"]
+        headers = add_turn_session(file, chat, owner)
+        first = client.post("/internal/agent/turn/start", headers=headers, json={"request_id": "r1", "text": "Hi"})
+        assert first.status_code == 200, first.text
+        _set_window(file, owner, int(time.time()) - HOUR, 1_000)
+        # A retry of the turn in progress is never cut off; only a new turn is refused.
+        again = client.post("/internal/agent/turn/start", headers=headers, json={"request_id": "r1", "text": "Hi"})
+        assert again.status_code == 200 and again.json()["turn_id"] == first.json()["turn_id"]
+        fresh = client.post("/internal/agent/turn/start", headers=headers, json={"request_id": "r2", "text": "Hi"})
+        assert fresh.status_code == 429
+
+
 def test_metrics_charge_the_turn_once_and_store_every_call(tmp_path):
     file, app = _app(tmp_path)
     with TestClient(app) as client:
