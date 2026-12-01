@@ -261,16 +261,31 @@ def test_with_an_exclusion_only_the_provenance_keys_are_read_and_provenance_stil
         chat = client.post("/v1/conversations").json()["id"]
         headers = seed(file, chat, excluded=True)
         with closing(sqlite3.connect(file)) as db, db:
-            # A reply generated from the excluded memory: its parent turn's snapshot says so.
-            db.execute(
-                "UPDATE turns SET snapshot=? WHERE id='old-3'",
-                (json.dumps({"included_record_ids": ["system", "mem-1"], "messages": ["prompt " * 2000]}),),
+            # What each stored prompt contained, by parent turn. Only old-2's held the excluded memory; the stored
+            # prompt itself (the rest of the column) is large and must never be read.
+            for parent, included in (
+                ("old-0", ["system", "mem-1"]),
+                ("old-1", ["system", "mem-0"]),
+                ("old-2", ["system", "mem-1"]),
+            ):
+                db.execute(
+                    "UPDATE turns SET snapshot=? WHERE id=?",
+                    (json.dumps({"included_record_ids": included, "messages": ["prompt " * 2000]}), parent),
+                )
+            # Replies 1 and 2 record no derivation, so they inherit their parent's included ids. Replies 0 and 3 record
+            # one, and it wins over the parent's ids in both directions.
+            replies = (
+                ("reply-0", "old-0", {"derivation": {"turn_id": "old-0", "record_ids": ["system", "mem-0"]}}),
+                ("reply-1", "old-1", {}),
+                ("reply-2", "old-2", {}),
+                ("reply-3", "old-3", {"derivation": {"turn_id": "old-3", "record_ids": ["system", "mem-1"]}}),
             )
-            db.execute(
-                "INSERT INTO turns (id,conversation_id,request_id,role,text,status,created_at,snapshot) "
-                "VALUES ('reply-3',?,'reply:old-3','assistant','Derived reply','completed',?,?)",
-                (chat, "2026-01-01T00:00:03.500000+00:00", json.dumps({"derivation": {"turn_id": "old-3"}})),
-            )
+            for index, (reply, parent, snapshot) in enumerate(replies):
+                db.execute(
+                    "INSERT INTO turns (id,conversation_id,request_id,role,text,status,created_at,snapshot) "
+                    "VALUES (?,?,?,'assistant','Derived reply','completed',?,?)",
+                    (reply, chat, f"reply:{parent}", f"2026-01-01T00:00:0{index}.500000+00:00", json.dumps(snapshot)),
+                )
         with capture_statements() as statements:
             context = start_turn(client, headers)
         reads = [s for s in statements if s.lstrip().upper().startswith("SELECT") and "snapshot" in s]
@@ -281,9 +296,13 @@ def test_with_an_exclusion_only_the_provenance_keys_are_read_and_provenance_stil
         assert "turns.snapshot AS" not in provenance[0] and "turns.snapshot FROM" not in provenance[0]
         # Lock, combined read, provenance keys, insert: the instruction and memory ids cost no lookups.
         assert len(statements) == STATEMENTS_AFTER + 1
-        assert "mem-1" not in context["included_record_ids"]
-        assert "reply-3" not in context["included_record_ids"]
-        assert "old-3" in context["included_record_ids"]
+        included = set(context["included_record_ids"])
+        assert "mem-1" not in included
+        # Each reply is kept or dropped by the VALUES of the two keys: ignoring either key, or swapping them, changes
+        # this split (a reply of unknown provenance is dropped while an exclusion exists).
+        assert {"reply-0", "reply-1"} <= included
+        assert not {"reply-2", "reply-3"} & included
+        assert {"old-0", "old-1", "old-2", "old-3"} <= included
 
 
 def test_a_reader_that_supplies_no_rows_still_gets_its_memory_records(tmp_path, monkeypatch):

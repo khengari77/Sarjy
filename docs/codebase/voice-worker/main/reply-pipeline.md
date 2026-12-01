@@ -53,7 +53,7 @@ flowchart TD
 
 ## Serving a turn
 
-`_serve(user, chat_ctx, tools, model_settings, *, filler, gate=None)`:
+`_serve(user, chat_ctx, tools, model_settings, *, gate=None)`:
 
 1. `await self.compile(user)` obtains or re-reads the frozen snapshot. The turn id comes from
    `prepared[user.id]`.
