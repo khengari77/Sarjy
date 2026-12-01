@@ -606,6 +606,9 @@ class SarjyAgent(WordleTools, Agent):
         text = message.text_content or ""
         if (
             not self.speculative_start
+            or self.pipeline["llm"]["provider"] != "deepseek_direct"
+            # A refused reservation is reported by the turn's own model call, never used up by a speculative one.
+            or self.reservation_refusal is not None
             or self.predicted_request is None
             or self.predicted_base is None
             or self.memory_saves
@@ -633,11 +636,34 @@ class SarjyAgent(WordleTools, Agent):
         # No tool_choice: the adapter then sends none, exactly as for a turn whose model settings leave it unset.
         # Timings the call records before its turn exists are kept here, on the turn's own anchor, and moved over.
         self.turn_stages[spec_id] = {}
+        try:
+            self._require_deepseek_bounds(request)
+        except ValueError:
+            self.turn_stages.pop(spec_id, None)
+            return
         anchor = self.turn_anchor_pending.get(message.id)
         if anchor is not None:
             self.turn_anchor[spec_id] = anchor
-        early = EarlyReply(lambda report: self._stream_reply(request, tools, None, report))
+        # The reservation already started for this message pays for this call, taken now and not when the held
+        # stream first runs: by then ``reserving_message`` may still name the previous message, and a second
+        # reservation would be charged for the same turn.
+        prepaid = self.prepaid_generation
+        if prepaid is not None and prepaid[0] == "deepseek" and prepaid[1] == message.id:
+            self.prepaid_generation = None
+        else:
+            self._start_background_reservation("deepseek", 0)
+        _record_value(self, spec_id, "llm_reserve_ms", 0, first_only=True)
+        early = EarlyReply(lambda report: self._stream_speculation(request, tools))
         self.speculation = Speculation(message.id, spec_id, request, early)
+
+    async def _stream_speculation(self, request, tools):
+        """The speculative call: already reserved and size-checked in ``_start_speculation``; no tool choice."""
+        attempt = self._stream_attempt(self.session.llm, "deepseek_direct", request, tools, None)
+        async with aclosing(attempt):
+            async for event in attempt:
+                chunk = livekit_chunk(event)
+                if chunk is not None:
+                    yield chunk
 
     def _take_speculation(self, message_id: str):
         """The speculation started for this message, or ``None``; any other one is stale and stopped."""
@@ -1135,6 +1161,11 @@ class SarjyAgent(WordleTools, Agent):
         self.retired_turns.add(turn_id)
         self.turn_stages.pop(turn_id, None)
         self.turn_anchor.pop(turn_id, None)
+        # Never persisted, so the per-turn prediction and speculation entries are released here.
+        self.compiled_at.pop(turn_id, None)
+        self.compiled_requests.pop(turn_id, None)
+        for placeholder in [key for key, owner in self.speculation_alias.items() if owner == turn_id]:
+            del self.speculation_alias[placeholder]
         self.reassurance.finish(turn_id)
         task = asyncio.create_task(self._finalize_turn(turn_id, "", "failed"))
         self.pending.add(task)
