@@ -275,6 +275,7 @@ so a late timing cannot reopen a turn that was already sent.
 | `provider_connect_ms`, `provider_headers_ms` | `_stream_attempt` | Provider transport phases, recorded even on failure. |
 | `loop_lag_ms` | `_stream_attempt` | Worst event-loop overshoot, without resetting the window. |
 | `predicted_prefix_hit_pct` | `_stream_attempt` | Prefix-cache prediction against the previous prompt, computed after the attempt. |
+| `speculation_exact`, `speculation_prefix_pct` | `_shadow_speculation` in `compile` | Shadow check of a speculative model start: whether the request predicted from the previous stored reply equals the compiled one (0/1), and how much of its messages matched. Nothing is sent. |
 
 `turn_metrics.build_payload` also carries `stt_ms`, `eot_ms`, `llm_ttft_ms`, `tts_ttfb_ms` and
 `ttfa_ms`, converted from the SDK's user and first assistant metrics. It drops non-finite,
