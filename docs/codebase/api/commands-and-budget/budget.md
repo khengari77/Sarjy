@@ -213,7 +213,6 @@ neighbour, not part of command or budget decisions.
 |---|---|---|
 | `configured_keys` | Returns the credential attribute names that are set, from `KEYS.values()`. | `Settings` → `set[str]` |
 | `default_tts` | Returns the fixed TTS default `DEEPGRAM_TTS`. | → `tuple[str, str]` |
-| `tts_credential_key` | Returns the credential key for the default TTS provider. | `Settings` → `str` |
 | `default_llm` | Returns `DEEPSEEK_LLM`, `("deepseek_direct", "deepseek-flash")`, the only generation model. | `Settings` → `tuple[str, str]` |
 
 `configured_keys` lowercases each key name to find the attribute, so it reports

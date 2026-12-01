@@ -45,11 +45,9 @@ def test_factory_builds_deepgram_with_voice_as_model(captured):
     }
 
 
-def test_factory_falls_back_for_a_previously_saved_elevenlabs_path(captured):
+def test_factory_falls_back_for_an_unknown_provider(captured):
     provider_factory.build_tts(
-        worker_pipeline(
-            {"provider": "elevenlabs_direct", "model": "eleven_flash_v2_5", "voice_id": "v", "language": "en"}
-        ),
+        worker_pipeline({"provider": "unknown_direct", "model": "unknown-model", "voice_id": "v", "language": "en"}),
         CREDENTIALS,
     )
     assert captured["deepgram"]["model"] == DEFAULT_DEEPGRAM_VOICE_ID
@@ -69,7 +67,6 @@ def test_factory_refuses_arabic_under_deepgram(captured):
 
 def test_budget_provider_is_deepgram_tts():
     assert provider_factory.tts_budget_provider({}) == "deepgram_tts"
-    assert provider_factory.tts_budget_provider({"tts": {"provider": "elevenlabs_direct"}}) == "deepgram_tts"
 
 
 def test_worker_credentials_require_deepgram_tts_only():
@@ -143,7 +140,7 @@ def test_catalogue_service_requires_known_ids_and_finds_gender():
 def test_config_validation_and_defaults():
     settings = Settings(_env_file=None)
     assert settings.default_voice_id == DEFAULT_DEEPGRAM_VOICE_ID
-    # A previously saved ElevenLabs voice id cannot be the default any more.
+    # A voice id that is not a Deepgram voice cannot be the default.
     stale = Settings(default_voice_id="21m00Tcm4TlvDq8ikWAM", _env_file=None)
     assert stale.default_voice_id == DEFAULT_DEEPGRAM_VOICE_ID
     with pytest.raises(ValueError):
@@ -165,8 +162,8 @@ def test_deepgram_budget_is_a_separate_configurable_ledger(tmp_path):
         assert (
             client.post(url, headers=headers, json={"provider": "deepgram_tts", "characters": 201}).status_code == 429
         )
-        # ElevenLabs is no longer a budget provider.
-        assert client.post(url, headers=headers, json={"provider": "elevenlabs", "characters": 500}).status_code == 422
+        # Only the known ledgers can be reserved against.
+        assert client.post(url, headers=headers, json={"provider": "unknown_tts", "characters": 500}).status_code == 422
 
 
 def test_pipeline_validation_for_deepgram():

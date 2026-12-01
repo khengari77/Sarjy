@@ -306,7 +306,6 @@ when present, else `HTTP_<status>`.
 | --- | --- | --- | --- |
 | `VoiceOption` | Contract voice shape. | — | From `components['schemas']['VoiceOption']`. |
 | `VoiceCatalog` | Paged catalog response. | — | `voices` plus `next_page_token`. |
-| `PipelineConfig` | Contract pipeline shape. | — | Contract alias. |
 | `StartVoice` | Session-start request body. | — | `conversation_id`, `language`, `response_preference`, `intro_delivery`. |
 | `UserSettings` | Server settings snapshot. | — | Carries `revision` and `approved_voice_id`. |
 | `Conversation` | Chat row. | — | `id`, `title`, `revision`. |
