@@ -359,6 +359,7 @@ classify Wordle commands and to decide whether an exact command is suppressed.
 | `active` (getter/setter) | Reads or writes the popup flag. Setting false clears `_pending`, `_kind` and `_cleared_at`. | "A closed popup ends every Wordle yes/no at once, grace included." |
 | `pending` (getter) | With `_pending` true, returns `_active or _kind != "guess"`. With `_pending` false, returns true only while the popup is open and `monotonic() - _cleared_at < 1.5`. | A spoken-guess confirmation only exists inside the open game; reveal/reset may be asked without it. |
 | `pending` (setter) | On true→false records `_cleared_at`; assigns; clears `_kind` when false. | The grace window starts when the client clears its pending flag. |
+| `pending_guess` (getter) | True while the popup is open and a spoken guess awaits yes or no. | Shown in the app-state block. |
 | `pending_kind` | A `"guess"` while the popup is closed is dropped. Sets `pending = kind is not None`, then stores the kind. | A stale guess flag cannot revive when the popup reopens. |
 
 `PENDING_GRACE_SECONDS` is 1.5. The comment explains the window: the client clears its pending
@@ -376,9 +377,13 @@ types:
 - `wordle.reveal_pending`: `pending_kind("reveal" if value is True else None)`.
 - `wordle.pending`: the value when it is one of `reveal`, `reset` or `guess`, otherwise `None`.
 - `wordle.active`: `active = value is True`.
+- `ui.state`: the browser's theme, microphone and open panel for the app-state block, kept in
+  `ClientUi` (validated; see [`../../api/context/app-state.md`](../../api/context/app-state.md)).
 
 Anything else, including malformed JSON or an unknown type, is ignored. Agent participants cannot
-set flags.
+set flags. The parsing lives in `_apply_control`; `apply_control(packet, reveal, ui, on_change)` calls
+`on_change` (the agent's `note_context_changed`) when a `ui.state` report or the popup or pending-guess
+flag changed what the app-state block shows.
 
 ### `register_voice_controls`
 
@@ -387,7 +392,7 @@ Registers two things on the room:
 - RPC `sarjy.say`, whose nested closure `say` calls `perform_say(session, data,
   ctx.room.remote_participants)`.
 - The room's `data_received` event, whose nested callback `on_data` calls `apply_control(packet,
-  reveal)`.
+  reveal, ui, on_change)`.
 
 ### `resolve_say_request` and `perform_say`
 

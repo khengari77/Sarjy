@@ -30,6 +30,8 @@
   import { learnedPulseKey } from '../lib/chat/learnedPulse';
   import WordleLauncher from '../lib/wordle/WordleLauncher.svelte';
   import GetStarted from '../lib/onboarding/GetStarted.svelte';
+  import { helpOpen } from '../lib/help';
+  import { createUiStateSync, uiPanel } from '../lib/audio/uiStateSync';
   import '../lib/chat/chat.css';
 
   // English-first release: Arabic copy and provider plumbing stay in place but
@@ -79,6 +81,22 @@
   let shellTheme: ThemeControl | null = null;
   const commands = createCommandSession(catalog, panels, { setTheme: (preference) => shellTheme?.set(preference) });
   const memoryRevision = $derived(memoryRevisionKey(conversation, commands.memoryRevision));
+
+  // What the model is told about the visible app (its app-state block): reported to the worker on change.
+  const uiState = createUiStateSync((event) => (runtime ? runtime.sendControl(event) : Promise.resolve()));
+  $effect(() => {
+    uiState.update({
+      theme,
+      microphone_muted: voice.muted,
+      panel: uiPanel({ help: helpOpen(), memories: panels.memory_explorer, history: panels.history }),
+    });
+  });
+  $effect(() => {
+    const active = runtime;
+    if (!active) return;
+    return active.subscribe((event) => uiState.handleEvent(event));
+  });
+  $effect(() => () => uiState.dispose());
 
   // One projection owns the phase, copy and orb presentation; the orb button
   // dispatches whatever action that presentation advertises.

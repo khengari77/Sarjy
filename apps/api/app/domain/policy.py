@@ -171,6 +171,19 @@ VOICE_RULES: Final[dict[str, str]] = {
     ),
 }
 
+# The app-state block (app_state.py) reaches the model as a message before the user's latest message; this rule makes
+# it the source of truth for what the app shows. Not in Wordle mode, whose prompt is the game only.
+APP_STATE_RULE: Final[dict[str, str]] = {
+    "en": (
+        "The app state message just before the user's latest message is authoritative: describe settings and "
+        "app state from it, and never assume something changed unless it shows the change."
+    ),
+    "ar": (
+        "رسالة حالة التطبيق التي تسبق آخر رسالة من المستخدم هي المرجع: صِف الإعدادات وحالة التطبيق منها، "
+        "ولا تفترض أن شيئًا تغيّر ما لم تُظهر التغيير."
+    ),
+}
+
 
 def normalize_language(language: str | None) -> str:
     """Unknown or missing languages fall back to English rather than failing a call."""
@@ -206,6 +219,7 @@ def compose_system_message(
         BASE_INSTRUCTIONS[language],
         *((persona,) if persona else ()),
         wordle_rules(language, wordle_open),
+        APP_STATE_RULE[language],
         length_guidance(policy.tier, language),
         VOICE_RULES[language],
     )
@@ -261,6 +275,7 @@ def pipeline_instructions(
 
 
 __all__ = [
+    "APP_STATE_RULE",
     "BASE_INSTRUCTIONS",
     "LANGUAGE_FALLBACK",
     "LEGACY_OUTPUT_TOKENS",

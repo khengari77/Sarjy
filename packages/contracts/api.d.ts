@@ -1248,6 +1248,10 @@ export interface components {
             text: string;
             /** Wordle Open */
             wordle_open?: boolean | null;
+            /** Ui State */
+            ui_state?: {
+                [key: string]: unknown;
+            } | null;
         };
         /** AgentOutput */
         AgentOutput: {

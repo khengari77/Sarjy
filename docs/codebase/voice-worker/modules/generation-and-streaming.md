@@ -490,7 +490,7 @@ shadow measurement), and with `SPECULATIVE_START` on the worker starts the model
 |---|---|---|
 | `REQUEST_FIELDS` | tuple | The compiled `model_request` fields that decide the provider request: `messages`, `tools`, `settings`, `response_policy`, `language`. |
 | `request_shape` | `(model_request) -> dict` | Those fields only; ids such as `turn_id` and `attempt_id` are left out. |
-| `predict_next` | `(previous_request, reply_text, *, completed=True) -> dict \| None` | The previous request's shape with an assistant message holding the stored reply appended, only when the reply completed: the API builds history from completed turns, so an interrupted or failed reply is left out. `None` for no request or no messages. |
+| `predict_next` | `(previous_request, reply_text, *, completed=True, app_state=<same>) -> dict \| None` | Mirrors the compiler: removes the previous app-state block ([`../../api/context/app-state.md`](../../api/context/app-state.md)), appends an assistant message holding the stored reply only when the reply completed and is not empty (the API builds history from completed turns, so an interrupted or failed reply is left out), then appends `app_state` as the current block (`None` or empty: none; left out: the previous block). `None` for no request or no messages. |
 | `PROVIDER_FIELDS` | frozenset | The `ModelRequest` fields the provider is sent: `instructions`, `messages`, `tools`, `tool_history`, `settings`, `response_policy`, `language`. |
 | `same_provider_request` | `(speculative, compiled) -> bool` | Whether two `ModelRequest`s send the provider exactly the same thing (`PROVIDER_FIELDS`, JSON dump). |
 | `Speculation` | dataclass | `message_id`, placeholder `turn_id` (`spec:<message id>`), the speculative `request` and its `EarlyReply`. |
@@ -501,8 +501,9 @@ shadow measurement), and with `SPECULATIVE_START` on the worker starts the model
 `SarjyAgent._shadow_speculation` runs in `compile` when `/turn/start` creates a turn. It records
 `speculation_exact` and `speculation_prefix_pct` for the turn when a prediction exists, and keeps the turn's
 compiled request in `compiled_requests`. After a successful finalize, `persist_playout` sets
-`predicted_request = predict_next(compiled, text, completed=status == "completed")` from the stored text (filler
-stripped) and how the playout ended. The first turn of a
+`predicted_request = predict_next(compiled, text, completed=status == "completed", app_state=...)` from the stored text
+(filler stripped), how the playout ended, and the app-state block rendered by `stored_app_state` from the turn's
+stored server part (`compiled_app_states`) and the newest client report (`client_app_state`). The first turn of a
 call, a legacy snapshot without `model_request`, and an early turn that was never finalized record nothing.
 `predicted_base` keeps the compiled request the prediction came from.
 
@@ -515,7 +516,8 @@ placeholder turn id `spec:<message id>`, no tool history and today's tool list, 
 is in flight, in Wordle, during a memory question, outcome or forced line, or for an exact command, a consent
 answer, a clarify answer or an exact "remember that X" the direct path answers (`_explicit_fact`: the text test
 of `_direct_fact` alone, a recognised kind of fact, explicit, not negated and not referential). A context change (a
-`sarjy.context` notice or a command this worker published) clears the prediction first. It also starts nothing
+`sarjy.context` notice, a command this worker published, or a `ui.state`/Wordle control change) clears the
+prediction first. It also starts nothing
 for a provider other than `deepseek_direct` or for a request over the size bound (`_require_deepseek_bounds`).
 
 Nothing is reserved for the call (`_stream_speculation` calls the provider directly). A used speculation's
