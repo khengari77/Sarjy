@@ -48,11 +48,12 @@ Because `env.py` reads the URL through `Settings()`, the environment variable
 | `migrations/versions/0022_usage_windows.py` | `0022_usage_windows` | `0021_memory_write_scope` | Per-user usage windows | Creates `usage_windows` (PK `owner_id`, BIGINT `window_started_at`, BIGINT `tokens_used` server default `0`) | Drops `usage_windows` |
 | `migrations/versions/0023_onboarding.py` | `0023_onboarding` | `0022_usage_windows` | First-run onboarding checklist | Adds nullable `user_settings.onboarding_steps` (JSON), `onboarding_done_at` and `onboarding_skipped_at` (VARCHAR(40)) | Drops the three columns |
 | `migrations/versions/0024_drop_reviewer_access.py` | `0024_drop_reviewer_access` | `0023_onboarding` | Removes reviewer invitations (replaced by accounts and OAuth) | Batch-drops `ix_identities_invitation_id`, the `fk_identities_invitation_id` foreign key and `identities.invitation_id`, then drops `reviewer_creation_windows`, `reviewer_source_attempt_windows`, `reviewer_attempt_windows` and `reviewer_invitations`; the rows are not kept | Recreates the four empty tables and the nullable column, FK and index, with RLS on PostgreSQL; it cannot restore the rows |
+| `migrations/versions/0025_usage_windows_rls.py` | `0025_usage_windows_rls` | `0024_drop_reviewer_access` | Closes `usage_windows` to the Supabase Data API (0022 left it open to the anon key) | On PostgreSQL: enables RLS on `usage_windows`, revokes all from `anon` and `authenticated`, and revokes the default table privileges those roles would get on future tables in `public` | None: re-opening the table is never a safe rollback |
 
 ## Tricky details
 
 - **Dialect gates.** `0003`, `0005`, `0007`, `0011`, `0012`, `0013`, `0014`,
-  `0016`, `0020` and `0024` (its downgrade) gate RLS and `REVOKE` statements on
+  `0016`, `0020`, `0024` (its downgrade) and `0025` gate RLS and `REVOKE` statements on
   `op.get_bind().dialect.name == "postgresql"`; the role checks are wrapped in a
   `DO $$ … END $$` block so ordinary PostgreSQL without the Supabase `anon` and
   `authenticated` roles still migrates.

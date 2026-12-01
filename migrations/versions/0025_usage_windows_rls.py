@@ -16,12 +16,17 @@ def upgrade():
     if op.get_bind().dialect.name != "postgresql":
         return
     op.execute("ALTER TABLE usage_windows ENABLE ROW LEVEL SECURITY")
+    # Supabase's default ACL gives anon and authenticated every privilege on each new table the migration role
+    # creates, which is how 0022 opened usage_windows. Revoke those defaults for this role so a future migration that
+    # forgets the RLS block does not open another table (tests/test_migrations.py still checks RLS on every table).
     op.execute("""DO $$ BEGIN
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
         REVOKE ALL ON usage_windows FROM anon;
+        ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON TABLES FROM anon;
     END IF;
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
         REVOKE ALL ON usage_windows FROM authenticated;
+        ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON TABLES FROM authenticated;
     END IF;
     END $$""")
 
