@@ -161,3 +161,57 @@ def test_a_failed_command_lookup_degrades_to_conversation_without_claiming_succe
 
     asyncio.run(run())
     assert "/internal/agent/command" in paths
+
+
+def test_a_call_question_is_spoken_and_the_yes_runs_the_call_control_through_the_normal_path(monkeypatch):
+    # A Jev-routed "end the call" asks first: the question is published (no client effect: no action, not executed)
+    # and spoken; the next "yes" comes back from /command as the executed EndCall, published and spoken like the
+    # exact phrase. The model is never asked on either turn.
+    monkeypatch.setattr(
+        SarjyAgent,
+        "session",
+        property(lambda self: SimpleNamespace(current_speech=None, llm=ExplodingProvider())),
+    )
+    question = {
+        **_command("needs_confirmation", None, "End the call?"),
+        "changed": False,
+        "detail": "CONFIRM_END_CALL",
+    }
+    ending = {**_command("executed", "EndCall", "Ending the call."), "request_id": "command:yes"}
+    commands = iter([question, ending])
+    published, turns = [], iter(["turn-ask", "turn-yes"])
+
+    async def backend(http_request):
+        path = http_request.url.path
+        if path.endswith("/turn/start"):
+            snapshot, turn_id = _snapshot(), next(turns)
+            snapshot["turn_id"] = snapshot["context"]["model_request"]["turn_id"] = turn_id
+            return httpx.Response(200, json=snapshot)
+        if path.endswith("/internal/agent/command"):
+            return httpx.Response(200, json={"command": next(commands)})
+        return httpx.Response(200, json={})
+
+    async def publish(result):
+        published.append(result)
+
+    async def run():
+        async with httpx.AsyncClient(base_url="http://test", transport=httpx.MockTransport(backend)) as client:
+            agent = SarjyAgent(
+                client,
+                {"llm": {"provider": "deepseek_direct"}, "max_output_tokens": 128},
+                "Rules",
+                publish=publish,
+            )
+            spoken = []
+            for ident, text in (("m1", "I think we're done, you can hang up"), ("m2", "Yes.")):
+                context = llm.ChatContext()
+                context.items.append(llm.ChatMessage(id=ident, role="user", content=[text]))
+                spoken.append([chunk.delta.content async for chunk in agent.llm_node(context, [], None)])
+                if ident == "m1":
+                    assert agent.call_question_open is True
+            return spoken, agent.call_answer, agent.call_question_open
+
+    spoken, answer, still_open = asyncio.run(run())
+    assert spoken == [["End the call?"], ["Ending the call."]]
+    assert published == [question, ending]
+    assert answer == "m2" and still_open is False

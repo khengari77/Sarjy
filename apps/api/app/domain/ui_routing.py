@@ -1,21 +1,22 @@
 """Pure Jev UI-command question wording, response validation and decision tree.
 
-One request carries seven small choice questions; code walks the answers.  An
+One request carries eight small choice questions; code walks the answers.  An
 action is produced only when the ``family`` answer and that family's detail answer
 are each at least :data:`CONFIDENCE_THRESHOLD` and agree, and ``route`` is not a
 confident ``conversation`` (``multiple_commands`` needs a confident route).  The
-panel families (help, memory panel, history) and Wordle have no detail question:
-a confident family answer is the whole decision.  Call controls (end the call, a new
-conversation, mute) are deliberately not families; only exact phrases trigger them.
-Anything else yields ``None`` so the turn falls through to the main model.  No
-provider I/O happens here.
+panel families (help, memory panel, history), Wordle, the call controls and memory
+undo have no detail question: a confident family answer is the whole decision.  A
+call control (end the call, a new conversation, mute) heard by Jev is never applied
+directly: it becomes a :class:`UiConfirmDecision`, and the application asks first and
+acts only on "yes"; exact phrases still act at once.  Anything else yields ``None`` so
+the turn falls through to the main model.  No provider I/O happens here.
 """
 
 from __future__ import annotations
 
 import json
 from collections.abc import Mapping
-from typing import Any, Final, Literal
+from typing import Annotated, Any, Final, Literal
 
 from pydantic import Field
 
@@ -23,8 +24,12 @@ from app.domain.contracts import (
     Action,
     AdjustSpeakingSpeed,
     Contract,
+    EndCall,
+    MuteMicrophone,
+    NewConversation,
     OpenMemoryExplorer,
     SetCaptionsVisible,
+    SetMemoryMode,
     SetTheme,
     ShowConversationHistory,
     ShowHelp,
@@ -65,12 +70,28 @@ _SCOPE = (
 
 QUESTION_OPTIONS: Final[dict[str, tuple[str, ...]]] = {
     "route": ("conversation", "ui_command", "multiple_commands"),
-    "family": ("theme", "captions", "speed", "voice", "wordle", "help", "memory_panel", "history", "none"),
+    "family": (
+        "theme",
+        "captions",
+        "speed",
+        "voice",
+        "wordle",
+        "help",
+        "memory_panel",
+        "history",
+        "end_call",
+        "new_conversation",
+        "mute",
+        "memory_mode",
+        "memory_undo",
+        "none",
+    ),
     "theme": ("light", "dark", "system", "none"),
     "captions": ("show", "hide", "none"),
     "speed": ("faster", "slower", "none"),
     "voice": ("male", "female", "named", "other", "none"),
     "memory_op": ("remember", "forget", "recall", "restore", "none"),
+    "memory_mode": ("off", "ask", "auto", "default", "none"),
 }
 
 UI_QUESTIONS: Final[dict[str, dict[str, Any]]] = {
@@ -78,19 +99,22 @@ UI_QUESTIONS: Final[dict[str, dict[str, Any]]] = {
         "type": "choice",
         "instructions": (
             "Is the current instruction a request, including a polite one such as 'can you ...?', for the assistant to "
-            "change one of its own application settings, open the daily Wordle game, or show one of its panels (help, "
-            "the user's saved memories, past conversations) right now? " + _SCOPE
+            "change one of its own application settings, open the daily Wordle game, show one of its panels (help, "
+            "the user's saved memories, past conversations), end this call, start a new chat, mute the user's "
+            "microphone, change how memory is saved in this chat or undo its last memory change, right now? " + _SCOPE
         ),
         "criteria": {
             "conversation": (
-                "Anything that does not ask the assistant to change a setting or show a panel now: chat, statements, "
-                "opinions, negated or quoted requests, questions about how a feature works, other people's behaviour."
+                "Anything that does not ask the assistant to change a setting, show a panel or control this call now: "
+                "chat, statements, opinions, negated or quoted requests, questions about how a feature works ('how do "
+                "I end a call?'), past events ('the call ended early yesterday'), other people's behaviour."
             ),
             "ui_command": (
                 "One request, direct or polite ('can you make it dark?', 'could you bring back dark mode?'), to change "
                 "exactly one setting: the theme, caption visibility, speaking speed or the assistant's voice; a "
                 "request to start, resume or open the daily Wordle game; or a request to show or open the help, the "
-                "user's saved memories or past conversations."
+                "user's saved memories or past conversations; or a request to end this call, start a new chat, mute "
+                "the user's microphone, change how memory is saved in this chat or undo the last memory change."
             ),
             "multiple_commands": "Direct requests to change two or more settings in the same instruction.",
         },
@@ -98,7 +122,7 @@ UI_QUESTIONS: Final[dict[str, dict[str, Any]]] = {
     "family": {
         "type": "choice",
         "instructions": "Which setting does the current instruction ask the assistant to change, or does it ask to "
-        "open the daily Wordle game or show a panel, even politely? " + _SCOPE,
+        "open the daily Wordle game, show a panel or control this call, even politely? " + _SCOPE,
         "criteria": {
             "theme": "A request to change the appearance: light or dark mode, brighter or darker, bringing back a theme.",
             "captions": (
@@ -123,7 +147,32 @@ UI_QUESTIONS: Final[dict[str, dict[str, Any]]] = {
                 "A request to show or open the user's previous conversations or conversation history. Not a request "
                 "to start a new conversation and not a question about something said earlier."
             ),
-            "none": "Does not ask to change any of these settings or to show any of these panels.",
+            "end_call": (
+                "A request to end, finish or wrap up this call with the assistant now ('let's wrap this up', 'can we "
+                "stop the call here?'). Not a question about how to end a call ('how do I end a call?'), a past call "
+                "('the call ended early yesterday'), a goodbye or thanks alone, or ending a call with someone else."
+            ),
+            "new_conversation": (
+                "A request to start a new, fresh or blank chat with the assistant now ('let's start a fresh chat'). "
+                "Not a new topic in this chat ('new conversation topic: dogs', 'let's talk about something else') and "
+                "not a request to show past conversations."
+            ),
+            "mute": (
+                "A request to mute the user's own microphone in this call now ('turn my mic off for a bit'). Not "
+                "muting anything else ('I muted the TV'), not a question about muting, and not asking the assistant "
+                "to stop talking."
+            ),
+            "memory_mode": (
+                "A request to change whether the assistant saves memories in this chat: turn saving off, ask first, "
+                "save automatically, or go back to the user's default setting. Not a request to remember, forget or "
+                "recall a specific fact, not a question about how memory works, and not a change for every chat "
+                "('by default', 'always', 'for my account')."
+            ),
+            "memory_undo": (
+                "A request to undo or take back the memory change the assistant just made ('undo that last forget', "
+                "'put that memory back'). Not undoing anything else ('undo the last change in my essay')."
+            ),
+            "none": "Does not ask to change any of these settings, show any of these panels or control this call.",
         },
     },
     "theme": {
@@ -192,6 +241,18 @@ UI_QUESTIONS: Final[dict[str, dict[str, Any]]] = {
             ),
         },
     },
+    "memory_mode": {
+        "type": "choice",
+        "instructions": "How does the current instruction ask the assistant to save memories in this chat, even "
+        "politely? " + _SCOPE,
+        "criteria": {
+            "off": "Asks the assistant to stop saving or remembering things in this chat.",
+            "ask": "Asks the assistant to ask the user first before saving anything.",
+            "auto": "Asks the assistant to save or remember things automatically again.",
+            "default": "Asks to go back to the user's usual or default memory setting.",
+            "none": "Does not ask to change how memory is saved in this chat.",
+        },
+    },
 }
 
 
@@ -201,7 +262,7 @@ class UiAnswer(Contract):
 
 
 class UiClassification(Contract):
-    """Validated answers to all six questions; immutable."""
+    """Validated answers to all eight questions; immutable."""
 
     route: UiAnswer
     family: UiAnswer
@@ -209,8 +270,11 @@ class UiClassification(Contract):
     captions: UiAnswer
     speed: UiAnswer
     voice: UiAnswer
-    # Exposed for a follow-up that forces the main model's memory tools; never acted on here.
+    # Exposed for a follow-up that forces the main model's memory tools; here it only vetoes the memory families.
     memory_op: UiAnswer
+    # parse_ui_response always requires it; the default only spares hand-built classifications (tests, simulations)
+    # from naming a question they do not exercise, and a 0.0 answer can never act.
+    memory_mode: UiAnswer = UiAnswer(choice="none", probability=0.0)
 
 
 class UiActionDecision(Contract):
@@ -234,7 +298,30 @@ class UiWordleOpenDecision(Contract):
     kind: Literal["wordle_open"] = "wordle_open"
 
 
-UiDecision = UiActionDecision | UiVoiceGenderDecision | UiClarificationDecision | UiWordleOpenDecision
+CallControl = Annotated[EndCall | MuteMicrophone | NewConversation, Field(discriminator="kind")]
+
+
+class UiConfirmDecision(Contract):
+    """A call control Jev heard: never applied directly; the application asks first and acts only on "yes"."""
+
+    kind: Literal["confirm"] = "confirm"
+    action: CallControl
+
+
+class UiMemoryUndoDecision(Contract):
+    """Undo the last memory change: the same path as the exact "undo"."""
+
+    kind: Literal["memory_undo"] = "memory_undo"
+
+
+UiDecision = (
+    UiActionDecision
+    | UiVoiceGenderDecision
+    | UiClarificationDecision
+    | UiWordleOpenDecision
+    | UiConfirmDecision
+    | UiMemoryUndoDecision
+)
 
 
 def build_ui_request(instruction: str) -> dict[str, Any]:
@@ -294,8 +381,24 @@ _THEMES: Final[dict[str, Literal["light", "dark", "system"]]] = {
     "system": "system",
 }
 _GENDERS: Final[dict[str, Literal["male", "female"]]] = {"male": "male", "female": "female"}
+# Memory mode by Jev is chat-scoped only; the account default stays exact-only ("turn memory off by default").
+_MEMORY_MODES: Final[dict[str, Literal["off", "ask", "auto"] | None]] = {
+    "off": "off",
+    "ask": "ask",
+    "auto": "auto",
+    "default": None,
+}
 # Families answered by a detail question of the same name.
-_DETAIL_FAMILIES: Final = ("theme", "captions", "speed", "voice")
+_DETAIL_FAMILIES: Final = ("theme", "captions", "speed", "voice", "memory_mode")
+# Families whose action is asked about first: a false positive would end or reset the call, or mute a microphone
+# that voice cannot unmute.
+CALL_CONTROL_FAMILIES: Final[dict[str, EndCall | MuteMicrophone | NewConversation]] = {
+    "end_call": EndCall(),
+    "new_conversation": NewConversation(),
+    "mute": MuteMicrophone(),
+}
+# Families a confident memory_op answer vetoes: the forced memory tool must answer "forget my job" instead.
+_MEMORY_FAMILIES: Final = ("memory_panel", "memory_mode", "memory_undo")
 # Families with no detail question: each opens a panel and changes nothing, so a confident family answer decides.
 PANEL_FAMILIES: Final[dict[str, Action]] = {
     "help": ShowHelp(),
@@ -326,6 +429,8 @@ def _detail_decision(family: str, detail: UiAnswer) -> UiDecision | None:
         return UiActionDecision(action=AdjustSpeakingSpeed(delta=SPEED_STEP if choice == "faster" else -SPEED_STEP))
     if family == "voice" and choice in _GENDERS:
         return UiVoiceGenderDecision(gender=_GENDERS[choice])
+    if family == "memory_mode" and choice in _MEMORY_MODES:
+        return UiActionDecision(action=SetMemoryMode(mode=_MEMORY_MODES[choice], scope="chat"))
     return None
 
 
@@ -345,15 +450,20 @@ def evaluate_ui_classification(result: UiClassification) -> UiDecision | None:
     if not _confident(result.family):
         return None
     family = result.family.choice
+    if family in _MEMORY_FAMILIES and _memory_tool_wanted(result.memory_op):
+        # "What do you know about me?" must reach recall and "stop remembering my job" forget: a command result
+        # drops memory_op at the worker, so taking the turn here would leave the request unanswered.
+        return None
     if family == "wordle":
         # No detail question: a confident family answer is the whole decision.
         return UiWordleOpenDecision()
+    call_control = CALL_CONTROL_FAMILIES.get(family)
+    if call_control is not None:
+        return UiConfirmDecision(action=call_control)
+    if family == "memory_undo":
+        return UiMemoryUndoDecision()
     panel = PANEL_FAMILIES.get(family)
     if panel is not None:
-        if family == "memory_panel" and _memory_tool_wanted(result.memory_op):
-            # "What do you know about me?" must reach recall: a command result drops memory_op at the worker,
-            # so opening the panel here would leave the question unanswered.
-            return None
         return UiActionDecision(action=panel)
     if family not in _DETAIL_FAMILIES:
         return None
@@ -372,8 +482,11 @@ def ui_decision_record(result: UiClassification, decision: UiDecision | None) ->
         "memory_op_p": round(result.memory_op.probability, 3),
         "decision": "none"
         if decision is None
-        else (decision.action.kind if isinstance(decision, UiActionDecision) else decision.kind),
+        else (decision.action.kind if isinstance(decision, (UiActionDecision, UiConfirmDecision)) else decision.kind),
     }
+    if isinstance(decision, UiConfirmDecision):
+        # The action was not applied: the application asked first.
+        record["confirm"] = "asked"
     if family in _DETAIL_FAMILIES:
         detail: UiAnswer = getattr(result, family)
         record["detail"] = detail.choice

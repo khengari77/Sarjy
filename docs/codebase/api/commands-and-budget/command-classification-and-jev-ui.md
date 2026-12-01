@@ -92,19 +92,30 @@ owns request construction and response validation.
 
 ### 4. Turn the answers into a decision
 
-`build_ui_request` sends the seven questions with an empty recent context.
+`build_ui_request` sends the eight questions with an empty recent context.
 `parse_ui_response` requires the exact model, an `answers` mapping and one valid answer
 per question. `evaluate_ui_classification` then walks the answers:
 
 - a confident `multiple_commands` route → `UiClarificationDecision`;
 - a confident `conversation` route → `None`;
 - an unconfident family → `None`;
+- a `memory_panel`, `memory_mode` or `memory_undo` family (`_MEMORY_FAMILIES`) while
+  `_memory_tool_wanted(memory_op)` holds → `None`, so "what do you know about me?" still
+  reaches recall and "stop remembering my job" still reaches forget;
 - a confident `wordle` family → `UiWordleOpenDecision` (there is no detail question);
+- a confident `end_call`, `new_conversation` or `mute` family (`CALL_CONTROL_FAMILIES`) →
+  `UiConfirmDecision` with `EndCall`, `NewConversation` or `MuteMicrophone`. It is never
+  applied: the command service asks first ("End the call?") and acts only on the next "yes"
+  (owner decision, 1 Dec; see [commands.md](commands.md));
+- a confident `memory_undo` family → `UiMemoryUndoDecision` (the exact "undo" path);
 - a confident `help`, `memory_panel` or `history` family → `UiActionDecision` with
   `ShowHelp`, `OpenMemoryExplorer` or `ShowConversationHistory` (`PANEL_FAMILIES`; no
   detail question, since opening a panel changes nothing);
 - a confident theme/captions/speed family → `_detail_decision`, which also requires the
   detail answer to be confident and agreeing;
+- a confident `memory_mode` family with a confident `memory_mode` detail → `UiActionDecision`
+  with `SetMemoryMode(scope="chat")` (`off`, `ask`, `auto`, or `default` → mode `None`);
+  the account default stays exact-only;
 - a confident voice family with a gendered value → `UiVoiceGenderDecision`;
 - anything else → `None`.
 
@@ -131,9 +142,13 @@ sequenceDiagram
 ```
 
 The `family` options are `theme`, `captions`, `speed`, `voice`, `wordle`, `help`,
-`memory_panel`, `history` and `none`. Call controls (end the call, a new conversation,
-mute) are deliberately not families: a false positive would end or reset the call, or
-mute a microphone that voice cannot unmute, so only the exact phrases trigger them.
+`memory_panel`, `history`, `end_call`, `new_conversation`, `mute`, `memory_mode`,
+`memory_undo` and `none`. Each new family's criteria name its not-a-request examples ("how do I
+end a call?", "the call ended early yesterday", "new conversation topic: dogs", "I muted the
+TV", "undo the last change in my essay"). Call controls were exact-only until 1 Dec, when "Can we
+end the call here?" reached the model and the call kept running; because a false positive would
+end or reset the call, or mute a microphone that voice cannot unmute, a Jev call control only
+ever asks first.
 
 ### 5. Record the decision
 
@@ -143,7 +158,10 @@ app loggers at WARNING): `jev_ui_decision {...}` with compact JSON from
 `ui_decision_record`: `request_id` (the `command:` id), `route`/`route_p`,
 `family`/`family_p`, `detail`/`detail_p` for a family with a detail question,
 `memory_op`/`memory_op_p` and `decision` (`none`, an action kind such as
-`OpenMemoryExplorer`, `voice_gender`, `clarification` or `wordle_open`). A failed or
+`OpenMemoryExplorer` or `SetMemoryMode`, `voice_gender`, `clarification`, `wordle_open` or
+`memory_undo`). A call control logs its action kind (`EndCall`, `NewConversation`,
+`MuteMicrophone`) plus `confirm: "asked"`, since it was asked about rather than applied.
+`memory_mode` has a detail question, so its `detail`/`detail_p` are logged too. A failed or
 missing classification logs `{"decision":"unavailable","request_id":...}`. The user's
 words are never logged, and a deterministic hit before Jev logs nothing.
 
@@ -198,21 +216,24 @@ provider I/O.
 | Symbol | Behaviour | Inputs → outputs |
 |---|---|---|
 | `UiAnswer` | One answer: `choice` (1-40 chars) and `probability` in `[0, 1]`. | — |
-| `UiClassification` | Immutable answers to all seven questions: route, family, theme, captions, speed, voice, memory_op. | — |
+| `UiClassification` | Immutable answers to all eight questions: route, family, theme, captions, speed, voice, memory_op, memory_mode. `memory_mode` defaults to a 0.0 `none` answer only for hand-built classifications; `parse_ui_response` still requires it. | — |
 | `UiActionDecision` | Decision carrying a typed `Action`. | — |
 | `UiVoiceGenderDecision` | Decision carrying `"male"` or `"female"`. | — |
 | `UiClarificationDecision` | Decision with the single-change spoken line `MULTIPLE_COMMANDS_SPOKEN`. | — |
 | `UiWordleOpenDecision` | Decision that the worker should run the daily Wordle play. | — |
+| `UiConfirmDecision` | A call control Jev heard (`CallControl`: `EndCall`, `MuteMicrophone` or `NewConversation`); the application asks first and acts only on "yes". | — |
+| `UiMemoryUndoDecision` | Undo the last memory change through the exact "undo" path. | — |
 | `build_ui_request` | Returns a fresh deep copy of the questions in the `{model, state, questions}` body. | `instruction` → `dict` |
 | `ui_text_is_eligible` | Non-empty, at most 160 characters and at most 25 words. | `text` → `bool` |
 | `parse_ui_response` | Rejects a non-mapping, wrong model or missing `answers`; every expected question must parse, while extra answer keys are ignored. | `body` → `UiClassification \| None` |
 | `_parse_answer` | Requires `type == "choice"`, a known option, a `probabilities` map keyed only by options that includes the choice (or a flat `confidence`), and a finite value in `[0, 1]`; booleans are rejected. | raw answer, options → `UiAnswer \| None` |
 | `_confident` | `probability >= CONFIDENCE_THRESHOLD`. | `UiAnswer` → `bool` |
-| `_detail_decision` | Turns a confident detail answer into a theme, captions, speed or voice-gender decision. | family, detail → `UiDecision \| None` |
+| `_memory_tool_wanted` | True when the memory answer would force a memory tool at the worker's thresholds (`FORCED_MEMORY_THRESHOLDS`); then the memory families step aside. | `UiAnswer` → `bool` |
+| `_detail_decision` | Turns a confident detail answer into a theme, captions, speed, voice-gender or chat-scope memory-mode decision. | family, detail → `UiDecision \| None` |
 | `evaluate_ui_classification` | Walks the decision tree described above. | `UiClassification` → `UiDecision \| None` |
 | `ui_decision_record` | Choices, probabilities and the decision label for the per-turn log line; never text. | `UiClassification`, decision → `dict` |
 
-`UiDecision` is the union of the four decision types.
+`UiDecision` is the union of the six decision types.
 
 Constants and tables: `CONFIDENCE_THRESHOLD = 0.85`, `MAX_UI_COMMAND_CHARS = 160`,
 `MAX_UI_COMMAND_WORDS = 25`, `SPEED_STEP = 0.1`; `FORCED_MEMORY_TOOLS` maps
@@ -222,7 +243,10 @@ Constants and tables: `CONFIDENCE_THRESHOLD = 0.85`, `MAX_UI_COMMAND_CHARS = 160
 `WORDLE_OPEN_SPOKEN`; `_SCOPE` is the shared instruction-scoping text; `QUESTION_OPTIONS`
 and `UI_QUESTIONS` hold the option sets and wording. `_THEMES` and `_GENDERS` are the
 small decision lookups; `_DETAIL_FAMILIES` names the families answered by a detail
-question and `PANEL_FAMILIES` maps `help`, `memory_panel` and `history` to their actions.
+question and `PANEL_FAMILIES` maps `help`, `memory_panel` and `history` to their actions;
+`CALL_CONTROL_FAMILIES` maps `end_call`, `new_conversation` and `mute` to the call control
+asked about; `_MEMORY_MODES` maps the `memory_mode` answers to modes; `_MEMORY_FAMILIES` names
+the families a confident `memory_op` vetoes.
 
 ## Invariants and gotchas
 
@@ -252,13 +276,13 @@ question and `PANEL_FAMILIES` maps `help`, `memory_panel` and `history` to their
 - `ReservationRequest.estimated_cost_micro_usd` is 1 in the client, but the production
   callback ignores the request body and reserves exactly one request unit against
   `jev_daily_requests`.
-- `parse_ui_response` is strict per question: it iterates the seven expected names, and a
+- `parse_ui_response` is strict per question: it iterates the eight expected names, and a
   missing or invalid answer to any of them rejects the whole body. Extra keys under
   `answers` are ignored, and there are no partial decisions.
 - `_parse_answer` accepts either a `probabilities` map whose keys are all drawn from the
   question's options and which contains the selected choice, or a flat `confidence`; the
   stored `probability` is the selected choice's own value, not a vendor-level confidence.
-- `memory_op` is parsed and exposed but never acted on in this area. `domain/memory_observer.py`
+- `memory_op` is parsed and exposed; in this area it only vetoes the memory families. `domain/memory_observer.py`
   imports the private `_parse_answer` and the shared threshold, a layering smell.
 - The live client's 1.2 s provider deadline is longer than the older routing client's
   0.75 s total deadline.

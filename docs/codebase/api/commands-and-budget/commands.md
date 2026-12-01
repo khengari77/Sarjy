@@ -13,23 +13,32 @@ means the caller keeps the conversational path.
 - `routes/actions.py` calls the same function for `POST /v1/actions`.
 - `services/commands.py` calls `domain/commands.py` parsers and result builders,
   `services/actions.py` (`dispatch_action`, `dispatch_setting`),
+  `services/call_confirmations.py` (`answer_question`, `ask_first`, `call_question_key`),
   `services/voice_exclusions.py` (`discard_pending`, `propose_restore`,
   `resolve_confirmation`, `undo_last_hide`), the voice catalog, and the injected
   `UiClassifier`.
-- It writes no table itself. Indirect writes: `context_operations` (memory proposals and
-  dispatch idempotency), `user_settings` + `setting_revisions` +
+- It writes no table itself. Indirect writes: `context_operations` (memory proposals,
+  call-control questions and dispatch idempotency), `user_settings` + `setting_revisions` +
   `setting_write_requests` (settings), `conversations` (chat memory mode), and
   `session_gate`.
 - It is on the path to first audio: the worker awaits it before yielding the reply.
 
 Source: [`services/commands.py`](../../../../apps/api/app/services/commands.py),
+[`services/call_confirmations.py`](../../../../apps/api/app/services/call_confirmations.py),
 [`domain/commands.py`](../../../../apps/api/app/domain/commands.py).
 
 ## Walkthrough
 
 `handle_finalized_utterance` runs these steps in order. Each can return a
-`CommandResult` and end the call.
+`CommandResult` and end the call. Steps 0-2 live in `_answer_pending` (turns another flow owns).
 
+0. `answer_question` (`services/call_confirmations.py`) answers an open call-control question.
+   It reads the table only for a yes/no utterance (`parse_call_confirmation`). A "yes" returns the
+   stored action, which runs through `_run_navigation` exactly like the exact phrase (dispatch,
+   fixed line, client effect); a "no" returns `CONFIRM_DECLINED`; a timed-out question returns
+   `CONFIRM_EXPIRED`. With no open question it returns `None` and memory consent goes next. This
+   is the precedence rule: the call question is checked before memory consent, and only one of
+   the two can be pending (see below).
 1. `_handle_memory_confirmation` parses a whole-utterance yes/no with
    `parse_exclusion_confirmation`. A decision is applied by `resolve_confirmation`; a
    `ContextOperationError` becomes `failed_result` with its code, any other exception
@@ -42,10 +51,13 @@ Source: [`services/commands.py`](../../../../apps/api/app/services/commands.py),
    `GLOBAL_RETRACTION_OPENED_SPOKEN` (#314). It then checks `memory_restore_requested` and
    `memory_undo_requested`, and runs `propose_restore` or `undo_last_hide` through
    `_run_memory_command`.
-3. `discard_pending` runs unconditionally, so a consent proposal answers only the next
-   turn (the code comment calls this one-shot consent).
+3. `discard_pending` runs unconditionally, so a consent proposal or call-control question
+   answers only the next turn (the code comment calls this one-shot consent). It passes
+   `keep_key=call_question_key(...)` for this turn, so a replayed ask turn keeps its own question.
 4. `_resolve_action` tries, in order: `parse_exact_command`, `_voice_selection`, and only
-   on a full miss `_jev_ui_action`.
+   on a full miss `_jev_ui_action`. A Jev call control comes back as `_AskFirst` and runs
+   `ask_first` (the spoken question, `needs_confirmation`, no action, so no client effect); a
+   Jev memory undo comes back as `_MemoryUndo` and runs `undo_last_hide` like the exact "undo".
 5. `action is None` delegates to `_unsupported_result`, which asks
    `unsupported_command` for a known-but-unwired row. A `MEMORY_*` detail also discards
    a pending proposal. If no row matches, the function returns `None`.
@@ -89,9 +101,12 @@ Purpose: orchestrate interpretation and effect routing; make no provider call.
 | Symbol | Behaviour | Inputs → outputs |
 |---|---|---|
 | `command_request_id` | Builds a durable per-turn idempotency id `command:<sha256(turn_id)[:32]>`. | `turn_id: str` → `str` |
+| `_AskFirst` | Frozen dataclass: Jev heard a call control; carries the `EndCall`/`MuteMicrophone`/`NewConversation` to ask about. | — |
+| `_MemoryUndo` | Frozen dataclass: Jev heard "undo the last memory change". | — |
+| `_answer_pending` | Steps 0-2: the call-question answer, then memory consent, then memory wording. | db, ids, `expected_revision`, text, catalog, handlers, `secret` → `CommandResult \| None` |
 | `handle_finalized_utterance` | Ordered pipeline described above; one effect at most. | keyword args: `db`, `owner_id`, `conversation_id`, `request_id`, `expected_revision`, `settings_revision`, `text`, `catalog`, `approved_voice_ids`, `handlers`, `secret`, `search`, `ui_classifier`, `wordle_enabled`, `temporary_memory_producer` → `CommandResult \| None` |
-| `_resolve_action` | Exact grammar first, then voice gender/name, then the Jev UI classifier only on a full miss. | `text`, `request_id`, `catalog`, `approved`, `ui_classifier`, `wordle_enabled` → `(Action, spoken_name) \| CommandResult \| (None, None)` |
-| `_jev_ui_action` | Rejects ineligible text and yes/no words, calls `classify`, logs the decision, maps it to an action (including the help, Memories and history panels), a gendered-voice result, a Wordle-open refusal, or a clarification refusal. Any exception is a miss. | classifier, text, ids, catalog, approved, `wordle_enabled` → action tuple `\| CommandResult \| None` |
+| `_resolve_action` | Exact grammar first, then voice gender/name, then the Jev UI classifier only on a full miss. | `text`, `request_id`, `catalog`, `approved`, `ui_classifier`, `wordle_enabled` → `(Action, spoken_name) \| CommandResult \| _AskFirst \| _MemoryUndo \| (None, None)` |
+| `_jev_ui_action` | Rejects ineligible text and yes/no words, calls `classify`, logs the decision, maps it to an action (including the help, Memories and history panels and chat-scope memory mode), `_AskFirst` for a call control, `_MemoryUndo`, a gendered-voice result, a Wordle-open refusal, or a clarification refusal. Any exception is a miss. | classifier, text, ids, catalog, approved, `wordle_enabled` → action tuple `\| CommandResult \| _AskFirst \| _MemoryUndo \| None` |
 | `_log_ui_decision` | Writes one `jev_ui_decision` INFO line (compact JSON: request id, choices, probabilities, decision; never text) to `ui_decision_logger` (`sarjy.jev_ui`); a logging failure is swallowed. | fields → `None` |
 | `_unsupported_result` | Recognises a known-but-unwired row; a `MEMORY_*` detail discards a pending proposal. | `db`, ids, text → `CommandResult \| None` |
 | `_handle_memory_confirmation` | Applies a one-shot yes/no through `resolve_confirmation` with typed error mapping. | db, ids, text, `secret` → `CommandResult \| None` |
@@ -124,7 +139,13 @@ otherwise different speech is never parsed here.
 | `normalize_utterance` | Collapses whitespace, optionally folds case, strips trailing `.!?`, then loops stripping filler lead, polite lead and polite tail to a fixed point. | `text`, `fold=True` → normalised `str` |
 | `_memory_mode_with_scope` | Repeatedly strips account qualifiers from either end, looks the base phrase up, and defaults scope to `chat`. | normalised text → `SetMemoryMode \| None` |
 | `collapse_repetition` | Returns the repeated unit when the normalised utterance is one phrase said two or more times in a row (`help. help` → `help`); anything else is returned unchanged. | normalised text → `str` |
-| `parse_exact_command` | Collapses an immediate whole repetition, then dictionary rows → scoped memory mode → theme regex → captions regex → `slow down`/`speed up` → speed step regex → speed value regex (clamped). | `text` → `Action \| None` |
+| `_call_control` | Strips one `_CALL_CONTROL_LEAD` ("we", "let's", "let us", "can we", "could we", optional "just") and a `_CALL_CONTROL_TAIL` ("here", "now"), and returns the row only when it is a call control. | normalised text → `Action \| None` |
+| `is_call_control` | True for `EndCall`, `MuteMicrophone` and `NewConversation`. | `Action` → `bool` |
+| `parse_call_confirmation` | The answer to a call-control question: the yes set (`_YES` minus "exclude it/that") → `True`, `_NO` → `False`, "yes, <call-control phrase>" → `True` only when the phrase names `asked` (any call control when `asked` is `None`), else `None`. | `text`, `asked=None` → `bool \| None` |
+| `call_question_result` | `needs_confirmation`, no action, `detail` and question from `CALL_CONTROL_QUESTIONS`. | keywords → `CommandResult` |
+| `call_declined_result` | `unchanged`, `CONFIRM_DECLINED`, e.g. "Okay, the call continues." | keywords → `CommandResult` |
+| `call_expired_result` | `unchanged`, `CONFIRM_EXPIRED`, names the exact phrase to use instead. | keywords → `CommandResult` |
+| `parse_exact_command` | Collapses an immediate whole repetition, then dictionary rows → call-control lead-ins (`_call_control`) → scoped memory mode → theme regex → captions regex → `slow down`/`speed up` → speed step regex → speed value regex (clamped). | `text` → `Action \| None` |
 | `_clamp_speed` | Rounds to the 0.1 step and clamps into `SPEAKING_SPEED_MIN..SPEAKING_SPEED_MAX` (0.8-1.2). | `float` → `float` |
 | `parse_voice_gender` | Matches whole-utterance gender patterns and returns `"male"` or `"female"`. | `text` → `Literal["male","female"] \| None` |
 | `parse_voice_selection` | Matches `(use\|switch to\|...) the <name> voice` and returns the user's capitalisation of `<name>`. | `text` → `str \| None` |
@@ -145,8 +166,14 @@ otherwise different speech is never parsed here.
 ### Module data
 
 `_EXACT_COMMANDS` is the whole-utterance dictionary: speed steps, caption on/off,
-conversation history, memory explorer, call control, mute, new conversation, help,
-memory mode and theme. `_panel_phrasings` adds the natural panel rows to it: every
+conversation history, memory explorer, call control (including "wrap up the call"), mute,
+new conversation, help, memory mode and theme. Call controls alone also accept a "we" /
+"let's" / "can we" lead-in and a trailing "here" / "now" (`_call_control`): on a real call
+(1 Dec) "Can we end the call here?" reached the model, which said "we can wrap up here" and left
+the call running. "goodbye", "bye", "end", "stop" and "end the conversation" are still not rows.
+`CALL_CONTROL_QUESTIONS` maps each call control to its `CONFIRM_*` detail and question ("End the
+call?", "Start a new chat?", "Mute your microphone? You'll need to tap to unmute.");
+`CALL_CONFIRMATION_DETAILS` is the set of those details, which the worker reads. `_panel_phrasings` adds the natural panel rows to it: every
 `<verb> <determiner><noun>` with the verbs `show`, `show me` and `open` for help
 (`help`, `help menu`, `help panel` → `ShowHelp`), the Memories panel (`memory`,
 `memories`, `memory panel`, `memories panel` → `OpenMemoryExplorer`) and the history
@@ -165,6 +192,42 @@ memory clearing and response-length preferences. The regexes are `_THEME_SETTING
 `TEMPORARY_MEMORY_OFF_COPY`, `_NAVIGATION_OUTCOMES` and `_HELP_OUTCOMES`; the memory help
 sentence ends "To clear every memory, open the memory explorer."
 
+## `services/call_confirmations.py`
+
+Purpose: the pending question a Jev-routed call control waits on. An exact phrase acts at
+once; a Jev-heard end call / new chat / mute asks first (owner decision, 1 Dec) and acts only on
+the very next "yes".
+
+- **State**: one `context_operations` row, `command_type = CALL_CONTROL_PROPOSAL`
+  (`"call_control_proposal"`), `outcome` `proposed` → `applied` / `declined` / `expired` /
+  `superseded`. The payload holds the action kind, `expires_at`, the spoken `question`, and once
+  answered `answered_by` (the answering request id) and `response`. It is in the database, so a
+  worker restart loses nothing.
+- **TTL**: `CONFIRM_TTL_SECONDS = 30`. A "yes" after that speaks `CONFIRM_EXPIRED` and runs nothing.
+- **Next turn only**: a "yes" counts only when at most one user turn (the answer itself) was
+  stored after the question (`_next_user_turn`), so a turn that never reached `/command` (a
+  Wordle guess the worker answers itself) still moves past the question.
+- **Retiring**: any other utterance retires the question inside `discard_pending`'s single
+  supersede statement (`ONE_SHOT_TYPES`), so an ordinary turn costs no extra statement; only a
+  yes/no utterance reads this table.
+- **One pending kind**: recording a memory proposal supersedes the question, and the question is
+  recorded only after the turn discarded any memory proposal. The answer is still checked before
+  memory consent, so a "yes" can never reach a memory proposal while a call question is open.
+- **Idempotency**: the question's key is `call_question_key(owner, conversation, request_id)`; a
+  replayed ask turn returns the stored question and `discard_pending(keep_key=...)` leaves it
+  armed. A replayed "yes" finds its `answered_by` row and gets the action back, and the dispatch
+  itself replays by request id, so nothing runs twice.
+
+| Symbol | Behaviour | Inputs → outputs |
+|---|---|---|
+| `call_question_key` | `call:<sha256(owner, conversation, request_id)>`, at most 100 characters. | ids → `str` |
+| `ask_first` | Replays an existing question for this request id, else records the pending row and returns `call_question_result`. | db, ids, action → `CommandResult` |
+| `answer_question` | `None` unless the text is a yes/no. Reads the five newest answerable rows: an `answered_by` match replays (the action for `applied`, the stored result otherwise); with no pending row → `None`. A mismatched "yes, <other control>" or a question a later turn moved past is superseded → `None`. "No" → declined; expired → expired; "yes" claims the row (`applied`) and returns the action, or `None` if a concurrent answer claimed it first. | db, ids, text → `CommandResult \| Action \| None` |
+| `_next_user_turn` | Counts user turns stored after the question; true when at most one. | db, row → `bool` |
+| `_finish` | Conditional `UPDATE ... WHERE outcome = 'proposed'` with `answered_by` and the response, then commit; true when this call won. | db, row, outcome, request id, response → `bool` |
+| `_response` | Reads a stored `CommandResult` from the payload (`response` or `question`). | row, field → `CommandResult \| None` |
+| `_stored_action` | The call-control action named by the payload. | row → `Action \| None` |
+
 ## Invariants and gotchas
 
 - `None` is the only "not a command" answer; the caller must then keep the guarded
@@ -179,6 +242,8 @@ sentence ends "To clear every memory, open the memory explorer."
 - Setting request ids embed the settings revision and the value:
   `speed:{rev}:{amount}`, `captions:{rev}:on|off`, `memory_mode:{rev}:{mode}`,
   `voice:{rev}:{id|default}`. A retry at the same revision replays instead of rewriting.
+- A Jev decision never applies a call control: it asks first, and the question result has no
+  `action` and is not `executed`, so the web runs no client effect for it.
 - `_jev_ui_action` is a miss (`None`) for ineligible text, a yes/no consent word, a
   classifier exception, or a classification with no decision.
 - `WORDLE_OPEN` is returned as an `UNSUPPORTED` result with `detail="WORDLE_OPEN"`; the
@@ -212,6 +277,9 @@ sentence ends "To clear every memory, open the memory explorer."
 - `tests/test_worker_commands.py`, `tests/test_worker_command_followups.py` — retry once,
   fall-through, lost publication resync, pending consent owns the utterance.
 - `tests/test_command_statements.py` — joined read and pending-proposal supersession.
+- `tests/test_call_confirmations.py` — call-control lead-ins and near misses, confirmation words,
+  ask → yes runs / any other reply drops / no / timeout / next turn only / replays / no collision
+  with memory consent, through `/command` and the transcript adapter.
 - `tests/test_memory_mode_chat.py` — chat memory mode through `/command`.
 - `tests/test_actions.py::test_nonexact_commands_do_not_parse`,
   `::test_quoted_negated_and_compound_commands_never_parse` — the whole-utterance rule.

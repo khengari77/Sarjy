@@ -48,7 +48,8 @@ replay) and `memories.status` (`active` and `hidden`).
 | `EXCLUDE_PROPOSAL` | `"exclude_proposal"` | Pending single-fact exclusion. |
 | `RESTORE_PROPOSAL` | `"restore_proposal"` | Pending restore of the latest exclusion. |
 | `HIDE_PROPOSAL` | `HIDE_OPERATION` (`"memory_hide"`) | Pending topic or chat hide; shares the hide journal command type. |
-| `PROPOSAL_TYPES` | the three above | Rows that can be pending; they are superseded together. |
+| `PROPOSAL_TYPES` | the three above | Memory rows that can be pending and that `resolve_confirmation` answers. |
+| `ONE_SHOT_TYPES` | `PROPOSAL_TYPES` plus `CALL_CONTROL_PROPOSAL` | Everything `_supersede_pending` retires: a later turn retires a memory proposal and an ask-first call-control question in the same statement, so only one pending kind exists. |
 | `PENDING` | `"proposed"` | Armed proposal. |
 | `APPLIED`, `DECLINED`, `SUPERSEDED`, `EXPIRED` | `"applied"`, `"declined"`, `"superseded"`, `"expired"` | Outcomes. `EXPIRED` is declared and counted in `RESOLVED`, but an expired token is recorded as `superseded`. |
 | `RESOLVED` | `(APPLIED, DECLINED, EXPIRED)` | Outcomes `_resolved_replay` scans. |
@@ -148,8 +149,8 @@ no active conversation-scoped memories.
 
 | `name` | Does | Inputs -> outputs | Invariants and errors |
 |---|---|---|---|
-| `_supersede_pending` | Retires every pending proposal for the conversation. | db, owner, conversation -> bool | One `SELECT`, then one bulk `UPDATE` to `superseded`; no commit; returns `result.rowcount > 0`, i.e. whether this call actually superseded a pending row. |
-| `discard_pending` | Public disarm. | db, owner, conversation -> `None` | The comment: "Every utterance checks this: only write and commit when a proposal is armed." Commits only when a row was superseded. |
+| `_supersede_pending` | Retires every pending proposal and call-control question (`ONE_SHOT_TYPES`) for the conversation, except the row whose idempotency key is `keep_key`. | db, owner, conversation, `keep_key=None` -> bool | One `SELECT`, then one bulk `UPDATE` to `superseded`; no commit; returns `result.rowcount > 0`, i.e. whether this call actually superseded a pending row. Recording a memory proposal therefore also retires an open call question. |
+| `discard_pending` | Public disarm. | db, owner, conversation, `keep_key=None` -> `None` | The comment: "Every utterance checks this: only write and commit when a proposal is armed." Commits only when a row was superseded. `services/commands.py` passes `call_question_key(...)` for the turn so a replayed ask turn keeps its own question. |
 | `_record_pending` | Stores one pending proposal. | db, owner, conversation, command_type, payload, request_id, revision, operation_id -> `None` | Supersedes first; deletes a matching `deleted`/`superseded` row whose payload is scrubbed, freeing the unique key; inserts with `revision_after=None`; commits. |
 | `_replay_proposal` | Replays a preview response by request key. | db, owner, conversation, command_type, request_id -> `CommandResult` or `None` | Lookup by `idempotency_key`. |
 | `_pending` | Latest pending proposal. | db, owner, conversation -> `ContextOperation` or `None` | Ordered `created_at DESC, id DESC`, limit 1. |

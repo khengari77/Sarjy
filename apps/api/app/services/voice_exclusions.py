@@ -23,6 +23,7 @@ from app.domain.commands import CommandKind, CommandResult
 from app.domain.context_operations import sign_proposal, verify_proposal
 from app.infrastructure.database import ContextExclusion, ContextOperation, Memory, now
 from app.services.authorization import owned_conversation
+from app.services.call_confirmations import CALL_CONTROL_PROPOSAL
 from app.services.context_operations import (
     EXCLUDE,
     ContextOperationError,
@@ -50,6 +51,9 @@ EXCLUDE_PROPOSAL = "exclude_proposal"
 RESTORE_PROPOSAL = "restore_proposal"
 HIDE_PROPOSAL = HIDE_OPERATION
 PROPOSAL_TYPES = (EXCLUDE_PROPOSAL, RESTORE_PROPOSAL, HIDE_PROPOSAL)
+# Every one-shot question a later turn retires: the memory proposals and an ask-first call control. One supersede
+# statement covers both, so only one pending kind can exist and a plain turn costs no extra statement.
+ONE_SHOT_TYPES = (*PROPOSAL_TYPES, CALL_CONTROL_PROPOSAL)
 PENDING = "proposed"
 APPLIED = "applied"
 DECLINED = "declined"
@@ -156,37 +160,34 @@ def _ambiguity_spoken(candidates) -> str:
     return f"I have {_number_word(len(candidates))} matches: {listing}. Which one?"
 
 
-async def _supersede_pending(db: AsyncSession, owner_id: str, conversation_id: str) -> bool:
-    """Retire any pending proposal; report whether one existed."""
-    pending_id = await db.scalar(
-        select(ContextOperation.id)
-        .where(
-            ContextOperation.owner_id == owner_id,
-            ContextOperation.conversation_id == conversation_id,
-            ContextOperation.command_type.in_(PROPOSAL_TYPES),
-            ContextOperation.outcome == PENDING,
-        )
-        .limit(1)
-    )
+async def _supersede_pending(
+    db: AsyncSession, owner_id: str, conversation_id: str, keep_key: str | None = None
+) -> bool:
+    """Retire any pending proposal or call-control question; report whether one existed.
+
+    ``keep_key`` spares the question a replayed ask turn recorded itself, so the replay never disarms it.
+    """
+    scope = [
+        ContextOperation.owner_id == owner_id,
+        ContextOperation.conversation_id == conversation_id,
+        ContextOperation.command_type.in_(ONE_SHOT_TYPES),
+        ContextOperation.outcome == PENDING,
+    ]
+    if keep_key is not None:
+        scope.append(ContextOperation.idempotency_key != keep_key)
+    pending_id = await db.scalar(select(ContextOperation.id).where(*scope).limit(1))
     if pending_id is None:
         return False
-    result = await db.execute(
-        update(ContextOperation)
-        .where(
-            ContextOperation.owner_id == owner_id,
-            ContextOperation.conversation_id == conversation_id,
-            ContextOperation.command_type.in_(PROPOSAL_TYPES),
-            ContextOperation.outcome == PENDING,
-        )
-        .values(outcome=SUPERSEDED)
-    )
+    result = await db.execute(update(ContextOperation).where(*scope).values(outcome=SUPERSEDED))
     return result.rowcount > 0
 
 
-async def discard_pending(db: AsyncSession, *, owner_id: str, conversation_id: str) -> None:
-    """Disarm the pending proposal when the user moves to another memory request."""
+async def discard_pending(
+    db: AsyncSession, *, owner_id: str, conversation_id: str, keep_key: str | None = None
+) -> None:
+    """Disarm the pending proposal (or call-control question) when the user moves on to something else."""
     # Every utterance checks this: only write and commit when a proposal is armed.
-    if await _supersede_pending(db, owner_id, conversation_id):
+    if await _supersede_pending(db, owner_id, conversation_id, keep_key):
         await db.commit()
 
 

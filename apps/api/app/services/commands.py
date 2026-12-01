@@ -11,6 +11,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import json
+from dataclasses import dataclass
 from typing import Any
 
 from fastapi import HTTPException
@@ -50,6 +51,8 @@ from app.domain.ui_routing import (
     WORDLE_OPEN_SPOKEN,
     UiActionDecision,
     UiClarificationDecision,
+    UiConfirmDecision,
+    UiMemoryUndoDecision,
     UiVoiceGenderDecision,
     UiWordleOpenDecision,
     evaluate_ui_classification,
@@ -58,6 +61,7 @@ from app.domain.ui_routing import (
 )
 from app.infrastructure.timing import timing_logger
 from app.services.actions import dispatch_action, dispatch_setting
+from app.services.call_confirmations import answer_question, ask_first, call_question_key
 from app.services.context_operations import ContextOperationError, MemorySearcher
 from app.services.jev_ui import UiClassifier
 from app.services.voice_exclusions import (
@@ -71,6 +75,18 @@ from app.services.voices import VoiceCatalogError
 
 # A dedicated INFO logger: uvicorn leaves app loggers at WARNING, so a plain module logger would print nothing.
 ui_decision_logger = timing_logger("sarjy.jev_ui")
+
+
+@dataclass(frozen=True)
+class _AskFirst:
+    """Jev heard a call control: ask before acting."""
+
+    action: Action
+
+
+@dataclass(frozen=True)
+class _MemoryUndo:
+    """Jev heard "undo the last memory change": the exact "undo" path."""
 
 
 def command_request_id(turn_id: str) -> str:
@@ -103,33 +119,44 @@ async def handle_finalized_utterance(
     conversational path.  A returned result describes a committed effect or an
     explicit unsupported/failed/unknown outcome.  One call never applies more
     than one effect.
+
+    Precedence: the answer to an open call-control question first, then memory consent, then memory wording, then
+    the action grammar. Only one question can be open at a time (see ``services/call_confirmations.py``).
     """
-    memory_result = await _handle_memory_confirmation(
+    answered = await _answer_pending(
         db,
         owner_id=owner_id,
         conversation_id=conversation_id,
         request_id=request_id,
+        expected_revision=expected_revision,
         text=text,
+        catalog=catalog,
+        handlers=handlers,
         secret=secret,
     )
-    if memory_result is None:
-        memory_result = await _handle_memory_mutation(
-            db,
-            owner_id=owner_id,
-            conversation_id=conversation_id,
-            request_id=request_id,
-            text=text,
-            secret=secret,
-        )
-    if memory_result is not None:
-        return memory_result
-    # Consent is one-shot: a pending proposal answers only the very next turn, so a
-    # later "yes" to some other question can never apply it.
-    await discard_pending(db, owner_id=owner_id, conversation_id=conversation_id)
+    if answered is not None:
+        return answered
+    # Consent is one-shot: a pending proposal or call question answers only the very next turn, so a later "yes" to
+    # some other question can never apply it. A replay of the turn that asked keeps its own question.
+    await discard_pending(
+        db,
+        owner_id=owner_id,
+        conversation_id=conversation_id,
+        keep_key=call_question_key(owner_id, conversation_id, request_id),
+    )
 
     resolved = await _resolve_action(text, request_id, catalog, approved_voice_ids, ui_classifier, wordle_enabled)
     if isinstance(resolved, CommandResult):
         return resolved
+    if isinstance(resolved, _AskFirst):
+        return await ask_first(
+            db, owner_id=owner_id, conversation_id=conversation_id, request_id=request_id, action=resolved.action
+        )
+    if isinstance(resolved, _MemoryUndo):
+        return await _run_memory_command(
+            undo_last_hide(db, owner_id=owner_id, conversation_id=conversation_id, request_id=request_id),
+            request_id=request_id,
+        )
     action, voice_name = resolved
     if action is None:
         return await _unsupported_result(
@@ -223,6 +250,46 @@ async def handle_finalized_utterance(
     )
 
 
+async def _answer_pending(
+    db,
+    *,
+    owner_id: str,
+    conversation_id: str,
+    request_id: str,
+    expected_revision: int,
+    text: str,
+    catalog,
+    handlers,
+    secret: str,
+) -> CommandResult | None:
+    """Turns another flow owns: the answer to a call question, memory consent, then memory wording."""
+    answered = await answer_question(
+        db, owner_id=owner_id, conversation_id=conversation_id, request_id=request_id, text=text
+    )
+    if isinstance(answered, CommandResult):
+        return answered
+    if answered is not None:
+        # "Yes" to "End the call?": the stored action runs exactly like the exact phrase would.
+        return await _run_navigation(
+            db,
+            owner_id=owner_id,
+            conversation_id=conversation_id,
+            request_id=request_id,
+            expected_revision=expected_revision,
+            action=answered,
+            catalog=catalog,
+            handlers=handlers,
+        )
+    memory_result = await _handle_memory_confirmation(
+        db, owner_id=owner_id, conversation_id=conversation_id, request_id=request_id, text=text, secret=secret
+    )
+    if memory_result is not None:
+        return memory_result
+    return await _handle_memory_mutation(
+        db, owner_id=owner_id, conversation_id=conversation_id, request_id=request_id, text=text, secret=secret
+    )
+
+
 async def _resolve_action(
     text: str,
     request_id: str,
@@ -230,7 +297,7 @@ async def _resolve_action(
     approved: frozenset[str] | None,
     ui_classifier: UiClassifier | None,
     wordle_enabled: bool = False,
-) -> tuple[Action | None, str | None] | CommandResult:
+) -> tuple[Action | None, str | None] | CommandResult | _AskFirst | _MemoryUndo:
     """Exact grammar first, then voice names, then Jev (only on a full miss)."""
     action = parse_exact_command(text)
     if action is not None:
@@ -238,8 +305,8 @@ async def _resolve_action(
     voice = await _voice_selection(text, request_id, catalog, approved)
     if voice is None and ui_classifier is not None:
         voice = await _jev_ui_action(ui_classifier, text, request_id, catalog, approved, wordle_enabled)
-    if voice is None or isinstance(voice, CommandResult):
-        return voice if voice is not None else (None, None)
+    if voice is None:
+        return None, None
     return voice
 
 
@@ -250,7 +317,7 @@ async def _jev_ui_action(
     catalog,
     approved: frozenset[str] | None,
     wordle_enabled: bool = False,
-) -> tuple[Action, str | None] | CommandResult | None:
+) -> tuple[Action, str | None] | CommandResult | _AskFirst | _MemoryUndo | None:
     """Ask Jev only after every deterministic path missed; any failure is a miss."""
     if not ui_text_is_eligible(text) or parse_exclusion_confirmation(text) is not None:
         return None
@@ -267,6 +334,10 @@ async def _jev_ui_action(
         return unsupported_result(request_id=request_id, detail="UI_MULTIPLE_COMMANDS", spoken=decision.spoken)
     if isinstance(decision, UiActionDecision):
         return decision.action, None
+    if isinstance(decision, UiConfirmDecision):
+        return _AskFirst(decision.action)
+    if isinstance(decision, UiMemoryUndoDecision):
+        return _MemoryUndo()
     if isinstance(decision, UiVoiceGenderDecision):
         return await _gendered_voice(decision.gender, request_id, catalog, approved)
     if isinstance(decision, UiWordleOpenDecision) and wordle_enabled:
