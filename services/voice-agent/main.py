@@ -1810,7 +1810,9 @@ class SarjyAgent(WordleTools, Agent):
             # Popped for every persisted turn, finalized or not, so the map never outlives its turns.
             current = self._compiled_after_last_change(turn_id)
             if finalized:
-                self.predicted_request = predict_next(compiled, text) if current else None
+                self.predicted_request = (
+                    predict_next(compiled, text, completed=status == "completed") if current else None
+                )
             await self._send_turn_metrics(turn_id, user, handle)
             if finalized and status == "completed":
                 # The observer must see this turn's own background save, not propose the same fact beside it.

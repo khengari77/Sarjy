@@ -20,15 +20,22 @@ def request_shape(model_request: Mapping[str, Any]) -> dict[str, Any]:
     return {field: model_request.get(field) for field in REQUEST_FIELDS}
 
 
-def predict_next(previous_request: Mapping[str, Any] | None, reply_text: str) -> dict[str, Any] | None:
-    """The next turn's request as predicted from this turn's request and its stored reply, without the user text."""
+def predict_next(
+    previous_request: Mapping[str, Any] | None, reply_text: str, *, completed: bool = True
+) -> dict[str, Any] | None:
+    """The next turn's request as predicted from this turn's request and its stored reply, without the user text.
+
+    The API builds history from completed turns only, so a reply that did not finish playing (interrupted or failed)
+    is not part of the next request, and the prediction leaves it out too.
+    """
     if not isinstance(previous_request, Mapping):
         return None
     shape = request_shape(previous_request)
     messages = shape.get("messages")
     if not isinstance(messages, list) or not messages:
         return None
-    shape["messages"] = [*messages, {"role": "assistant", "content": reply_text}]
+    reply = [{"role": "assistant", "content": reply_text}] if completed else []
+    shape["messages"] = [*messages, *reply]
     return shape
 
 
