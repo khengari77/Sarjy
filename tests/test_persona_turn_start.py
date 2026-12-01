@@ -153,14 +153,5 @@ def test_a_completed_reply_is_still_observed_by_the_worker_not_by_finalize(tmp_p
     assert len(memory_rows(file)) == 1
 
 
-def test_an_unfinished_reply_without_the_rule_is_still_not_observed(tmp_path, monkeypatch):
-    """Ask mode keeps the save tool, so the earlier rule (only completed replies are observed) still holds."""
-    _fake_fact(monkeypatch, "I like green tea.")
-    file, base = configured(tmp_path)
-    jev = FakeJev(answers())
-    with TestClient(app_for(enabled(base, persona_enabled=True), jev)) as client:
-        headers = chat_with(client, file, "ask")
-        turn_id = start(client, headers, FREE_FORM)["turn_id"]
-        finalize(client, headers, turn_id, status="interrupted")
-        assert observe(client, headers, turn_id) is None
-    assert jev.calls == [] and memory_rows(file) == []
+# An unmarked turn's interrupted or failed reply is still never observed: that is
+# test_memory_observer_route.test_an_unfinished_reply_is_never_observed (persona off, Automatic mode, observer on).
