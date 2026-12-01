@@ -20,7 +20,12 @@ WORKER_KEYS = (
     "REASSURANCE_AFTER_SECONDS",
     "GLOBAL_LIMITS_ENABLED",
     "MEMORY_BACKGROUND_SAVE",
+    "DEEPGRAM_API_HOST",
 )
+
+# Deepgram's global host and its EU host (AWS Frankfurt, same key, same API). Nothing else is accepted: a typo must
+# never send audio to an unknown host.
+DEEPGRAM_HOSTS = frozenset({"api.deepgram.com", "api.eu.deepgram.com"})
 
 FIRST_EVENT_SECONDS_DEFAULT = 2.5
 FIRST_EVENT_SECONDS_MIN = 0.5
@@ -109,6 +114,23 @@ def require_values(values: Mapping[str, str], *names: str) -> dict[str, str]:
     return {name: values[name] for name in names}
 
 
+def deepgram_host(values: Mapping[str, str]) -> str | None:
+    """``DEEPGRAM_API_HOST``: unset keeps the plugin's default host; any value outside ``DEEPGRAM_HOSTS`` fails the job."""
+    raw = values.get("DEEPGRAM_API_HOST", "").strip().lower()
+    if not raw:
+        return None
+    if raw not in DEEPGRAM_HOSTS:
+        raise ValueError("DEEPGRAM_API_HOST must be one of: " + ", ".join(sorted(DEEPGRAM_HOSTS)))
+    return raw
+
+
 def provider_credentials(values: Mapping[str, str], primary_provider: str) -> dict[str, str]:
-    """Return the credentials the primary model and speech need; there is no second generation provider."""
-    return require_values(values, "DEEPGRAM_API_KEY", "DEEPSEEK_API_KEY")
+    """Return the credentials the primary model and speech need; there is no second generation provider.
+
+    A configured Deepgram host travels with them as ``DEEPGRAM_API_HOST``, so the provider factory sees one mapping.
+    """
+    credentials = require_values(values, "DEEPGRAM_API_KEY", "DEEPSEEK_API_KEY")
+    host = deepgram_host(values)
+    if host is not None:
+        credentials["DEEPGRAM_API_HOST"] = host
+    return credentials

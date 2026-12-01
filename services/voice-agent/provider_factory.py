@@ -81,6 +81,13 @@ def tts_budget_provider(pipeline: dict) -> str:
     return "deepgram_tts"
 
 
+def deepgram_endpoint(credentials: dict[str, str], path: str) -> dict[str, str]:
+    """``base_url`` for a configured Deepgram host (``listen`` or ``speak``); nothing when unset, so the plugin's
+    default host is used exactly as before."""
+    host = credentials.get("DEEPGRAM_API_HOST")
+    return {"base_url": f"https://{host}/v1/{path}"} if host else {}
+
+
 def build_tts(config: dict, credentials: dict[str, str]):
     choice = config["tts"]
     voice_id = choice.get("voice_id")
@@ -95,6 +102,7 @@ def build_tts(config: dict, credentials: dict[str, str]):
         encoding="linear16",
         sample_rate=24000,
         api_key=credentials["DEEPGRAM_API_KEY"],
+        **deepgram_endpoint(credentials, "speak"),
     )
 
 
@@ -140,7 +148,10 @@ def build_llm(config: dict, credentials: dict[str, str], *, client=None):
 def build_providers(config: dict, credentials: dict[str, str]):
     return {
         "stt": deepgram.STT(
-            model=config["stt"]["model"], language=config["stt"]["language"], api_key=credentials["DEEPGRAM_API_KEY"]
+            model=config["stt"]["model"],
+            language=config["stt"]["language"],
+            api_key=credentials["DEEPGRAM_API_KEY"],
+            **deepgram_endpoint(credentials, "listen"),
         ),
         "llm": build_llm(config, credentials),
         "tts": build_tts(config, credentials),
