@@ -514,8 +514,16 @@ placeholder turn id `spec:<message id>`, no tool history and today's tool list, 
 (held: nothing it produces is heard before adoption) with no `tool_choice`. It starts nothing while a memory save
 is in flight, in Wordle, during a memory question, outcome or forced line, or for an exact command, a consent
 answer, a clarify answer or an exact "remember that X" the direct path answers. A context change (a
-`sarjy.context` notice or a command this worker published) clears the prediction first. The call reserves from
-the daily budget like any model call, so a discarded one is still counted there.
+`sarjy.context` notice or a command this worker published) clears the prediction first. It also starts nothing
+for a provider other than `deepseek_direct`, for a request over the size bound (`_require_deepseek_bounds`), or
+while a refused reservation (`reservation_refusal`) waits to be reported by the turn's own call.
+
+The call is paid once, in `_start_speculation` itself: it takes the prepayment the turn hook started for this
+message (`prepaid_generation`), or starts one background reservation when there is none, and records
+`llm_reserve_ms` (0) under the placeholder. The stream (`_stream_speculation`) then calls the provider without
+reserving again. Taking the prepayment there matters: the held stream first runs while `/turn/start` is in
+flight, when `reserving_message` still names the previous message. A discarded speculation keeps its
+reservation, so the daily budget counts it; the turn's own call then reserves for itself.
 
 `_start_reply_early` takes the speculation for this message (`_take_speculation`; one for another message is
 stopped). If the turn is one the early reply would not start for, it is stopped. Otherwise the turn's own request
@@ -536,4 +544,5 @@ compiled request differs.
 the empty cases, and the worker recording the comparison on the next turn.
 `tests/test_worker_speculative_start.py`: an identical request uses the speculative reply (one model call, timings
 and usage moved to the turn), a different one discards it uncharged, the switch off, turns another path owns, a
-save in flight or a context change, a refused `/turn/start`, and the two-turn pause after a data tool.
+save in flight or a context change, a refused `/turn/start`, the two-turn pause after a data tool, one
+reservation per used speculation (with and without a prepayment), and a pending budget refusal left for the turn.
