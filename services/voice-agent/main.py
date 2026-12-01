@@ -9,13 +9,15 @@ from collections.abc import Mapping
 from contextlib import aclosing
 from datetime import UTC, datetime
 from functools import partial
+from types import SimpleNamespace
 from typing import Any, Literal
 from uuid import uuid4
 
 import httpx
 from app.domain.budget import DEEPSEEK_MAX_REQUEST_BYTES
-from app.domain.contracts import AssistantContinuation, ModelRequest, ModelToolItem, ToolSpec
-from app.domain.memory_capture import is_referential
+from app.domain.commands import parse_exact_command
+from app.domain.contracts import AssistantContinuation, ModelRequest, ModelToolItem, SetMemoryMode, ToolSpec
+from app.domain.memory_capture import is_referential, parse_capture
 from app.domain.tool_operations import operation_key
 from app.domain.ui_routing import FORCED_MEMORY_THRESHOLDS, FORCED_MEMORY_TOOLS
 from config import (
@@ -1249,7 +1251,9 @@ class SarjyAgent(WordleTools, Agent):
             yield llm.ChatChunk(id=str(uuid4()), delta=llm.ChoiceDelta(content=direct))
             self._schedule_persistence(user, self._speech_handle())
             return
-        early = self._start_reply_early(user, snapshot, chat_ctx, tools, model_settings)
+        # An exact "remember that X" is handed straight to the memory tool: no model call decides the obvious.
+        fact = self._direct_fact(user, turn_id)
+        early = None if fact is not None else self._start_reply_early(user, snapshot, chat_ctx, tools, model_settings)
         try:
             if gate is not None:
                 logging.debug("preempt: waiting for adoption of %s", user.id[-6:])
@@ -1259,7 +1263,7 @@ class SarjyAgent(WordleTools, Agent):
                     return  # an early reply never acts on a transcript the turn may still replace
                 # Adopted: nothing was spoken before this point, and the turn hook has restarted the filler clock.
                 started = self.reassurance.started_at(turn_id)
-            command = None if self.command_blocked_turn == user.id else await self.command_for(user)
+            command = await self._command_or_direct(user, fact)
 
             def on_filler(phrase: str) -> None:
                 if started is not None:
@@ -1897,6 +1901,59 @@ class SarjyAgent(WordleTools, Agent):
             return DECISION_TURN_NOTE
         extra = {"background_save": True} if self.background_save else {}
         body = await self._memory_tool("memory-propose", ctx, fact=fact, **extra)
+        self._take_propose_result(body)
+        return str(body.get("message") or FAILED_NOTE)
+
+    async def _command_or_direct(self, user, fact: str | None):
+        """The turn's command, after handing a direct fact to the memory tool beside the lookup.
+
+        Runs after adoption, so no side effect acts on a transcript the turn may still replace. A command still wins:
+        the tool's answer is then dropped and nothing is committed.
+        """
+        if self.command_blocked_turn == user.id:
+            return None
+        if fact is None:
+            return await self.command_for(user)
+        command, body = await asyncio.gather(self.command_for(user), self._direct_propose(fact))
+        if command is None:
+            self._take_propose_result(body)
+        return command
+
+    def _direct_fact(self, user, turn_id: str) -> str | None:
+        """The fact of an exact "remember that X" this turn hands to the memory tool without the model, or ``None``.
+
+        Only with background saves on, only for a recognised kind of fact (a free-form request such as "remember to
+        call mom" stays with the model, which judges whether it is a lasting fact), and only when no consent flow,
+        decision, spoken outcome, forced line or Wordle owns the turn. The server still decides: the tool call runs
+        every check the model's own tool call runs, and anything it does not clear falls back to the model.
+        """
+        if (
+            not self.background_save
+            or self.wordle_active()
+            or self.memory_proposal is not None
+            or self.memory_outcome is not None
+            or self.decision_turn == turn_id
+            or self.command_blocked_turn == user.id
+            or self.current_turn != turn_id
+            or (self.forced_speech is not None and self.forced_speech[0] == turn_id)
+        ):
+            return None
+        text = user.text_content or ""
+        if isinstance(parse_exact_command(text), SetMemoryMode):
+            return None
+        capture = parse_capture(text)
+        if capture is None or not capture.explicit or capture.negated:
+            return None
+        if (capture.subject or "").startswith("explicit:") or is_referential(capture.text):
+            return None
+        return capture.text
+
+    async def _direct_propose(self, fact: str) -> dict:
+        stub = SimpleNamespace(function_call=SimpleNamespace(call_id="direct-remember"))
+        return await self._memory_tool("memory-propose", stub, fact=fact, background_save=True)  # type: ignore[arg-type]
+
+    def _take_propose_result(self, body: dict) -> None:
+        """Apply a memory-propose answer, from the model's tool call or the direct path."""
         proposal = body.get("proposal")
         token, spoken = body.get("token"), body.get("spoken")
         if body.get("status") == "proposed" and isinstance(proposal, dict) and isinstance(proposal.get("token"), str):
@@ -1918,7 +1975,15 @@ class SarjyAgent(WordleTools, Agent):
             if not self._question_due():
                 self.forced_speech = (self.current_turn or "", spoken)
             self._start_memory_save(token)
-        return str(body.get("message") or FAILED_NOTE)
+        elif (
+            self.background_save
+            and body.get("error") == "MEMORY_ALREADY_SAVED"
+            and isinstance(spoken, str)
+            and spoken
+            and not self._question_due()
+        ):
+            # Nothing to save: the server's fixed line, not a second model call.
+            self.forced_speech = (self.current_turn or "", spoken)
 
     @function_tool()
     async def propose_forget(
