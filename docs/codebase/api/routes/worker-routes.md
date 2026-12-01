@@ -111,11 +111,12 @@ session join.
 | `CommandResponse` | `command: CommandResult|null`, `memory_op: {choice, probability}|null` | command |
 | `WeatherInput` | `turn_id`, `request_id`, `city` 1–120, `country` ≤120 | weather |
 | `MemoryToolBase` | `turn_id`, `request_id`, both 1–100 | memory tools |
-| `MemoryProposeInput` | base + `fact` 1–1000 | memory-propose |
+| `MemoryProposeInput` | base + `fact` 1–1000, `background_save` (default `false`) | memory-propose |
 | `MemoryQueryInput` | base + `query` 1–500 | memory-recall |
 | `MemoryForgetInput` | base + `topic` ≤500, `scope` `topic`/`this_chat`/`everything`, legacy `query` ≤500 | memory-forget |
 | `MemoryConfirm` | `token` 1–20000, `decision` `save`/`discard`/`replace` | memory/confirm |
 | `MemoryAuto` | `token` 1–20000 | memory/auto |
+| `MemorySave` | `token` 1–20000 | memory/save |
 | `MemoryOpAnswer` | `choice`, `probability` | nested in command response |
 
 Booleans are rejected for metric fields because `StrictInt` is used; any extra
@@ -360,6 +361,12 @@ rather than claiming success.
   returns `{"status":"proposed","proposal":{token,text,explicit,negated,confirmation_id,confirmation_revision,question},"message"}`
   or a rejection (`MEMORY_FACT_NOT_REMEMBERABLE`, `MEMORY_ALREADY_SAVED`). In
   `auto` mode a proposed result goes through `_save_without_asking` (below).
+  With `background_save: true` it goes through `_clear_for_background_save`
+  instead: the same checks (`auto_save_blocked`) run now and a fact that needs
+  consent still comes back `proposed`; when they all pass the answer is
+  `{"status":"saving","token","spoken","message"}` with nothing written yet, and
+  the worker finishes it through `memory/save`. The arguments recorded in
+  `tool_calls` stay `{fact}`.
 - `agent_memory_forget` (`MemoryForgetInput`, name `memory_forget`, arguments
   `{topic, scope}`). The legacy `query` field fills `topic` and forces scope
   `topic` only when `topic` is empty; when both are sent, the explicit `topic`
@@ -436,6 +443,31 @@ key `memauto:<confirmation_id>` makes a replay return the same change.
 - **Caller note:** no production caller exists in this repository outside tests
   and the generated contracts; the route is a complete API contract for an
   external worker. Whether a deployed worker calls it is unverified here.
+
+### `POST /internal/agent/memory/save` — `background_save_route`
+
+The second half of an automatic save the propose tool answered `saving` for
+(`background_save: true`, Automatic mode, every check passed). Guard with ended
+grace and live conversation, then `finish_background_save`
+(`services/memory_save.py`):
+
+1. A commit already journalled under `memauto:<confirmation_id>` returns the same
+   change (`committed_change`), so a retry never re-runs checks the first commit
+   changed the answer to.
+2. `auto_save_blocked` runs the propose tool's checks again (policy, script, long
+   number, conflict with a saved fact, hidden fact, memory mode), because they may
+   have changed since the tool answered. A fact that now needs consent returns
+   `{"status":"rejected","error":"MEMORY_NEEDS_CONSENT"}` and is not saved; memory
+   off returns `MEMORY_OFF`.
+3. `commit_auto_save` writes through `auto_commit_memory` exactly as the
+   synchronous path does: `{"status":"saved","change":{…}}`, or
+   `MEMORY_ALREADY_SAVED` / `MEMORY_SAVE_FAILED`.
+
+An invalid or foreign token is the `MemoryCaptureError` status (4xx).
+
+- Tables: as `memory/auto`.
+- Critical path: none. The worker calls it after the reply (#264).
+- Registered by `_register_background_save_route`.
 
 ## Finalize and metrics (hot)
 

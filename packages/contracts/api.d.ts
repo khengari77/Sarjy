@@ -801,6 +801,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/internal/agent/memory/save": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Background Save Route
+         * @description Finish an automatic save the propose tool cleared (``saving``), after the reply.
+         *
+         *     The checks run again before the write, because memory mode, hidden facts or saved facts may have changed since
+         *     the tool answered. A fact that now needs the user's consent is not saved (``MEMORY_NEEDS_CONSENT``); the turn
+         *     that would have asked is over, so nothing is asked. An ended call may still finish its save.
+         */
+        post: operations["background_save_route_internal_agent_memory_save_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/internal/agent/memory/observe": {
         parameters: {
             query?: never;
@@ -1758,6 +1782,11 @@ export interface components {
             request_id: string;
             /** Fact */
             fact: string;
+            /**
+             * Background Save
+             * @default false
+             */
+            background_save: boolean;
         };
         /** MemoryQuery */
         MemoryQuery: {
@@ -1800,6 +1829,11 @@ export interface components {
             supersedes_id: string | null;
             /** Distance */
             distance?: number | null;
+        };
+        /** MemorySave */
+        MemorySave: {
+            /** Token */
+            token: string;
         };
         /** MemoryVisibility */
         MemoryVisibility: {
@@ -3916,6 +3950,39 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["MemoryAuto"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    background_save_route_internal_agent_memory_save_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MemorySave"];
             };
         };
         responses: {

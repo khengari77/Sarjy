@@ -118,6 +118,7 @@ secret plus a live `VoiceSession` matched to `x-session-id`/`x-room-name`.
 | POST | `/internal/agent/tool/memory-recall` | worker+session | lexical recall of saved facts | `agent_memory_recall` |
 | POST | `/internal/agent/memory/confirm` | worker+session (ended grace) | apply a spoken save/discard/replace decision | `confirm_memory_route` |
 | POST | `/internal/agent/memory/auto` | worker+session (ended grace) | commit a proposal without asking (auto mode) | `auto_memory_route` |
+| POST | `/internal/agent/memory/save` | worker+session (ended grace) | finish a save the propose tool answered `saving` for | `background_save_route` |
 
 ### `routes/usage.py` — usage meter
 

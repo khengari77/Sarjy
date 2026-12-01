@@ -19,6 +19,7 @@ WORKER_KEYS = (
     "VAD_MIN_SILENCE_SECONDS",
     "REASSURANCE_AFTER_SECONDS",
     "GLOBAL_LIMITS_ENABLED",
+    "MEMORY_BACKGROUND_SAVE",
 )
 
 FIRST_EVENT_SECONDS_DEFAULT = 2.5
@@ -54,6 +55,11 @@ def vad_load_options(values: Mapping[str, str]) -> dict[str, float]:
     if not VAD_MIN_SILENCE_MIN <= seconds <= VAD_MIN_SILENCE_MAX:
         return {}
     return {"min_silence_duration": seconds}
+
+
+def background_memory_save(values: Mapping[str, str]) -> bool:
+    """``MEMORY_BACKGROUND_SAVE`` (default off): finish automatic memory saves after the reply; 1/true turns it on."""
+    return values.get("MEMORY_BACKGROUND_SAVE", "").strip().casefold() in {"1", "true"}
 
 
 def global_limits_enabled(values: Mapping[str, str]) -> bool:
