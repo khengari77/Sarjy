@@ -49,7 +49,10 @@ test('an update to an existing memory does not make the orb glow', async ({ page
   await boot(page);
   await startLive(page);
   await emit(page, 'chg-3', 'memory_updated');
-  await expect(learned(page)).toHaveCount(0);
+  // One immediate count, not a retrying assertion: the toast clears the change after 8 s, which would also remove
+  // a wrongly mounted glow. The toast still showing afterwards proves the change was live when we looked.
+  expect(await learned(page).count()).toBe(0);
+  await expect(page.locator('.change-toast')).toBeVisible();
 });
 
 test('with reduced motion the glow is mounted but not shown', async ({ page }) => {
@@ -67,5 +70,6 @@ test('with reduced motion the glow is mounted but not shown', async ({ page }) =
   await startLive(page);
   await emit(page, 'chg-4');
   await expect(learned(page)).toHaveCount(1);
-  await expect(learned(page)).toBeHidden();
+  // toHaveCSS needs the element, so it cannot pass after the toast's 8 s dismissal removes it (toBeHidden would).
+  await expect(learned(page)).toHaveCSS('display', 'none');
 });
