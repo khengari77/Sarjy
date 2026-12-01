@@ -99,6 +99,10 @@ FAILED_NOTE = "The memory tool failed. Nothing was saved, excluded or changed; d
 OBSERVE_TIMEOUT_SECONDS = 15.0
 # A background save commits with the same checks and writes as the synchronous one; it can take seconds.
 MEMORY_SAVE_TIMEOUT_SECONDS = 30.0
+# The longest the next turn, memory tool or observer waits for such a save. A save that takes longer keeps running and
+# still lands; only that next step proceeds without it (the same as before background saves, when a save the observer
+# made after the reply could also miss the next turn).
+MEMORY_SETTLE_SECONDS = 8.0
 USAGE_LIMIT_REACHED = "USAGE_LIMIT_REACHED"
 
 
@@ -1574,9 +1578,16 @@ class SarjyAgent(WordleTools, Agent):
             await self._publish_command(command)
 
     async def _settle_memory_saves(self) -> None:
-        """Wait for background saves in flight. Their outcome is already shown or reported by the save itself."""
-        if self.memory_saves:
-            await asyncio.gather(*(asyncio.shield(task) for task in list(self.memory_saves)), return_exceptions=True)
+        """Wait, at most ``MEMORY_SETTLE_SECONDS``, for background saves in flight.
+
+        Their outcome is shown or reported by the save itself. ``asyncio.wait`` neither cancels a save on timeout nor
+        when this waiter is cancelled, so a save always runs to its own end.
+        """
+        if not self.memory_saves:
+            return
+        _, still_running = await asyncio.wait(list(self.memory_saves), timeout=MEMORY_SETTLE_SECONDS)
+        if still_running:
+            logging.warning("Continuing before a background memory save finished")
 
     def _start_memory_save(self, token: str) -> None:
         task = asyncio.create_task(self._finish_memory_save(token))
@@ -1901,8 +1912,11 @@ class SarjyAgent(WordleTools, Agent):
             task.add_done_callback(self.pending.discard)
         elif body.get("status") == "saving" and isinstance(token, str) and token and isinstance(spoken, str) and spoken:
             # Cleared for an automatic save: say the fixed line now (no second model call) and commit after the reply.
+            # A consent question armed this turn (another fact in the same reply) is spoken instead: it must be heard,
+            # while this save still shows in the app with its Undo.
             self.tool_armed_turn = self.current_turn
-            self.forced_speech = (self.current_turn or "", spoken)
+            if not self._question_due():
+                self.forced_speech = (self.current_turn or "", spoken)
             self._start_memory_save(token)
         return str(body.get("message") or FAILED_NOTE)
 

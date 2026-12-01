@@ -76,11 +76,12 @@ snapshot's `memory_proposal` (see the consent state machine below).
 5. When the body status is `"saving"` with a string `token` and `spoken` (Automatic mode, the
    server's checks passed, nothing written yet), it sets `tool_armed_turn`, stores
    `forced_speech = (current_turn, spoken)` so the continuation speaks the fixed line with no model
-   call, and starts `_finish_memory_save(token)` in `memory_saves` and `pending`. That task posts
+   call (unless a consent question is due this turn, which is spoken instead), and starts `_finish_memory_save(token)` in `memory_saves` and `pending`. That task posts
    `/internal/agent/memory/save` (`MEMORY_SAVE_TIMEOUT_SECONDS`, one retry on a transport error or
    5xx; the commit is idempotent per proposal), publishes the returned change as a `MemoryChange`,
    says nothing for `MEMORY_ALREADY_SAVED`, and otherwise notifies `MEMORY_SAVE_FAILED`. The next
-   turn's `compile` and the observer wait for it first.
+   turn's `compile`, any memory tool and the observer wait for it first, at most
+   `MEMORY_SETTLE_SECONDS` (8 s); a slower save keeps running and still lands.
 6. It returns the body's `message` or `FAILED_NOTE`.
 
 The worker itself never saves: in `ask` mode saving requires the user's confirmation through
