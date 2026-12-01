@@ -228,7 +228,8 @@ Main path, in order:
    `persona.automatic_memory_rule` appended, so a fact mentioned in passing is
    answered in one call and left to the observer. It then appends
    `PENDING_MEMORY_INSTRUCTION` (only in `ask` mode) or
-   `SENSITIVE_MEMORY_INSTRUCTION`.
+   `SENSITIVE_MEMORY_INSTRUCTION`. When the rule was sent it also returns
+   `True`, and the snapshot records `automatic_memory_rule: true`.
    The snapshot also records `wordle_open`, which the memory observer reads. `strict_capture`
    is on when a model classifier exists.
 4. `read_context_inputs(..., combined_read=True)` reads history, memory
@@ -520,8 +521,11 @@ rolls back, re-reads the winner and returns its id.
 After the commit (the reply is already durable) background tasks are queued:
 `generate_conversation_title` (conditional write to `conversations.title`, may
 reserve LLM budget), `_schedule_temporary_memory_producer` when enabled and
-eligible. The memory observer is not queued here: the worker calls
-`POST /internal/agent/memory/observe` after a completed finalize (below). The
+eligible, and `_schedule_unfinished_reply_observer` for an `interrupted` or
+`failed` reply whose user turn left facts to the observer (no save tool ran for
+them, so this is the only thing that keeps them; saved without a live note). For
+a completed reply the worker calls `POST /internal/agent/memory/observe` itself
+(below). The
 producer helper skips anything that is not a completed conversational reply — it
 requires `temporary_memory_producer_enabled`, `status == "completed"`, a user
 turn, and neither an exact command nor an unsupported command — then queues
@@ -605,7 +609,7 @@ failure as a log line and never blocks speech, and the route runs after finalize
 | `_turn_start_context` | hot-path context resolver | db, request, request id, guard, config → conversation, turn, setting, session, usage window, spend |
 | `_memory_secret` | signing secret selector | config → `context_proposal_secret` or `agent_service_secret` |
 | `_memory_proposal` | propose a fact from a turn | config, owner/chat/turn ids, text, `strict` → proposal dict or None |
-| `_context_instructions` | prompt additions + proposal | config, pipeline, owner/chat/turn, mode, wordle flag, `observer_ready` → `(instructions, proposal|null)` |
+| `_context_instructions` | prompt additions + proposal | config, pipeline, owner/chat/turn, mode, wordle flag, `observer_ready` → `(instructions, proposal|null, left_to_observer)` |
 | `_replayed_proposal` | authoritative proposal on replay | db, owner, turn → proposal/state dict or None |
 | `_replayed_turn_response` | replay body | db, owner, turn → `{turn_id, context, memory_proposal}` |
 | `_refuse_unsaveable` | credential veto | token, config, owner/chat, mode → None or 409 `MEMORY_SENSITIVE` |
@@ -627,6 +631,7 @@ failure as a log line and never blocks speech, and the route runs after finalize
 | `_register_memory_tool_routes` | memory tools | app, config, db, guard, embedder → registers the three tool handlers |
 | `_register_memory_routes` | confirm route | app, config, db, guard, embedder → registers `confirm_memory_route` |
 | `_register_auto_memory_route` | auto route | app, config, db, guard, embedder → registers `auto_memory_route` |
+| `_schedule_unfinished_reply_observer` | post-finalize observer for a cut-off reply | app, config, background, factory, embedder, voice, user turn, body → None; only with the observer flag and the turn's `automatic_memory_rule` snapshot mark |
 | `_schedule_temporary_memory_producer` | post-finalize producer | config, background, factory, voice, user turn, reply turn, body → None |
 | `_register_observe_route` | observe route | app, config, db, guard, factory, embedder → registers `observe_memory_route` |
 | `_claim_replay` | claim → response/error mapping | claim → result dict, 409 or 503 |

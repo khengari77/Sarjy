@@ -139,6 +139,17 @@ def turn_armed_memory_proposal(turn: Turn) -> bool:
     return isinstance(snapshot.get("memory_proposal"), dict)
 
 
+# Turn start sets this in the user turn's snapshot when the prompt told the model to leave facts mentioned in
+# passing to this observer (``persona.AUTOMATIC_MEMORY_RULE``). Absent otherwise, so other snapshots are unchanged.
+AUTOMATIC_MEMORY_SNAPSHOT_KEY: Final = "automatic_memory_rule"
+
+
+def turn_left_facts_to_observer(turn: Turn) -> bool:
+    """Whether this turn's prompt left facts mentioned in passing to the observer instead of the save tool."""
+    snapshot = turn.snapshot if isinstance(turn.snapshot, dict) else {}
+    return snapshot.get(AUTOMATIC_MEMORY_SNAPSHOT_KEY) is True
+
+
 def turn_in_wordle(turn: Turn) -> bool:
     """Wordle mode forces memory off: a guess such as "crane" is never a fact about the user."""
     snapshot = turn.snapshot if isinstance(turn.snapshot, dict) else {}
@@ -154,12 +165,15 @@ async def turn_has_memory_tool_call(db: AsyncSession, turn_id: str) -> bool:
     ) is not None
 
 
-async def _reply_completed(db: AsyncSession, conversation_id: str, turn_id: str) -> bool:
-    """Only a turn whose reply finished normally is observed; an interrupted or failed reply is not."""
+async def _reply_allows_observation(db: AsyncSession, conversation_id: str, turn: Turn) -> bool:
+    """A turn whose reply finished normally is observed. An interrupted or failed reply is observed only when the
+    turn's prompt left facts to this observer: no save tool ran for them, so nothing else would keep them."""
     status = await db.scalar(
-        select(Turn.status).where(Turn.conversation_id == conversation_id, Turn.request_id == reply_key(turn_id))
+        select(Turn.status).where(Turn.conversation_id == conversation_id, Turn.request_id == reply_key(turn.id))
     )
-    return status == "completed"
+    if status == "completed":
+        return True
+    return status in ("interrupted", "failed") and turn_left_facts_to_observer(turn)
 
 
 async def _already_observed(db: AsyncSession, owner_id: str, key: str) -> bool:
@@ -201,7 +215,7 @@ async def _eligible_text(
             return None
         if parse_exact_command(turn.text) is not None or unsupported_command(turn.text) is not None:
             return None
-        if not await _reply_completed(db, conversation_id, turn_id):
+        if not await _reply_allows_observation(db, conversation_id, turn):
             return None
         if await turn_has_memory_tool_call(db, turn_id):
             return None
@@ -410,7 +424,9 @@ __all__ = [
     "parse_observer_fact_content",
     "regex_fact",
     "run_memory_observer",
+    "AUTOMATIC_MEMORY_SNAPSHOT_KEY",
     "turn_armed_memory_proposal",
+    "turn_left_facts_to_observer",
     "turn_has_memory_tool_call",
     "turn_in_wordle",
 ]

@@ -110,8 +110,9 @@ cached prompt prefix and the worker's next-request prediction stays exact.
 (property test). Wordle mode never gets either text. Arabic is unchanged. A fact
 the observer will not save without consent (health, money, other people) is
 left as a Save / Not now card in the Memory window instead of being asked about
-aloud; an interrupted reply is not observed, so a fact said only in that turn is
-not saved.
+aloud. Because no save tool runs for such a fact, turn start marks the turn
+(`automatic_memory_rule` in its snapshot) and `turn/finalize` observes it even
+when the reply is interrupted or fails; that save has no live Remembered note.
 
 **Tests.** `tests/test_persona.py`, `tests/test_persona_turn_start.py`.
 

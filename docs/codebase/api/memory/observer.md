@@ -82,7 +82,9 @@ still calls it for an explicit "remember …" and for a change to a stored fact.
      is not a Wordle turn (`turn_in_wordle`, from the snapshot's `wordle_open`,
      which turn start records);
    - it is neither an exact nor an unsupported command;
-   - its reply (`reply:<turn_id>`) has status `completed`;
+   - its reply (`reply:<turn_id>`) has status `completed`, or `interrupted` /
+     `failed` when the turn's snapshot carries `AUTOMATIC_MEMORY_SNAPSHOT_KEY`
+     (`turn_left_facts_to_observer`), checked by `_reply_allows_observation`;
    - the reply did not already make a memory tool call
      (`turn_has_memory_tool_call`);
    - the key is not already in `context_operations` or `memory_write_requests`;
@@ -191,7 +193,8 @@ path, behind a default-off flag.
 | `turn_armed_memory_proposal` | True when the turn snapshot holds a `memory_proposal` dict, i.e. turn start armed a spoken proposal (`ask` mode); the observer then never writes, so a spoken "no" always wins. | turn → `bool` |
 | `turn_in_wordle` | True only when the snapshot's `wordle_open` is `True`; Wordle mode forces memory off. | turn → `bool` |
 | `turn_has_memory_tool_call` | True when any `tool_calls` row for this turn has a name in `MEMORY_TOOL_NAMES`. | db, turn id → `bool` |
-| `_reply_completed` | True when the reply turn `reply:<turn_id>` in this conversation has status `completed`. | db, conversation id, turn id → `bool` |
+| `_reply_allows_observation` | True when the reply turn `reply:<turn_id>` has status `completed`, or `interrupted`/`failed` for a turn whose prompt left facts to the observer. | db, conversation id, user turn → `bool` |
+| `turn_left_facts_to_observer` | True only when the snapshot's `AUTOMATIC_MEMORY_SNAPSHOT_KEY` (`automatic_memory_rule`) is `True`; turn start sets it when `persona.AUTOMATIC_MEMORY_RULE` was sent. | turn → `bool` |
 | `_already_observed` | True when a `context_operations` row has this `idempotency_key` or a `memory_write_requests` row has this `request_key` for the owner. | db, owner, key → `bool` |
 | `_eligible_text` | Every eligibility check in one session (walkthrough step 2); returns the user turn's text or `None`. | sessions, conversation/owner/turn ids, key → `str \| None` |
 | `_jev_answers` | Calls `jev.ask` and `parse_observer_response`; any exception logs `JEV_FAILURE` and returns `None`. | jev, key, user text → `ObserverAnswers \| None` |

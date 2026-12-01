@@ -4,11 +4,27 @@ The automatic-memory rule (facts mentioned in passing are left to the background
 persona is on, the observer can run (its flag and Jev) and the chat is in Automatic mode outside Wordle.
 """
 
+import json
+import sqlite3
+from contextlib import closing
+
 import pytest
 from app.domain.persona import AUTOMATIC_MEMORY_RULE, PERSONA
+from app.services.memory_observer import AUTOMATIC_MEMORY_SNAPSHOT_KEY
 from fastapi.testclient import TestClient
-from test_memory_capture import configured
-from test_memory_observer_route import FakeJev, answers, app_for, chat_with, enabled, start
+from test_memory_capture import configured, memory_rows
+from test_memory_observer_route import (
+    FREE_FORM,
+    FakeJev,
+    _fake_fact,
+    answers,
+    app_for,
+    chat_with,
+    enabled,
+    finalize,
+    observe,
+    start,
+)
 
 FACT = "I just moved to Benghazi for a new job."
 
@@ -83,3 +99,68 @@ def test_the_static_start_is_identical_with_and_without_the_rule(tmp_path):
     automatic = _instructions(tmp_path / "a", persona=True, observer=True, mode="auto")
     asking = _instructions(tmp_path / "b", persona=True, observer=True, mode="ask")
     assert automatic.startswith(asking.split("\n\n", 1)[0])
+
+
+def _snapshot(file, turn_id) -> dict:
+    with closing(sqlite3.connect(file)) as db:
+        (raw,) = db.execute("SELECT snapshot FROM turns WHERE id = ?", (turn_id,)).fetchone()
+    return json.loads(raw)
+
+
+@pytest.mark.parametrize(
+    ("persona", "mode", "marked"), [(True, "auto", True), (True, "ask", False), (False, "auto", False)]
+)
+def test_the_turn_records_that_facts_were_left_to_the_observer_only_when_they_were(tmp_path, persona, mode, marked):
+    file, base = configured(tmp_path)
+    with TestClient(app_for(enabled(base, persona_enabled=persona), FakeJev(answers()))) as client:
+        headers = chat_with(client, file, mode)
+        turn_id = start(client, headers, FACT)["turn_id"]
+    snapshot = _snapshot(file, turn_id)
+    assert (AUTOMATIC_MEMORY_SNAPSHOT_KEY in snapshot) is marked
+    if marked:
+        assert snapshot[AUTOMATIC_MEMORY_SNAPSHOT_KEY] is True
+
+
+@pytest.mark.parametrize("status", ["interrupted", "failed"])
+def test_a_fact_left_to_the_observer_survives_an_interrupted_or_failed_reply(tmp_path, monkeypatch, status):
+    """No save tool ran for it, and the worker observes only completed replies, so finalize must observe it."""
+    fake = _fake_fact(monkeypatch, "I like green tea.")
+    file, base = configured(tmp_path)
+    jev = FakeJev(answers())
+    with TestClient(app_for(enabled(base, persona_enabled=True), jev)) as client:
+        headers = chat_with(client, file)
+        turn_id = start(client, headers, FREE_FORM)["turn_id"]
+        finalize(client, headers, turn_id, status=status)
+
+        assert [(row[0], row[2]) for row in memory_rows(file)] == [("I like green tea", "active")]
+        assert len(jev.calls) == 1 and fake.calls == 1
+        # A late or repeated observe call for the same turn writes nothing more.
+        assert observe(client, headers, turn_id) is None
+    assert len(memory_rows(file)) == 1 and len(jev.calls) == 1
+
+
+def test_a_completed_reply_is_still_observed_by_the_worker_not_by_finalize(tmp_path, monkeypatch):
+    _fake_fact(monkeypatch, "I like green tea.")
+    file, base = configured(tmp_path)
+    jev = FakeJev(answers())
+    with TestClient(app_for(enabled(base, persona_enabled=True), jev)) as client:
+        headers = chat_with(client, file)
+        turn_id = start(client, headers, FREE_FORM)["turn_id"]
+        finalize(client, headers, turn_id)
+        assert jev.calls == [] and memory_rows(file) == []
+        change = observe(client, headers, turn_id)
+    assert change is not None and change["kind"] == "memory_saved"
+    assert len(memory_rows(file)) == 1
+
+
+def test_an_unfinished_reply_without_the_rule_is_still_not_observed(tmp_path, monkeypatch):
+    """Ask mode keeps the save tool, so the earlier rule (only completed replies are observed) still holds."""
+    _fake_fact(monkeypatch, "I like green tea.")
+    file, base = configured(tmp_path)
+    jev = FakeJev(answers())
+    with TestClient(app_for(enabled(base, persona_enabled=True), jev)) as client:
+        headers = chat_with(client, file, "ask")
+        turn_id = start(client, headers, FREE_FORM)["turn_id"]
+        finalize(client, headers, turn_id, status="interrupted")
+        assert observe(client, headers, turn_id) is None
+    assert jev.calls == [] and memory_rows(file) == []

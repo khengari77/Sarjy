@@ -67,7 +67,11 @@ from app.services.memory_capture import (
     record_proposal,
 )
 from app.services.memory_mode import effective_memory_mode, load_effective_memory_mode
-from app.services.memory_observer import run_memory_observer
+from app.services.memory_observer import (
+    AUTOMATIC_MEMORY_SNAPSHOT_KEY,
+    run_memory_observer,
+    turn_left_facts_to_observer,
+)
 from app.services.memory_producer import run_temporary_memory_producer
 from app.services.memory_save import (
     MEMORY_OFF_NOTE,
@@ -392,7 +396,8 @@ def _context_instructions(
     memory_mode: str = "auto",
     wordle_open: bool | None = None,
     observer_ready: bool = False,
-) -> tuple[str, dict | None]:
+) -> tuple[str, dict | None, bool]:
+    """The turn's instructions, the proposal to record, and whether facts in passing were left to the observer."""
     # With memory off nothing is ever proposed, so there is no question to ask and nothing to arm.
     proposal = (
         None
@@ -427,7 +432,7 @@ def _context_instructions(
     elif sensitive:
         # Without this the model may claim it saved the secret; nothing was proposed or recorded.
         instructions = f"{instructions}\n\n{SENSITIVE_MEMORY_INSTRUCTION}"
-    return instructions, proposal
+    return instructions, proposal, rule is not None
 
 
 async def _replayed_proposal(db: AsyncSession, *, owner_id: str, turn) -> dict | None:
@@ -607,6 +612,29 @@ async def _warm_jev(warm) -> None:
         await warm()
     except Exception:
         logging.getLogger(__name__).debug("jev warm-up failed", exc_info=True)
+
+
+def _schedule_unfinished_reply_observer(app, config, background, sessions, embedder, voice, user_turn, body) -> None:
+    """Observe a turn whose reply was interrupted or failed, when its prompt left facts in passing to the observer.
+
+    The worker calls the observe route only after a completed reply. Such a turn had no save tool call for a fact
+    mentioned in passing, so without this the fact would be lost. It is saved without a live Remembered note (the
+    reply is already over); it shows in the Memory window. Idempotent with the worker's own call per turn.
+    """
+    if body.status == "completed" or not config.memory_observer_enabled or not turn_left_facts_to_observer(user_turn):
+        return
+    background.add_task(
+        run_memory_observer,
+        sessions,
+        jev=getattr(app.state, "ui_classifier", None),
+        conversation_id=voice.conversation_id,
+        owner_id=voice.owner_id,
+        turn_id=user_turn.id,
+        deepseek_api_key=config.deepseek_api_key,
+        budget_limit=config.memory_producer_daily_units,
+        embedder=embedder,
+        secret=_memory_secret(config),
+    )
 
 
 def _schedule_temporary_memory_producer(config, background, sessions, voice, user_turn, turn, body) -> None:
@@ -911,7 +939,7 @@ def _register_turn_routes(app, *, config: Settings, database, guard, sessions, e
             status="completed",
         )
         pipeline = normalize_pipeline(voice.pipeline)
-        instructions, proposal = _context_instructions(
+        instructions, proposal, left_to_observer = _context_instructions(
             config,
             pipeline,
             # Wordle mode: a guess such as "crane" is never a fact about the user, so nothing is proposed.
@@ -958,6 +986,9 @@ def _register_turn_routes(app, *, config: Settings, database, guard, sessions, e
                 if proposal is not None
                 else None
             ),
+            # No save tool runs for a fact in passing, so the observer must see this turn even if the reply is cut off.
+            # Absent unless the rule was sent, so every other snapshot stays as it was.
+            **({AUTOMATIC_MEMORY_SNAPSHOT_KEY: True} if left_to_observer else {}),
         }
         settings_value = (
             UserSettings()
@@ -1079,6 +1110,7 @@ def _register_turn_routes(app, *, config: Settings, database, guard, sessions, e
             budget_limit=config.deepseek_daily_micro_usd,
         )
         _schedule_temporary_memory_producer(config, background, sessions, voice, user_turn, turn, body)
+        _schedule_unfinished_reply_observer(app, config, background, sessions, embedder, voice, user_turn, body)
         return {"id": turn.id}
 
     @app.post("/internal/agent/turn/metrics")
