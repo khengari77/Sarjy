@@ -1157,6 +1157,8 @@ def _register_command_peek_route(app, *, config, database, guard):
         )
         if task is None:
             return {"memory_op": None}
+        # Nothing else is read: give the pooled connection back before waiting on Jev, so a peek never holds one.
+        await db.rollback()
         try:
             # Shielded: a cancelled peek must not cancel the classification /command will reuse.
             result = await asyncio.wait_for(asyncio.shield(task), PEEK_WAIT_SECONDS)

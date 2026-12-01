@@ -66,3 +66,37 @@ def test_without_a_classifier_or_a_known_turn(tmp_path):
         )
     finally:
         cm.__exit__(None, None, None)
+
+
+def test_the_peek_holds_no_database_connection_while_it_waits(tmp_path):
+    import asyncio
+
+    from sqlalchemy import event
+    from sqlalchemy.pool import Pool
+
+    release = asyncio.Event()
+    returned_while_waiting = []
+
+    class SlowClassifier(FakeClassifier):
+        async def classify(self, *, request_id, instruction):
+            await release.wait()
+            return classified("forget", 0.9)
+
+    cm, client, _file, headers = started(tmp_path, SlowClassifier())
+    try:
+        turn_id = turn(client, headers, "Forget what I told you about tea", "a").json()["turn_id"]
+
+        def on_checkin(*_):
+            returned_while_waiting.append(not release.is_set())
+
+        event.listen(Pool, "checkin", on_checkin)
+        try:
+            client.portal.call(lambda: asyncio.get_running_loop().call_later(0.3, release.set))
+            body = client.post(PEEK, headers=headers, json={"turn_id": turn_id}).json()
+        finally:
+            event.remove(Pool, "checkin", on_checkin)
+        assert body == {"memory_op": {"choice": "forget", "probability": 0.9}}
+        # The request's connection went back to the pool while Jev was still answering, not after.
+        assert returned_while_waiting and returned_while_waiting[0] is True
+    finally:
+        cm.__exit__(None, None, None)

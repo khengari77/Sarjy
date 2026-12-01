@@ -1296,6 +1296,9 @@ class SarjyAgent(WordleTools, Agent):
                 # Adopted: nothing was spoken before this point, and the turn hook has restarted the filler clock.
                 started = self.reassurance.started_at(turn_id)
             command = await self._command_or_direct(user, fact)
+            if peek is not None:
+                # /command has answered: a peek still running could only start a call nobody will use.
+                peek.cancel()
 
             def on_filler(phrase: str) -> None:
                 if started is not None:
