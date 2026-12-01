@@ -16,7 +16,9 @@ loses nothing; the ask turn and the answer turn are both idempotent by their req
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
+from typing import Any
 from uuid import uuid4
 
 from sqlalchemy import func, select, update
@@ -56,6 +58,12 @@ def call_question_key(owner_id: str, conversation_id: str, request_id: str) -> s
 
 def _response(row: ContextOperation, field: str = "response") -> CommandResult | None:
     stored = (row.payload or {}).get(field)
+    return CommandResult.model_validate(stored) if isinstance(stored, dict) else None
+
+
+def replayed_question(payload: Mapping[str, Any] | None) -> CommandResult | None:
+    """The question a still-pending row asked, for a replay of the turn that asked it."""
+    stored = payload.get("question") if payload is not None else None
     return CommandResult.model_validate(stored) if isinstance(stored, dict) else None
 
 
@@ -143,9 +151,11 @@ async def answer_question(
 
 
 async def _next_user_turn(db: AsyncSession, pending: ContextOperation) -> bool:
-    """Only the very next user turn may answer: a turn that never reached /command (a Wordle guess) still counts.
+    """Only the very next stored user turn may answer; the answering turn itself is already stored.
 
-    The answering turn itself is already stored, so at most one user turn may be newer than the question.
+    This catches a turn that reached turn/start but never /command (a Wordle guess the worker records and answers
+    itself). A client-owned exact Wordle command never reaches turn/start, so it stores no turn and is not seen
+    here; the TTL bounds that case.
     """
     newer = await db.scalar(
         select(func.count(Turn.id)).where(
@@ -178,4 +188,5 @@ __all__ = [
     "answer_question",
     "ask_first",
     "call_question_key",
+    "replayed_question",
 ]

@@ -282,7 +282,8 @@ def test_a_timed_out_question_never_fires(call, monkeypatch):
 
 def test_only_the_very_next_user_turn_can_answer(call):
     call.say(END)
-    # A turn that never reaches /command (a Wordle guess the worker answers itself) still moves past the question.
+    # A Wordle guess the worker records and answers itself reaches turn/start but never /command; its stored turn
+    # still moves past the question. (A client-owned exact Wordle command stores no turn; the TTL bounds that case.)
     call.start("crane")
     assert call.say("Yes.") is None
     assert dispatched_kinds(call) == []
@@ -299,6 +300,42 @@ def test_replays_are_idempotent(call):
     assert confirmed["action"] == "EndCall"
     assert call.command(yes_turn) == confirmed
     assert dispatched_kinds(call) == ["EndCall"]
+
+
+@pytest.mark.parametrize("jev_now", [None, classified("theme"), classified("none", route="conversation")])
+def test_a_replayed_ask_turn_repeats_its_question_even_when_jev_would_now_answer_differently(call, jev_now):
+    ask_turn = call.start(END)
+    first = call.command(ask_turn)
+    assert first["detail"] == "CONFIRM_END_CALL"
+    # The retry lands where the early classification is gone (restart, another instance, eviction) and a fresh
+    # Jev answer differs or fails. The user heard "End the call?" only if the retry repeats it.
+    call.client.app.state.classification_store._entries.clear()
+    if jev_now is None:
+
+        async def failing(*, request_id, instruction):
+            raise RuntimeError("jev down")
+
+        call.classifier.classify = failing
+    else:
+        call.classifier.answers[END] = jev_now
+    assert call.command(ask_turn) == first
+    assert call.questions() == [("proposed",)]
+    confirmed = call.say("Yes.")
+    assert confirmed["kind"] == "executed" and confirmed["action"] == "EndCall"
+    assert dispatched_kinds(call) == ["EndCall"]
+    assert call.say("Yes.") is None
+
+
+def test_a_replay_after_the_question_was_dropped_does_not_rearm_it(call):
+    ask_turn = call.start(END)
+    call.command(ask_turn)
+    call.say("Actually, tell me a joke first")
+    call.client.app.state.classification_store._entries.clear()
+    call.classifier.answers.pop(END)
+    assert call.command(ask_turn) is None
+    assert call.questions() == [("superseded",)]
+    assert call.say("Yes.") is None
+    assert dispatched_kinds(call) == []
 
 
 def seed_memory_proposal(call, op_id="op-memory"):

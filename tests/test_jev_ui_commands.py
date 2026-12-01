@@ -47,7 +47,7 @@ from app.main import create_app
 from app.services.budget import reserve_jev_request
 from app.services.jev_ui import JevUiClient
 from fastapi.testclient import TestClient
-from hypothesis import given
+from hypothesis import given, settings
 from hypothesis import strategies as st
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
@@ -356,14 +356,15 @@ def test_results_are_immutable():
 
 
 answers_strategy = st.builds(
-    lambda route, family, theme, captions, speed, voice, ps: UiClassification(
+    lambda route, family, theme, captions, speed, voice, memory_op, memory_mode, ps: UiClassification(
         route=UiAnswer(choice=route, probability=ps[0]),
         family=UiAnswer(choice=family, probability=ps[1]),
         theme=UiAnswer(choice=theme, probability=ps[2]),
         captions=UiAnswer(choice=captions, probability=ps[3]),
         speed=UiAnswer(choice=speed, probability=ps[4]),
         voice=UiAnswer(choice=voice, probability=ps[5]),
-        memory_op=UiAnswer(choice="none", probability=0.5),
+        memory_op=UiAnswer(choice=memory_op, probability=ps[6]),
+        memory_mode=UiAnswer(choice=memory_mode, probability=ps[7]),
     ),
     st.sampled_from(QUESTION_OPTIONS["route"]),
     st.sampled_from(QUESTION_OPTIONS["family"]),
@@ -371,13 +372,25 @@ answers_strategy = st.builds(
     st.sampled_from(QUESTION_OPTIONS["captions"]),
     st.sampled_from(QUESTION_OPTIONS["speed"]),
     st.sampled_from(QUESTION_OPTIONS["voice"]),
-    st.tuples(*[st.sampled_from([0.0, 0.5, 0.84, 0.85, 0.99, 1.0])] * 6),
+    st.sampled_from(QUESTION_OPTIONS["memory_op"]),
+    st.sampled_from(QUESTION_OPTIONS["memory_mode"]),
+    st.tuples(*[st.sampled_from([0.0, 0.5, 0.74, 0.75, 0.84, 0.85, 0.99, 1.0])] * 8),
 )
 
 
+# No deadline: the property is pure and cheap, and the default 200 ms deadline only flaked under machine load.
+@settings(deadline=None)
 @given(answers_strategy)
 def test_action_only_when_family_and_detail_are_confident_and_agree_and_route_is_not_confident_chat(result):
     decision = evaluate_ui_classification(result)
+    memory_tool = result.memory_op.probability >= {"remember": 0.85, "forget": 0.75, "recall": 0.75}.get(
+        result.memory_op.choice, 2.0
+    )
+    if result.family.choice in ("memory_panel", "memory_mode", "memory_undo") and memory_tool:
+        # A confident memory_op keeps its forced tool: the memory families never take the turn.
+        assert decision is None
+    if isinstance(decision, UiConfirmDecision):
+        assert result.family.choice in CALL_CONTROL_FAMILIES and result.family.probability >= CONFIDENCE_THRESHOLD
     if not isinstance(decision, (UiActionDecision, UiVoiceGenderDecision)):
         return
     detail_name = result.family.choice

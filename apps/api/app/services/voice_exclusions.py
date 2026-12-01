@@ -162,10 +162,12 @@ def _ambiguity_spoken(candidates) -> str:
 
 async def _supersede_pending(
     db: AsyncSession, owner_id: str, conversation_id: str, keep_key: str | None = None
-) -> bool:
-    """Retire any pending proposal or call-control question; report whether one existed.
+) -> tuple[bool, dict | None]:
+    """Retire any pending proposal or call-control question except ``keep_key``'s row.
 
-    ``keep_key`` spares the question a replayed ask turn recorded itself, so the replay never disarms it.
+    Returns whether a row was retired, and the payload of the still-pending ``keep_key`` row: the question a
+    replayed ask turn recorded the first time, which it must repeat before anything else runs. One ``SELECT``
+    covers both, so a plain turn still costs no extra statement.
     """
     scope = [
         ContextOperation.owner_id == owner_id,
@@ -173,22 +175,28 @@ async def _supersede_pending(
         ContextOperation.command_type.in_(ONE_SHOT_TYPES),
         ContextOperation.outcome == PENDING,
     ]
+    rows = (await db.execute(select(ContextOperation.idempotency_key, ContextOperation.payload).where(*scope))).all()
+    kept = next((payload for key, payload in rows if keep_key is not None and key == keep_key), None)
+    if all(key == keep_key for key, _ in rows):
+        return False, kept
     if keep_key is not None:
         scope.append(ContextOperation.idempotency_key != keep_key)
-    pending_id = await db.scalar(select(ContextOperation.id).where(*scope).limit(1))
-    if pending_id is None:
-        return False
     result = await db.execute(update(ContextOperation).where(*scope).values(outcome=SUPERSEDED))
-    return result.rowcount > 0
+    return result.rowcount > 0, kept
 
 
 async def discard_pending(
     db: AsyncSession, *, owner_id: str, conversation_id: str, keep_key: str | None = None
-) -> None:
-    """Disarm the pending proposal (or call-control question) when the user moves on to something else."""
+) -> dict | None:
+    """Disarm the pending proposal (or call-control question) when the user moves on to something else.
+
+    Returns the payload of the still-pending ``keep_key`` row (see ``_supersede_pending``), else ``None``.
+    """
     # Every utterance checks this: only write and commit when a proposal is armed.
-    if await _supersede_pending(db, owner_id, conversation_id, keep_key):
+    retired, kept = await _supersede_pending(db, owner_id, conversation_id, keep_key)
+    if retired:
         await db.commit()
+    return kept
 
 
 async def _record_pending(

@@ -61,7 +61,7 @@ from app.domain.ui_routing import (
 )
 from app.infrastructure.timing import timing_logger
 from app.services.actions import dispatch_action, dispatch_setting
-from app.services.call_confirmations import answer_question, ask_first, call_question_key
+from app.services.call_confirmations import answer_question, ask_first, call_question_key, replayed_question
 from app.services.context_operations import ContextOperationError, MemorySearcher
 from app.services.jev_ui import UiClassifier
 from app.services.voice_exclusions import (
@@ -136,14 +136,6 @@ async def handle_finalized_utterance(
     )
     if answered is not None:
         return answered
-    # Consent is one-shot: a pending proposal or call question answers only the very next turn, so a later "yes" to
-    # some other question can never apply it. A replay of the turn that asked keeps its own question.
-    await discard_pending(
-        db,
-        owner_id=owner_id,
-        conversation_id=conversation_id,
-        keep_key=call_question_key(owner_id, conversation_id, request_id),
-    )
 
     resolved = await _resolve_action(text, request_id, catalog, approved_voice_ids, ui_classifier, wordle_enabled)
     if isinstance(resolved, CommandResult):
@@ -262,7 +254,10 @@ async def _answer_pending(
     handlers,
     secret: str,
 ) -> CommandResult | None:
-    """Turns another flow owns: the answer to a call question, memory consent, then memory wording."""
+    """Turns another flow owns: the answer to a call question, memory consent, memory wording, a replayed ask.
+
+    Anything else retires every pending question here, before the action grammar and Jev run.
+    """
     answered = await answer_question(
         db, owner_id=owner_id, conversation_id=conversation_id, request_id=request_id, text=text
     )
@@ -285,9 +280,28 @@ async def _answer_pending(
     )
     if memory_result is not None:
         return memory_result
-    return await _handle_memory_mutation(
+    memory_result = await _handle_memory_mutation(
         db, owner_id=owner_id, conversation_id=conversation_id, request_id=request_id, text=text, secret=secret
     )
+    if memory_result is not None:
+        return memory_result
+    return await _retire_questions(db, owner_id=owner_id, conversation_id=conversation_id, request_id=request_id)
+
+
+async def _retire_questions(db, *, owner_id: str, conversation_id: str, request_id: str) -> CommandResult | None:
+    """Retire every pending proposal and call question; on a replay of the turn that asked, repeat its question.
+
+    Consent is one-shot: a pending proposal or call question answers only the very next turn, so a later "yes" to
+    some other question can never apply it. A replay of the turn that asked keeps its own question and repeats it
+    before Jev runs again: a fresh classification could differ, leaving an armed question the user never heard.
+    """
+    kept = await discard_pending(
+        db,
+        owner_id=owner_id,
+        conversation_id=conversation_id,
+        keep_key=call_question_key(owner_id, conversation_id, request_id),
+    )
+    return replayed_question(kept)
 
 
 async def _resolve_action(
