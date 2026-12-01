@@ -258,51 +258,19 @@ def reserves(harness):
     return harness.paths.count("/internal/development/reserve")
 
 
-def test_a_used_speculation_is_paid_by_the_turn_s_own_prepayment_only(monkeypatch):
+def test_a_used_speculation_sends_no_reservation(monkeypatch):
+    # The model's daily budget is counted by the API from the turn's reported usage, so nothing is reserved here.
     harness = Harness(monkeypatch, next_messages=matching_messages(), turn_start_delay=0.05)
 
     async def scenario(agent):
         agent.global_limits = True
         message, context = user_message("Thanks!")
-        agent._prepay_generation("m2")  # the end-of-turn hook does this before compile
         await agent.compile(message)
         early = agent._start_reply_early(message, agent.prepared["m2"]["context"], context, list(agent.tools), None)
         await drain(early)
         await early.discard()
-        await asyncio.gather(*agent.prepayments)
-        return agent.turn_stages["turn-2"], agent.prepaid_generation
+        return agent.turn_stages["turn-2"]
 
-    stages, prepaid = harness.run(scenario)
+    stages = harness.run(scenario)
     assert stages["speculation_used"] == 1
-    assert reserves(harness) == 1 and prepaid is None
-    assert stages["llm_reserve_ms"] == 0  # on the turn that used it, not on the previous one
-
-
-def test_without_a_prepayment_the_speculation_reserves_once_itself(monkeypatch):
-    harness = Harness(monkeypatch, next_messages=matching_messages(), turn_start_delay=0.05)
-
-    async def scenario(agent):
-        agent.global_limits = True
-        message, context = user_message("Thanks!")
-        await agent.compile(message)
-        early = agent._start_reply_early(message, agent.prepared["m2"]["context"], context, list(agent.tools), None)
-        await drain(early)
-        await early.discard()
-        await asyncio.gather(*agent.prepayments)
-
-    harness.run(scenario)
-    assert reserves(harness) == 1
-
-
-def test_a_pending_budget_refusal_is_left_for_the_turn_s_own_call(monkeypatch):
-    harness = Harness(monkeypatch, next_messages=matching_messages())
-    refusal = httpx.HTTPStatusError("cap", request=httpx.Request("POST", "http://test"), response=httpx.Response(429))
-
-    async def scenario(agent):
-        agent.reservation_refusal = refusal
-        message, _ = user_message("Thanks!")
-        agent._start_speculation(message)
-        return agent.speculation, agent.reservation_refusal
-
-    speculation, kept = harness.run(scenario)
-    assert speculation is None and kept is refusal
+    assert reserves(harness) == 0 and "llm_reserve_ms" not in stages

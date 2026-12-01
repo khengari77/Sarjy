@@ -1,9 +1,12 @@
 """Pure Jev UI-command question wording, response validation and decision tree.
 
-One request carries six small choice questions; code walks the answers.  An
+One request carries seven small choice questions; code walks the answers.  An
 action is produced only when the ``family`` answer and that family's detail answer
 are each at least :data:`CONFIDENCE_THRESHOLD` and agree, and ``route`` is not a
-confident ``conversation`` (``multiple_commands`` needs a confident route).
+confident ``conversation`` (``multiple_commands`` needs a confident route).  The
+panel families (help, memory panel, history) and Wordle have no detail question:
+a confident family answer is the whole decision.  Call controls (end the call, a new
+conversation, mute) are deliberately not families; only exact phrases trigger them.
 Anything else yields ``None`` so the turn falls through to the main model.  No
 provider I/O happens here.
 """
@@ -20,8 +23,11 @@ from app.domain.contracts import (
     Action,
     AdjustSpeakingSpeed,
     Contract,
+    OpenMemoryExplorer,
     SetCaptionsVisible,
     SetTheme,
+    ShowConversationHistory,
+    ShowHelp,
 )
 from app.domain.routing import JEV_MODEL
 
@@ -52,14 +58,14 @@ _SCOPE = (
     "Judge only the current instruction itself. A polite request or an ability question that asks the "
     "assistant to do it ('can you', 'could you', 'would you', 'please', 'bring back', 'go back to') IS a direct "
     "request. Not requests: negations ('don't switch to dark mode'), statements of preference ('I love dark "
-    "mode'), quotations, questions about a feature ('is dark mode better for your eyes?', 'what are captions?'), "
-    "someone else's behaviour ('my brother talks too fast') and edits to the user's own text ('make the text "
-    "darker in my essay')."
+    "mode'), quotations, questions about a feature ('is dark mode better for your eyes?', 'what are captions?', "
+    "'what is the memory panel?'), someone else's behaviour ('my brother talks too fast') and edits to the user's "
+    "own text ('make the text darker in my essay')."
 )
 
 QUESTION_OPTIONS: Final[dict[str, tuple[str, ...]]] = {
     "route": ("conversation", "ui_command", "multiple_commands"),
-    "family": ("theme", "captions", "speed", "voice", "wordle", "none"),
+    "family": ("theme", "captions", "speed", "voice", "wordle", "help", "memory_panel", "history", "none"),
     "theme": ("light", "dark", "system", "none"),
     "captions": ("show", "hide", "none"),
     "speed": ("faster", "slower", "none"),
@@ -72,17 +78,19 @@ UI_QUESTIONS: Final[dict[str, dict[str, Any]]] = {
         "type": "choice",
         "instructions": (
             "Is the current instruction a request, including a polite one such as 'can you ...?', for the assistant to "
-            "change one of its own application settings or open the daily Wordle game right now? " + _SCOPE
+            "change one of its own application settings, open the daily Wordle game, or show one of its panels (help, "
+            "the user's saved memories, past conversations) right now? " + _SCOPE
         ),
         "criteria": {
             "conversation": (
-                "Anything that does not ask the assistant to change a setting now: chat, statements, opinions, "
-                "negated or quoted requests, questions about how a feature works, other people's behaviour."
+                "Anything that does not ask the assistant to change a setting or show a panel now: chat, statements, "
+                "opinions, negated or quoted requests, questions about how a feature works, other people's behaviour."
             ),
             "ui_command": (
                 "One request, direct or polite ('can you make it dark?', 'could you bring back dark mode?'), to change "
-                "exactly one setting: the theme, caption visibility, speaking speed or the assistant's voice; or a "
-                "request to start, resume or open the daily Wordle game."
+                "exactly one setting: the theme, caption visibility, speaking speed or the assistant's voice; a "
+                "request to start, resume or open the daily Wordle game; or a request to show or open the help, the "
+                "user's saved memories or past conversations."
             ),
             "multiple_commands": "Direct requests to change two or more settings in the same instruction.",
         },
@@ -90,17 +98,32 @@ UI_QUESTIONS: Final[dict[str, dict[str, Any]]] = {
     "family": {
         "type": "choice",
         "instructions": "Which setting does the current instruction ask the assistant to change, or does it ask to "
-        "open the daily Wordle game, even politely? " + _SCOPE,
+        "open the daily Wordle game or show a panel, even politely? " + _SCOPE,
         "criteria": {
             "theme": "A request to change the appearance: light or dark mode, brighter or darker, bringing back a theme.",
-            "captions": "A request to show, hide or turn on or off captions, subtitles or what the assistant says as text.",
+            "captions": (
+                "A request to show, hide or turn on or off captions, subtitles, the transcript or what the assistant "
+                "says as text."
+            ),
             "speed": "A request to make the assistant speak faster or slower, including a complaint that it is too fast or slow.",
             "voice": "A request to change which voice the assistant speaks with.",
             "wordle": (
                 "A request to start, resume or open the daily Wordle game now. Not talk about Wordle, past games, "
                 "opinions or questions about it."
             ),
-            "none": "Does not ask to change any of these settings.",
+            "help": (
+                "A request to show or open the help, the help menu or the list of voice commands. Not a request for "
+                "help with some other task ('help me write an email')."
+            ),
+            "memory_panel": (
+                "A request to show or open the user's saved memories, the memory panel or the memory list on screen. "
+                "Not a question about what the assistant remembers, and not a request to remember or forget something."
+            ),
+            "history": (
+                "A request to show or open the user's previous conversations or conversation history. Not a request "
+                "to start a new conversation and not a question about something said earlier."
+            ),
+            "none": "Does not ask to change any of these settings or to show any of these panels.",
         },
     },
     "theme": {
@@ -271,10 +294,24 @@ _THEMES: Final[dict[str, Literal["light", "dark", "system"]]] = {
     "system": "system",
 }
 _GENDERS: Final[dict[str, Literal["male", "female"]]] = {"male": "male", "female": "female"}
+# Families answered by a detail question of the same name.
+_DETAIL_FAMILIES: Final = ("theme", "captions", "speed", "voice")
+# Families with no detail question: each opens a panel and changes nothing, so a confident family answer decides.
+PANEL_FAMILIES: Final[dict[str, Action]] = {
+    "help": ShowHelp(),
+    "memory_panel": OpenMemoryExplorer(),
+    "history": ShowConversationHistory(),
+}
 
 
 def _confident(answer: UiAnswer) -> bool:
     return answer.probability >= CONFIDENCE_THRESHOLD
+
+
+def _memory_tool_wanted(memory_op: UiAnswer) -> bool:
+    """True when Jev's memory answer would force a memory tool (the same thresholds the worker uses)."""
+    threshold = FORCED_MEMORY_THRESHOLDS.get(memory_op.choice)
+    return threshold is not None and memory_op.probability >= threshold
 
 
 def _detail_decision(family: str, detail: UiAnswer) -> UiDecision | None:
@@ -311,6 +348,34 @@ def evaluate_ui_classification(result: UiClassification) -> UiDecision | None:
     if family == "wordle":
         # No detail question: a confident family answer is the whole decision.
         return UiWordleOpenDecision()
-    if family not in ("theme", "captions", "speed", "voice"):
+    panel = PANEL_FAMILIES.get(family)
+    if panel is not None:
+        if family == "memory_panel" and _memory_tool_wanted(result.memory_op):
+            # "What do you know about me?" must reach recall: a command result drops memory_op at the worker,
+            # so opening the panel here would leave the question unanswered.
+            return None
+        return UiActionDecision(action=panel)
+    if family not in _DETAIL_FAMILIES:
         return None
     return _detail_decision(family, getattr(result, family))
+
+
+def ui_decision_record(result: UiClassification, decision: UiDecision | None) -> dict[str, str | float]:
+    """Jev's answers and the resulting decision for one turn, for a log line: choices and probabilities, never text."""
+    family = result.family.choice
+    record: dict[str, str | float] = {
+        "route": result.route.choice,
+        "route_p": round(result.route.probability, 3),
+        "family": family,
+        "family_p": round(result.family.probability, 3),
+        "memory_op": result.memory_op.choice,
+        "memory_op_p": round(result.memory_op.probability, 3),
+        "decision": "none"
+        if decision is None
+        else (decision.action.kind if isinstance(decision, UiActionDecision) else decision.kind),
+    }
+    if family in _DETAIL_FAMILIES:
+        detail: UiAnswer = getattr(result, family)
+        record["detail"] = detail.choice
+        record["detail_p"] = round(detail.probability, 3)
+    return record

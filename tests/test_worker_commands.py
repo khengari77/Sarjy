@@ -117,8 +117,8 @@ def test_commands_speak_only_their_own_line_and_publish_once(command, spoken, mo
     assert published == [command]
     assert paths[0] == "/internal/agent/turn/start"
     assert paths.count("/internal/agent/command") == 1
-    # The reply started meanwhile was reserved once, and dropped.
-    assert paths.count("/internal/development/reserve") == 1
+    # The reply started meanwhile was dropped; the model's spend is counted by the API from usage, never reserved.
+    assert "/internal/development/reserve" not in paths
 
 
 def test_ordinary_conversation_still_generates(monkeypatch):

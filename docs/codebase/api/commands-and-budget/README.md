@@ -149,7 +149,7 @@ benchmark scripts.
 |---|---|---|
 | Questions | seven choice questions: route, family, theme, captions, speed, voice, memory_op | three: intent, response_tier, complexity |
 | Result | `UiClassification`, then a `UiDecision` from `evaluate_ui_classification` | `RoutingOutcome` (`decision` / `clarification` / `bypass`) |
-| Ambiguity rule | family and its detail answer must both reach `CONFIDENCE_THRESHOLD`, and route must not be a confident `conversation` | intent probabilities plus `permits_automatic_action()` thresholds |
+| Ambiguity rule | family and its detail answer must both reach `CONFIDENCE_THRESHOLD` (the Wordle and panel families have no detail answer), and route must not be a confident `conversation` | intent probabilities plus `permits_automatic_action()` thresholds |
 | Deadline | separate 1.2 s provider bound and 0.3 s reservation bound | one 0.75 s total bound over reservation and network |
 | Network client | one process-wide keep-alive `AsyncClient`, one retry on a closed idle connection | a new `AsyncClient` per call, zero retries |
 | Failure | returns `None` (a miss) | returns a `bypass` outcome with a reason |

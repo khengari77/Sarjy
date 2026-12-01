@@ -28,6 +28,7 @@
     busy,
     words,
     returning = false,
+    learnedKey = null,
     onretrymic,
     onreconnect,
     onend,
@@ -55,6 +56,8 @@
     busy: boolean;
     words: Words;
     returning?: boolean;
+    /** The id of a memory Sarjy has just saved (`learnedPulseKey`); each new id plays the orb's ring once. */
+    learnedKey?: string | null;
     onretrymic: () => void;
     onreconnect: () => void;
     onend: () => void;
@@ -161,6 +164,12 @@
       {/if}
       <div class="orb-wrap" style:--orb-glow-color={presentation.primaryColor}>
         <span class="orb-glow" aria-hidden="true"></span>
+        {#if learnedKey}
+          <!-- Decorative: the change toast carries the words. Remounted per saved change, so its animation replays. -->
+          {#key learnedKey}
+            <span class="orb-learned" aria-hidden="true"></span>
+          {/key}
+        {/if}
         <VoiceOrb
           {presentation}
           {micLevel}

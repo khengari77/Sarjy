@@ -243,7 +243,8 @@ type them.
 
 - `GET /v1/voices` — `voices`: `identity`; query `search` ≤120 and
   `next_page_token` ≤2000; response model `VoiceCatalog`
-  (`{"voices":[…],"next_page_token"}`) from the provider catalog; a
+  (`{"voices":[…],"next_page_token"}`) from the provider catalog, filtered to
+  the shared approved set so the picker offers exactly what a save accepts; a
   `VoiceCatalogError` keeps its status (default 503). Cold.
 - `GET /v1/weather` — `weather`: `identity`; `city` required, `country`
   optional. A blank city or one over 120 chars is 422 `CITY_REQUIRED`;
@@ -290,7 +291,7 @@ type them.
 | `register_action_routes` | settings/action composition | app, db, identity, `owned`, catalog, approved ids → registers `get_settings`, `update_settings`, `submit`; initialises `app.state.action_handlers` |
 | `ActionSubmission`, `SettingsSubmission` | request bodies | fields + `validate_action`/`one_input` → validated models |
 | `SettingsActionResult`, `NavigationActionResult`, `HandledAction`, `UnhandledAction`, `ActionResponse` | response union | dispatch outcome → discriminated response |
-| `register_system_routes`, `_register_identity_routes`, `_register_conversation_routes`, `_register_catalog_routes` | system composition | app, config, catalog, db, identity, `owned`, clock → health/identity, conversation and catalog routes |
+| `register_system_routes`, `_register_identity_routes`, `_register_conversation_routes`, `_register_catalog_routes` | system composition | app, config, catalog, approved voice ids, db, identity, `owned`, clock → health/identity, conversation and catalog routes |
 | `MemoryModeUpdate`, `_conversation_payload` | memory-mode body and conversation DTO | mode override; conversation + account default → payload |
 
 ## Tests

@@ -15,9 +15,9 @@ import time:
 
 1. `prewarm(process)` is defined and registered as the `AgentServer` setup hook through
    `server = AgentServer(setup_fnc=prewarm)`.
-2. Constants are fixed: `MODEL_RESERVATION_PROVIDERS` (only `deepseek`), `GENERATION_ATTEMPT_SECONDS`,
-   `FIRST_EVENT_SECONDS`, `STALE_CONNECTION_ERRORS`, `DECISION_TURN_NOTE`, `FAILED_NOTE`,
-   `MODEL_CONTINUATION_TOOLS`, `PENDING_GRACE_SECONDS` and `INTRO_WAIT_SECONDS`.
+2. Constants are fixed: `GENERATION_ATTEMPT_SECONDS`, `FIRST_EVENT_SECONDS`, `STALE_CONNECTION_ERRORS`,
+   `DECISION_TURN_NOTE`, `FAILED_NOTE`, `USAGE_LIMIT_REACHED`, `DAILY_BUDGET_EXHAUSTED`,
+   `DAILY_BUDGET_LINE`, `PENDING_GRACE_SECONDS` and `INTRO_WAIT_SECONDS`.
 3. `wordle_commands` loads its command grammar at import; `wordle_tools` fixes the Wordle tool set
    and the deterministic lines.
 
@@ -111,7 +111,7 @@ The numbered steps in prose:
 16. The greeting task is created and tracked in `agent.pending`.
 17. The call waits for `gone`, bounded by the time left before `bootstrap["expires_at"]`.
 18. Shutdown closes the session first, then cancels the greeting, stops the loop-lag monitor, stops
-    speech refills and prepayments, closes the warm-up, drains `agent.pending`, and calls `ctx.shutdown()`.
+    speech refills, closes the warm-up, drains `agent.pending`, and calls `ctx.shutdown()`.
 
 ### Call-start stages
 
@@ -149,9 +149,8 @@ Shutdown ordering is deliberate:
 1. `session.aclose()` stops the SDK session and its speech.
 2. `greeting.cancel()` drops a greeting that is still waiting or playing.
 3. `agent.loop_lag.stop()` cancels the sampler.
-4. `await agent.stop_speech_refills()` sets `speech_stopped`, clears prepaid state and refusals,
-   cancels every speech refill and prepayment, and gathers them. After this point
-   `_spawn_refill` refuses to start a new refill and `_prepay_generation` does not start one.
+4. `await agent.stop_speech_refills()` sets `speech_stopped`, cancels every speech refill and
+   gathers them. After this point `_spawn_refill` refuses to start a new refill.
 5. `await warmup.aclose()` cancels warm-up tasks.
 6. `gather(*agent.pending, return_exceptions=True)` drains finalize, metrics, confirmation and
    greeting tasks. The gather retrieves and discards their exceptions, so a failed background task

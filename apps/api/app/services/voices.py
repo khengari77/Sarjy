@@ -4,7 +4,7 @@ from typing import Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict
 
-from app.domain.deepgram_voices import DEEPGRAM_VOICES, deepgram_voice
+from app.domain.deepgram_voices import DEEPGRAM_VOICES, DEFAULT_DEEPGRAM_VOICE_ID, deepgram_voice
 from app.domain.voices import parse_voice_ids
 
 
@@ -31,15 +31,6 @@ class VoiceCatalogError(Exception):
         super().__init__(code)
         self.code = code
         self.status = status
-
-
-def approved_voice_ids(configured: str, default_voice_id: str = "") -> frozenset[str]:
-    """The server-curated allow-list. A configured default is approved by definition."""
-
-    approved = set(parse_voice_ids(configured))
-    if default_voice_id:
-        approved.add(default_voice_id)
-    return frozenset(approved)
 
 
 def resolve_voice(requested: str | None, saved: str | None, default: str) -> tuple[str, str]:
@@ -134,3 +125,21 @@ class DeepgramVoices:
             if option is not None and getattr(option, trait, None) == value:
                 return option
         return None
+
+
+def approved_voice_ids(
+    configured: str, default_voice_id: str = "", catalog: VoiceProvider | None = None
+) -> frozenset[str]:
+    """The one voice allow-list every path checks: commands, Settings, call start and the picker list.
+
+    An explicit ``APPROVED_VOICE_IDS`` restricts. Left empty, the static
+    Deepgram catalogue is verified as a whole, so every voice in it is approved.
+    The effective default (``DEFAULT_VOICE_ID``, else Thalia, as ``Settings``
+    resolves it) is approved by definition.
+    """
+
+    approved = set(parse_voice_ids(configured))
+    if not approved and isinstance(catalog, DeepgramVoices):
+        approved.update(voice.id for voice in DEEPGRAM_VOICES)
+    approved.add(default_voice_id or DEFAULT_DEEPGRAM_VOICE_ID)
+    return frozenset(approved)

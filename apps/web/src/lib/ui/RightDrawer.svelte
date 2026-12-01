@@ -119,9 +119,15 @@
 </div>
 
 <style>
+  /* The aside is a scrolling flex column. An explicit min-height replaces the
+     content-based minimum, so without flex-shrink: 0 the drawer and its panel
+     shrink to the viewport and the settings overflow their boxes: the panel's
+     focus ring then cuts across the content when scrolled, and the sticky tab
+     bar scrolls away with the shrunken drawer on short screens. */
   .drawer {
     display: flex;
     flex-direction: column;
+    flex-shrink: 0;
     min-height: 100%;
   }
 

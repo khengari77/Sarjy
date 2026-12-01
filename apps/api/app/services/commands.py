@@ -8,7 +8,9 @@ effect and its durable idempotency key.  No provider or generation call is made.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
+import json
 from typing import Any
 
 from fastapi import HTTPException
@@ -51,8 +53,10 @@ from app.domain.ui_routing import (
     UiVoiceGenderDecision,
     UiWordleOpenDecision,
     evaluate_ui_classification,
+    ui_decision_record,
     ui_text_is_eligible,
 )
+from app.infrastructure.timing import timing_logger
 from app.services.actions import dispatch_action, dispatch_setting
 from app.services.context_operations import ContextOperationError, MemorySearcher
 from app.services.jev_ui import UiClassifier
@@ -64,6 +68,9 @@ from app.services.voice_exclusions import (
     undo_last_hide,
 )
 from app.services.voices import VoiceCatalogError
+
+# A dedicated INFO logger: uvicorn leaves app loggers at WARNING, so a plain module logger would print nothing.
+ui_decision_logger = timing_logger("sarjy.jev_ui")
 
 
 def command_request_id(turn_id: str) -> str:
@@ -250,10 +257,12 @@ async def _jev_ui_action(
     try:
         classification = await classifier.classify(request_id=request_id, instruction=text)
     except Exception:
-        return None
+        classification = None
     if classification is None:
+        _log_ui_decision({"request_id": request_id, "decision": "unavailable"})
         return None
     decision = evaluate_ui_classification(classification)
+    _log_ui_decision({"request_id": request_id, **ui_decision_record(classification, decision)})
     if isinstance(decision, UiClarificationDecision):
         return unsupported_result(request_id=request_id, detail="UI_MULTIPLE_COMMANDS", spoken=decision.spoken)
     if isinstance(decision, UiActionDecision):
@@ -264,6 +273,13 @@ async def _jev_ui_action(
         # The worker intercepts WORDLE_OPEN and runs the real play; an older worker just speaks the hint.
         return unsupported_result(request_id=request_id, detail=WORDLE_OPEN_DETAIL, spoken=WORDLE_OPEN_SPOKEN)
     return None
+
+
+def _log_ui_decision(fields: dict[str, str | float]) -> None:
+    """One info line per Jev-classified turn: choices and probabilities only, never the user's words."""
+    # Observability must never affect the command, whatever a logging handler does.
+    with contextlib.suppress(Exception):
+        ui_decision_logger.info("jev_ui_decision %s", json.dumps(fields, sort_keys=True, separators=(",", ":")))
 
 
 async def _unsupported_result(

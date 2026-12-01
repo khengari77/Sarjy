@@ -11,7 +11,7 @@ metrics, loop-lag measurement and Wordle voice grammar. `main.py` itself is docu
 `user_input_transcribed` and `note_transcript` stores it in `preempt.RecentFinals`; the turn hook
 then calls `compile`, which posts `/internal/agent/turn/start` through `backend_client` and records
 the API phases with `stream_completion.CompletionState`/`api_phase_state`, starts the
-`reassurance.ReassuranceTimer` clock and prepays the model reservation. `llm_node` enters `_serve`,
+`reassurance.ReassuranceTimer` clock. `llm_node` enters `_serve`,
 which optionally opens a `held_stream.EarlyReply`, rebuilds the frozen prompt with
 `snapshot_request.snapshot_request`, and streams the answer: `generation.adapter_for` picks a
 provider adapter, `generation.ProviderAdapter.stream` normalizes native chunks into

@@ -135,7 +135,7 @@ sequenceDiagram
 `tests/test_generation.py` pins native payloads for both providers, streaming and compressed SSE,
 no retry on error/partial/malformed responses, cancellation, tool buffering, incomplete DeepSeek
 streams, and concurrent `completion_state` isolation. `tests/test_worker_generation_failure.py`
-and `tests/test_worker_tool_reservation.py` exercise the adapter through the worker.
+exercises the adapter through the worker.
 
 ## `stream_completion.py`
 
@@ -516,15 +516,11 @@ is in flight, in Wordle, during a memory question, outcome or forced line, or fo
 answer, a clarify answer or an exact "remember that X" the direct path answers (`_explicit_fact`: the text test
 of `_direct_fact` alone, a recognised kind of fact, explicit, not negated and not referential). A context change (a
 `sarjy.context` notice or a command this worker published) clears the prediction first. It also starts nothing
-for a provider other than `deepseek_direct`, for a request over the size bound (`_require_deepseek_bounds`), or
-while a refused reservation (`reservation_refusal`) waits to be reported by the turn's own call.
+for a provider other than `deepseek_direct` or for a request over the size bound (`_require_deepseek_bounds`).
 
-The call is paid once, in `_start_speculation` itself: it takes the prepayment the turn hook started for this
-message (`prepaid_generation`), or starts one background reservation when there is none, and records
-`llm_reserve_ms` (0) under the placeholder. The stream (`_stream_speculation`) then calls the provider without
-reserving again. Taking the prepayment there matters: the held stream first runs while `/turn/start` is in
-flight, when `reserving_message` still names the previous message. A discarded speculation keeps its
-reservation, so the daily budget counts it; the turn's own call then reserves for itself.
+Nothing is reserved for the call (`_stream_speculation` calls the provider directly). A used speculation's
+token counts move to the turn and are counted by the API in the day's DeepSeek spend with the turn's metrics. A
+discarded one is cancelled, normally before it reports usage, so it is not counted.
 
 `_start_reply_early` takes the speculation for this message (`_take_speculation`; one for another message is
 stopped). If the turn is one the early reply would not start for, it is stopped. Otherwise the turn's own request
@@ -545,5 +541,5 @@ compiled request differs.
 the empty cases, and the worker recording the comparison on the next turn.
 `tests/test_worker_speculative_start.py`: an identical request uses the speculative reply (one model call, timings
 and usage moved to the turn), a different one discards it uncharged, the switch off, turns another path owns, a
-save in flight or a context change, a refused `/turn/start`, the two-turn pause after a data tool, one
-reservation per used speculation (with and without a prepayment), and a pending budget refusal left for the turn.
+save in flight or a context change, a refused `/turn/start`, the two-turn pause after a data tool, and no
+reservation for a used speculation.

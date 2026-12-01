@@ -29,7 +29,6 @@ from app.services.session_cleanup import cleanup_room
 from app.services.voices import (
     VoiceCatalogError,
     VoiceProvider,
-    approved_voice_ids,
     require_approved,
     resolve_voice,
     saved_voice_outcome,
@@ -96,7 +95,9 @@ def _voice_error(exc: VoiceCatalogError, source: str | None) -> HTTPException:
     return HTTPException(exc.status, detail={"code": code})
 
 
-async def _resolve_call_voice(config: Settings, catalog: VoiceProvider, requested: str | None, saved: str | None):
+async def _resolve_call_voice(
+    config: Settings, catalog: VoiceProvider, approved: frozenset[str], requested: str | None, saved: str | None
+):
     """Resolve, approve and catalog-check the call voice.
 
     A saved voice that the catalog calls unusable (or a transient catalog failure)
@@ -104,7 +105,6 @@ async def _resolve_call_voice(config: Settings, catalog: VoiceProvider, requeste
     ``removed`` outcome clears the stored preference; a ``transient`` failure
     must never delete user state.
     """
-    approved = approved_voice_ids(config.approved_voice_ids, config.default_voice_id)
     source: str | None = None
     try:
         voice_id, source = resolve_voice(requested, saved, config.default_voice_id)
@@ -158,7 +158,16 @@ def _register_intro_complete_route(app, *, database, identity):
 
 
 def register_voice_routes(
-    app, *, config: Settings, catalog: VoiceProvider, database, identity, cleanup_identity, owned, livekit_clients=None
+    app,
+    *,
+    config: Settings,
+    catalog: VoiceProvider,
+    approved_voice_ids: frozenset[str],
+    database,
+    identity,
+    cleanup_identity,
+    owned,
+    livekit_clients=None,
 ):
     livekit_clients = livekit_clients or LiveKitClients()
 
@@ -193,7 +202,7 @@ def register_voice_routes(
         settings_row = await db.get(UserSetting, user.id)
         saved_voice_id = settings_row.approved_voice_id if settings_row else None
         selected_voice, voice_source, saved_voice_unavailable = await _resolve_call_voice(
-            config, catalog, body.voice_id, saved_voice_id
+            config, catalog, approved_voice_ids, body.voice_id, saved_voice_id
         )
         voice_id = selected_voice.id
         # Aura-2 speaks English only (non-English requests were rejected above), so a configured default

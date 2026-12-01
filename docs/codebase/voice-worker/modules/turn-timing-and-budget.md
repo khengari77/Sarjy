@@ -103,10 +103,10 @@ flowchart TD
 - `tts_node` calls `await self.speech_budget.take(len(part), report=not filler)` and forwards
   `part[:covered]`, looping for the remainder. `report=False` for a reassurance filler, so a
   refused filler is dropped silently while the real answer still reports.
-- `_reserve_speech` posts the reservation through `_post_reservation`; `_report_reservation`
+- `_reserve_speech` posts the reservation through `_send_reservation` and awaits it; `_report_reservation`
   publishes `DAILY_BUDGET_EXHAUSTED` for a 429 and `BUDGET_SERVICE_UNAVAILABLE` otherwise.
 - `_spawn_refill` refuses to start after shutdown with `RuntimeError("SPEECH_STOPPED")` and tracks
-  the task; `stop_speech_refills` cancels outstanding refills and prepayments.
+  the task; `stop_speech_refills` cancels outstanding refills.
 
 ### Invariants and failure handling
 
@@ -150,6 +150,16 @@ The module docstring records the constraint that shapes the whole module: once `
 passed, the SDK ignores every legacy keyword argument (`preemptive_generation=`,
 `min_endpointing_delay=` and similar), so passing a legacy keyword next to `turn_handling` is a
 silent no-op. Every turn-handling choice therefore lives in this one mapping.
+
+The mapping sets no `turn_detection`, so the session uses the SDK default, `inference.TurnDetector()`.
+On LiveKit Cloud that is the hosted multimodal end-of-turn model.
+
+- **When it is unsure.** If its probability is under the calibrated `unlikely_threshold`, the session
+  waits `max_delay` instead of `min_delay`. That maximum wait is what `ENDPOINTING_MAX_DELAY_SECONDS`
+  bounds (1.0 s on the hosted worker since 1 Dec).
+- **What it reads.** From livekit-agents 1.8.12 the SDK sends the model the agent's last message and the
+  user's turn length with the audio. LiveKit's model uses them for short replies. Earlier versions sent
+  audio only.
 
 ### Walkthrough
 

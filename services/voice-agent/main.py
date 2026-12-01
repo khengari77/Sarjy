@@ -93,7 +93,6 @@ def prewarm(process) -> None:
 
 server = AgentServer(setup_fnc=prewarm)
 
-MODEL_RESERVATION_PROVIDERS = frozenset({"deepseek"})
 GENERATION_ATTEMPT_SECONDS = 30.0
 FIRST_EVENT_SECONDS = 2.5
 STALE_CONNECTION_ERRORS = (httpx.RemoteProtocolError, httpx.ReadError, httpx.WriteError)
@@ -115,14 +114,22 @@ MEMORY_SAVE_TIMEOUT_SECONDS = 30.0
 # made after the reply could also miss the next turn).
 MEMORY_SETTLE_SECONDS = 8.0
 USAGE_LIMIT_REACHED = "USAGE_LIMIT_REACHED"
+DAILY_BUDGET_EXHAUSTED = "DAILY_BUDGET_EXHAUSTED"
+# Spoken when turn start is refused because the day's model spend reached the cap; the app shows the same notice.
+DAILY_BUDGET_LINE = "The daily voice budget is used up. Please try again later."
 
 
 class UsageLimitReached(Exception):
-    """The API refused turn start: the owner's usage window is used up."""
+    """The API refused turn start: the owner's usage window, or the day's model budget, is used up.
 
-    def __init__(self, line: str):
-        super().__init__(USAGE_LIMIT_REACHED)
+    ``code`` is the refusal the app is told (``USAGE_LIMIT_REACHED`` or ``DAILY_BUDGET_EXHAUSTED``); ``line`` is
+    spoken instead of a reply.
+    """
+
+    def __init__(self, line: str, code: str = USAGE_LIMIT_REACHED):
+        super().__init__(code)
         self.line = line
+        self.code = code
 
 
 def usage_limit_line(resets_in_seconds: object) -> str:
@@ -146,18 +153,31 @@ def _usage_refusal(exc: httpx.HTTPStatusError) -> UsageLimitReached | None:
         detail = exc.response.json().get("detail")
     except (ValueError, AttributeError):
         return None
-    if not isinstance(detail, dict) or detail.get("code") != USAGE_LIMIT_REACHED:
+    if not isinstance(detail, dict):
+        return None
+    if detail.get("code") == DAILY_BUDGET_EXHAUSTED:
+        return UsageLimitReached(DAILY_BUDGET_LINE, DAILY_BUDGET_EXHAUSTED)
+    if detail.get("code") != USAGE_LIMIT_REACHED:
         return None
     return UsageLimitReached(usage_limit_line(detail.get("resets_in_seconds")))
 
 
-def model_usage(event) -> dict[str, int] | None:
-    """One model call's prompt and completion tokens from its usage event, or ``None`` when unreported."""
+def model_usage(event, cache_hit: int | None = None) -> dict[str, int] | None:
+    """One model call's prompt, completion and cached prompt tokens from its usage event, or ``None`` when unreported.
+
+    ``cached`` is the plugin's ``prompt_cached_tokens`` when it reports any, else ``cache_hit`` (DeepSeek's own
+    ``prompt_cache_hit_tokens``, read from the stream), else 0. The API prices cached tokens lower, so an
+    unreported count only overstates the cost.
+    """
     values = dict(getattr(event, "usage", ()) or ())
     prompt, completion = values.get("prompt_tokens"), values.get("completion_tokens")
     if not isinstance(prompt, int) or not isinstance(completion, int):
         return None
-    return {"prompt": max(0, prompt), "completion": max(0, completion)}
+    prompt = max(0, prompt)
+    reported = values.get("prompt_cached_tokens")
+    cached = reported if isinstance(reported, int) and reported > 0 else cache_hit
+    cached = min(prompt, max(0, cached)) if isinstance(cached, int) else 0
+    return {"prompt": prompt, "completion": max(0, completion), "cached": cached}
 
 
 _MEMORY_CHANGE_KINDS = frozenset({"memory_saved", "memory_updated"})
@@ -393,11 +413,6 @@ def _header_int(response: httpx.Response, name: str) -> int | None:
         return None
 
 
-# Only these tools hand their result back to the model; the others (Wordle, memory proposals) answer with
-# deterministic speech, so a continuation reservation for them would be charged and never used.
-MODEL_CONTINUATION_TOOLS = frozenset({"get_current_weather", "recall"})
-
-
 def _record_value(
     agent,
     turn_id: str | None,
@@ -506,11 +521,7 @@ class SarjyAgent(WordleTools, Agent):
         self.speech_stopped = False
         self.speech_refills: set[asyncio.Task] = set()
         # The next model call's budget reservation, started with the turn rather than after it.
-        self.prepaid_generation: tuple[str, str, asyncio.Task[None]] | None = None
-        self.prepayments: set[asyncio.Task[None]] = set()
         # A background model reservation refused since the last model call; reported by the next one.
-        self.reservation_refusal: httpx.HTTPStatusError | None = None
-        self.reserving_message: str | None = None
         self.speech_budget = SpeechBudget(self._reserve_speech, self._report_reservation, self._spawn_refill)
         self.memory_proposal: dict | None = None
         self.memory_outcome: str | None = None
@@ -607,8 +618,6 @@ class SarjyAgent(WordleTools, Agent):
         if (
             not self.speculative_start
             or self.pipeline["llm"]["provider"] != "deepseek_direct"
-            # A refused reservation is reported by the turn's own model call, never used up by a speculative one.
-            or self.reservation_refusal is not None
             or self.predicted_request is None
             or self.predicted_base is None
             or self.memory_saves
@@ -644,20 +653,12 @@ class SarjyAgent(WordleTools, Agent):
         anchor = self.turn_anchor_pending.get(message.id)
         if anchor is not None:
             self.turn_anchor[spec_id] = anchor
-        # The reservation already started for this message pays for this call, taken now and not when the held
-        # stream first runs: by then ``reserving_message`` may still name the previous message, and a second
-        # reservation would be charged for the same turn.
-        prepaid = self.prepaid_generation
-        if prepaid is not None and prepaid[0] == "deepseek" and prepaid[1] == message.id:
-            self.prepaid_generation = None
-        else:
-            self._start_background_reservation("deepseek", 0)
-        _record_value(self, spec_id, "llm_reserve_ms", 0, first_only=True)
         early = EarlyReply(lambda report: self._stream_speculation(request, tools))
         self.speculation = Speculation(message.id, spec_id, request, early)
 
     async def _stream_speculation(self, request, tools):
-        """The speculative call: already reserved and size-checked in ``_start_speculation``; no tool choice."""
+        """The speculative call: size-checked in ``_start_speculation``; no tool choice. Its spend is counted by the API
+        from the usage of the turn that uses it."""
         attempt = self._stream_attempt(self.session.llm, "deepseek_direct", request, tools, None)
         async with aclosing(attempt):
             async for event in attempt:
@@ -773,9 +774,6 @@ class SarjyAgent(WordleTools, Agent):
             _record_value(self, turn_id, "api_body_ms", phase.provider_body_ms if phase else None, first_only=True)
         if live is not None and not live():
             return None  # an abandoned early turn must not touch the state the live turn owns
-        # Typed input never ran the turn hook: an earlier turn's prepayment is not this one's.
-        self._discard_prepaid(keep=message.id)
-        self.reserving_message = message.id
         result = self.prepared[message.id]
         previous_turn = self.current_turn
         self.current_turn = result["turn_id"]
@@ -922,38 +920,6 @@ class SarjyAgent(WordleTools, Agent):
             self.memory_question_key = None
             self.memory_outcome = "failed"
 
-    async def reserve(self, provider: str, characters: int = 0, report=None):
-        if provider == "deepgram_tts" and characters > 500:
-            if self.notify:
-                await self.notify("DAILY_BUDGET_EXHAUSTED")
-            raise ValueError("DAILY_BUDGET_EXHAUSTED")
-        try:
-            await self._post_reservation(provider, characters)
-        except httpx.HTTPStatusError as exc:
-            await (report or self._report_reservation)(exc)
-            raise
-
-    async def _post_reservation(self, provider: str, characters: int) -> None:
-        turn_id, started = self.current_turn, time.perf_counter()
-        try:
-            if provider in MODEL_RESERVATION_PROVIDERS:
-                # The model call never waits for the ledger: a refusal is raised by the next call.
-                refusal = self.reservation_refusal
-                if refusal is not None:
-                    self.reservation_refusal = None
-                    raise refusal
-                if self._take_prepaid(provider) is None:
-                    self._start_background_reservation(provider, characters)
-            else:
-                paid = self._take_prepaid(provider)
-                if paid is not None:
-                    await paid
-                else:
-                    await self._send_reservation(provider, characters)
-        finally:
-            if provider in MODEL_RESERVATION_PROVIDERS:
-                self._record_stage(turn_id, "llm_reserve_ms", started, first_only=True)
-
     async def _send_reservation(self, provider: str, characters: int) -> None:
         if not self.global_limits:
             return
@@ -962,81 +928,12 @@ class SarjyAgent(WordleTools, Agent):
         )
         response.raise_for_status()
 
-    def _record_usage(self, turn_id: str | None, event) -> None:
+    def _record_usage(self, turn_id: str | None, event, cache_hit: int | None = None) -> None:
         """Keep each completed model call's token counts for this turn's metrics (charged to the usage window)."""
         turn_id = self.speculation_alias.get(turn_id, turn_id) if turn_id else turn_id
-        usage = model_usage(event)
+        usage = model_usage(event, cache_hit)
         if turn_id and usage is not None:
             self.turn_usage.setdefault(turn_id, []).append(usage)
-
-    def _take_prepaid(self, provider: str) -> asyncio.Task[None] | None:
-        """The reservation started for this turn's first model call; once, and only for that provider."""
-        prepaid = self.prepaid_generation
-        if prepaid is None or prepaid[0] != provider or prepaid[1] != self.reserving_message:
-            return None
-        self.prepaid_generation = None
-        return prepaid[2]
-
-    def _prepay_generation(self, message_id: str) -> None:
-        """Start the model reservation now; it does not depend on the turn's context.
-
-        A turn that ends without a model call (a memory question, an interruption, a request over the
-        provider's size bound) leaves this one request charged, and a prepayment already sent when a newer
-        turn replaces it stays charged too: the daily cap counts both, as it counts a dropped early reply.
-        """
-        provider = {"deepseek_direct": "deepseek"}.get(self.pipeline["llm"]["provider"])
-        if provider is None or self.speech_stopped:
-            return
-        self._discard_prepaid()
-        self._start_prepayment(provider, message_id)
-
-    def _prepay_continuation(self, provider_kind: str) -> None:
-        """Start the continuation's reservation once this model call returns a tool call.
-
-        The continuation asks for a model call only after the tool result exists, so waiting until then
-        puts the reservation round trip on that path. One reservation per call: a second tool call in the
-        same response is served by the same continuation.
-        """
-        provider = {"deepseek_direct": "deepseek"}.get(provider_kind)
-        if provider is None or self.speech_stopped or self.reserving_message is None:
-            return
-        if self.prepaid_generation is not None:
-            return
-        self._start_prepayment(provider, self.reserving_message)
-
-    def _start_prepayment(self, provider: str, message_id: str) -> None:
-        task = self._start_background_reservation(provider, 0)
-        self.prepaid_generation = (provider, message_id, task)
-
-    def _start_background_reservation(self, provider: str, characters: int) -> asyncio.Task[None]:
-        task = asyncio.create_task(self._send_reservation(provider, characters))
-        self.prepayments.add(task)
-        task.add_done_callback(self._settle_reservation)
-        return task
-
-    def _settle_reservation(self, done: asyncio.Task[None]) -> None:
-        self.prepayments.discard(done)
-        if done.cancelled():
-            return
-        exc = done.exception()
-        if exc is None:
-            return
-        # A failed prepayment is no longer the next model call's reservation.
-        if self.prepaid_generation is not None and self.prepaid_generation[2] is done:
-            self.prepaid_generation = None
-        if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 429:
-            # The daily cap: the call this paid for has already gone out; the next one reports the refusal.
-            self.reservation_refusal = exc
-        else:
-            # Any other failure (transport error, an unavailable ledger) must never fail or delay a turn.
-            logging.warning("Background budget reservation failed", exc_info=exc)
-
-    def _discard_prepaid(self, keep: str | None = None) -> None:
-        """Drop a prepayment that belongs to another turn."""
-        prepaid = self.prepaid_generation
-        if prepaid is not None and prepaid[1] != keep:
-            self.prepaid_generation = None
-            prepaid[2].cancel()
 
     async def _report_reservation(self, exc: httpx.HTTPStatusError) -> None:
         if self.notify:
@@ -1045,7 +942,8 @@ class SarjyAgent(WordleTools, Agent):
             )
 
     async def _reserve_speech(self, characters: int) -> None:
-        await self._post_reservation(self.tts_budget_provider, characters)
+        # Speech characters only: the model's daily budget is counted by the API from each turn's reported usage.
+        await self._send_reservation(self.tts_budget_provider, characters)
 
     def _spawn_refill(self, refill) -> asyncio.Task[None]:
         if self.speech_stopped:
@@ -1066,11 +964,6 @@ class SarjyAgent(WordleTools, Agent):
     async def stop_speech_refills(self) -> None:
         self.speech_stopped = True
         refills = list(self.speech_refills)
-        self.prepaid_generation = None
-        self.reservation_refusal = None
-        refills.extend(self.prepayments)
-        for prepayment in self.prepayments:
-            prepayment.cancel()
         for refill in refills:
             refill.cancel()
         await asyncio.gather(*refills, return_exceptions=True)
@@ -1220,7 +1113,6 @@ class SarjyAgent(WordleTools, Agent):
         if self.is_command(new_message.text_content or ""):
             self.suppressed.add(new_message.id)
             return
-        self._prepay_generation(new_message.id)
         self.turn_anchor_pending[new_message.id] = started
         try:
             await self.compile(new_message)
@@ -1232,12 +1124,11 @@ class SarjyAgent(WordleTools, Agent):
         self.reassurance.begin(self.prepared[new_message.id]["turn_id"], started)
 
     async def _refuse_for_usage(self, message_id: str, refusal: UsageLimitReached) -> None:
-        """No turn was recorded: drop the prepayment, tell the app, and let the reply speak the fixed notice."""
-        self._discard_prepaid()
+        """No turn was recorded: tell the app, and let the reply speak the fixed notice."""
         # At most one pending notice: an early reply that already spoke it leaves nothing behind for later turns.
         self.usage_refusals = {message_id: refusal.line}
         if self.notify:
-            await self.notify(USAGE_LIMIT_REACHED)
+            await self.notify(refusal.code)
 
     async def command_for(self, message) -> dict | None:
         """Ask the API to interpret one finalized turn, once per turn.
@@ -1571,7 +1462,7 @@ class SarjyAgent(WordleTools, Agent):
             name = choice["function"]["name"]
             self.forced_early[user.id] = (
                 name,
-                EarlyReply(lambda report: self._stream_reply(request, filtered, choice, report)),
+                EarlyReply(lambda report: self._stream_reply(request, filtered, choice)),
             )
 
         return asyncio.create_task(peek())
@@ -1619,7 +1510,7 @@ class SarjyAgent(WordleTools, Agent):
                 return spec.early
             self._forget_speculation(spec)
         # Not in ``pending``: its owner stops it, and shutdown must not wait for a provider that will not close.
-        return EarlyReply(lambda report: self._stream_reply(request, tools, choice, report))
+        return EarlyReply(lambda report: self._stream_reply(request, tools, choice))
 
     def _question_due(self) -> bool:
         proposal = self.memory_proposal
@@ -2009,8 +1900,6 @@ class SarjyAgent(WordleTools, Agent):
         adapter = adapter_for(provider, provider_kind)
         buffered_usage = None
         emitted = False
-        continuation_prepaid = False
-        prepay_continuation = getattr(self, "_prepay_continuation", None)
         overall_deadline = asyncio.get_running_loop().time() + GENERATION_ATTEMPT_SECONDS
         deadline: asyncio.Timeout | None = None
         try:
@@ -2028,20 +1917,11 @@ class SarjyAgent(WordleTools, Agent):
                         if event.kind in {"text", "tool"}:
                             emitted = True
                             answering()  # adapters that do not report their first chunk
-                        if (
-                            event.kind == "tool"
-                            and event.name in MODEL_CONTINUATION_TOOLS
-                            and not continuation_prepaid
-                            and prepay_continuation is not None
-                        ):
-                            # The next inference is now certain; reserve it while the tool runs.
-                            prepay_continuation(provider_kind)
-                            continuation_prepaid = True
                         if event.kind == "usage":
                             buffered_usage = event
                             continue
                         if event.kind == "completed" and buffered_usage is not None:
-                            self._record_usage(request.turn_id, buffered_usage)
+                            self._record_usage(request.turn_id, buffered_usage, adapter.prompt_cache_hit_tokens)
                             yield buffered_usage
                         yield event
             _record_value(
@@ -2118,8 +1998,8 @@ class SarjyAgent(WordleTools, Agent):
                 )
                 self.previous_prompt = prompt
 
-    async def _stream_reply(self, request, tools, tool_choice, report=None):
-        """Reserve and stream the one configured model; ``report`` replaces the notice of a refused reservation.
+    async def _stream_reply(self, request, tools, tool_choice):
+        """Stream the one configured model. Its spend is counted by the API from the turn's reported usage.
 
         There is no second provider: a failed attempt raises ``GenerationFailure`` and the reply path speaks the
         honest failure line (``GENERATION_FAILED_LINE``).
@@ -2127,7 +2007,6 @@ class SarjyAgent(WordleTools, Agent):
         primary_kind = self.pipeline["llm"]["provider"]
         if primary_kind == "deepseek_direct":
             self._require_deepseek_bounds(request)
-            await self.reserve("deepseek", report=report)
         else:
             raise ValueError("UNSUPPORTED_GENERATION_PROVIDER")
         # Close the attempt in this task, the one that set its context (#236).

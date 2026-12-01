@@ -66,10 +66,12 @@ the SQLite bootstrap.
    `app.state.classification_store = ClassificationStore()`, then
    `build_dependencies(sessions, settings=config, clock=now)` returns
    `(database, identity, cleanup_user, owned)`.
-10. `approved_voice_ids(config.approved_voice_ids, config.default_voice_id)` is
-    computed once and passed to the action and worker registrations. The voice
-    routes are not given it; `routes/voice.py::_resolve_call_voice` recomputes
-    it from the same settings when it resolves a call.
+10. `approved_voice_ids(config.approved_voice_ids, config.default_voice_id, catalog)` is
+    computed once and passed to the action, system (`GET /v1/voices`), voice and
+    worker registrations, so spoken commands, the Settings path, call start and
+    the picker list share one set. An empty `APPROVED_VOICE_IDS` with the static
+    `DeepgramVoices` catalogue approves every catalogue voice; the effective
+    default is always in the set.
 11. Route registration, in order: actions (which also sets
     `app.state.action_handlers = {}`), the four memory routers, system, voice,
     worker, context, exclusions, Wordle, then — only when its flag is on —
@@ -191,7 +193,7 @@ database and performs no network I/O.
 | `deepgram_daily_characters` | `int`, `50_000`, `ge=1` | Shared daily Aura-2 character reservation (an application guard, not a provider quota). |
 | `jev_api_key`, `jev_commands_enabled`, `jev_daily_requests` | `str ""`, `bool True`, `int 2000` (`ge=1`) | Jev UI-command classifier; blank key or false flag disables it. |
 | `temporary_memory_producer_enabled`, `memory_observer_enabled`, `memory_producer_daily_units` | `bool False`, `bool False`, `int` (`ge=1`) | Automatic conversation-scoped facts after a reply and the background Jev observer for Automatic mode. |
-| `approved_voice_ids` | `str`, `""` | Comma-separated allow-list. |
+| `approved_voice_ids` | `str`, `""` | Comma-separated allow-list; empty approves the whole static Aura-2 catalogue. |
 | `default_voice_id` | `str`, `""`, pattern `^$\|^[A-Za-z0-9_-]{1,100}$` | Fallback voice for call admission. |
 | `default_voice_language` | `"ar" \| "en"`, `en` | Language spoken when the resolved voice is the configured default. |
 | `livekit_url`, `livekit_api_key`, `livekit_api_secret` | `str`, `""` | LiveKit control-plane credentials for dispatch and room cleanup. |
