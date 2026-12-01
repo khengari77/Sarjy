@@ -7,11 +7,14 @@ from types import SimpleNamespace
 
 import pytest
 from app.config import Settings
+from app.domain.deepgram_voices import DEEPGRAM_VOICES, DEFAULT_DEEPGRAM_VOICE_ID
 from app.domain.voices import parse_voice_ids
 from app.main import create_app
 from app.services.voices import (
+    DeepgramVoices,
     VoiceCatalogError,
     VoiceOption,
+    approved_voice_ids,
     saved_voice_outcome,
 )
 from fastapi.testclient import TestClient
@@ -689,3 +692,56 @@ def test_a_configured_arabic_default_language_never_reaches_the_stored_pipeline(
         response = client.post("/v1/voice/sessions", json={"conversation_id": chat, "language": "en"})
         assert response.status_code == 201, response.text
         assert response.json()["voice_language"] == "en"
+
+
+def unrestricted(tmp_path):
+    # The hosted API sets neither APPROVED_VOICE_IDS nor DEFAULT_VOICE_ID.
+    return configured(tmp_path).model_copy(update={"approved_voice_ids": ""})
+
+
+def test_unrestricted_picker_lists_the_whole_catalogue_and_a_call_can_use_any_of_it(tmp_path, livekit_control_plane):
+    with TestClient(create_app(unrestricted(tmp_path))) as client:
+        client.post("/v1/demo-session")
+        chat = client.post("/v1/conversations").json()["id"]
+        listed = [voice["id"] for voice in client.get("/v1/voices").json()["voices"]]
+        assert listed == [voice.id for voice in DEEPGRAM_VOICES]
+        saved = client.post(
+            "/v1/settings/actions",
+            json={
+                "request_id": "save-zeus",
+                "expected_revision": 0,
+                "action": {"kind": "SelectApprovedVoice", "voice_id": "aura-2-zeus-en"},
+            },
+        )
+        assert saved.status_code == 200, saved.text
+        response = client.post("/v1/voice/sessions", json={"conversation_id": chat, "language": "en"})
+        assert response.status_code == 201, response.text
+        assert (response.json()["voice"]["id"], response.json()["voice_source"]) == ("aura-2-zeus-en", "saved")
+
+
+def test_explicit_allow_list_restricts_the_picker_to_what_can_be_saved(tmp_path):
+    settings = configured(tmp_path).model_copy(update={"approved_voice_ids": "aura-2-zeus-en"})
+    with TestClient(create_app(settings)) as client:
+        client.post("/v1/demo-session")
+        listed = [voice["id"] for voice in client.get("/v1/voices").json()["voices"]]
+        # The default stays approved alongside the explicit list; nothing else is offered.
+        assert sorted(listed) == ["aura-2-thalia-en", "aura-2-zeus-en"]
+        refused = client.post(
+            "/v1/settings/actions",
+            json={
+                "request_id": "save-apollo",
+                "expected_revision": 0,
+                "action": {"kind": "SelectApprovedVoice", "voice_id": "aura-2-apollo-en"},
+            },
+        )
+        assert refused.status_code == 422
+        assert refused.json()["detail"]["code"] == "VOICE_NOT_APPROVED"
+
+
+def test_the_effective_default_is_always_approved():
+    catalogue = DeepgramVoices()
+    assert DEFAULT_DEEPGRAM_VOICE_ID in approved_voice_ids("aura-2-zeus-en", "", catalogue)
+    assert approved_voice_ids("aura-2-zeus-en", "", catalogue) == {"aura-2-zeus-en", DEFAULT_DEEPGRAM_VOICE_ID}
+    assert approved_voice_ids("", "aura-2-apollo-en", catalogue) == {voice.id for voice in DEEPGRAM_VOICES}
+    # Only the static catalogue is verified as a whole; another provider keeps the default alone.
+    assert approved_voice_ids("", "", None) == {DEFAULT_DEEPGRAM_VOICE_ID}

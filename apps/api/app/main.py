@@ -361,7 +361,7 @@ def create_app(
 
     from app.routes.actions import register_action_routes
 
-    approved = approved_voice_ids(config.approved_voice_ids, config.default_voice_id)
+    approved = approved_voice_ids(config.approved_voice_ids, config.default_voice_id, catalog)
     register_action_routes(
         app,
         database,
@@ -435,12 +435,20 @@ def create_app(
 
     livekit_clients = LiveKitClients()
     register_system_routes(
-        app, config=config, catalog=catalog, database=database, identity=identity, owned=owned, clock=now
+        app,
+        config=config,
+        catalog=catalog,
+        approved_voice_ids=approved,
+        database=database,
+        identity=identity,
+        owned=owned,
+        clock=now,
     )
     register_voice_routes(
         app,
         config=config,
         catalog=catalog,
+        approved_voice_ids=approved,
         database=database,
         identity=identity,
         cleanup_identity=cleanup_user,

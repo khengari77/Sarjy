@@ -101,7 +101,7 @@ Purpose: orchestrate interpretation and effect routing; make no provider call.
 | `_run_navigation` | Calls `dispatch_action` for navigation, call control, help and other handlers. | db, ids, `expected_revision`, action, catalog, handlers → `CommandResult` |
 | `_http_failure` | HTTP status below 500 → `failed` (definite no-op); 500 and above → `unknown`. | `HTTPException` → `CommandResult` |
 | `_voice_selection` | Checks a gender request first, then a named voice; returns an honest refusal for unknown or unapproved names. | text, `request_id`, catalog, approved → `(SelectApprovedVoice, name) \| CommandResult \| None` |
-| `_gendered_voice` | Resolves an approved voice of the requested gender or refuses with `VOICE_GENDER_NOT_FOUND`. | gender, `request_id`, catalog, approved → `(SelectApprovedVoice, name) \| CommandResult` |
+| `_gendered_voice` | Resolves an approved voice of the requested gender or refuses with `VOICE_GENDER_NOT_FOUND`. The approved set is `services/voices.approved_voice_ids` (the whole Aura-2 catalogue when `APPROVED_VOICE_IDS` is empty), so "a man" picks `aura-2-apollo-en`. | gender, `request_id`, catalog, approved → `(SelectApprovedVoice, name) \| CommandResult` |
 | `_resolve_gendered_voice` | Requires `catalog.find_by_trait`, a non-empty approved set, and re-checks both id and gender. | catalog, gender, approved → voice `\| None` |
 | `_resolve_voice` | Uses `catalog.find_by_name`; a `VoiceCatalogError` becomes not-found. | catalog, name → voice `\| None` |
 | `_describe` | Maps a dispatcher payload into the final `CommandResult` shape. | `request_id`, action, raw payload, `spoken` → `CommandResult` |

@@ -57,7 +57,7 @@ whether the value is secret, and whether it gates a feature.
 | `TEMPORARY_MEMORY_PRODUCER_ENABLED` | API | `false` | Automatic conversation-scoped facts after each reply. | no | yes |
 | `MEMORY_PRODUCER_DAILY_UNITS` | API | `MEMORY_PRODUCER_DAILY_UNITS` domain constant (`1000`, `ge=1`) | Producer budget units. | no | no |
 | `MEMORY_OBSERVER_ENABLED` | API | `false` | Default-off background Jev memory observer for Automatic mode; a run spends at most one Jev request and one memory-producer unit per observed turn. | no | yes |
-| `APPROVED_VOICE_IDS` | API | `""` | Comma-separated Aura-2 allow-list; malformed values fail startup. | no | no |
+| `APPROVED_VOICE_IDS` | API | `""` | Comma-separated Aura-2 allow-list; malformed values fail startup. Empty approves every voice in the static Aura-2 catalogue; a non-empty list restricts to those ids. The effective default voice is always approved. | no | no |
 | `DEFAULT_VOICE_ID` | API | `""` | Default voice; a non-Aura-2 value logs a warning and falls back to the built-in Aura-2 voice. | no | no |
 | `DEFAULT_VOICE_LANGUAGE` | API | `en` | `ar`/`en` literal. Parsed and validated only; no production consumer (see the flagged list below). | no | no |
 | `LIVEKIT_URL` | API | `""` | LiveKit endpoint for dispatch, session response and cleanup. | no | yes |

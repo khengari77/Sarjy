@@ -23,10 +23,20 @@ from app.services.voices import VoiceCatalog, VoiceCatalogError, VoiceProvider
 from app.services.weather import WeatherError, get_current_weather
 
 
-def register_system_routes(app, *, config: Settings, catalog: VoiceProvider, database, identity, owned, clock):
+def register_system_routes(
+    app,
+    *,
+    config: Settings,
+    catalog: VoiceProvider,
+    approved_voice_ids: frozenset[str],
+    database,
+    identity,
+    owned,
+    clock,
+):
     _register_identity_routes(app, config=config, database=database, clock=clock)
     _register_conversation_routes(app, database=database, identity=identity, owned=owned)
-    _register_catalog_routes(app, config=config, catalog=catalog, identity=identity)
+    _register_catalog_routes(app, config=config, catalog=catalog, approved=approved_voice_ids, identity=identity)
 
 
 def _register_identity_routes(app, *, config: Settings, database, clock):
@@ -147,7 +157,7 @@ def _register_conversation_routes(app, *, database, identity, owned):
         return [{"id": row.id, "turn_id": row.turn_id, "name": row.name, "result": row.result} for row in rows]
 
 
-def _register_catalog_routes(app, *, config: Settings, catalog: VoiceProvider, identity):
+def _register_catalog_routes(app, *, config: Settings, catalog: VoiceProvider, approved: frozenset[str], identity):
     @app.get("/v1/voices", response_model=VoiceCatalog)
     async def voices(
         search: str = Query(default="", max_length=120),
@@ -155,9 +165,11 @@ def _register_catalog_routes(app, *, config: Settings, catalog: VoiceProvider, i
         user=Depends(identity),
     ):
         try:
-            return await catalog.list(search, next_page_token)
+            listed = await catalog.list(search, next_page_token)
         except VoiceCatalogError as exc:
             raise HTTPException(exc.status, detail={"code": exc.code}) from exc
+        # The picker offers exactly the voices a save would accept: the shared allow-list.
+        return listed.model_copy(update={"voices": tuple(voice for voice in listed.voices if voice.id in approved)})
 
     @app.get("/v1/weather")
     async def weather(city: str, country: str | None = None, user=Depends(identity)):

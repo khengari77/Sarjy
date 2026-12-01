@@ -542,8 +542,14 @@ def test_compound_gets_one_change_at_a_time(tmp_path):
 
 def test_gender_voice_without_approved_voice_is_honest_refusal(tmp_path):
     fake = FakeClassifier(classification(family="voice", voice="female"))
-    # Only a male voice is approved, so the female request must not invent one.
-    body, _ = speak(tmp_path, fake, "could I hear a woman speaking instead", default_voice_id="aura-2-zeus-en")
+    # Only a male voice is approved (an explicit list restricts), so the female request must not invent one.
+    body, _ = speak(
+        tmp_path,
+        fake,
+        "could I hear a woman speaking instead",
+        approved_voice_ids="aura-2-zeus-en",
+        default_voice_id="aura-2-zeus-en",
+    )
     assert body["result"]["detail"] == "VOICE_GENDER_NOT_FOUND"
 
 
