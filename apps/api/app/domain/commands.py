@@ -27,11 +27,13 @@ from app.domain.contracts import (
     SetMemoryMode,
     SetSpeakingSpeed,
     SetTheme,
+    SetTone,
     ShowConversationHistory,
     ShowHelp,
     ThemeName,
     UserSettings,
 )
+from app.domain.emotion_wheel import OFFERED, resolve
 
 # §5.7 parity rows that the current typed actions genuinely support.  Two
 # navigation spellings are accepted because the specification uses "Open my
@@ -741,8 +743,8 @@ def spoken_outcome(
         if kind is CommandKind.UNCHANGED:
             return "Captions are already on." if action.visible else "Captions are already hidden."
         return "Captions shown." if action.visible else "Captions hidden."
-    if isinstance(action, SetMemoryMode):
-        return _memory_mode_outcome(action, kind)
+    if isinstance(action, (SetMemoryMode, SetTone)):
+        return _tone_outcome(action, kind) if isinstance(action, SetTone) else _memory_mode_outcome(action, kind)
     if isinstance(action, SetTheme):
         return {
             "dark": "Dark mode on.",
@@ -759,7 +761,61 @@ def spoken_outcome(
     return "Done."
 
 
+# Tones (PERSONA_ENABLED): whole-utterance requests only, so "are you serious?", "I'm so excited" or "my boss is too
+# critical" are never a command. The word is resolved against the wheel of emotions (app.domain.emotion_wheel).
+_TONE_REQUEST = re.compile(
+    r"^(?:be|sound|act|get|talk|speak)(?: a (?:bit|little|lot))?(?: more)?(?: (?:a )?(?:bit|little))?"
+    r" (?P<word>[a-z']+)(?: (?:again|with me|from now on|today))*$"
+)
+_TONE_MODE = re.compile(r"^(?:switch to |go |use )?(?P<word>[a-z']+) mode$")
+_TONE_SERIOUS = frozenset({"stop joking", "no more jokes", "no jokes", "stop being funny", "stop the jokes"})
+_TONE_DEFAULT = frozenset(
+    {"back to normal", "go back to normal", "be your usual self", "be your normal self", "back to your usual self"}
+)
+TONE_REFUSED_DETAIL = "TONE_UNSUPPORTED"
+
+
+def parse_tone_request(text: str) -> SetTone | str | None:
+    """A ``SetTone`` for a tone request, the refused word for a tone Sarjy will not take on, or ``None``.
+
+    Called only while the persona is on; with it off these phrases stay ordinary conversation.
+    """
+    normalized = collapse_repetition(normalize_utterance(text))
+    if normalized in _TONE_SERIOUS:
+        return SetTone(tone="serious")
+    if normalized in _TONE_DEFAULT:
+        return SetTone(tone=None)
+    match = _TONE_REQUEST.match(normalized) or _TONE_MODE.match(normalized)
+    if match is None:
+        return None
+    word = match.group("word")
+    resolution = resolve(word)
+    if resolution is None:
+        return None
+    if resolution.refused:
+        return word
+    return SetTone(tone=resolution.tone)
+
+
+def tone_refusal_spoken(word: str) -> str:
+    offered = ", ".join(OFFERED[:-1]) + f" or {OFFERED[-1]}"
+    return f"I can't do {word}, but I can be {offered}."
+
+
+def _tone_outcome(action: SetTone, kind: CommandKind) -> str:
+    if action.tone is None:
+        if kind is CommandKind.UNCHANGED:
+            return "I'm already my usual self."
+        return "Back to my usual self from my next reply."
+    if kind is CommandKind.UNCHANGED:
+        return f"I'm already {action.tone}."
+    return f"Okay, {action.tone} from my next reply."
+
+
 __all__ = [
+    "TONE_REFUSED_DETAIL",
+    "parse_tone_request",
+    "tone_refusal_spoken",
     "CommandKind",
     "CommandResult",
     "TEMPORARY_MEMORY_OFF_COPY",

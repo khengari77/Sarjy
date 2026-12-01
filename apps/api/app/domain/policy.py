@@ -245,18 +245,19 @@ def pipeline_language(pipeline: Mapping[str, Any]) -> str:
 
 
 def pipeline_instructions(
-    pipeline: Mapping[str, Any], *, wordle_open: bool | None = None, persona: bool = False
+    pipeline: Mapping[str, Any], *, wordle_open: bool | None = None, persona: bool = False, tone: str | None = None
 ) -> str:
     """System instructions for a stored pipeline, independent of provider code.
 
-    ``persona=True`` adds Sarjy's character where one exists for the language (``PERSONA_ENABLED``).
+    ``persona=True`` adds Sarjy's character where one exists for the language (``PERSONA_ENABLED``), with the user's
+    chosen ``tone`` (app.domain.emotion_wheel) when there is one. Without the persona the tone is ignored.
     """
     language = pipeline_language(pipeline)
     return compose_system_message(
         language,
         pipeline_policy(pipeline),
         wordle_open=wordle_open,
-        persona=persona_text(language) if persona else None,
+        persona=persona_text(language, tone) if persona else None,
     )
 
 

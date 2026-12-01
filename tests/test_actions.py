@@ -111,6 +111,7 @@ def test_memory_mode_uses_the_shared_settings_path(tmp_path):
                 "approved_voice_id": None,
                 "response_preference": "automatic",
                 "memory_mode": "off",
+                "tone": None,
                 "revision": 1,
             },
             "changed": True,

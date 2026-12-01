@@ -97,6 +97,7 @@ Purpose: orchestrate interpretation and effect routing; make no provider call.
 | `_handle_memory_confirmation` | Applies a one-shot yes/no through `resolve_confirmation` with typed error mapping. | db, ids, text, `secret` → `CommandResult \| None` |
 | `_handle_memory_mutation` | Refuses a global "forget everything" with `global_retraction_refusal`, else dispatches restore or undo wording through `_run_memory_command`. | db, ids, text, `secret` → `CommandResult \| None` |
 | `_run_memory_command` | Awaits a memory operation; `ContextOperationError` → failed with its code, else unknown with `MEMORY_COMMAND_DELIVERY_UNKNOWN`. | awaitable, `request_id` → `CommandResult` |
+| `_tone_command` | Only while `enabled` (the caller passes `PERSONA_ENABLED` as `tones_enabled`): `parse_tone_request`; a refused word → `unsupported_result` with `TONE_UNSUPPORTED` and `tone_refusal_spoken`; a `SetTone` → `_run_setting` with request id `tone:<revision>:<tone or self>`. Runs after the memory paths and before `_resolve_action`, so with the persona off every phrase behaves as before. | db, `enabled`, ids, `settings_revision`, text, catalog, approved → `CommandResult \| None` |
 | `_run_setting` | Calls `dispatch_setting` with typed error mapping, then `_describe`. | db, ids, `settings_revision`, action, catalog, approved, `spoken` → `CommandResult` |
 | `_run_conversation_memory_mode` | Calls `dispatch_action`; when the temporary producer is on and the mode is `off`, adds `TEMPORARY_MEMORY_OFF_COPY`. | db, ids, `expected_revision`, action, handlers, flag → `CommandResult` |
 | `_run_navigation` | Calls `dispatch_action` for navigation, call control, help and other handlers. | db, ids, `expected_revision`, action, catalog, handlers → `CommandResult` |
@@ -140,7 +141,10 @@ otherwise different speech is never parsed here.
 | `failed_result` | `kind=failed` with the fixed line "I couldn't apply that. Nothing was changed." | keywords → `CommandResult` |
 | `unknown_result` | `kind=unknown` with the fixed line "I'm not sure whether that was applied. Please check before trying again." | keywords → `CommandResult` |
 | `_memory_mode_outcome` | Per-mode, per-scope sentence that distinguishes `unchanged`. | `SetMemoryMode`, kind → `str` |
-| `spoken_outcome` | One short sentence per action kind; falls back to `"Done."`. | `Action`, `kind` → `str` |
+| `spoken_outcome` | One short sentence per action kind; falls back to `"Done."`. `SetTone` shares the memory-mode branch and uses `_tone_outcome`. | `Action`, `kind` → `str` |
+| `parse_tone_request` | Tones (persona on only): whole-utterance `_TONE_REQUEST` ("be / sound / act / get / talk / speak (a bit) (more) <word> (again, with me, from now on, today)"), `_TONE_MODE` ("<word> mode"), `_TONE_SERIOUS` ("stop joking", "no jokes" …) and `_TONE_DEFAULT` ("back to normal" …). The word goes through `emotion_wheel.resolve`. "be less serious", "are you serious?" and "my boss is too critical" never match. Not part of `parse_exact_command`. | `text` → `SetTone` (`tone=None` is Sarjy's own self) `\| str` (the refused word) `\| None` |
+| `tone_refusal_spoken` | "I can't do <word>, but I can be peaceful, joyful, interested or serious." (`emotion_wheel.OFFERED`). | word → `str` |
+| `_tone_outcome` | "Okay, <tone> from my next reply." / "I'm already <tone>."; for `None` "Back to my usual self from my next reply." / "I'm already my usual self." | `SetTone`, kind → `str` |
 
 ### Module data
 

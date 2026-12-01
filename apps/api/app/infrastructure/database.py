@@ -273,6 +273,8 @@ class UserSetting(Base):
     approved_voice_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
     response_preference: Mapped[str] = mapped_column(String(20), default="automatic")
     memory_mode: Mapped[str] = mapped_column(String(10), default="auto", server_default="auto")
+    # A wheel-of-emotions speaking tone (app.domain.emotion_wheel.Tone); null is Sarjy's own character.
+    tone: Mapped[str | None] = mapped_column(String(20), nullable=True)
     revision: Mapped[int] = mapped_column(Integer, default=0)
     updated_at: Mapped[str] = mapped_column(String(40), default=now)
     # Set once the full spoken introduction finished playing uninterrupted. Not a user

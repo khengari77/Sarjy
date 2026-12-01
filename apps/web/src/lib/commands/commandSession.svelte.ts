@@ -4,6 +4,8 @@ import { fetchSettings, saveCaptionSelection, saveMemoryMode, saveSpeakingSpeed 
 import type { CatalogState } from '../voice/catalog';
 import type { ThemePreference } from '../ui/theme';
 import { performUndo } from './changeUndo';
+import type { ToneControl } from './tone';
+import { createToneControl } from './toneControl.svelte';
 import {
   createCommandStore,
   initialCommandState,
@@ -194,6 +196,8 @@ export function createCommandSession(
     }
   }
 
+  const tone = createToneControl(state, apply, store.fail);
+
   const setSpeakingSpeed = (speed: number) => writeSpeakingSpeed(speed, state.settings.revision, apply, store.fail);
 
   /** Close the current change toast and clear any inline undo failure. */
@@ -241,6 +245,8 @@ export function createCommandSession(
     get memory(): MemoryControl {
       return { mode: state.settings.memory_mode ?? 'auto', saving: memorySaving, error: memoryError };
     },
+    /** Stable object with its own reactive getters (toneControl.svelte.ts). */
+    tone: tone as ToneControl,
     get memorySaving() {
       return memorySaving;
     },

@@ -13,6 +13,8 @@ from typing import Annotated, Any, Literal, cast, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, field_serializer, field_validator, model_validator
 
+from app.domain.emotion_wheel import Tone
+
 EMBEDDING_DIMENSIONS = 1536
 EMBEDDING_MODEL = "text-embedding-3-small"
 SPEAKING_SPEED_MIN = 0.8
@@ -215,6 +217,8 @@ class UserSettings(Contract):
     response_preference: ResponsePreference = ResponsePreference.AUTOMATIC
     # off: never save. ask: one spoken question per fact. auto: save without asking (P2); until then it behaves like ask.
     memory_mode: MemoryMode = "auto"
+    # A speaking tone from the wheel of emotions (app.domain.emotion_wheel); None is Sarjy's own character.
+    tone: Tone | None = None
     revision: int = Field(default=0, ge=0)
 
     _speed_step = field_validator("speaking_speed")(_on_speed_step)
@@ -393,6 +397,13 @@ class SetCaptionsVisible(Contract):
     visible: bool
 
 
+class SetTone(Contract):
+    """Choose how Sarjy talks (PERSONA_ENABLED). ``None`` goes back to Sarjy's own character."""
+
+    kind: Literal["SetTone"] = "SetTone"
+    tone: Tone | None = None
+
+
 class SetMemoryMode(Contract):
     kind: Literal["SetMemoryMode"] = "SetMemoryMode"
     # ``None`` clears a per-chat override and follows the account default again.
@@ -450,6 +461,7 @@ ActionType = (
     | NewConversation
     | ShowHelp
     | SetCaptionsVisible
+    | SetTone
     | SetMemoryMode
     | SetTheme
     | SearchMemory
@@ -482,6 +494,10 @@ def apply_settings_action(settings: UserSettings, action: Action) -> UserSetting
         if action.visible == settings.captions_visible:
             return settings
         return settings.model_copy(update={"captions_visible": action.visible, "revision": settings.revision + 1})
+    if isinstance(action, SetTone):
+        if action.tone == settings.tone:
+            return settings
+        return settings.model_copy(update={"tone": action.tone, "revision": settings.revision + 1})
     if isinstance(action, SetMemoryMode):
         if action.scope != "account" or action.mode is None:
             return settings
@@ -551,6 +567,7 @@ __all__ = [
     "SearchMemory",
     "SelectApprovedVoice",
     "SetCaptionsVisible",
+    "SetTone",
     "SetMemoryMode",
     "SetSpeakingSpeed",
     "SetTheme",

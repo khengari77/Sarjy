@@ -48,6 +48,7 @@ Because `env.py` reads the URL through `Settings()`, the environment variable
 | `migrations/versions/0022_usage_windows.py` | `0022_usage_windows` | `0021_memory_write_scope` | Per-user usage windows | Creates `usage_windows` (PK `owner_id`, BIGINT `window_started_at`, BIGINT `tokens_used` server default `0`) | Drops `usage_windows` |
 | `migrations/versions/0023_onboarding.py` | `0023_onboarding` | `0022_usage_windows` | First-run onboarding checklist | Adds nullable `user_settings.onboarding_steps` (JSON), `onboarding_done_at` and `onboarding_skipped_at` (VARCHAR(40)) | Drops the three columns |
 | `migrations/versions/0024_drop_reviewer_access.py` | `0024_drop_reviewer_access` | `0023_onboarding` | Removes reviewer invitations (replaced by accounts and OAuth) | Batch-drops `ix_identities_invitation_id`, the `fk_identities_invitation_id` foreign key and `identities.invitation_id`, then drops `reviewer_creation_windows`, `reviewer_source_attempt_windows`, `reviewer_attempt_windows` and `reviewer_invitations`; the rows are not kept | Recreates the four empty tables and the nullable column, FK and index, with RLS on PostgreSQL; it cannot restore the rows |
+| `migrations/versions/0025_user_tone.py` | `0025_user_tone` | `0024_drop_reviewer_access` | The user's wheel-of-emotions tone | Batch-adds nullable `user_settings.tone` (VARCHAR(20)); no backfill (null is Sarjy's own character) | Drops the column |
 
 ## Tricky details
 

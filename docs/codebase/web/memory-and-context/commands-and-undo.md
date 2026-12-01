@@ -166,6 +166,23 @@ test surface.
 | `createCommandSession(catalog?, panels?, options)` | Builds the reactive session over the command store. |
 | `CommandSession` | The return type of `createCommandSession`. |
 
+### [`apps/web/src/lib/commands/tone.ts`](../../../../apps/web/src/lib/commands/tone.ts)
+
+Wheel-of-emotions tones. `ToneGroup` and `ToneOffer` mirror `GET /v1/tones`
+(`parseToneOffer` validates it, `loadToneOffer` returns `null` on any failure);
+`ToneControl` is what the Settings control needs (`tone`, `saving`, `error`, `set`).
+`saveTone` posts `SetTone` to `settings/actions` with `toneRequestId`
+(`tone:<revision>:<tone or self>`); `toneSpoken` repeats the server's sentences;
+`toneLabel` and `sectorLabel` name options ("Intimate (warm)", "Anger"). The store
+accepts `SetTone` as a settings action and `tone` (string or null, optional) in a
+settings snapshot.
+
+### [`apps/web/src/lib/commands/toneControl.svelte.ts`](../../../../apps/web/src/lib/commands/toneControl.svelte.ts)
+
+`createToneControl` (`state, apply, fail`) keeps the tone control's own `saving` and
+`error` runes and applies the authoritative snapshot through the session's `apply`,
+like captions. The session exposes it as `commands.tone`.
+
 ### [`apps/web/src/lib/commands/changeUndo.ts`](../../../../apps/web/src/lib/commands/changeUndo.ts)
 
 | Symbol | Behaviour |

@@ -11,6 +11,7 @@ booleans; routes and services perform the I/O.
 |---|---|---|---|
 | [`apps/api/app/domain/deepgram_voices.py`](../../../../apps/api/app/domain/deepgram_voices.py) | `config.py`, `services/voices.py`, `services/voice-agent/provider_factory.py`, `scripts/generate_greetings.py` | Voice selection at call start | none |
 | [`apps/api/app/domain/intro.py`](../../../../apps/api/app/domain/intro.py) | `routes/voice.py` (`_plan_intro`), `routes/worker.py`, `scripts/generate_greetings.py` | Call start | none; `services/intro.py` writes `user_settings.intro_seen_at` |
+| [`apps/api/app/domain/emotion_wheel.py`](../../../../apps/api/app/domain/emotion_wheel.py) | `domain/contracts.py`, `domain/commands.py`, `domain/persona.py` (by name), `services/actions.py`, `routes/worker.py`, `routes/tones.py` | A tone command; every turn start reads the stored tone | none |
 | [`apps/api/app/domain/persona.py`](../../../../apps/api/app/domain/persona.py) | `domain/policy.py`, `routes/worker.py` | Every turn start (when `PERSONA_ENABLED`) | none |
 | [`apps/api/app/domain/pipeline.py`](../../../../apps/api/app/domain/pipeline.py) | `routes/voice.py`, `routes/system.py`, `services/pipeline_settings.py` | Call start | none |
 | [`apps/api/app/domain/policy.py`](../../../../apps/api/app/domain/policy.py) | `routes/worker.py`, `services/voice-agent/snapshot_request.py` | Every turn start | none |
@@ -77,6 +78,30 @@ acknowledgement later; the scripts render assets from the same two dictionaries.
 `test_intro_for_full_short_and_unspeakable_cases`), `tests/test_intro_delivery.py`
 and `tests/test_greeting_assets.py`.
 
+## emotion_wheel.py — the wheel of emotions and Sarjy's tones
+
+**Purpose.** The ISU "Wheel of Emotions" handout as data (`WHEEL`: six cores, 36
+second-ring emotions, two outer words each) and which words Sarjy can take on as a
+speaking tone. Owner decision (2026-12-01): tones are the second ring, keeping the
+positive and neutral emotions judged one by one (so `critical` stays although its
+core is Anger), plus `serious`, the one tone not on the wheel. `Tone`/`TONES`:
+serious, joyful, interested, proud, accepted, powerful, peaceful, intimate,
+optimistic, excited, amazed, critical.
+
+**Symbols.**
+
+| Symbol | What it does | Inputs -> outputs | Invariants |
+|---|---|---|---|
+| `resolve` | One spoken word to a `ToneResolution` | `str -> ToneResolution \| None` | A second-ring word is itself; an outer word resolves to its parent ("hopeful" is peaceful); `ALIASES` map everyday words ("calm", "curious", "happy"); `DEFAULT_SELF_WORDS` ("playful", "yourself", "normal") go back to Sarjy's own character; words under rejected parents, `REFUSED_OUTER` ("sarcastic") and `REFUSED_ALIASES` ("angry", "grumpy") are refused; anything else is `None` |
+| `ToneResolution` | `tone`, `default_self` or `refused` | — | Exactly one is set for every word on the handout (test) |
+| `_second_ring_parent` | Second-ring word for a second-ring or outer word | `str -> str \| None` | — |
+| `all_wheel_words` | Every word printed on the handout | `-> frozenset[str]` | The four words printed twice all sit under refused parents |
+
+**Constants.** `WHEEL`, `TONES`, `ALIASES`, `REFUSED_ALIASES`, `REFUSED_OUTER`,
+`DEFAULT_SELF_WORDS`, `OFFERED` (the tones a refusal suggests).
+
+**Tests.** `tests/test_emotion_wheel.py`, `tests/test_tones.py`.
+
 ## persona.py — Sarjy's character and the automatic-memory reply rule
 
 **Purpose.** Two static English passages behind `PERSONA_ENABLED` (default
@@ -101,7 +126,7 @@ cached prompt prefix and the worker's next-request prediction stays exact.
 
 | Symbol | What it does | Inputs -> outputs | Invariants, errors, side effects |
 |---|---|---|---|
-| `persona_text` | Character for a language | `str -> str \| None` | English only; any other language returns `None`, which leaves the prompt as it was |
+| `persona_text` | Character for a language, plus the chosen tone: `TONE_PREFIX` + `TONE_MANNER[tone]` + `TONE_SUFFIX` (the tone wins where it differs from the character; it changes only how Sarjy speaks, never what it may do or claim; an unknown stored tone is ignored) | `str -> str \| None` | English only; any other language returns `None`, which leaves the prompt as it was |
 | `automatic_memory_rule` | Automatic-memory reply rule | `str -> str \| None` | English only, as above |
 
 **Constants.** `PERSONA`, `AUTOMATIC_MEMORY_RULE` (both keyed by language).

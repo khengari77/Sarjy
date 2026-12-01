@@ -24,6 +24,7 @@ from app.domain.contracts import (
     UserSettings,
     resolve_response_policy,
 )
+from app.domain.emotion_wheel import TONES
 from app.domain.intro import intro_for
 from app.domain.memory_policy import (
     Decision,
@@ -392,6 +393,7 @@ def _context_instructions(
     memory_mode: str = "auto",
     wordle_open: bool | None = None,
     observer_ready: bool = False,
+    tone: str | None = None,
 ) -> tuple[str, dict | None, bool]:
     """The turn's instructions, the proposal to record, and whether facts in passing were left to the observer."""
     # With memory off nothing is ever proposed, so there is no question to ask and nothing to arm.
@@ -413,7 +415,7 @@ def _context_instructions(
         # consent is never spoken (act, show, undo): the reply's memory tool or the background observer saves the
         # fact and the app shows it with Undo, so no "should I remember?" question is armed.
         proposal = None
-    instructions = pipeline_instructions(pipeline, wordle_open=wordle_open, persona=config.persona_enabled)
+    instructions = pipeline_instructions(pipeline, wordle_open=wordle_open, persona=config.persona_enabled, tone=tone)
     # With the persona on and the observer running, Automatic mode leaves facts mentioned in passing to the observer,
     # so the reply reacts to them in one model call instead of a save tool call and a second call.
     rule = (
@@ -929,6 +931,8 @@ def _register_turn_routes(app, *, config: Settings, database, guard, sessions, e
             wordle_open=body.wordle_open,
             # The observer needs both its flag and Jev; without either, facts still go through the save tool.
             observer_ready=config.memory_observer_enabled and getattr(app.state, "ui_classifier", None) is not None,
+            # The user's wheel-of-emotions tone; only used with the persona on.
+            tone=settings_row.tone if settings_row is not None else None,
         )
         inputs = await read_context_inputs(
             db, owner_id=conversation.owner_id, conversation_id=voice.conversation_id, combined_read=True
@@ -972,6 +976,7 @@ def _register_turn_routes(app, *, config: Settings, database, guard, sessions, e
                 approved_voice_id=settings_row.approved_voice_id,
                 response_preference=settings_row.response_preference,
                 memory_mode=settings_row.memory_mode,
+                tone=settings_row.tone if settings_row.tone in TONES else None,
                 revision=settings_row.revision,
             )
         )
@@ -1177,6 +1182,7 @@ def _register_command_routes(app, *, config, database, guard, catalog, approved_
             ui_classifier=classifier if classifier.inner is not None else None,
             wordle_enabled=config.wordle_enabled,
             temporary_memory_producer=config.temporary_memory_producer_enabled,
+            tones_enabled=config.persona_enabled,
         )
         return {
             "command": result.model_dump(mode="json") if result is not None else None,

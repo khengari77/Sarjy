@@ -282,6 +282,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/tones": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Tones
+         * @description The offered tones; ``enabled`` is false while the persona is off, and the web then hides the control.
+         */
+        get: operations["tones_v1_tones_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/onboarding": {
         parameters: {
             query?: never;
@@ -1220,7 +1240,7 @@ export interface components {
              */
             source: "ui" | "transcript";
             /** Action */
-            action?: (components["schemas"]["AdjustSpeakingSpeed"] | components["schemas"]["SetSpeakingSpeed"] | components["schemas"]["SelectApprovedVoice"] | components["schemas"]["ShowConversationHistory"] | components["schemas"]["OpenMemoryExplorer"] | components["schemas"]["EndCall"] | components["schemas"]["MuteMicrophone"] | components["schemas"]["NewConversation"] | components["schemas"]["ShowHelp"] | components["schemas"]["SetCaptionsVisible"] | components["schemas"]["SetMemoryMode"] | components["schemas"]["SetTheme"] | components["schemas"]["SearchMemory"] | components["schemas"]["ProposeContextExclusion"] | components["schemas"]["RestoreContextOperation"]) | null;
+            action?: (components["schemas"]["AdjustSpeakingSpeed"] | components["schemas"]["SetSpeakingSpeed"] | components["schemas"]["SelectApprovedVoice"] | components["schemas"]["ShowConversationHistory"] | components["schemas"]["OpenMemoryExplorer"] | components["schemas"]["EndCall"] | components["schemas"]["MuteMicrophone"] | components["schemas"]["NewConversation"] | components["schemas"]["ShowHelp"] | components["schemas"]["SetCaptionsVisible"] | components["schemas"]["SetTone"] | components["schemas"]["SetMemoryMode"] | components["schemas"]["SetTheme"] | components["schemas"]["SearchMemory"] | components["schemas"]["ProposeContextExclusion"] | components["schemas"]["RestoreContextOperation"]) | null;
             /** Transcript */
             transcript?: string | null;
             /**
@@ -2080,13 +2100,29 @@ export interface components {
              */
             theme: "light" | "dark" | "system";
         };
+        /**
+         * SetTone
+         * @description Choose how Sarjy talks (PERSONA_ENABLED). ``None`` goes back to Sarjy's own character.
+         */
+        SetTone: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "SetTone";
+            /**
+             * Tone
+             * @default null
+             */
+            tone: ("serious" | "joyful" | "interested" | "proud" | "accepted" | "powerful" | "peaceful" | "intimate" | "optimistic" | "excited" | "amazed" | "critical") | null;
+        };
         /** SettingsActionResult */
         SettingsActionResult: {
             /**
              * Kind
              * @enum {string}
              */
-            kind: "AdjustSpeakingSpeed" | "SetSpeakingSpeed" | "SelectApprovedVoice" | "SetCaptionsVisible" | "SetMemoryMode";
+            kind: "AdjustSpeakingSpeed" | "SetSpeakingSpeed" | "SelectApprovedVoice" | "SetCaptionsVisible" | "SetMemoryMode" | "SetTone";
             settings: components["schemas"]["UserSettings"];
             /** Changed */
             changed: boolean;
@@ -2101,7 +2137,7 @@ export interface components {
             /** Expected Revision */
             expected_revision: number;
             /** Action */
-            action: components["schemas"]["AdjustSpeakingSpeed"] | components["schemas"]["SetSpeakingSpeed"] | components["schemas"]["SelectApprovedVoice"] | components["schemas"]["ShowConversationHistory"] | components["schemas"]["OpenMemoryExplorer"] | components["schemas"]["EndCall"] | components["schemas"]["MuteMicrophone"] | components["schemas"]["NewConversation"] | components["schemas"]["ShowHelp"] | components["schemas"]["SetCaptionsVisible"] | components["schemas"]["SetMemoryMode"] | components["schemas"]["SetTheme"] | components["schemas"]["SearchMemory"] | components["schemas"]["ProposeContextExclusion"] | components["schemas"]["RestoreContextOperation"];
+            action: components["schemas"]["AdjustSpeakingSpeed"] | components["schemas"]["SetSpeakingSpeed"] | components["schemas"]["SelectApprovedVoice"] | components["schemas"]["ShowConversationHistory"] | components["schemas"]["OpenMemoryExplorer"] | components["schemas"]["EndCall"] | components["schemas"]["MuteMicrophone"] | components["schemas"]["NewConversation"] | components["schemas"]["ShowHelp"] | components["schemas"]["SetCaptionsVisible"] | components["schemas"]["SetTone"] | components["schemas"]["SetMemoryMode"] | components["schemas"]["SetTheme"] | components["schemas"]["SearchMemory"] | components["schemas"]["ProposeContextExclusion"] | components["schemas"]["RestoreContextOperation"];
         };
         /** ShowConversationHistory */
         ShowConversationHistory: {
@@ -2147,6 +2183,20 @@ export interface components {
              * @enum {string}
              */
             intro_delivery: "worker" | "browser";
+        };
+        /** ToneGroup */
+        ToneGroup: {
+            /** Sector */
+            sector: string;
+            /** Tones */
+            tones: string[];
+        };
+        /** TonesView */
+        TonesView: {
+            /** Enabled */
+            enabled: boolean;
+            /** Groups */
+            groups: components["schemas"]["ToneGroup"][];
         };
         /** TurnContextBudget */
         TurnContextBudget: {
@@ -2353,6 +2403,11 @@ export interface components {
              * @enum {string}
              */
             memory_mode: "off" | "ask" | "auto";
+            /**
+             * Tone
+             * @default null
+             */
+            tone: ("serious" | "joyful" | "interested" | "proud" | "accepted" | "powerful" | "peaceful" | "intimate" | "optimistic" | "excited" | "amazed" | "critical") | null;
             /**
              * Revision
              * @default 0
@@ -2646,7 +2701,7 @@ export interface components {
              */
             language: "ar" | "en";
         };
-        Action: components["schemas"]["AdjustSpeakingSpeed"] | components["schemas"]["SetSpeakingSpeed"] | components["schemas"]["SelectApprovedVoice"] | components["schemas"]["ShowConversationHistory"] | components["schemas"]["OpenMemoryExplorer"] | components["schemas"]["EndCall"] | components["schemas"]["MuteMicrophone"] | components["schemas"]["NewConversation"] | components["schemas"]["ShowHelp"] | components["schemas"]["SetCaptionsVisible"] | components["schemas"]["SetMemoryMode"] | components["schemas"]["SetTheme"] | components["schemas"]["SearchMemory"] | components["schemas"]["ProposeContextExclusion"] | components["schemas"]["RestoreContextOperation"];
+        Action: components["schemas"]["AdjustSpeakingSpeed"] | components["schemas"]["SetSpeakingSpeed"] | components["schemas"]["SelectApprovedVoice"] | components["schemas"]["ShowConversationHistory"] | components["schemas"]["OpenMemoryExplorer"] | components["schemas"]["EndCall"] | components["schemas"]["MuteMicrophone"] | components["schemas"]["NewConversation"] | components["schemas"]["ShowHelp"] | components["schemas"]["SetCaptionsVisible"] | components["schemas"]["SetTone"] | components["schemas"]["SetMemoryMode"] | components["schemas"]["SetTheme"] | components["schemas"]["SearchMemory"] | components["schemas"]["ProposeContextExclusion"] | components["schemas"]["RestoreContextOperation"];
     };
     responses: never;
     parameters: never;
@@ -3152,6 +3207,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UsageView"];
+                };
+            };
+        };
+    };
+    tones_v1_tones_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TonesView"];
                 };
             };
         };

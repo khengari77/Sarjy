@@ -130,6 +130,16 @@ registered by `create_app`.
 |---|---|---|---|---|
 | GET | `/v1/usage` | identity | The owner's usage window for the web meter, as `UsageView` `{enabled, percent_used, resets_at}`. With `USAGE_LIMIT_ENABLED=false` it returns `{false, 0, null}` without a query; an expired or missing window reads 0% with `resets_at: null`. | `usage` |
 
+### `routes/tones.py` — offered tones
+
+Source: [`routes/tones.py`](../../../../apps/api/app/routes/tones.py). `tones_router` is
+registered next to the usage meter; `tone_groups` builds `serious` (sector `neutral`) and then
+every wheel sector with its kept tones in handout order, as `ToneGroup` items of a `TonesView`.
+
+| Method | Path | Guard | Behaviour | Handler |
+|---|---|---|---|---|
+| GET | `/v1/tones` | identity | `{enabled, groups}` for the Settings tone control. With `PERSONA_ENABLED=false` it is `{false, []}` and the control stays hidden. | `tones` |
+
 ### `routes/wordle_tools.py` — model-facing Wordle tools
 
 The five paths are generated in a loop from `ROUTES`; all accept

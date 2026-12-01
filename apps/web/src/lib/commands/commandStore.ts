@@ -37,6 +37,8 @@ export interface SettingsSnapshot {
   response_preference: string;
   /** Optional so payloads from before the memory-mode setting still validate. */
   memory_mode?: MemoryMode;
+  /** A wheel-of-emotions tone (server list, `GET /v1/tones`); `null` is Sarjy's own character. Optional for older payloads. */
+  tone?: string | null;
   revision: number;
 }
 
@@ -123,6 +125,7 @@ function isSettings(value: unknown): value is SettingsSnapshot {
       value.memory_mode === 'off' ||
       value.memory_mode === 'ask' ||
       value.memory_mode === 'auto') &&
+    (value.tone === undefined || value.tone === null || typeof value.tone === 'string') &&
     typeof value.revision === 'number' &&
     Number.isInteger(value.revision) &&
     value.revision >= 0
@@ -136,6 +139,7 @@ const SETTINGS_ACTIONS: ReadonlySet<string> = new Set([
   'SetSpeakingSpeed',
   'SetCaptionsVisible',
   'SetMemoryMode',
+  'SetTone',
 ]);
 
 function isMemoryChange(value: unknown): value is MemoryChange {

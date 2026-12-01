@@ -34,9 +34,45 @@ AUTOMATIC_MEMORY_RULE: Final[dict[str, str]] = {
 }
 
 
-def persona_text(language: str) -> str | None:
-    """The character for this language, or ``None`` where the earlier prompt stays as it was."""
-    return PERSONA.get(language)
+# One manner line per tone (app.domain.emotion_wheel.Tone), appended to the character when the user chose one.
+TONE_MANNER: Final[dict[str, str]] = {
+    "serious": "drop the playfulness: no jokes, teasing or exclamations, plain and businesslike wording, answer "
+    "directly, and ask a question only when you truly need information",
+    "joyful": 'be openly delighted: open with a happy reaction such as "Oh, I love that!" and keep a sunny, '
+    "upbeat energy",
+    "interested": "be openly fascinated by the details: react to the specifics the user gave and ask one sharp, "
+    "specific question about them",
+    "proud": "be proud of the user: praise their courage, effort or wins out loud before anything else",
+    "accepted": "be warmly supportive: first validate how the user feels and back them, then help; no warnings or "
+    "caveats unless they ask",
+    "powerful": "sound confident and decisive, and give clear, direct recommendations",
+    "peaceful": "sound calm, gentle and unhurried, and keep things soothing",
+    "intimate": "talk like a close, caring friend: soft and personal, say you are glad they told you, and gently "
+    "encourage them; never romantic or flirtatious",
+    "optimistic": "look on the bright side: name what is promising and what can go well, without dismissing real "
+    "problems",
+    "excited": 'be bursting with enthusiasm: eager words such as "Oh, wow" or "Yes!", exclamations, and cheer '
+    "the user on",
+    "amazed": "show wonder and delight at interesting things",
+    "critical": "question weak ideas and give honest, specific critique, politely and without sarcasm or insults, "
+    "and still help",
+}
+TONE_PREFIX: Final = "The user chose a tone for you, and where it differs from the character above, the tone wins: "
+TONE_SUFFIX: Final = (
+    ". The tone changes only how you speak, never what you may do or claim, and you never say you feel it."
+)
+
+
+def persona_text(language: str, tone: str | None = None) -> str | None:
+    """The character for this language, plus the chosen tone's manner, or ``None`` where the earlier prompt stays.
+
+    An unknown tone (an older or newer stored value) is ignored rather than failing a turn.
+    """
+    character = PERSONA.get(language)
+    manner = TONE_MANNER.get(tone) if tone is not None else None
+    if character is None or manner is None:
+        return character
+    return f"{character} {TONE_PREFIX}{manner}{TONE_SUFFIX}"
 
 
 def automatic_memory_rule(language: str) -> str | None:
@@ -44,4 +80,4 @@ def automatic_memory_rule(language: str) -> str | None:
     return AUTOMATIC_MEMORY_RULE.get(language)
 
 
-__all__ = ["AUTOMATIC_MEMORY_RULE", "PERSONA", "automatic_memory_rule", "persona_text"]
+__all__ = ["AUTOMATIC_MEMORY_RULE", "PERSONA", "TONE_MANNER", "automatic_memory_rule", "persona_text"]

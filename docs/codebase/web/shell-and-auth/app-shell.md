@@ -149,14 +149,14 @@ File: [`apps/web/src/lib/ui/AppRightDrawer.svelte`](../../../../apps/web/src/lib
 An adapter with no state of its own.
 
 Props: `arabic`, `conversationId`, `catalog`, `selectedVoice`, `sessionVoice`,
-`live`, `speakingSpeed`, `captionsVisible`, `memory`, `turns`, `provisional?`,
+`live`, `speakingSpeed`, `captionsVisible`, `memory`, `tone` (`ToneControl`), `turns`, `provisional?`,
 `tools`, bindable `activeTab`, and the callbacks `onsearch`, `onloadmore`,
 `onremember`, `onspeed`, `ontoggleCaptions`, `onmemorymode`.
 
 It renders `RightDrawer` with a `transcriptPanel` snippet built from
 `lib/chat/TranscriptPanel.svelte` and a `voicePanel` snippet built from
-`lib/chat/VoiceSettings.svelte`, forwarding the catalog, live session, speed,
-captions and memory controls. Those child components belong to the
+`lib/chat/VoiceSettings.svelte` followed by `lib/chat/ToneSetting.svelte`, forwarding the
+catalog, live session, speed, captions, memory and tone controls. Those child components belong to the
 voice-and-chat area.
 
 ### DrawerCloseButton.svelte

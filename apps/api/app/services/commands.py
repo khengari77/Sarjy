@@ -17,6 +17,7 @@ from fastapi import HTTPException
 
 from app.domain.commands import (
     TEMPORARY_MEMORY_OFF_COPY,
+    TONE_REFUSED_DETAIL,
     CommandKind,
     CommandResult,
     command_result,
@@ -26,8 +27,10 @@ from app.domain.commands import (
     memory_undo_requested,
     parse_exact_command,
     parse_exclusion_confirmation,
+    parse_tone_request,
     parse_voice_gender,
     parse_voice_selection,
+    tone_refusal_spoken,
     unknown_result,
     unsupported_command,
     unsupported_result,
@@ -96,6 +99,7 @@ async def handle_finalized_utterance(
     ui_classifier: UiClassifier | None = None,
     wordle_enabled: bool = False,
     temporary_memory_producer: bool = False,
+    tones_enabled: bool = False,
 ) -> CommandResult | None:
     """Interpret and, when deterministic, execute exactly one action.
 
@@ -126,6 +130,19 @@ async def handle_finalized_utterance(
     # Consent is one-shot: a pending proposal answers only the very next turn, so a
     # later "yes" to some other question can never apply it.
     await discard_pending(db, owner_id=owner_id, conversation_id=conversation_id)
+
+    tone_result = await _tone_command(
+        db,
+        enabled=tones_enabled,
+        owner_id=owner_id,
+        request_id=request_id,
+        settings_revision=settings_revision,
+        text=text,
+        catalog=catalog,
+        approved_voice_ids=approved_voice_ids,
+    )
+    if tone_result is not None:
+        return tone_result
 
     resolved = await _resolve_action(text, request_id, catalog, approved_voice_ids, ui_classifier, wordle_enabled)
     if isinstance(resolved, CommandResult):
@@ -352,6 +369,38 @@ async def _run_memory_command(operation, *, request_id: str) -> CommandResult:
         return failed_result(request_id=request_id, detail=exc.code)
     except Exception:
         return unknown_result(request_id=request_id, detail="MEMORY_COMMAND_DELIVERY_UNKNOWN")
+
+
+async def _tone_command(
+    db,
+    *,
+    enabled: bool,
+    owner_id: str,
+    request_id: str,
+    settings_revision: int,
+    text: str,
+    catalog,
+    approved_voice_ids: frozenset[str] | None,
+) -> CommandResult | None:
+    """A wheel-of-emotions tone request: set it, or say honestly that Sarjy will not take it on.
+
+    Only while ``enabled`` (PERSONA_ENABLED); otherwise ``None`` and the phrase stays ordinary conversation.
+    """
+    tone = parse_tone_request(text) if enabled else None
+    if tone is None:
+        return None
+    if isinstance(tone, str):
+        return unsupported_result(request_id=request_id, detail=TONE_REFUSED_DETAIL, spoken=tone_refusal_spoken(tone))
+    return await _run_setting(
+        db,
+        owner_id=owner_id,
+        request_id=f"tone:{settings_revision}:{tone.tone or 'self'}",
+        settings_revision=settings_revision,
+        action=tone,
+        catalog=catalog,
+        approved_voice_ids=approved_voice_ids,
+        spoken=None,
+    )
 
 
 async def _run_setting(
