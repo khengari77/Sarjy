@@ -15,6 +15,7 @@ from app.domain.contracts import (
     ResponsePreference,
     resolve_response_policy,
 )
+from app.domain.persona import persona_text
 
 # Stored sessions from revision 1 carry this old default instead of a tier.
 LEGACY_OUTPUT_TOKENS: Final = 96
@@ -189,17 +190,21 @@ def wordle_rules(language: str, wordle_open: bool | None) -> str:
     return WORDLE_CLOSED_RULE[language] if wordle_open is False else WORDLE_OPEN_RULES[language]
 
 
-def compose_system_message(language: str, policy: ResponsePolicy, *, wordle_open: bool | None = None) -> str:
+def compose_system_message(
+    language: str, policy: ResponsePolicy, *, wordle_open: bool | None = None, persona: str | None = None
+) -> str:
     """Build the exact system text for one resolved policy. Deterministic and total.
 
     ``wordle_open=True`` is Wordle mode: the game prompt replaces the assistant persona and replies are
-    held to the shortest length.
+    held to the shortest length. ``persona`` (the character text) follows the base instructions; ``None``
+    gives exactly the text from before it existed.
     """
     language = normalize_language(language)
     if wordle_open is True:
         return " ".join((WORDLE_MODE_INSTRUCTIONS[language], length_guidance(1, language), VOICE_RULES[language]))
     parts = (
         BASE_INSTRUCTIONS[language],
+        *((persona,) if persona else ()),
         wordle_rules(language, wordle_open),
         length_guidance(policy.tier, language),
         VOICE_RULES[language],
@@ -234,10 +239,25 @@ def _stored_tier(pipeline: Mapping[str, Any]) -> int:
     return min(max(tier, 1), len(TIER_CAPS))
 
 
-def pipeline_instructions(pipeline: Mapping[str, Any], *, wordle_open: bool | None = None) -> str:
-    """System instructions for a stored pipeline, independent of provider code."""
-    language = pipeline.get("llm", {}).get("language", LANGUAGE_FALLBACK)
-    return compose_system_message(language, pipeline_policy(pipeline), wordle_open=wordle_open)
+def pipeline_language(pipeline: Mapping[str, Any]) -> str:
+    """The reply language a stored pipeline was built for, normalized."""
+    return normalize_language(pipeline.get("llm", {}).get("language", LANGUAGE_FALLBACK))
+
+
+def pipeline_instructions(
+    pipeline: Mapping[str, Any], *, wordle_open: bool | None = None, persona: bool = False
+) -> str:
+    """System instructions for a stored pipeline, independent of provider code.
+
+    ``persona=True`` adds Sarjy's character where one exists for the language (``PERSONA_ENABLED``).
+    """
+    language = pipeline_language(pipeline)
+    return compose_system_message(
+        language,
+        pipeline_policy(pipeline),
+        wordle_open=wordle_open,
+        persona=persona_text(language) if persona else None,
+    )
 
 
 __all__ = [
@@ -256,6 +276,7 @@ __all__ = [
     "length_guidance",
     "normalize_language",
     "pipeline_instructions",
+    "pipeline_language",
     "pipeline_policy",
     "wordle_rules",
 ]

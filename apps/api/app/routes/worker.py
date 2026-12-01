@@ -31,7 +31,8 @@ from app.domain.memory_policy import (
     classify_sensitivity,
     plan_for_proposal,
 )
-from app.domain.policy import normalize_pipeline, pipeline_instructions
+from app.domain.persona import automatic_memory_rule
+from app.domain.policy import normalize_pipeline, pipeline_instructions, pipeline_language
 from app.domain.secrets import secret_matches
 from app.domain.sessions import call_is_live
 from app.domain.tool_operations import ToolOperationState, terminal_state
@@ -66,7 +67,7 @@ from app.services.memory_capture import (
     record_proposal,
 )
 from app.services.memory_mode import effective_memory_mode, load_effective_memory_mode
-from app.services.memory_observer import run_memory_observer
+from app.services.memory_observer import AUTOMATIC_MEMORY_SNAPSHOT_KEY, run_memory_observer
 from app.services.memory_producer import run_temporary_memory_producer
 from app.services.memory_save import (
     MEMORY_OFF_NOTE,
@@ -390,7 +391,9 @@ def _context_instructions(
     strict_capture: bool = False,
     memory_mode: str = "auto",
     wordle_open: bool | None = None,
-) -> tuple[str, dict | None]:
+    observer_ready: bool = False,
+) -> tuple[str, dict | None, bool]:
+    """The turn's instructions, the proposal to record, and whether facts in passing were left to the observer."""
     # With memory off nothing is ever proposed, so there is no question to ask and nothing to arm.
     proposal = (
         None
@@ -410,13 +413,22 @@ def _context_instructions(
         # consent is never spoken (act, show, undo): the reply's memory tool or the background observer saves the
         # fact and the app shows it with Undo, so no "should I remember?" question is armed.
         proposal = None
-    instructions = pipeline_instructions(pipeline, wordle_open=wordle_open)
+    instructions = pipeline_instructions(pipeline, wordle_open=wordle_open, persona=config.persona_enabled)
+    # With the persona on and the observer running, Automatic mode leaves facts mentioned in passing to the observer,
+    # so the reply reacts to them in one model call instead of a save tool call and a second call.
+    rule = (
+        automatic_memory_rule(pipeline_language(pipeline))
+        if config.persona_enabled and observer_ready and memory_mode == "auto" and wordle_open is not True
+        else None
+    )
+    if rule is not None:
+        instructions = f"{instructions}\n\n{rule}"
     if proposal is not None:
         instructions = f"{instructions}\n\n{PENDING_MEMORY_INSTRUCTION}"
     elif sensitive:
         # Without this the model may claim it saved the secret; nothing was proposed or recorded.
         instructions = f"{instructions}\n\n{SENSITIVE_MEMORY_INSTRUCTION}"
-    return instructions, proposal
+    return instructions, proposal, rule is not None
 
 
 async def _replayed_proposal(db: AsyncSession, *, owner_id: str, turn) -> dict | None:
@@ -900,7 +912,7 @@ def _register_turn_routes(app, *, config: Settings, database, guard, sessions, e
             status="completed",
         )
         pipeline = normalize_pipeline(voice.pipeline)
-        instructions, proposal = _context_instructions(
+        instructions, proposal, left_to_observer = _context_instructions(
             config,
             pipeline,
             # Wordle mode: a guess such as "crane" is never a fact about the user, so nothing is proposed.
@@ -915,6 +927,8 @@ def _register_turn_routes(app, *, config: Settings, database, guard, sessions, e
             # With the model classifier available, regexes only keep the exact "remember that ..." fast path.
             strict_capture=getattr(app.state, "ui_classifier", None) is not None,
             wordle_open=body.wordle_open,
+            # The observer needs both its flag and Jev; without either, facts still go through the save tool.
+            observer_ready=config.memory_observer_enabled and getattr(app.state, "ui_classifier", None) is not None,
         )
         inputs = await read_context_inputs(
             db, owner_id=conversation.owner_id, conversation_id=voice.conversation_id, combined_read=True
@@ -945,6 +959,9 @@ def _register_turn_routes(app, *, config: Settings, database, guard, sessions, e
                 if proposal is not None
                 else None
             ),
+            # No save tool runs for a fact in passing, so the observer must see this turn even if the reply is cut off.
+            # Absent unless the rule was sent, so every other snapshot stays as it was.
+            **({AUTOMATIC_MEMORY_SNAPSHOT_KEY: True} if left_to_observer else {}),
         }
         settings_value = (
             UserSettings()

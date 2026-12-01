@@ -100,7 +100,10 @@ per request; Deepgram TTS allows 50,000 characters per day in the application
 ledger; Jev allows 2,000 requests per day; OpenAI has its own daily ceiling and
 per-request reservation. The default-off background memory observer
 (`MEMORY_OBSERVER_ENABLED`) shares those guards: each observed turn spends at
-most one Jev request and one memory-producer unit.
+most one Jev request and one memory-producer unit. `PERSONA_ENABLED` (default
+off) gives Sarjy its playful character and, with the observer on, lets Automatic
+chats answer a fact in one model call instead of a save tool call and a second
+call; see [persona.py](docs/codebase/api/domain-and-data/domain-voice.md).
 
 TTS characters are reserved before text reaches the synthesis provider; when the
 ledger refuses, no text is forwarded. Model reservations are issued in the
