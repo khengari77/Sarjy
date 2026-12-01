@@ -2,16 +2,25 @@
 
 import asyncio
 import json
+import logging
 import re
 from pathlib import Path
 
 import httpx
 import pytest
 from app.config import Settings
-from app.domain.contracts import AdjustSpeakingSpeed, SetCaptionsVisible, SetTheme
+from app.domain.contracts import (
+    AdjustSpeakingSpeed,
+    OpenMemoryExplorer,
+    SetCaptionsVisible,
+    SetTheme,
+    ShowConversationHistory,
+    ShowHelp,
+)
 from app.domain.routing import JEV_MODEL
 from app.domain.ui_routing import (
     CONFIDENCE_THRESHOLD,
+    PANEL_FAMILIES,
     QUESTION_OPTIONS,
     WORDLE_OPEN_DETAIL,
     UiActionDecision,
@@ -23,6 +32,7 @@ from app.domain.ui_routing import (
     build_ui_request,
     evaluate_ui_classification,
     parse_ui_response,
+    ui_decision_record,
     ui_text_is_eligible,
 )
 from app.infrastructure.database import Base
@@ -105,6 +115,18 @@ TABLE = [
     (classification(family="wordle"), UiWordleOpenDecision()),
     (classification(route="conversation", family="wordle"), None),  # "I played Wordle yesterday"
     (classification(family="wordle", p=CONFIDENCE_THRESHOLD - 0.01), None),
+    (classification(family="help"), UiActionDecision(action=ShowHelp())),
+    (classification(family="memory_panel"), UiActionDecision(action=OpenMemoryExplorer())),
+    (classification(family="history"), UiActionDecision(action=ShowConversationHistory())),
+    (classification(route="conversation", family="memory_panel"), None),  # "what is the memory panel?"
+    (classification(family="help", p=CONFIDENCE_THRESHOLD - 0.01), None),
+    (classification(family="memory_panel", p=CONFIDENCE_THRESHOLD - 0.01), None),
+    (classification(family="history", p=CONFIDENCE_THRESHOLD - 0.01), None),
+    # A memory question answered as the panel would lose its forced recall/forget tool: the tool wins.
+    (classification(family="memory_panel", memory_op="recall"), None),  # "what do you know about me?"
+    (classification(family="memory_panel", memory_op="forget"), None),
+    (classification(family="memory_panel", memory_op="remember"), None),
+    (classification(family="help", memory_op="recall"), UiActionDecision(action=ShowHelp())),
 ]
 
 
@@ -127,6 +149,50 @@ def test_threshold_is_inclusive_and_family_and_detail_gate_independently():
     clarification = classification(route="multiple_commands").model_dump()
     clarification["route"]["probability"] = low
     assert evaluate_ui_classification(UiClassification(**clarification)) is None
+
+
+@pytest.mark.parametrize("family", sorted(PANEL_FAMILIES))
+def test_a_panel_needs_a_confident_family_and_a_route_that_is_not_confident_chat(family):
+    def built(family_p, route="ui_command", route_p=HIGH):
+        result = classification(route=route, family=family).model_dump()
+        result["family"]["probability"] = family_p
+        result["route"]["probability"] = route_p
+        return evaluate_ui_classification(UiClassification(**result))
+
+    assert built(CONFIDENCE_THRESHOLD) == UiActionDecision(action=PANEL_FAMILIES[family])
+    assert built(0.84) is None
+    # A weak route does not veto a confident family, exactly as for the settings families.
+    assert built(HIGH, route="conversation", route_p=0.5) is not None
+    assert built(HIGH, route="conversation", route_p=CONFIDENCE_THRESHOLD) is None
+
+
+def test_call_controls_are_never_jev_families():
+    # Ending the call, starting a new conversation or muting are disruptive; only exact phrases trigger them.
+    for unsafe in ("end_call", "new_conversation", "mute"):
+        assert unsafe not in QUESTION_OPTIONS["family"]
+    assert set(PANEL_FAMILIES) == {"help", "memory_panel", "history"}
+
+
+def test_decision_record_has_choices_and_probabilities_but_no_text():
+    result = classification(family="theme", theme="dark", memory_op="recall", p=0.9)
+    record = ui_decision_record(result, evaluate_ui_classification(result))
+    assert record == {
+        "route": "ui_command",
+        "route_p": 0.9,
+        "family": "theme",
+        "family_p": 0.9,
+        "detail": "dark",
+        "detail_p": 0.9,
+        "memory_op": "recall",
+        "memory_op_p": 0.9,
+        "decision": "SetTheme",
+    }
+    panel = classification(family="memory_panel")
+    assert ui_decision_record(panel, evaluate_ui_classification(panel))["decision"] == "OpenMemoryExplorer"
+    assert "detail" not in ui_decision_record(panel, None)
+    assert ui_decision_record(panel, None)["decision"] == "none"
+    clarification = classification(route="multiple_commands")
+    assert ui_decision_record(clarification, evaluate_ui_classification(clarification))["decision"] == "clarification"
 
 
 def test_ui_commands_keep_the_single_confidence_threshold():
@@ -238,10 +304,14 @@ def test_action_only_when_family_and_detail_are_confident_and_agree_and_route_is
     if not isinstance(decision, (UiActionDecision, UiVoiceGenderDecision)):
         return
     detail_name = result.family.choice
-    detail = getattr(result, detail_name)
     assert not (result.route.choice == "conversation" and result.route.probability >= CONFIDENCE_THRESHOLD)
     assert result.route.choice != "multiple_commands"
-    assert min(result.family.probability, detail.probability) >= CONFIDENCE_THRESHOLD
+    assert result.family.probability >= CONFIDENCE_THRESHOLD
+    if detail_name in PANEL_FAMILIES:
+        assert decision == UiActionDecision(action=PANEL_FAMILIES[detail_name])
+        return
+    detail = getattr(result, detail_name)
+    assert detail.probability >= CONFIDENCE_THRESHOLD
     assert detail.choice != "none"
     if isinstance(decision, UiActionDecision):
         assert detail_name in ("theme", "captions", "speed")
@@ -396,6 +466,7 @@ def test_question_wording_covers_polite_requests_and_excludes_non_commands():
         "my brother talks too fast",
         "my essay",
         "don't switch",
+        "what is the memory panel",
     ):
         assert phrase in scope
 
@@ -542,8 +613,14 @@ def test_compound_gets_one_change_at_a_time(tmp_path):
 
 def test_gender_voice_without_approved_voice_is_honest_refusal(tmp_path):
     fake = FakeClassifier(classification(family="voice", voice="female"))
-    # Only a male voice is approved, so the female request must not invent one.
-    body, _ = speak(tmp_path, fake, "could I hear a woman speaking instead", default_voice_id="aura-2-zeus-en")
+    # Only a male voice is approved (an explicit list restricts), so the female request must not invent one.
+    body, _ = speak(
+        tmp_path,
+        fake,
+        "could I hear a woman speaking instead",
+        approved_voice_ids="aura-2-zeus-en",
+        default_voice_id="aura-2-zeus-en",
+    )
     assert body["result"]["detail"] == "VOICE_GENDER_NOT_FOUND"
 
 
@@ -635,7 +712,10 @@ def test_live_fixture_is_valid_and_has_no_duplicate_texts():
     path = Path(__file__).resolve().parents[1] / "tests/fixtures/jev_ui_live_cases.json"
     cases = json.loads(path.read_text(encoding="utf-8"))
     assert isinstance(cases, list)
-    action = re.compile(r"^(theme:(light|dark|system)|captions:(on|off)|speed:[+-]|voice:(male|female)|wordle:open)$")
+    action = re.compile(
+        r"^(theme:(light|dark|system)|captions:(on|off)|speed:[+-]|voice:(male|female)|wordle:open"
+        r"|ShowHelp|OpenMemoryExplorer|ShowConversationHistory)$"
+    )
     for case in cases:
         assert isinstance(case, dict)
         assert isinstance(case.get("text"), str) and case["text"].strip()
@@ -656,6 +736,40 @@ def test_wordle_open_is_a_worker_command_only_when_wordle_is_enabled():
     # An older worker that does not intercept WORDLE_OPEN still speaks an honest hint.
     assert "play Wordle" in enabled.spoken
     assert asyncio.run(_jev_ui_action(fake, text, "command:1", None, None, False)) is None
+
+
+def test_a_confident_panel_family_opens_the_panel_through_the_command_seam(tmp_path):
+    fake = FakeClassifier(classification(family="memory_panel"))
+    body, _ = speak(tmp_path, fake, "could you put the things you know about me up on screen")
+    assert len(fake.calls) == 1
+    assert body["result"]["kind"] == "executed"
+    assert body["result"]["navigation"] == "memory_explorer"
+
+
+def test_each_jev_turn_logs_its_decision_without_the_users_words(caplog):
+    from app.services import commands
+
+    # Non-propagating INFO logger with its own handler (uvicorn leaves app loggers at WARNING).
+    assert commands.ui_decision_logger.level == logging.INFO and commands.ui_decision_logger.propagate is False
+    commands.ui_decision_logger.addHandler(caplog.handler)
+    text = "could you put the things you know about me up on screen"
+    try:
+        opened = asyncio.run(
+            commands._jev_ui_action(
+                FakeClassifier(classification(family="memory_panel")), text, "command:a", None, None
+            )
+        )
+        missed = asyncio.run(commands._jev_ui_action(FakeClassifier(None), text, "command:b", None, None))
+    finally:
+        commands.ui_decision_logger.removeHandler(caplog.handler)
+    assert opened == (OpenMemoryExplorer(), None) and missed is None
+    messages = [record.getMessage() for record in caplog.records if record.name == "sarjy.jev_ui"]
+    assert len(messages) == 2 and all(message.startswith("jev_ui_decision ") for message in messages)
+    first, second = (json.loads(message.split(" ", 1)[1]) for message in messages)
+    assert first["request_id"] == "command:a" and first["family"] == "memory_panel"
+    assert first["family_p"] == HIGH and first["decision"] == "OpenMemoryExplorer"
+    assert second == {"request_id": "command:b", "decision": "unavailable"}
+    assert not any("things you know" in message for message in messages)
 
 
 def test_wordle_family_does_not_open_through_the_public_actions_route(tmp_path):

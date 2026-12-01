@@ -51,7 +51,7 @@ The order of checks, and why each is where it is:
    configured keys. Every error except `VOICE_REQUIRED` blocks the start (503);
    the voice is resolved next, so `VOICE_REQUIRED` cannot be decided yet.
 6. `_resolve_call_voice` resolves the voice: explicit request → saved setting →
-   configured default (`resolve_voice`). `approved_voice_ids` must contain it
+   configured default (`resolve_voice`). The shared allow-list from `main` must contain it
    (`require_approved` → 422 `VOICE_NOT_APPROVED`) and the catalog must accept it
    (`catalog.require`). If the **saved** voice fails, the call falls back to the
    default and reports `saved_voice_unavailable`:
@@ -197,7 +197,7 @@ does nothing. Either way the response is 204.
 
 | Symbol | Role | Inputs → outputs |
 |---|---|---|
-| `register_voice_routes` | composition point | app, config, catalog, db, identity, cleanup identity, `owned`, optional `LiveKitClients` → registers start/end/intro |
+| `register_voice_routes` | composition point | app, config, catalog, approved voice ids, db, identity, cleanup identity, `owned`, optional `LiveKitClients` → registers start/end/intro |
 | `LiveKitClients` | per-loop LiveKit client cache | factory → client; `get` returns or creates, `aclose` closes the current loop's client |
 | `LiveKitClients.get` | reuse the control-plane client | callable factory → client |
 | `LiveKitClients.aclose` | close the loop's client | None → None |

@@ -18,6 +18,7 @@ Files covered in this doc:
 - `../../../../apps/web/src/lib/chat/VoiceSettings.svelte`
 - `../../../../apps/web/src/lib/chat/usage.ts`
 - `../../../../apps/web/src/lib/chat/ChangeToast.svelte`
+- `../../../../apps/web/src/lib/chat/learnedPulse.ts`
 - `../../../../apps/web/src/lib/chat/chat.css`
 
 ## chat/VoiceStage.svelte
@@ -33,7 +34,7 @@ Props: `presentation: OrbPresentation`, `micLevel`, `outputLevel`, `arabic`,
 `live`, `connecting`, `connectionLost`, `voiceErrorCode`, `voiceErrorText`,
 `audioBlocked`, `pendingIntent = null`, `turns: Turn[]`,
 `provisional = null`, `greeting = null`, `captionsVisible`, `busy`,
-`words`, `returning = false`.
+`words`, `returning = false`, `learnedKey = null`.
 
 Callbacks: `onretrymic`, `onreconnect`, `onend`, `onenableaudio`, `onorb`,
 `ontranscript(opener)`, `oncancelintent`, `onconfirmintent`.
@@ -54,6 +55,11 @@ Callbacks: `onretrymic`, `onreconnect`, `onend`, `onenableaudio`, `onorb`,
   `presentation.primaryColor`, and `VoiceOrb` with
   `label={arabic ? presentation.ariaLabel.ar : presentation.ariaLabel.en}`,
   `disabled={busy}` and `onactivate={onorb}`.
+- `.orb-learned` inside `.orb-wrap` while `learnedKey` is set: a filled halo in
+  the accent colour that swells once and fades (`@keyframes orb-learned`,
+  1.6 s). It sits under `{#key learnedKey}`, so each newly saved memory
+  remounts it and the animation replays; `aria-hidden`, because the change
+  toast carries the words. Hidden under `prefers-reduced-motion: reduce`.
 - `p.status-line[data-phase={presentation.effectivePhase}]` with
   `stageStatusText`; `words.greeting` in an sr-only `role="status"` while a
   clip plays; the intro line when idle and no notice is shown.
@@ -85,6 +91,14 @@ for `PendingIntent`.
   `stageDialogOpen`, so this is the only Escape handler for it.
 - The component receives the presentation already theme-derived; it never reads
   the theme itself.
+
+## chat/learnedPulse.ts
+
+`learnedPulseKey` (`MemoryChange | null -> string | null`) returns the
+change id when Sarjy has just saved a new memory (`kind === "memory_saved"`)
+and `null` otherwise (an update, a dismissed toast, nothing). `+page.svelte`
+passes `learnedPulseKey(commands.change)` to `VoiceStage` as `learnedKey`.
+Tests: `learnedPulse.test.ts`, `apps/web/test/orb-learned.spec.ts`.
 
 ## chat/CaptionBubble.svelte
 

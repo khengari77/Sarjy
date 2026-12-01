@@ -91,7 +91,8 @@ Purpose: orchestrate interpretation and effect routing; make no provider call.
 | `command_request_id` | Builds a durable per-turn idempotency id `command:<sha256(turn_id)[:32]>`. | `turn_id: str` → `str` |
 | `handle_finalized_utterance` | Ordered pipeline described above; one effect at most. | keyword args: `db`, `owner_id`, `conversation_id`, `request_id`, `expected_revision`, `settings_revision`, `text`, `catalog`, `approved_voice_ids`, `handlers`, `secret`, `search`, `ui_classifier`, `wordle_enabled`, `temporary_memory_producer` → `CommandResult \| None` |
 | `_resolve_action` | Exact grammar first, then voice gender/name, then the Jev UI classifier only on a full miss. | `text`, `request_id`, `catalog`, `approved`, `ui_classifier`, `wordle_enabled` → `(Action, spoken_name) \| CommandResult \| (None, None)` |
-| `_jev_ui_action` | Rejects ineligible text and yes/no words, calls `classify`, maps the decision to an action, a gendered-voice result, a Wordle-open refusal, or a clarification refusal. Any exception is a miss. | classifier, text, ids, catalog, approved, `wordle_enabled` → action tuple `\| CommandResult \| None` |
+| `_jev_ui_action` | Rejects ineligible text and yes/no words, calls `classify`, logs the decision, maps it to an action (including the help, Memories and history panels), a gendered-voice result, a Wordle-open refusal, or a clarification refusal. Any exception is a miss. | classifier, text, ids, catalog, approved, `wordle_enabled` → action tuple `\| CommandResult \| None` |
+| `_log_ui_decision` | Writes one `jev_ui_decision` INFO line (compact JSON: request id, choices, probabilities, decision; never text) to `ui_decision_logger` (`sarjy.jev_ui`); a logging failure is swallowed. | fields → `None` |
 | `_unsupported_result` | Recognises a known-but-unwired row; a `MEMORY_*` detail discards a pending proposal. | `db`, ids, text → `CommandResult \| None` |
 | `_handle_memory_confirmation` | Applies a one-shot yes/no through `resolve_confirmation` with typed error mapping. | db, ids, text, `secret` → `CommandResult \| None` |
 | `_handle_memory_mutation` | Refuses a global "forget everything" with `global_retraction_refusal`, else dispatches restore or undo wording through `_run_memory_command`. | db, ids, text, `secret` → `CommandResult \| None` |
@@ -101,7 +102,7 @@ Purpose: orchestrate interpretation and effect routing; make no provider call.
 | `_run_navigation` | Calls `dispatch_action` for navigation, call control, help and other handlers. | db, ids, `expected_revision`, action, catalog, handlers → `CommandResult` |
 | `_http_failure` | HTTP status below 500 → `failed` (definite no-op); 500 and above → `unknown`. | `HTTPException` → `CommandResult` |
 | `_voice_selection` | Checks a gender request first, then a named voice; returns an honest refusal for unknown or unapproved names. | text, `request_id`, catalog, approved → `(SelectApprovedVoice, name) \| CommandResult \| None` |
-| `_gendered_voice` | Resolves an approved voice of the requested gender or refuses with `VOICE_GENDER_NOT_FOUND`. | gender, `request_id`, catalog, approved → `(SelectApprovedVoice, name) \| CommandResult` |
+| `_gendered_voice` | Resolves an approved voice of the requested gender or refuses with `VOICE_GENDER_NOT_FOUND`. The approved set is `services/voices.approved_voice_ids` (the whole Aura-2 catalogue when `APPROVED_VOICE_IDS` is empty), so "a man" picks `aura-2-apollo-en`. | gender, `request_id`, catalog, approved → `(SelectApprovedVoice, name) \| CommandResult` |
 | `_resolve_gendered_voice` | Requires `catalog.find_by_trait`, a non-empty approved set, and re-checks both id and gender. | catalog, gender, approved → voice `\| None` |
 | `_resolve_voice` | Uses `catalog.find_by_name`; a `VoiceCatalogError` becomes not-found. | catalog, name → voice `\| None` |
 | `_describe` | Maps a dispatcher payload into the final `CommandResult` shape. | `request_id`, action, raw payload, `spoken` → `CommandResult` |
@@ -122,7 +123,8 @@ otherwise different speech is never parsed here.
 | `CommandResult` | Result contract: `request_id` (1-100), `kind`, `action` (kind string), `settings`, `navigation`, `theme`, `changed`, `spoken` (1-300), `detail` (max 100), `operation_id` (max 36). | — |
 | `normalize_utterance` | Collapses whitespace, optionally folds case, strips trailing `.!?`, then loops stripping filler lead, polite lead and polite tail to a fixed point. | `text`, `fold=True` → normalised `str` |
 | `_memory_mode_with_scope` | Repeatedly strips account qualifiers from either end, looks the base phrase up, and defaults scope to `chat`. | normalised text → `SetMemoryMode \| None` |
-| `parse_exact_command` | Dictionary rows → scoped memory mode → theme regex → captions regex → `slow down`/`speed up` → speed step regex → speed value regex (clamped). | `text` → `Action \| None` |
+| `collapse_repetition` | Returns the repeated unit when the normalised utterance is one phrase said two or more times in a row (`help. help` → `help`); anything else is returned unchanged. | normalised text → `str` |
+| `parse_exact_command` | Collapses an immediate whole repetition, then dictionary rows → scoped memory mode → theme regex → captions regex → `slow down`/`speed up` → speed step regex → speed value regex (clamped). | `text` → `Action \| None` |
 | `_clamp_speed` | Rounds to the 0.1 step and clamps into `SPEAKING_SPEED_MIN..SPEAKING_SPEED_MAX` (0.8-1.2). | `float` → `float` |
 | `parse_voice_gender` | Matches whole-utterance gender patterns and returns `"male"` or `"female"`. | `text` → `Literal["male","female"] \| None` |
 | `parse_voice_selection` | Matches `(use\|switch to\|...) the <name> voice` and returns the user's capitalisation of `<name>`. | `text` → `str \| None` |
@@ -144,7 +146,16 @@ otherwise different speech is never parsed here.
 
 `_EXACT_COMMANDS` is the whole-utterance dictionary: speed steps, caption on/off,
 conversation history, memory explorer, call control, mute, new conversation, help,
-memory mode and theme. `_UNSUPPORTED_COMMANDS` is an ordered tuple of
+memory mode and theme. `_panel_phrasings` adds the natural panel rows to it: every
+`<verb> <determiner><noun>` with the verbs `show`, `show me` and `open` for help
+(`help`, `help menu`, `help panel` → `ShowHelp`), the Memories panel (`memory`,
+`memories`, `memory panel`, `memories panel` → `OpenMemoryExplorer`) and the history
+(`history`, `conversation history`, `chat history`, `conversations`,
+`previous conversations`, `chats` → `ShowConversationHistory`), plus the bare `help menu`,
+`my memories` and `memory panel`. They are still whole rows: "what is the memory
+panel?" is conversation. `_REPEAT_SEPARATORS` splits copies for `collapse_repetition`.
+`_CAPTIONS_SETTING` also accepts `transcript` as a synonym (`show the transcript`,
+`transcript off`); a bare "transcript" is not a command. `_UNSUPPORTED_COMMANDS` is an ordered tuple of
 `(compiled pattern, detail, spoken)` rows for memory search, memory mutation, unscoped
 memory clearing and response-length preferences. The regexes are `_THEME_SETTING`,
 `_SPEED_STEP`, `_CAPTIONS_SETTING`, `_SPEED_SETTING`, `_VOICE_SELECTION`,

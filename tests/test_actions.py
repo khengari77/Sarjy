@@ -298,3 +298,29 @@ def test_context_action_forwards_explicit_exclude(monkeypatch):
     )
     assert captured["exclude"] == ("budget",)
     assert captured["query"] == "forget the budget"
+
+
+def test_settings_path_accepts_any_catalogue_voice_without_an_allow_list(tmp_path):
+    # The hosted API sets neither APPROVED_VOICE_IDS nor DEFAULT_VOICE_ID; the static catalogue is the list.
+    path = tmp_path / "catalogue.db"
+    app = create_app(Settings(database_url=f"sqlite+aiosqlite:///{path}", _env_file=None))
+    with TestClient(app) as client:
+        client.post("/v1/demo-session")
+
+        def select(request_id, voice_id):
+            return client.post(
+                "/v1/settings/actions",
+                json={
+                    "request_id": request_id,
+                    "expected_revision": 0,
+                    "action": {"kind": "SelectApprovedVoice", "voice_id": voice_id},
+                },
+            )
+
+        unknown = select("voice-0", "aura-2-nobody-en")
+        assert unknown.status_code == 422
+        # Outside the catalogue is outside the allow-list.
+        assert unknown.json()["detail"]["code"] == "VOICE_NOT_APPROVED"
+        chosen = select("voice-1", "aura-2-orion-en")
+        assert chosen.status_code == 200, chosen.text
+        assert chosen.json()["settings"]["approved_voice_id"] == "aura-2-orion-en"

@@ -100,6 +100,9 @@ per question. `evaluate_ui_classification` then walks the answers:
 - a confident `conversation` route → `None`;
 - an unconfident family → `None`;
 - a confident `wordle` family → `UiWordleOpenDecision` (there is no detail question);
+- a confident `help`, `memory_panel` or `history` family → `UiActionDecision` with
+  `ShowHelp`, `OpenMemoryExplorer` or `ShowConversationHistory` (`PANEL_FAMILIES`; no
+  detail question, since opening a panel changes nothing);
 - a confident theme/captions/speed family → `_detail_decision`, which also requires the
   detail answer to be confident and agreeing;
 - a confident voice family with a gendered value → `UiVoiceGenderDecision`;
@@ -126,6 +129,23 @@ sequenceDiagram
     API->>API: evaluate_ui_classification
     API-->>W: CommandResult or None
 ```
+
+The `family` options are `theme`, `captions`, `speed`, `voice`, `wordle`, `help`,
+`memory_panel`, `history` and `none`. Call controls (end the call, a new conversation,
+mute) are deliberately not families: a false positive would end or reset the call, or
+mute a microphone that voice cannot unmute, so only the exact phrases trigger them.
+
+### 5. Record the decision
+
+`services/commands.py::_jev_ui_action` logs one INFO line per Jev-classified turn on the
+non-propagating `sarjy.jev_ui` logger (built with `timing_logger`, because uvicorn leaves
+app loggers at WARNING): `jev_ui_decision {...}` with compact JSON from
+`ui_decision_record`: `request_id` (the `command:` id), `route`/`route_p`,
+`family`/`family_p`, `detail`/`detail_p` for a family with a detail question,
+`memory_op`/`memory_op_p` and `decision` (`none`, an action kind such as
+`OpenMemoryExplorer`, `voice_gender`, `clarification` or `wordle_open`). A failed or
+missing classification logs `{"decision":"unavailable","request_id":...}`. The user's
+words are never logged, and a deterministic hit before Jev logs nothing.
 
 ## `services/command_classification.py`
 
@@ -190,6 +210,7 @@ provider I/O.
 | `_confident` | `probability >= CONFIDENCE_THRESHOLD`. | `UiAnswer` → `bool` |
 | `_detail_decision` | Turns a confident detail answer into a theme, captions, speed or voice-gender decision. | family, detail → `UiDecision \| None` |
 | `evaluate_ui_classification` | Walks the decision tree described above. | `UiClassification` → `UiDecision \| None` |
+| `ui_decision_record` | Choices, probabilities and the decision label for the per-turn log line; never text. | `UiClassification`, decision → `dict` |
 
 `UiDecision` is the union of the four decision types.
 
@@ -200,7 +221,8 @@ Constants and tables: `CONFIDENCE_THRESHOLD = 0.85`, `MAX_UI_COMMAND_CHARS = 160
 `MULTIPLE_COMMANDS_SPOKEN`, `WORDLE_OPEN_DETAIL = "WORDLE_OPEN"` and
 `WORDLE_OPEN_SPOKEN`; `_SCOPE` is the shared instruction-scoping text; `QUESTION_OPTIONS`
 and `UI_QUESTIONS` hold the option sets and wording. `_THEMES` and `_GENDERS` are the
-small decision lookups.
+small decision lookups; `_DETAIL_FAMILIES` names the families answered by a detail
+question and `PANEL_FAMILIES` maps `help`, `memory_panel` and `history` to their actions.
 
 ## Invariants and gotchas
 
@@ -233,8 +255,6 @@ small decision lookups.
 - `parse_ui_response` is strict per question: it iterates the seven expected names, and a
   missing or invalid answer to any of them rejects the whole body. Extra keys under
   `answers` are ignored, and there are no partial decisions.
-- The module docstring says "six" questions while the request and `UiClassification`
-  carry seven (the seventh is `memory_op`). The code is authoritative.
 - `_parse_answer` accepts either a `probabilities` map whose keys are all drawn from the
   question's options and which contains the selected choice, or a flat `confidence`; the
   stored `probability` is the selected choice's own value, not a vendor-level confidence.
@@ -251,7 +271,8 @@ small decision lookups.
   cancelled command not cancelling the task, failing classifier as a miss, slow
   reservation, reservation past its bound not tripping the circuit, eviction not
   cancelling, statement-timer exclusion.
-- `tests/test_jev_ui_commands.py` — decision table, recorded live answers, immutability,
+- `tests/test_jev_ui_commands.py` — decision table (including the panel families and
+  their confidence gate), the per-turn decision log line, recorded live answers, immutability,
   threshold inclusivity, malformed payloads, request shape and eligibility, question
   wording, Wordle family, client validation and failure statuses, timeout, transport
   error, circuit opening, missing key and denied reservation, mandatory reserve callback,
