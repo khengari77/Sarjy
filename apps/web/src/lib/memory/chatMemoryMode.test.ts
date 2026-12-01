@@ -30,7 +30,12 @@ it('reports a per-chat override and its effective mode', () => {
   expect(choiceFor(state)).toBe('off');
   expect(effectiveModeText(state)).toBe('Off — this chat only');
   expect(modeLabel(state.effective_memory_mode)).toBe('Off');
-  expect(modeDescription('off')).toBe('Nothing new is saved from this chat.');
+  expect(modeDescription('off')).toBe(
+    'Nothing new is saved to your memory. Sarjy still keeps facts from this chat until you delete it.',
+  );
+  expect(modeDescription('off', true)).toBe(
+    'لا تُحفظ معلومات جديدة في ذاكرتك. يحتفظ سَرْجي بمعلومات هذه المحادثة حتى تحذفها.',
+  );
 });
 
 it('falls back to the override when the effective mode is missing and fails closed on unknown modes', () => {

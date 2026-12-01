@@ -67,7 +67,7 @@ from app.services.memory_capture import (
     record_proposal,
 )
 from app.services.memory_mode import effective_memory_mode, load_effective_memory_mode
-from app.services.memory_observer import AUTOMATIC_MEMORY_SNAPSHOT_KEY, run_memory_observer
+from app.services.memory_observer import AUTOMATIC_MEMORY_SNAPSHOT_KEY, run_memory_observer, turn_in_wordle
 from app.services.memory_producer import run_temporary_memory_producer
 from app.services.memory_save import (
     MEMORY_OFF_NOTE,
@@ -611,8 +611,13 @@ async def _warm_jev(warm) -> None:
 
 
 def _schedule_temporary_memory_producer(config, background, sessions, voice, user_turn, turn, body) -> None:
-    """Queue the automatic temporary-fact pass only for a normal completed conversational reply."""
+    """Queue the automatic temporary-fact pass only for a normal completed conversational reply.
+
+    A Wordle turn is skipped like the observer skips it: a guess such as "crane" is never a fact about the user.
+    """
     if not config.temporary_memory_producer_enabled or body.status != "completed" or user_turn.role != "user":
+        return
+    if turn_in_wordle(user_turn):
         return
     if parse_exact_command(user_turn.text) is not None or unsupported_command(user_turn.text) is not None:
         return
