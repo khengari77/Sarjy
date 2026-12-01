@@ -111,8 +111,11 @@ cached prompt prefix and the worker's next-request prediction stays exact.
 the observer will not save without consent (health, money, other people) is
 left as a Save / Not now card in the Memory window instead of being asked about
 aloud. Because no save tool runs for such a fact, turn start marks the turn
-(`automatic_memory_rule` in its snapshot) and `turn/finalize` observes it even
-when the reply is interrupted or fails; that save has no live Remembered note.
+(`automatic_memory_rule` in its snapshot) and the observer also runs after an
+interrupted reply (the worker calls it; the app shows Remembered with Undo). A
+failed reply, which is also how an unadopted early turn is closed, is never
+observed, and an interrupted turn is skipped if a later turn in the chat already
+called the forget tool.
 
 **Tests.** `tests/test_persona.py`, `tests/test_persona_turn_start.py`.
 

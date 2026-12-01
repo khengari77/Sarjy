@@ -99,7 +99,8 @@ def test_no_change_or_a_failed_observer_publishes_nothing(status, body):
     assert observe_with(Backend(observe_status=status, observe_body=body)) == []
 
 
-def test_only_a_completed_and_persisted_reply_is_observed(monkeypatch):
+def test_only_a_completed_or_interrupted_and_persisted_reply_is_observed(monkeypatch):
+    """A failed reply (also how a retired early turn is closed) is never observed; the API decides for interrupted."""
     calls: list[tuple[str, str]] = []
 
     async def go(status, finalized):
@@ -128,9 +129,9 @@ def test_only_a_completed_and_persisted_reply_is_observed(monkeypatch):
             agent._schedule_persistence(user, handle)
             await asyncio.gather(*agent.pending)
 
-    for status, finalized in [("completed", True), ("interrupted", True), ("completed", False)]:
+    for status, finalized in [("completed", True), ("interrupted", True), ("failed", True), ("completed", False)]:
         asyncio.run(go(status, finalized))
-    assert calls == [("completed", "turn-1")]
+    assert calls == [("completed", "turn-1"), ("interrupted", "turn-1")]
 
 
 def test_an_auto_save_from_the_reply_tool_is_published(monkeypatch):

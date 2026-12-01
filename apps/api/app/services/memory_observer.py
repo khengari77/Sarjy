@@ -165,15 +165,39 @@ async def turn_has_memory_tool_call(db: AsyncSession, turn_id: str) -> bool:
     ) is not None
 
 
-async def _reply_allows_observation(db: AsyncSession, conversation_id: str, turn: Turn) -> bool:
-    """A turn whose reply finished normally is observed. An interrupted or failed reply is observed only when the
-    turn's prompt left facts to this observer: no save tool ran for them, so nothing else would keep them."""
-    status = await db.scalar(
-        select(Turn.status).where(Turn.conversation_id == conversation_id, Turn.request_id == reply_key(turn.id))
+async def _reply_status(db: AsyncSession, conversation_id: str, turn_id: str) -> str | None:
+    return await db.scalar(
+        select(Turn.status).where(Turn.conversation_id == conversation_id, Turn.request_id == reply_key(turn_id))
     )
+
+
+async def _reply_allows_observation(db: AsyncSession, conversation_id: str, turn: Turn) -> bool:
+    """A turn whose reply finished normally is observed. An interrupted reply is observed only when the turn's prompt
+    left facts to this observer: no save tool ran for them, so nothing else would keep them. A failed reply never is:
+    that is also how the worker closes an early turn it did not adopt, whose transcript was superseded."""
+    status = await _reply_status(db, conversation_id, turn.id)
     if status == "completed":
         return True
-    return status in ("interrupted", "failed") and turn_left_facts_to_observer(turn)
+    return status == "interrupted" and turn_left_facts_to_observer(turn)
+
+
+async def _forget_asked_since(db: AsyncSession, conversation_id: str, turn: Turn) -> bool:
+    """Whether a later turn in this chat already called the forget tool.
+
+    An interrupted reply is usually a barge-in, and the next words are often "no, forget that". If that forget ran
+    before this save, it found nothing to hide, so saving now would keep what the user just took back.
+    """
+    later_forget = await db.scalar(
+        select(ToolCall.id)
+        .join(Turn, Turn.id == ToolCall.turn_id)
+        .where(
+            Turn.conversation_id == conversation_id,
+            Turn.created_at > turn.created_at,
+            ToolCall.name == "memory_forget",
+        )
+        .limit(1)
+    )
+    return later_forget is not None
 
 
 async def _already_observed(db: AsyncSession, owner_id: str, key: str) -> bool:
@@ -293,6 +317,14 @@ async def _write(
         if await load_effective_memory_mode(db, conversation_id) != "auto":
             return None
         if await _already_observed(db, owner_id, key):
+            return None
+        # Checked here, after the Jev and DeepSeek wait, because that wait is when the user's next words land.
+        turn = await db.get(Turn, turn_id)
+        if (
+            turn is None
+            or await _reply_status(db, conversation_id, turn_id) == "interrupted"
+            and await _forget_asked_since(db, conversation_id, turn)
+        ):
             return None
         proposed = await memory_propose_tool(
             db,

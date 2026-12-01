@@ -209,7 +209,9 @@ The background `persist_playout` task:
    popping the phrase from `reassurance_fillers`.
 3. Calls `_finalize_turn(turn_id, text, status)`, which returns whether it persisted.
 4. Calls `_send_turn_metrics(turn_id, user, handle)`.
-5. Only for a persisted `completed` reply, calls `_observe_memory(turn_id)`: `POST
+5. Only for a persisted `completed` or `interrupted` reply (never `failed`), calls
+   `_observe_memory(turn_id)` (the API accepts `interrupted` only for a turn that
+   left facts to the observer): `POST
    /internal/agent/memory/observe {turn_id}` with `OBSERVE_TIMEOUT_SECONDS` (15 s). A returned
    change is published by `_publish_memory_change` as a `MemoryChange` command
    (`memory_change_command`), so the app shows "Remembered: … · Undo". Every failure logs one

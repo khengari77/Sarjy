@@ -121,9 +121,14 @@ def test_the_turn_records_that_facts_were_left_to_the_observer_only_when_they_we
         assert snapshot[AUTOMATIC_MEMORY_SNAPSHOT_KEY] is True
 
 
-@pytest.mark.parametrize("status", ["interrupted", "failed"])
-def test_a_fact_left_to_the_observer_survives_an_interrupted_or_failed_reply(tmp_path, monkeypatch, status):
-    """No save tool ran for it, and the worker observes only completed replies, so finalize must observe it."""
+@pytest.mark.parametrize("status", ["completed", "interrupted"])
+def test_a_fact_left_to_the_observer_is_saved_and_shown_after_a_completed_or_interrupted_reply(
+    tmp_path, monkeypatch, status
+):
+    """No save tool ran for it, so the worker's observe call keeps it, and returns the change the app shows with Undo.
+
+    Finalize itself never observes: only the worker's call, which publishes the change.
+    """
     fake = _fake_fact(monkeypatch, "I like green tea.")
     file, base = configured(tmp_path)
     jev = FakeJev(answers())
@@ -131,25 +136,67 @@ def test_a_fact_left_to_the_observer_survives_an_interrupted_or_failed_reply(tmp
         headers = chat_with(client, file)
         turn_id = start(client, headers, FREE_FORM)["turn_id"]
         finalize(client, headers, turn_id, status=status)
+        assert jev.calls == [] and memory_rows(file) == []
 
+        change = observe(client, headers, turn_id)
+        assert change is not None and change["kind"] == "memory_saved" and change["undoable"] is True
         assert [(row[0], row[2]) for row in memory_rows(file)] == [("I like green tea", "active")]
-        assert len(jev.calls) == 1 and fake.calls == 1
-        # A late or repeated observe call for the same turn writes nothing more.
+        # A repeated observe call for the same turn writes nothing more.
         assert observe(client, headers, turn_id) is None
-    assert len(memory_rows(file)) == 1 and len(jev.calls) == 1
+    assert len(memory_rows(file)) == 1 and len(jev.calls) == 1 and fake.calls == 1
 
 
-def test_a_completed_reply_is_still_observed_by_the_worker_not_by_finalize(tmp_path, monkeypatch):
+def test_a_failed_reply_is_never_observed_even_when_facts_were_left_to_the_observer(tmp_path, monkeypatch):
+    """The worker closes an early turn it did not adopt as failed; its transcript was superseded."""
     _fake_fact(monkeypatch, "I like green tea.")
     file, base = configured(tmp_path)
     jev = FakeJev(answers())
     with TestClient(app_for(enabled(base, persona_enabled=True), jev)) as client:
         headers = chat_with(client, file)
         turn_id = start(client, headers, FREE_FORM)["turn_id"]
-        finalize(client, headers, turn_id)
-        assert jev.calls == [] and memory_rows(file) == []
-        change = observe(client, headers, turn_id)
-    assert change is not None and change["kind"] == "memory_saved"
+        finalize(client, headers, turn_id, status="failed")
+        assert observe(client, headers, turn_id) is None
+    assert jev.calls == [] and memory_rows(file) == []
+
+
+def _forget_tool(client, headers, turn_id):
+    response = client.post(
+        "/internal/agent/tool/memory-forget",
+        headers=headers,
+        json={"topic": "tea", "scope": "topic", "turn_id": turn_id, "request_id": f"forget:{turn_id}"},
+    )
+    assert response.status_code == 200, response.text
+
+
+def test_a_forget_asked_after_an_interrupted_reply_stops_its_save(tmp_path, monkeypatch):
+    """Barge-in then "no, forget that": the forget found nothing yet, so the late save must not happen."""
+    _fake_fact(monkeypatch, "I like green tea.")
+    file, base = configured(tmp_path)
+    jev = FakeJev(answers())
+    with TestClient(app_for(enabled(base, persona_enabled=True), jev)) as client:
+        headers = chat_with(client, file)
+        first = start(client, headers, FREE_FORM)["turn_id"]
+        finalize(client, headers, first, status="interrupted")
+        second = start(client, headers, "No wait, forget that.", "two")["turn_id"]
+        _forget_tool(client, headers, second)
+
+        assert observe(client, headers, first) is None
+    assert memory_rows(file) == []
+
+
+def test_a_forget_after_a_completed_reply_does_not_change_the_existing_behaviour(tmp_path, monkeypatch):
+    """The guard is only for interrupted replies; a completed reply keeps the earlier observer behaviour."""
+    _fake_fact(monkeypatch, "I like green tea.")
+    file, base = configured(tmp_path)
+    jev = FakeJev(answers())
+    with TestClient(app_for(enabled(base, persona_enabled=True), jev)) as client:
+        headers = chat_with(client, file)
+        first = start(client, headers, FREE_FORM)["turn_id"]
+        finalize(client, headers, first)
+        second = start(client, headers, "No wait, forget that.", "two")["turn_id"]
+        _forget_tool(client, headers, second)
+
+        assert observe(client, headers, first) is not None
     assert len(memory_rows(file)) == 1
 
 

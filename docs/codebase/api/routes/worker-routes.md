@@ -521,11 +521,10 @@ rolls back, re-reads the winner and returns its id.
 After the commit (the reply is already durable) background tasks are queued:
 `generate_conversation_title` (conditional write to `conversations.title`, may
 reserve LLM budget), `_schedule_temporary_memory_producer` when enabled and
-eligible, and `_schedule_unfinished_reply_observer` for an `interrupted` or
-`failed` reply whose user turn left facts to the observer (no save tool ran for
-them, so this is the only thing that keeps them; saved without a live note). For
-a completed reply the worker calls `POST /internal/agent/memory/observe` itself
-(below). The
+eligible. The memory observer is not queued here: the worker calls
+`POST /internal/agent/memory/observe` after a `completed` or `interrupted`
+finalize (below), and the observer accepts `interrupted` only for a turn whose
+snapshot carries `automatic_memory_rule`. The
 producer helper skips anything that is not a completed conversational reply — it
 requires `temporary_memory_producer_enabled`, `status == "completed"`, a user
 turn, and neither an exact command nor an unsupported command — then queues
@@ -631,7 +630,6 @@ failure as a log line and never blocks speech, and the route runs after finalize
 | `_register_memory_tool_routes` | memory tools | app, config, db, guard, embedder → registers the three tool handlers |
 | `_register_memory_routes` | confirm route | app, config, db, guard, embedder → registers `confirm_memory_route` |
 | `_register_auto_memory_route` | auto route | app, config, db, guard, embedder → registers `auto_memory_route` |
-| `_schedule_unfinished_reply_observer` | post-finalize observer for a cut-off reply | app, config, background, factory, embedder, voice, user turn, body → None; only with the observer flag and the turn's `automatic_memory_rule` snapshot mark |
 | `_schedule_temporary_memory_producer` | post-finalize producer | config, background, factory, voice, user turn, reply turn, body → None |
 | `_register_observe_route` | observe route | app, config, db, guard, factory, embedder → registers `observe_memory_route` |
 | `_claim_replay` | claim → response/error mapping | claim → result dict, 409 or 503 |
