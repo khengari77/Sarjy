@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.config import Settings
 from app.db_diagnostic import diagnostic_task
-from app.dependencies import ACCOUNT_COOKIE, build_dependencies
+from app.dependencies import ACCOUNT_COOKIE, COOKIE, _demo_user, build_dependencies
 from app.domain.context_operations import MemoryCandidate, classify
 from app.domain.secrets import secret_matches
 from app.infrastructure.database import Base, SessionGate
@@ -27,6 +27,7 @@ from app.services.accounts import AccountSessionRequired, authorize_account
 from app.services.budget import reserve_jev_request, set_global_limits
 from app.services.command_classification import ClassificationStore
 from app.services.context_actions import build_context_action_handlers
+from app.services.context_notice import NoticeTasks, changes_context, live_rooms, send_notices
 from app.services.jev_ui import JevUiClient
 from app.services.memory import MemoryService, OpenAIEmbedder
 from app.services.voices import DeepgramVoices, VoiceProvider, approved_voice_ids
@@ -159,6 +160,41 @@ def _account_gate(config: Settings, sessions, now):
     return gate
 
 
+def _context_notice(config: Settings, sessions, livekit_factory, tasks: NoticeTasks):
+    """After an app request that can change what a prompt is built from, tell the owner's live calls (#264).
+
+    Runs inside the account gate, so a signed-in identity is already known. The notice is sent in the background:
+    the response is never delayed, and a failure only logs.
+    """
+
+    async def notice(request, call_next):
+        response = await call_next(request)
+        if not changes_context(request.method, _route_path(request.scope), response.status_code):
+            return response
+        if not (config.livekit_url and config.livekit_api_key and config.livekit_api_secret):
+            return response
+        identity = getattr(request.state, "_account_identity", None)
+        owner_id = getattr(identity, "id", None)
+        demo_token = None if config.account_access_enabled else request.cookies.get(COOKIE, "")
+        tasks.start(_notify_live_calls(sessions, owner_id, demo_token, livekit_factory))
+        return response
+
+    return notice
+
+
+async def _notify_live_calls(sessions, owner_id, demo_token, livekit_factory) -> None:
+    try:
+        async with sessions() as db:
+            if owner_id is None:
+                if not demo_token:
+                    return
+                owner_id = (await _demo_user(db, demo_token)).id
+            rooms = await live_rooms(db, owner_id)
+        await send_notices(rooms, livekit_factory)
+    except Exception:
+        logging.getLogger("sarjy.context_notice").warning("context notice skipped", exc_info=True)
+
+
 def _web_service_gate(config: Settings):
     async def protect(request, call_next):
         if config.development_protected and _route_path(request.scope).startswith("/v1/"):
@@ -262,6 +298,14 @@ def create_app(
 
     classifier = _jev_ui_classifier(config, sessions)
     livekit_clients = None
+    notice_tasks = NoticeTasks()
+
+    def livekit_client():
+        from livekit import api
+
+        return livekit_clients.get(
+            lambda: api.LiveKitAPI(config.livekit_url, config.livekit_api_key, config.livekit_api_secret)
+        )
 
     @asynccontextmanager
     async def lifespan(app):
@@ -287,6 +331,7 @@ def create_app(
         finally:
             try:
                 await _stop_refresh_task(diagnostic)
+                await notice_tasks.drain()
             finally:
                 await _shutdown(refresh_task, engine, classifier, keepalive_task, livekit_clients)
 
@@ -303,6 +348,8 @@ def create_app(
     # registered last and stays outermost, then the account gate,
     # with the timing middleware (registered first) innermost.
     app.add_middleware(InternalTimingMiddleware)
+    # Inside the account gate, so the identity it stashes is visible here.
+    app.middleware("http")(_context_notice(config, sessions, livekit_client, notice_tasks))
     app.middleware("http")(_account_gate(config, sessions, now))
     app.middleware("http")(_web_service_gate(config))
 

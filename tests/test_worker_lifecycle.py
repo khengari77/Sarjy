@@ -14,8 +14,9 @@ def test_worker_connects_before_registering_rpc_and_closes_session(monkeypatch):
     class Room:
         remote_participants = {}
 
-        def on(self, event):
-            return lambda callback: callback
+        def on(self, event, callback=None):
+            # Like rtc.Room.on: a decorator without a callback, a plain registration with one.
+            return callback if callback is not None else (lambda registered: registered)
 
         @property
         def local_participant(self):
@@ -103,8 +104,9 @@ def _entrypoint_room():
     class Room:
         remote_participants = {}
 
-        def on(self, event):
-            return lambda callback: callback
+        def on(self, event, callback=None):
+            # Like rtc.Room.on: a decorator without a callback, a plain registration with one.
+            return callback if callback is not None else (lambda registered: registered)
 
         @property
         def local_participant(self):
