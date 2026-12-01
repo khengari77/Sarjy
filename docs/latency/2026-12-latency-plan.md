@@ -6,6 +6,7 @@ Tracks #264. Follows the 29 November benchmark in #363.
 environment variables only).
 
 **Status:** not met. This document says where the time goes today, what was found, and the order of fixes.
+Fixes 1 to 3 are open as #383, #384 and #385; none is deployed, so none has a live number yet.
 
 Every number below names its source. "Benchmark" means `scripts/voice_latency_probe.py --live --rounds 6`
 (6 calls of 20 scripted turns on a throwaway production account). "Real turns" means production `turn_metrics`
@@ -133,6 +134,10 @@ the tail (F4).
   first audio is the filler phrase; the answer itself arrives when it did before.
 - **Risk:** low. Nothing is spoken before adoption (a test covers it). Command, consent and Wordle turns stay
   excluded by the unchanged `_reassurance_allowed`.
+- **Side effect:** the filler is for any slow reply, not only tool turns. About 15% of ordinary chat turns on
+  the early path (first audio later than 1.6 s after the hook; 21 of 144 real turns) would now start with it,
+  as they already do on the ordinary path. `REASSURANCE_AFTER_SECONDS=2.0` would cut that to about 6% and keep
+  it on tool turns (17 of 20). Left at 1.6 s for the owner to decide.
 - **Also seen, not fixed here:** when the classifier names a memory tool, the early reply is discarded and the
   model is asked again with the tool forced, about 350–450 ms later than it could start. And the timeline marks
   (`t_*`) are missing on early-path turns, which is why `turn_timeline.py` shows so few of them.
@@ -164,15 +169,30 @@ the tail (F4).
 - **Not resolved.** The remaining suspect is the edge proxy's own hop to the origin. Nothing at no cost removes
   it except making fewer sequential requests, and the critical path already has one.
 
+### Smaller checks
+
+- **Round trips in `turn/start`:** six with the usage limit on (BEGIN, lock, usage, combined read, insert, COMMIT).
+  `x-db-ms` counts the four statements, not BEGIN and COMMIT.
+- **Connection reuse:** `api_connect_ms` is 0 at p50 and p95 in the benchmark; the worker reuses its connection.
+- **Text to speech:** the Deepgram plugin sends each word as it arrives and flushes at the end of a segment, so a
+  long first sentence does not delay the first audio. The speech budget never made the first words wait
+  (`tts_reserve_ms` 0 at p95). The connection is pooled for an hour and reused; a speed change drops it
+  (the speed is part of the connection URL), so the one utterance after a change reconnects. Why TTS p95 is
+  481 ms otherwise was not found.
+- **Worker CPU:** event-loop lag is 4–6 ms at p50 and 17–27 ms at p95. The request is still built twice per chat
+  turn (about 4 ms, #359 tried removing it and reverted).
+- **What `/command` waits for:** the classification already starts inside `turn/start`. On an early reply
+  `/command` itself is only sent once the turn hook adopts the reply.
+
 ## 4. Ranked plan
 
 Savings overlap, so they are given per group of turns, not summed.
 
 | Order | Fix | Turns it helps | p50 | p95 | Risk | Guard |
 |---|---|---|---|---|---|---|
-| 1 | F1: provenance keys only | real accounts with a hidden or deleted memory (10% of turns) | −250 ms on those | −900 ms on those | low | exclusion and bounded-retrieval suites, statement test |
-| 2 | F2: usage read in the lock statement | all | −80 to −90 ms | same | low | usage-limit suite, statement test |
-| 3 | F4: filler on adopted early replies | tool turns on the early path (17% of turns, two thirds of those over 2.5 s) | 0 | first audio at 2–3 s instead of 4–5 s | low | reassurance, preemption and early-reply suites |
+| 1 | F1: provenance keys only (#383) | real accounts with a hidden or deleted memory (10% of turns) | −250 ms on those | −900 ms on those | low | exclusion and bounded-retrieval suites, statement test |
+| 2 | F2: usage read in the lock statement (#384) | all | −80 to −90 ms | same | low | usage-limit suite, statement test |
+| 3 | F4: filler on adopted early replies (#385) | tool turns on the early path (17% of turns, two thirds of those over 2.5 s) | 0 | first audio at 2–3 s instead of 4–5 s | low | reassurance, preemption and early-reply suites |
 | 4 | F5: earlier classification | 23% of chat turns | 0 | up to −100 ms | medium | command-trust suite |
 
 **What this adds up to.** Fix 2 moves the benchmark median by about 85 ms (2,171 → about 2,085 ms). Fix 1 does
@@ -203,6 +223,10 @@ Either one is needed to reach a 1,500 ms median; together with the fixes above t
 
 ## 5. Measurements still owed
 
+- **A timeline for early replies.** The `t_*` marks are recorded only when the turn hook opens the turn, so 84%
+  of turns have none, and about 290 ms of the median is not attributed to any stage. Recording them needs one
+  new stage field for where the hook falls, which the API must accept before the worker sends it (the metrics
+  route rejects unknown fields).
 - `provider_headers_ms` against `request_bytes` once #375 is deployed, for F6.
 
 ## 6. Not redone
