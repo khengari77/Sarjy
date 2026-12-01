@@ -102,11 +102,19 @@ async def save_without_asking(
 
 
 async def auto_save_blocked(
-    db: AsyncSession, proposed: dict, *, owner_id: str, conversation_id: str, secret: str
+    db: AsyncSession,
+    proposed: dict,
+    *,
+    owner_id: str,
+    conversation_id: str,
+    secret: str,
+    mode: str | None = None,
 ) -> dict | None:
     """The checks before an automatic commit. ``None`` means it may be committed now; otherwise the response to give.
 
     Reads only: nothing is written, so a caller may run these now and the commit later (the commit runs them again).
+    ``mode`` is the memory mode the caller read in this same request; only a caller whose commit re-reads it before
+    writing (the background save) may pass it. Otherwise it is read here, just before the write.
     """
     proposal = proposed["proposal"]
     _, fact, _, negated = proposal_summary(proposal["token"], secret, owner_id, conversation_id)
@@ -122,7 +130,8 @@ async def auto_save_blocked(
         return proposed
     if await hidden_fact_exists(db, owner_id, fact):
         return proposed
-    mode = await load_effective_memory_mode(db, conversation_id)
+    if mode is None:
+        mode = await load_effective_memory_mode(db, conversation_id)
     if mode == "off":
         return {"status": "rejected", "error": "MEMORY_OFF", "message": MEMORY_OFF_NOTE}
     if mode != "auto":

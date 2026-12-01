@@ -204,3 +204,50 @@ def test_a_second_memory_tool_in_the_same_turn_waits_for_the_first_save(monkeypa
     first_save_end = events.index(("end", "/internal/agent/memory/save"))
     propose_starts = [i for i, event in enumerate(events) if event == ("start", "/internal/agent/tool/memory-propose")]
     assert first_save_end < propose_starts[1]
+
+
+def test_a_slow_save_holds_the_next_turn_only_up_to_the_settle_limit_and_still_lands(monkeypatch):
+    monkeypatch.setattr("main.MEMORY_SETTLE_SECONDS", 0.05)
+
+    async def steps(h, agent):
+        h.tool_bodies["memory-recall"] = {"facts": []}
+        await h.say(agent, "Remember that I prefer tea", "propose_memory", fact="I prefer tea")
+        agent._start_memory_save("slow-token")
+        await h.say(agent, "What do you remember about my drink?", "recall", query="drink")
+
+    harness = drive(monkeypatch, steps, delay=0.3)
+    events = harness.events
+    saves_started = [i for i, event in enumerate(events) if event == ("start", "/internal/agent/memory/save")]
+    second_turn_start = [i for i, event in enumerate(events) if event == ("start", "/internal/agent/turn/start")][1]
+    slow_save_end = max(i for i, event in enumerate(events) if event == ("end", "/internal/agent/memory/save"))
+    # The next turn did not wait for the slow save, and the save still finished and was shown.
+    assert saves_started[-1] < second_turn_start < slow_save_end
+    assert harness.published == [memory_change_command(CHANGE)] * 2
+
+
+def test_a_consent_question_due_in_the_same_turn_is_spoken_instead_of_the_saving_line(monkeypatch):
+    question = "Should I remember this: my sister hates captions?"
+    proposal = {
+        "token": "proposal-token",
+        "text": "My sister hates captions",
+        "confirmation_id": "c1",
+        "confirmation_revision": 1,
+        "question": question,
+    }
+
+    async def steps(h, agent):
+        message = llm.ChatMessage(id="m1", role="user", content=["I prefer tea and my sister hates captions"])
+        ctx = llm.ChatContext()
+        ctx.items.append(message)
+        await agent.on_user_turn_completed(ctx, message)
+        h.tool_bodies["memory-propose"] = {"status": "proposed", "proposal": proposal, "message": "Not saved yet."}
+        await agent.propose_memory._func(agent, SimpleNamespace(function_call=SimpleNamespace(call_id="a")), fact="x")
+        h.tool_bodies["memory-propose"] = SAVING
+        await agent.propose_memory._func(agent, SimpleNamespace(function_call=SimpleNamespace(call_id="b")), fact="y")
+        h.handle = None
+        chunks = [chunk.delta.content async for chunk in agent.llm_node(ctx, [], None) if chunk.delta]
+        assert chunks == [question]
+        await asyncio.gather(*agent.pending)
+
+    harness = drive(monkeypatch, steps)
+    assert harness.published == [memory_change_command(CHANGE)]

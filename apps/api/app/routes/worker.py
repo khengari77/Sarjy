@@ -327,7 +327,7 @@ def register_worker_routes(
     if wordle_source is not None:
 
         async def run_tool(db, request, body, name, arguments, effect):
-            return await _run_memory_tool(guard, db, request, body, name, arguments, effect)
+            return await _run_memory_tool(guard, config, db, request, body, name, arguments, effect)
 
         register_wordle_tool_routes(app, config=config, database=database, run_tool=run_tool, source=wordle_source)
 
@@ -1159,30 +1159,42 @@ def _claim_replay(claim):
     return None
 
 
+async def _tool_turn(guard, config: Settings, db: AsyncSession, request: Request, turn_id: str):
+    """The active session, its live conversation and the turn, in one joined read for the common case.
+
+    Anything unusual (a wrong secret, an inactive session, a deleted conversation, a turn of another conversation)
+    falls back to the guard, the live-conversation check and the turn read in that order, so every 401/403/404 stays
+    exactly as before. Saves two database round trips on every tool call.
+    """
+    row = (
+        await db.execute(
+            select(VoiceSession, Conversation, Turn)
+            .join(Conversation, Conversation.id == VoiceSession.conversation_id)
+            .join(Turn, Turn.conversation_id == VoiceSession.conversation_id)
+            .where(VoiceSession.id == request.headers.get("x-session-id", ""), Turn.id == turn_id)
+            .execution_options(populate_existing=True)
+        )
+    ).first()
+    if (
+        row is None
+        or not secret_matches(request.headers.get("x-agent-secret", ""), config.agent_service_secret)
+        or not _session_is_active(row[0], request.headers.get("x-room-name"), allow_ended=False)
+        or row[1].deleted_at is not None
+    ):
+        voice = await guard(request, db)
+        conversation = await _live_conversation(db, voice.conversation_id)
+        turn = await db.get(Turn, turn_id)
+        if not turn or turn.conversation_id != voice.conversation_id:
+            raise HTTPException(404)
+        return voice, conversation, turn
+    voice, conversation, turn = row
+    return voice, conversation, turn
+
+
 def _register_tool_routes(app, *, config, database, guard):
     @app.post("/internal/agent/tool/weather")
     async def agent_weather(body: WeatherInput, request: Request, db: AsyncSession = Depends(database)):
-        # The common case is one joined read instead of the guard and turn reads.
-        row = (
-            await db.execute(
-                select(VoiceSession, Turn)
-                .join(Turn, Turn.conversation_id == VoiceSession.conversation_id)
-                .where(VoiceSession.id == request.headers.get("x-session-id", ""), Turn.id == body.turn_id)
-            )
-        ).first()
-        if (
-            row is None
-            or not _session_is_active(row[0], request.headers.get("x-room-name"), allow_ended=False)
-            or not secret_matches(request.headers.get("x-agent-secret", ""), config.agent_service_secret)
-        ):
-            # Fall back to the shared guard so 401/403/404 stay exactly as before.
-            voice = await guard(request, db)
-            turn = await db.get(Turn, body.turn_id)
-            if not turn or turn.conversation_id != voice.conversation_id:
-                raise HTTPException(404)
-        else:
-            _, turn = row
-        await _live_conversation(db, turn.conversation_id)
+        _, _, turn = await _tool_turn(guard, config, db, request, body.turn_id)
         policy = (turn.snapshot or {}).get("weather_policy") or {}
         decision = decide_weather_request(
             city=body.city,
@@ -1260,11 +1272,11 @@ async def _finish_tool_operation(db: AsyncSession, key: str, effect) -> dict:
     return result
 
 
-async def _run_memory_tool(guard, db: AsyncSession, request: Request, body, name: str, arguments: dict, effect):
-    voice = await guard(request, db)
-    conversation = await _live_conversation(db, voice.conversation_id)
-    turn = await db.get(Turn, body.turn_id)
-    if not turn or turn.conversation_id != voice.conversation_id or turn.role != "user":
+async def _run_memory_tool(
+    guard, config: Settings, db: AsyncSession, request: Request, body, name: str, arguments: dict, effect
+):
+    voice, conversation, turn = await _tool_turn(guard, config, db, request, body.turn_id)
+    if turn.role != "user":
         raise HTTPException(404)
     try:
         claim = await claim_tool_operation(
@@ -1293,13 +1305,16 @@ async def _save_without_asking(db, config: Settings, embedder, proposed: dict, *
     )
 
 
-async def _clear_for_background_save(db, proposed: dict, *, owner_id, conversation_id, secret: str) -> dict:
+async def _clear_for_background_save(db, proposed: dict, *, owner_id, conversation_id, secret: str, mode: str) -> dict:
     """Run the automatic-save checks now; when they pass, answer ``saving`` and leave the commit to ``memory/save``.
 
     The checks are the ones the synchronous save runs, so a fact that would be asked about is still asked about now.
     The token is the worker's handle for the commit; the model only ever reads ``message``.
     """
-    blocked = await auto_save_blocked(db, proposed, owner_id=owner_id, conversation_id=conversation_id, secret=secret)
+    # The mode was read at the start of this request; ``memory/save`` reads it again before it writes.
+    blocked = await auto_save_blocked(
+        db, proposed, owner_id=owner_id, conversation_id=conversation_id, secret=secret, mode=mode
+    )
     if blocked is not None:
         return blocked
     return {
@@ -1334,14 +1349,14 @@ def _register_memory_tool_routes(app, *, config: Settings, database, guard, embe
             if result.get("status") == "proposed" and mode == "auto":
                 if body.background_save:
                     return await _clear_for_background_save(
-                        db, result, owner_id=owner_id, conversation_id=conversation_id, secret=secret
+                        db, result, owner_id=owner_id, conversation_id=conversation_id, secret=secret, mode=mode
                     )
                 return await _save_without_asking(
                     db, config, embedder, result, owner_id=owner_id, conversation_id=conversation_id
                 )
             return result
 
-        return await _run_memory_tool(guard, db, request, body, "memory_propose", {"fact": body.fact}, effect)
+        return await _run_memory_tool(guard, config, db, request, body, "memory_propose", {"fact": body.fact}, effect)
 
     @app.post("/internal/agent/tool/memory-forget")
     async def agent_memory_forget(body: MemoryForgetInput, request: Request, db: AsyncSession = Depends(database)):
@@ -1361,6 +1376,7 @@ def _register_memory_tool_routes(app, *, config: Settings, database, guard, embe
 
         return await _run_memory_tool(
             guard,
+            config,
             db,
             request,
             body,
@@ -1374,4 +1390,4 @@ def _register_memory_tool_routes(app, *, config: Settings, database, guard, embe
         async def effect(owner_id, conversation_id):
             return await memory_recall_tool(db, owner_id=owner_id, conversation_id=conversation_id, query=body.query)
 
-        return await _run_memory_tool(guard, db, request, body, "memory_recall", {"query": body.query}, effect)
+        return await _run_memory_tool(guard, config, db, request, body, "memory_recall", {"query": body.query}, effect)
