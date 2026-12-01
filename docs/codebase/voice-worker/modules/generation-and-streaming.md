@@ -513,7 +513,8 @@ builds a `ModelRequest` from `predicted_base` with the predicted messages plus t
 placeholder turn id `spec:<message id>`, no tool history and today's tool list, and starts it as an `EarlyReply`
 (held: nothing it produces is heard before adoption) with no `tool_choice`. It starts nothing while a memory save
 is in flight, in Wordle, during a memory question, outcome or forced line, or for an exact command, a consent
-answer, a clarify answer or an exact "remember that X" the direct path answers. A context change (a
+answer, a clarify answer or an exact "remember that X" the direct path answers (`_explicit_fact`: the text test
+of `_direct_fact` alone, a recognised kind of fact, explicit, not negated and not referential). A context change (a
 `sarjy.context` notice or a command this worker published) clears the prediction first. It also starts nothing
 for a provider other than `deepseek_direct`, for a request over the size bound (`_require_deepseek_bounds`), or
 while a refused reservation (`reservation_refusal`) waits to be reported by the turn's own call.
