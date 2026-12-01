@@ -13,6 +13,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings
+from app.domain.budget import budget_day, deepseek_cost_micro_usd
 from app.domain.commands import CommandResult, parse_exact_command, unsupported_command
 from app.domain.context import ContextCandidate, compile_turn_context, validate_assembly
 from app.domain.contracts import (
@@ -38,6 +39,7 @@ from app.domain.usage import sarjy_tokens
 from app.domain.weather_permissions import decide_weather_request
 from app.infrastructure.database import (
     Conversation,
+    DevelopmentBudget,
     Memory,
     Turn,
     TurnMetric,
@@ -47,6 +49,7 @@ from app.infrastructure.database import (
 )
 from app.infrastructure.upsert import insert_ignore
 from app.routes.wordle_tools import register_wordle_tool_routes
+from app.services.budget import record_spend, spent_out
 from app.services.budget import reserve as reserve_development_budget
 from app.services.command_classification import StoredClassifier, classification_key
 from app.services.commands import command_request_id, handle_finalized_utterance
@@ -184,6 +187,8 @@ class ModelUsage(BaseModel):
 
     prompt: StrictInt = Field(ge=0, le=1_000_000)
     completion: StrictInt = Field(ge=0, le=1_000_000)
+    # The part of ``prompt`` the provider served from its cache; 0 when unreported (then priced as uncached).
+    cached: StrictInt = Field(default=0, ge=0, le=1_000_000)
 
 
 class TurnMetricsInput(BaseModel):
@@ -617,7 +622,9 @@ def _register_budget_routes(app, *, config: Settings, database):
     async def development_reservation(body: BudgetReservation, request: Request, db: AsyncSession = Depends(database)):
         if not secret_matches(request.headers.get("x-agent-secret", ""), config.agent_service_secret):
             raise HTTPException(401)
-        if body.provider == "deepseek" and not config.deepseek_budget_enabled:
+        if body.provider == "deepseek":
+            # The model's daily budget counts real spend when a turn's usage arrives (``_record_turn_metrics``)
+            # and is checked at turn start; a reservation here would count the same call twice.
             return {
                 "provider": "deepseek",
                 "enabled": False,
@@ -625,13 +632,7 @@ def _register_budget_routes(app, *, config: Settings, database):
                 "remaining_units": None,
                 "unit": "micro_usd",
             }
-        overrides = (
-            {"units": config.deepseek_request_micro_usd, "limit": config.deepseek_daily_micro_usd}
-            if body.provider == "deepseek"
-            else {"limit": config.deepgram_daily_characters}
-            if body.provider == "deepgram_tts"
-            else {}
-        )
+        overrides = {"limit": config.deepgram_daily_characters} if body.provider == "deepgram_tts" else {}
         try:
             return await reserve_development_budget(db, body.provider, body.characters, **overrides)
         except ValueError as exc:
@@ -697,6 +698,15 @@ def _refuse_if_used_up(window: UsageWindow | None, config: Settings) -> None:
         raise HTTPException(429, detail=refused)
 
 
+def _refuse_if_spent(spent: int | None, config: Settings) -> None:
+    """The day's real DeepSeek spend has reached the cap: no new turn. A turn in progress is never cut off.
+
+    ``spent`` is today's ledger row as the locked turn-start statement read it, so the check costs no statement.
+    """
+    if config.deepseek_budget_enabled and spent_out(spent, config.deepseek_daily_micro_usd):
+        raise HTTPException(429, detail={"code": "DAILY_BUDGET_EXHAUSTED"})
+
+
 async def _record_turn_metrics(db: AsyncSession, voice: VoiceSession, body: TurnMetricsInput, config: Settings):
     conversation = await _live_conversation(db, voice.conversation_id)
     turn = await db.get(Turn, body.turn_id)
@@ -718,9 +728,12 @@ async def _record_turn_metrics(db: AsyncSession, voice: VoiceSession, body: Turn
         index_elements=["turn_id"],
     )
     recorded = inserted.rowcount == 1
+    calls = [call.model_dump() for call in body.usage_calls]
+    if recorded and config.deepseek_budget_enabled:
+        # The day's real spend, in the same transaction as the metrics row: a replayed upload adds nothing.
+        await record_spend(db, "deepseek", deepseek_cost_micro_usd(calls))
     if recorded and config.usage_limit_enabled:
         # Charged with the metrics row in one transaction: a replayed upload records nothing and charges nothing.
-        calls = [call.model_dump() for call in body.usage_calls]
         await usage_charge(
             db,
             conversation.owner_id,
@@ -775,17 +788,24 @@ async def _model_request_memories(
     return rows
 
 
-async def _locked_turn_context(db: AsyncSession, conversation_id: str, request_id: str):
-    """The conversation (row-locked), this request's existing turn, the owner's settings and usage window.
+def _todays_deepseek_row():
+    """Join condition for the ledger row holding today's DeepSeek spend (at most one row)."""
+    return and_(DevelopmentBudget.day == budget_day(datetime.now(UTC)), DevelopmentBudget.provider == "deepseek")
 
-    One statement. Only the conversation is locked; the usage window is read, never locked.
+
+async def _locked_turn_context(db: AsyncSession, conversation_id: str, request_id: str):
+    """The conversation (row-locked), this request's existing turn, the owner's settings and usage window, and
+    the day's DeepSeek spend.
+
+    One statement. Only the conversation is locked; the usage window and the spend are read, never locked.
     """
     locked = (
         await db.execute(
-            select(Conversation, Turn, UserSetting, UsageWindow)
+            select(Conversation, Turn, UserSetting, UsageWindow, DevelopmentBudget.reserved_units)
             .outerjoin(Turn, and_(Turn.conversation_id == Conversation.id, Turn.request_id == request_id))
             .outerjoin(UserSetting, UserSetting.owner_id == Conversation.owner_id)
             .outerjoin(UsageWindow, UsageWindow.owner_id == Conversation.owner_id)
+            .outerjoin(DevelopmentBudget, _todays_deepseek_row())
             .where(Conversation.id == conversation_id, Conversation.deleted_at.is_(None))
             .with_for_update(of=Conversation)
         )
@@ -806,11 +826,12 @@ async def _locked_turn_context_for_session(
     statuses, cutoff = _session_window(False)
     return (
         await db.execute(
-            select(Conversation, Turn, UserSetting, VoiceSession, UsageWindow)
+            select(Conversation, Turn, UserSetting, VoiceSession, UsageWindow, DevelopmentBudget.reserved_units)
             .join(VoiceSession, VoiceSession.conversation_id == Conversation.id)
             .outerjoin(Turn, and_(Turn.conversation_id == Conversation.id, Turn.request_id == request_id))
             .outerjoin(UserSetting, UserSetting.owner_id == Conversation.owner_id)
             .outerjoin(UsageWindow, UsageWindow.owner_id == Conversation.owner_id)
+            .outerjoin(DevelopmentBudget, _todays_deepseek_row())
             .where(
                 VoiceSession.id == session_id,
                 VoiceSession.room_name == room_name,
@@ -837,10 +858,10 @@ async def _turn_start_context(db: AsyncSession, request: Request, request_id: st
     if locked is not None and _session_is_active(locked[3], room_name, allow_ended=False):
         return locked
     voice = await guard(request, db)
-    conversation, existing, settings_row, usage_window = await _locked_turn_context(
+    conversation, existing, settings_row, usage_window, spent = await _locked_turn_context(
         db, voice.conversation_id, request_id
     )
-    return conversation, existing, settings_row, voice, usage_window
+    return conversation, existing, settings_row, voice, usage_window, spent
 
 
 def _start_early_classification(app, conversation_id: str, body: AgentInput) -> None:
@@ -858,7 +879,7 @@ def _register_turn_routes(app, *, config: Settings, database, guard, sessions, e
     @app.post("/internal/agent/turn/start")
     async def turn_start(body: AgentInput, request: Request, db: AsyncSession = Depends(database)):
         # Serializes worker retries and preserves the conversation's authoritative order.
-        conversation, existing, settings_row, voice, usage_window = await _turn_start_context(
+        conversation, existing, settings_row, voice, usage_window, spent = await _turn_start_context(
             db, request, body.request_id, guard=guard, config=config
         )
         if existing:
@@ -868,6 +889,7 @@ def _register_turn_routes(app, *, config: Settings, database, guard, sessions, e
                 turn=existing,
             )
         _refuse_if_used_up(usage_window, config)
+        _refuse_if_spent(spent, config)
         _start_early_classification(app, voice.conversation_id, body)
         turn = Turn(
             id=str(uuid4()),

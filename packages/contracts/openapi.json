@@ -4654,6 +4654,13 @@
             "maximum": 1000000.0,
             "minimum": 0.0,
             "title": "Completion"
+          },
+          "cached": {
+            "type": "integer",
+            "maximum": 1000000.0,
+            "minimum": 0.0,
+            "title": "Cached",
+            "default": 0
           }
         },
         "additionalProperties": false,

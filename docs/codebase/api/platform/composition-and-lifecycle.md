@@ -186,8 +186,8 @@ database and performs no network I/O.
 | `deepgram_api_key`, `deepseek_api_key`, `openai_api_key` | `str`, `""` | Provider keys; blank disables the dependent feature. |
 | `default_llm_provider` | `"deepseek_direct"`, `deepseek_direct` | Which provider answers turns and titles; DeepSeek is the only generation provider. |
 | `deepseek_budget_enabled` | `bool`, `True` | Enables the durable DeepSeek reservation. |
-| `deepseek_daily_micro_usd` | `int`, `250_000` | Daily reservation ceiling. |
-| `deepseek_request_micro_usd` | `int`, `7_000` | Per-request reservation. |
+| `deepseek_daily_micro_usd` | `int`, `250_000` | Daily ceiling on real DeepSeek spend, checked at turn start; also the limit for the title generator's reservation. |
+| `deepseek_request_micro_usd` | `int`, `7_000` | Fixed estimate the title generator reserves per request; voice turns count real spend instead. |
 | `deepgram_daily_characters` | `int`, `50_000`, `ge=1` | Shared daily Aura-2 character reservation (an application guard, not a provider quota). |
 | `jev_api_key`, `jev_commands_enabled`, `jev_daily_requests` | `str ""`, `bool True`, `int 2000` (`ge=1`) | Jev UI-command classifier; blank key or false flag disables it. |
 | `temporary_memory_producer_enabled`, `memory_observer_enabled`, `memory_producer_daily_units` | `bool False`, `bool False`, `int` (`ge=1`) | Automatic conversation-scoped facts after a reply and the background Jev observer for Automatic mode. |
