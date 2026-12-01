@@ -326,5 +326,41 @@
  {
   "text": "Who invented Wordle?",
   "expected": "NONE"
+ },
+ {
+  "text": "Could you bring up the list of things I can say?",
+  "expected": "ShowHelp"
+ },
+ {
+  "text": "I'd like to see the help, please.",
+  "expected": "ShowHelp"
+ },
+ {
+  "text": "Can you pull up what you've saved about me on screen?",
+  "expected": "OpenMemoryExplorer"
+ },
+ {
+  "text": "Let me look at my saved memories.",
+  "expected": "OpenMemoryExplorer"
+ },
+ {
+  "text": "Can I see my old chats?",
+  "expected": "ShowConversationHistory"
+ },
+ {
+  "text": "What is the memory panel?",
+  "expected": "NONE"
+ },
+ {
+  "text": "Can you help me plan my week?",
+  "expected": "NONE"
+ },
+ {
+  "text": "What do you remember about me?",
+  "expected": "NONE"
+ },
+ {
+  "text": "We talked about this in a previous conversation.",
+  "expected": "NONE"
  }
 ]

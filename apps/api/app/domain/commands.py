@@ -155,6 +155,50 @@ _EXACT_COMMANDS: dict[str, Action] = {
     "use the light theme": SetTheme(theme="light"),
 }
 
+
+def _panel_phrasings(
+    verbs: tuple[str, ...], determiners: tuple[str, ...], nouns: tuple[str, ...], action: Action
+) -> dict[str, Action]:
+    """Every whole utterance "<verb> <determiner><noun>" for one panel; exact rows, never substrings."""
+    return {f"{verb} {determiner}{noun}": action for verb in verbs for determiner in determiners for noun in nouns}
+
+
+# Natural ways to open the help panel, the Memories panel and the conversation history. On a real call
+# (1 Dec) "can you show the help menu?" and "can you show me the memory?" reached the model, which said
+# it could not open panels. A question about a panel ("what is the memory panel?") is still not a row.
+_OPEN_VERBS = ("show", "show me", "open")
+_EXACT_COMMANDS.update(
+    {
+        **_panel_phrasings(_OPEN_VERBS, ("", "the "), ("help", "help menu", "help panel"), ShowHelp()),
+        "help menu": ShowHelp(),
+        "the help menu": ShowHelp(),
+        **_panel_phrasings(
+            _OPEN_VERBS,
+            ("", "the ", "my "),
+            ("memory", "memories", "memory panel", "memories panel"),
+            OpenMemoryExplorer(),
+        ),
+        "my memories": OpenMemoryExplorer(),
+        "memory panel": OpenMemoryExplorer(),
+        "memories panel": OpenMemoryExplorer(),
+        **_panel_phrasings(
+            _OPEN_VERBS,
+            ("", "the ", "my "),
+            (
+                "history",
+                "conversation history",
+                "chat history",
+                "conversations",
+                "previous conversations",
+                "chats",
+            ),
+            ShowConversationHistory(),
+        ),
+    }
+)
+# A whole utterance said twice or more in a row ("help. help.") is one request; separators between copies are ignored.
+_REPEAT_SEPARATORS = re.compile(r"[,.!?;:]*\s+")
+
 _THEME_NAMES: dict[str, ThemeName] = {
     "light": "light",
     "dark": "dark",
@@ -183,9 +227,9 @@ _SPEED_STEP = re.compile(
     r" (?P<direction>slower|faster|more slowly|more quickly)$"
 )
 _CAPTIONS_SETTING = re.compile(
-    r"^(?:(?P<show>show|enable|turn on)|(?P<hide>hide|disable|turn off))(?: me)?(?: the)? (?:live )?(?:captions|subtitles)$"
-    r"|^turn (?:the )?(?:captions|subtitles) (?:(?P<on>on)|(?P<off>off))$"
-    r"|^(?:captions|subtitles) (?:(?P<on2>on)|(?P<off2>off))$"
+    r"^(?:(?P<show>show|enable|turn on)|(?P<hide>hide|disable|turn off))(?: me)?(?: the)? (?:live )?(?:captions|subtitles|transcript)$"
+    r"|^turn (?:the )?(?:captions|subtitles|transcript) (?:(?P<on>on)|(?P<off>off))$"
+    r"|^(?:captions|subtitles|transcript) (?:(?P<on2>on)|(?P<off2>off))$"
 )
 # "Set speed to 1.2", "set the speed to 0.8" and "speak at 1.5x" carry a value,
 # so they are parsed instead of being dictionary rows. Out-of-range values are
@@ -417,8 +461,21 @@ def _memory_mode_with_scope(normalized: str) -> SetMemoryMode | None:
     return SetMemoryMode(mode=base.mode, scope=scope)
 
 
+def collapse_repetition(normalized: str) -> str:
+    """Return the repeated unit when a normalized utterance is one phrase said two or more times, else the input.
+
+    Only an exact repetition of the whole utterance collapses ("help help", "help. help." or "mute, mute, mute");
+    "help me help" or "dark mode light mode" stay as they are.
+    """
+    words = [word for word in _REPEAT_SEPARATORS.split(normalized) if word]
+    for size in range(1, len(words) // 2 + 1):
+        if len(words) % size == 0 and words == words[:size] * (len(words) // size):
+            return normalize_utterance(" ".join(words[:size]))
+    return normalized
+
+
 def parse_exact_command(text: str) -> Action | None:
-    normalized = normalize_utterance(text)
+    normalized = collapse_repetition(normalize_utterance(text))
     action = _EXACT_COMMANDS.get(normalized)
     if action is not None:
         return action
@@ -706,6 +763,7 @@ __all__ = [
     "CommandKind",
     "CommandResult",
     "TEMPORARY_MEMORY_OFF_COPY",
+    "collapse_repetition",
     "command_result",
     "failed_result",
     "memory_forget_everything_requested",

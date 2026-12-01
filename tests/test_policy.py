@@ -208,6 +208,31 @@ def test_instructions_tell_the_model_the_app_performs_settings_commands():
     assert "Never claim to have changed a setting" in english, "the truthfulness rule must remain"
 
 
+def test_instructions_name_the_panels_the_application_opens():
+    # On a real call (1 Dec) the model answered "I can't open panels or menus myself" to "show the help menu".
+    english = BASE_INSTRUCTIONS["en"]
+    assert "opens the help panel, the Memories panel and the conversation history" in english
+    for phrase in ('"show my memories"', '"show my conversations"', '"help"'):
+        assert phrase in english, phrase
+    assert "did not catch it as a command" in english
+
+
+def test_instructions_never_deny_memories_that_are_in_context():
+    # The model said "I don't have anything saved" while memory records were in its context.
+    from app.domain.context import untrusted_data_prefix
+
+    english = BASE_INSTRUCTIONS["en"]
+    marker = untrusted_data_prefix("memory", "x").split(",")[0]
+    assert f'"{marker}"' in english
+    assert "never say you have nothing saved" in english
+
+
+def test_english_instructions_are_english_only():
+    english = BASE_INSTRUCTIONS["en"]
+    assert "Reply in English." in english
+    assert "Arabic" not in english and "bilingual" not in english
+
+
 CAPABILITY_KEYWORDS = {
     "en": (
         "weather",
