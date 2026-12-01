@@ -55,7 +55,7 @@ replay) and `memories.status` (`active` and `hidden`).
 | `TTL_SECONDS` | 300 | Proposal lifetime. |
 | `MATCH_LIMIT` | 25 | Maximum candidates a search adapter returns for a proposal. |
 | `HIDE_CHUNK_SIZE` | 500 | Bind-safe chunk for bulk status updates and reads. |
-| `UNDO_SCAN_LIMIT`, `UNDO_SCAN_PAGES` | 10, 5 | `undo_last_hide` scans up to 50 owner-wide hide operations. |
+| `UNDO_SCAN_LIMIT`, `UNDO_SCAN_PAGES` | 10, 5 | `undo_last_hide` scans up to 50 owner-wide hide operations, one page at a time and only as far as it needs (`_hide_operations`). |
 | `STALE_CODES` | set of context refusals | Refusals that can never become valid again; the pending row is superseded and the answer says nothing changed. |
 | `GLOBAL_RETRACTION_SPOKEN` | fixed sentence | Points a global "forget everything" request at Settings, Memory; used by the `forget` tool. |
 | `GLOBAL_RETRACTION_OPENED_SPOKEN` | fixed sentence | Says nothing was changed and that the memories window is open; used by `global_retraction_refusal`. |
@@ -175,6 +175,7 @@ no active conversation-scoped memories.
 | `name` | Does | Inputs -> outputs | Invariants and errors |
 |---|---|---|---|
 | `_hide_operations_page` | One page of owner-wide applied hide operations. | db, owner, offset -> rows | `UNDO_SCAN_LIMIT` rows, newest first. |
+| `_hide_operations` | Async generator over those pages, newest first. | db, owner -> operations | Reads the next page only when the caller keeps looking; a short page is the last. Nothing is written between pages. |
 | `_restored_list_spoken` | Speech for a restore. | restored ids, total, deleted, already, unavailable, contents -> str | Explains a partial restore as deleted, already visible, unavailable or changed. |
 | `_undo_memory_list` | Restores a bulk hide's ids. | db, operation, memory_ids, erased, owner, conversation, request_id -> `CommandResult` or `None` | Loads rows in chunks; if none are visible here returns `None` so the caller steps to an older hide ("Leave it untouched so the chat that owns them can still undo"). Counts deleted, already visible and unavailable; restores only `hidden` rows with a conditional update; keeps the invisible ids on the operation, or marks it `undone` when all are accounted for; records an unhide operation; commits. |
 | `_latest_active_exclusion` | Latest exclusion with active visible rows. | db, owner, conversation -> `(operation, contents)` or `None` | Scans the last 20 exclude operations; ids restricted to memories visible here; returns memory contents for the question. |
