@@ -94,8 +94,8 @@ read that reproduces the guard's acceptance conditions in SQL; if anything fails
 they fall back to `_session_guard` plus the individual reads so the 401/403/404
 codes cannot drift. `_turn_start_context` uses
 `_locked_turn_context_for_session`, which joins `VoiceSession`,
-`Conversation`, the existing `Turn` and `UserSetting` and locks only the
-conversation; `_locked_turn_context` is the fallback version without the
+`Conversation`, the existing `Turn`, `UserSetting`, the owner's `UsageWindow` and today's DeepSeek
+ledger row, and locks only the conversation; `_locked_turn_context` is the fallback version without the
 session join.
 
 ## Request and response models
@@ -109,6 +109,7 @@ session join.
 | `TurnStageMetrics` | ~35 named `StrictInt` stages (0–120000 ms; cache/byte fields have their own caps), `extra="forbid"` | metrics |
 | `CommandInput` | `turn_id` 1–100 | command |
 | `CommandResponse` | `command: CommandResult|null`, `memory_op: {choice, probability}|null` | command |
+| `CommandPeekResponse` | `memory_op: {choice, probability}|null` | command/peek |
 | `WeatherInput` | `turn_id`, `request_id`, `city` 1–120, `country` ≤120 | weather |
 | `MemoryToolBase` | `turn_id`, `request_id`, both 1–100 | memory tools |
 | `MemoryProposeInput` | base + `fact` 1–1000, `background_save` (default `false`) | memory-propose |
@@ -128,14 +129,15 @@ field is a 422 because both metric models set `extra="forbid"`.
 
 Prepay units for the provider that is about to be called. Auth is a direct
 `x-agent-secret` comparison that raises a bare 401 (no `detail.code`, unlike the
-other worker routes). `deepseek` with `deepseek_budget_enabled` off short-circuits
-to `{"provider":"deepseek","enabled":false,"reserved_units":0,"remaining_units":null,"unit":"micro_usd"}`
-without a write.
+other worker routes). `deepseek` always answers
+`{"provider":"deepseek","enabled":false,"reserved_units":0,"remaining_units":null,"unit":"micro_usd"}`
+without a write: the model's daily budget counts real spend when a turn's usage arrives
+(`_record_turn_metrics`) and is checked at turn start (`_refuse_if_spent`), so a reservation here would
+count the same call twice. A worker that still sends one keeps working.
 
 Otherwise `services.budget.reserve` runs `reserve_in_transaction` (atomic
 insert-or-increment on `development_budgets` for `(day, provider)` with a limit
-check) and commits. DeepSeek passes `units=deepseek_request_micro_usd` and
-`limit=deepseek_daily_micro_usd`; Deepgram TTS passes
+check) and commits. Deepgram TTS passes
 `limit=deepgram_daily_characters` and spends characters; OpenAI uses the
 defaults. Response:
 `{"day","provider","reserved_units","remaining_units","unit"}`. At the limit the
@@ -252,6 +254,16 @@ Response `{"turn_id","context","memory_proposal"}`.
   the first snapshot (so a retry keeps the first attempt's Wordle popup state).
 - Critical path: **HOT** — the first blocking API call of a turn.
 - Registered by `_register_turn_routes`.
+
+### Daily spend refusal at turn start
+
+After `_refuse_if_used_up`, `turn_start` calls `_refuse_if_spent` with today's `deepseek` row of
+`development_budgets` (`reserved_units`, or null when nothing was spent yet). The row comes from the same
+locked statement (`_todays_deepseek_row`: one more outer join on `(day, provider)`, read and never locked),
+so the check costs no statement. With `deepseek_budget_enabled` on and the day's spend at or above
+`deepseek_daily_micro_usd` it raises 429 `{"detail": {"code": "DAILY_BUDGET_EXHAUSTED"}}`. A replay is
+never refused, and a turn already started is never cut off, so the day can end above the cap by the turns
+that were running. `GLOBAL_LIMITS_ENABLED` does not affect this check.
 
 ### Usage refusal at turn start
 
@@ -534,7 +546,11 @@ must exist in this conversation and be `role="user"` (404 otherwise), and one
 `turn_metrics` row is inserted with
 `usage=_metrics_usage(body)` using `insert_ignore` on `turn_id`. `_metrics_usage`
 stores `{"stages": ...}` plus `"calls"` when the body has `usage_calls` (a list of up to 16
-`ModelUsage` items, each `prompt` and `completion` as strict ints from 0 to 1 000 000).
+`ModelUsage` items, each `prompt`, `completion` and optional `cached` as strict ints from 0 to 1 000 000;
+`cached` is the part of `prompt` the provider served from its cache, 0 when unreported).
+When the row was inserted and `deepseek_budget_enabled` is on, the handler adds
+`deepseek_cost_micro_usd(usage_calls)` to today's `deepseek` ledger row with `services/budget.record_spend`
+in the same transaction; this is the only place the model's daily spend is counted.
 When the row was inserted and `USAGE_LIMIT_ENABLED` is on, the handler charges
 `sarjy_tokens(usage_calls)` to the owner's window with `services/usage.charge` in the
 same transaction. A replayed upload inserts nothing and charges nothing. Response `{"recorded": bool}` —
@@ -578,9 +594,10 @@ failure as a log line and never blocks speech, and the route runs after finalize
 | `_session_is_active` | session liveness predicate | voice, room name, `allow_ended` → bool |
 | `_session_guard` | route guard factory | config → `worker_session(request, db, allow_ended=False)` |
 | `_live_conversation` | conversation visibility (and optional delete lock) | db, id, `share` → conversation or 404 |
-| `_locked_turn_context` | fallback locked read | db, conversation id, request id → `(conversation, turn|null, setting|null, usage window|null)` |
-| `_locked_turn_context_for_session` | hot locked read | db, session id, request id, room name → the five rows (usage window last, may be null) or None |
-| `_turn_start_context` | hot-path context resolver | db, request, request id, guard, config → the four rows |
+| `_locked_turn_context` | fallback locked read | db, conversation id, request id → `(conversation, turn|null, setting|null, usage window|null, day's DeepSeek spend|null)` |
+| `_locked_turn_context_for_session` | hot locked read | db, session id, request id, room name → the five rows plus the day's DeepSeek spend (both last, may be null) or None |
+| `_todays_deepseek_row` | join condition for today's DeepSeek ledger row | → SQL condition on `(day, provider)` |
+| `_turn_start_context` | hot-path context resolver | db, request, request id, guard, config → conversation, turn, setting, session, usage window, spend |
 | `_memory_secret` | signing secret selector | config → `context_proposal_secret` or `agent_service_secret` |
 | `_memory_proposal` | propose a fact from a turn | config, owner/chat/turn ids, text, `strict` → proposal dict or None |
 | `_context_instructions` | prompt additions + proposal | config, pipeline, owner/chat/turn, mode, wordle flag → `(instructions, proposal|null)` |
@@ -588,10 +605,11 @@ failure as a log line and never blocks speech, and the route runs after finalize
 | `_replayed_turn_response` | replay body | db, owner, turn → `{turn_id, context, memory_proposal}` |
 | `_refuse_unsaveable` | credential veto | token, config, owner/chat, mode → None or 409 `MEMORY_SENSITIVE` |
 | `_start_early_classification` | early Jev kick-off | app, conversation id, body → None (side effect in the classification store) |
-| `_record_turn_metrics` | metrics write plus usage charge | db, voice, body, config → `{recorded}` |
+| `_record_turn_metrics` | metrics write, the day's real DeepSeek spend, and the usage charge | db, voice, body, config → `{recorded}` |
 | `_metrics_usage` | metrics `usage` JSON | body → `{stages, calls?}` |
 | `_refuse_if_used_up` | turn-start usage refusal | usage window row or None, config → None or 429 `USAGE_LIMIT_REACHED` |
-| `ModelUsage` | one model call's tokens | `prompt`, `completion` (0..1 000 000) |
+| `_refuse_if_spent` | turn-start daily spend refusal | the day's spend or None, config → None or 429 `DAILY_BUDGET_EXHAUSTED` |
+| `ModelUsage` | one model call's tokens | `prompt`, `completion`, optional `cached` (0..1 000 000) |
 | `_compile_turn_context` | compiler adapter | revision, instructions, history, memories, tool results, current turn, exclusions, pipeline → compiled or 413 |
 | `_model_request_memories` | memory rows for the frozen request | db, owner, chat, included ids, candidates → list of `Memory` |
 | `_register_budget_routes` | reserve route | app, config, db → registers `development_reservation` |

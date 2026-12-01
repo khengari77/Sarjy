@@ -1894,6 +1894,11 @@ export interface components {
             prompt: number;
             /** Completion */
             completion: number;
+            /**
+             * Cached
+             * @default 0
+             */
+            cached: number;
         };
         /** MuteMicrophone */
         MuteMicrophone: {
@@ -2303,6 +2308,8 @@ export interface components {
             speculation_exact?: number | null;
             /** Speculation Prefix Pct */
             speculation_prefix_pct?: number | null;
+            /** Speculation Used */
+            speculation_used?: number | null;
         };
         /** UnhandledAction */
         UnhandledAction: {

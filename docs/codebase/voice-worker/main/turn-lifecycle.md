@@ -276,6 +276,7 @@ so a late timing cannot reopen a turn that was already sent.
 | `loop_lag_ms` | `_stream_attempt` | Worst event-loop overshoot, without resetting the window. |
 | `predicted_prefix_hit_pct` | `_stream_attempt` | Prefix-cache prediction against the previous prompt, computed after the attempt. |
 | `speculation_exact`, `speculation_prefix_pct` | `_shadow_speculation` in `compile` | Shadow check of a speculative model start: whether the request predicted from the previous stored reply equals the compiled one (0/1), and how much of its messages matched. Nothing is sent. |
+| `speculation_used` | `_start_reply_early` | `SPECULATIVE_START` only: 1 when the turn used the reply started from the prediction, 0 when one was started and discarded because the compiled request differed. Absent when none was started. |
 
 `turn_metrics.build_payload` also carries `stt_ms`, `eot_ms`, `llm_ttft_ms`, `tts_ttfb_ms` and
 `ttfa_ms`, converted from the SDK's user and first assistant metrics. It drops non-finite,
@@ -306,7 +307,7 @@ stateDiagram-v2
 | `_cancel_preemption` | Asks the SDK to drop its own early reply. | Uses the private `session._activity._cancel_preemptive_generation` when callable; a `RuntimeError` outside a session returns; an absent method is ignored. |
 | `_retire_preempt` | Retires the current early turn and closes it as failed. | Returns when absent, adopted or already retired; when the futures are still pending, resolves `decided` and `ready` false; restores the nine saved state fields when this entry still owns them; calls `_finalize_retired`. |
 | `_close_orphan` | Closes a turn created after an early open was cancelled. | Acts only when the opening task finished without cancellation or exception and the message is now in `prepared`; takes the created turn id and finalizes it. |
-| `_finalize_retired` | Posts a failed finalize for a retired turn. | Skips when there is no turn id, the turn is already persisting, or it is already retired; pops stages and anchor, finishes reassurance, starts `_finalize_turn(turn_id, "", "failed")` in `pending`, and its `settled` callback logs a failure from the task. |
+| `_finalize_retired` | Posts a failed finalize for a retired turn. | Skips when there is no turn id, the turn is already persisting, or it is already retired; pops stages and anchor and the turn's `compiled_at`, `compiled_requests` and `speculation_alias` entries (it is never persisted), finishes reassurance, starts `_finalize_turn(turn_id, "", "failed")` in `pending`, and its `settled` callback logs a failure from the task. |
 | `_adopt_preempt` | Hands the early turn to the finalized turn. | Requires mode `"early"`, a non-command utterance, and `transcripts_equivalent`; waits up to 3 s on the shielded `ready` future; an `Exception` returns false, a `BaseException` retires and re-raises so a cancelled hook never leaves the gate hanging; on success marks adopted, clears `self.preempt` and resolves `decided` true. |
 | `_open_early_turn` | Opens a turn speculatively. | Retires any previous entry; returns mode `"wait"` when a proposal, a due question, Wordle, a command, forced speech or a memory outcome is in play; otherwise saves memory/current state, compiles with `live=lambda: not entry.retired`, and resolves `ready`; a `BaseException` resolves `ready` false, retires, arranges `_close_orphan`, and re-raises without storing the error. |
 | `_retire_preempt_entry` | Retires one specific entry. | No-op when it is retired or adopted; otherwise makes it current and calls `_retire_preempt`. |
@@ -412,3 +413,18 @@ one of two outcomes: adopted, or retired.
 - `tests/test_worker_memory_tools.py`, `tests/test_memory_capture.py`: compile-time decisions,
   double compile, tool-armed turns, decision turns.
 - `tests/test_worker_callbacks.py`: turn retry snapshots and finalization at the API.
+
+## Context-change tracking (#264)
+
+The shadow prediction (and a later speculative start) must never be built from a context compiled before
+something changed outside the turn path. `compile` records when each turn's `/turn/start` was sent
+(`compiled_at`). `note_context_changed` sets `context_changed_at` and drops `predicted_request`; it is called
+by `apply_context_notice` for a server-sent `sarjy.context` packet (registered on the room's `data_received`;
+a packet from any participant is ignored) and by `_publish_command`, so every command or memory change this
+worker publishes counts. After a finalize, `persist_playout` predicts the next request only when
+`_compiled_after_last_change` holds for the turn, and not for the two turns after one whose data tool
+(`get_current_weather`, `recall`) returned a result (`data_tool_turns`, `data_tool_cooldown`): the API renders
+those tool records into history, sometimes a turn late, so the worker cannot predict them.
+
+Tests: `tests/test_worker_context_notice.py`.
+

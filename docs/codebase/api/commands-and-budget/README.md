@@ -105,7 +105,8 @@ flowchart TD
 ```
 
 At the cap, `POST /internal/development/reserve` answers HTTP 429 with
-`{"detail": {"code": "DAILY_BUDGET_EXHAUSTED"}}`; the Jev callback returns `False`; the
+`{"detail": {"code": "DAILY_BUDGET_EXHAUSTED"}}` (never for `deepseek`, whose real spend is counted from
+turn metrics and refused at `POST /internal/agent/turn/start` with the same code); the Jev callback returns `False`; the
 memory producer pass returns `[]`; the title generator records a failure. The reset is the
 next day's row.
 

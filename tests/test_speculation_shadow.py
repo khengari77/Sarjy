@@ -1,5 +1,6 @@
 """Shadow measurement for a speculative model start (#264): predict the next request, compare, record, send nothing."""
 
+import time
 from types import SimpleNamespace
 
 from main import SarjyAgent
@@ -100,3 +101,49 @@ def test_a_legacy_snapshot_without_a_model_request_is_skipped():
     agent.turn_stages["t1"] = {}
     agent._shadow_speculation("t1", SimpleNamespace(id="m1", text_content="x"))
     assert agent.turn_stages["t1"] == {} and "t1" not in agent.compiled_requests
+
+
+def test_an_interrupted_reply_is_left_out_like_the_api_does():
+    # The API's history holds completed turns only; a reply cut off by the user is not part of the next request.
+    first = request(SYSTEM, {"role": "user", "content": "Tell me a story"})
+    predicted = predict_next(first, "Once upon a", completed=False)
+    actual = request(
+        SYSTEM,
+        {"role": "user", "content": "Tell me a story"},
+        {"role": "user", "content": "Actually, what time is it?"},
+    )
+    assert compare(predicted, actual, "Actually, what time is it?") == (1, 100)
+    # Predicting it as completed would have missed.
+    assert compare(predict_next(first, "Once upon a"), actual, "Actually, what time is it?")[0] == 0
+
+
+def test_persistence_sets_the_prediction_from_how_the_reply_ended(monkeypatch):
+    import asyncio
+
+    async def go(status):
+        agent = SarjyAgent(None, {"llm": {"provider": "deepseek_direct"}}, "Rules")
+
+        async def finalize(turn_id, text, playout_status):
+            return True
+
+        async def quiet(*_args):
+            return None
+
+        async def playout(handle):
+            return "Once upon a", status
+
+        monkeypatch.setattr("main._playout_result", playout)
+        agent._finalize_turn = finalize
+        agent._send_turn_metrics = quiet
+        agent._observe_memory = quiet
+        agent.prepared["u1"] = {"turn_id": "t1"}
+        agent.compiled_at["t1"] = time.perf_counter()
+        agent.compiled_requests["t1"] = request(SYSTEM, {"role": "user", "content": "Tell me a story"})
+        agent._schedule_persistence(SimpleNamespace(id="u1"), SimpleNamespace(id=f"h-{status}"))
+        await asyncio.gather(*agent.pending)
+        return agent.predicted_request["messages"]
+
+    completed = asyncio.run(go("completed"))
+    interrupted = asyncio.run(go("interrupted"))
+    assert completed[-1] == {"role": "assistant", "content": "Once upon a"}
+    assert interrupted[-1] == {"role": "user", "content": "Tell me a story"}

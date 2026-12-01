@@ -39,11 +39,11 @@ whether the value is secret, and whether it gates a feature.
 | `DEEPSEEK_API_KEY` | API | `""` | DeepSeek direct generation key. | yes | yes |
 | `OPENAI_API_KEY` | API | `""` | OpenAI memory-embeddings key; it is not a generation key. | yes | yes |
 | `DEFAULT_LLM_PROVIDER` | API | `deepseek_direct` | Only `deepseek_direct` is accepted. | no | yes |
-| `DEEPSEEK_BUDGET_ENABLED` | API | `true` | Enables the DeepSeek spend guard and its bounds validation. | no | yes |
+| `DEEPSEEK_BUDGET_ENABLED` | API | `true` | Counts each voice turn's real DeepSeek cost into the day's ledger row and refuses new turns at `DEEPSEEK_DAILY_MICRO_USD`; also enables the bounds validation. Independent of `GLOBAL_LIMITS_ENABLED`. | no | yes |
 | `CALL_MAX_MINUTES` | API | `60` (1-240) | Call length: sets `voice_sessions.expires_at` and the LiveKit token TTL. | no | no |
 | `MAX_CONCURRENT_CALLS` | API | `0` (unlimited) | System-wide live-call cap; one call per owner always applies. | no | no |
 | `DB_POOL_SIZE` | API | `15` | SQLAlchemy connection pool size. | no | no |
-| `DEEPSEEK_DAILY_MICRO_USD` | API | `250000` | Daily DeepSeek ceiling in micro-USD. | no | no |
+| `DEEPSEEK_DAILY_MICRO_USD` | API | `250000` | Daily DeepSeek ceiling in micro-USD of real spend (peak prices), checked at turn start. | no | no |
 | `DEEPSEEK_REQUEST_MICRO_USD` | API | `7000` | Per-request DeepSeek reservation. | no | no |
 | `DEEPGRAM_DAILY_CHARACTERS` | API | `50000` (`ge=1`) | Shared daily Aura-2 character reservation (application guard, not a provider quota). | no | no |
 | `GLOBAL_LIMITS_ENABLED` | API | `true` | `false` makes `reserve_in_transaction` return early without a ledger write, which turns off every global daily limit (DeepSeek, OpenAI, Deepgram, Jev, producer). | no | yes |
@@ -93,7 +93,7 @@ Read outside `Settings`:
 `OPENAI_API_KEY`, `DEEPSEEK_API_KEY`, `ENDPOINTING_MIN_DELAY_SECONDS`,
 `ENDPOINTING_MAX_DELAY_SECONDS`, `GENERATION_FIRST_EVENT_SECONDS`, `PREEMPTIVE_GENERATION`,
 `VAD_MIN_SILENCE_SECONDS`, `REASSURANCE_AFTER_SECONDS`, `GLOBAL_LIMITS_ENABLED`, `MEMORY_BACKGROUND_SAVE`,
-`DEEPGRAM_API_HOST`, `EARLY_MEMORY_TOOL`.
+`DEEPGRAM_API_HOST`, `EARLY_MEMORY_TOOL`, `SPECULATIVE_START`.
 
 The API never forwards provider keys: `/internal/agent/bootstrap` returns only `pipeline`,
 `instructions`, `expires_at` and `intro`. The worker process therefore needs its own
@@ -117,6 +117,7 @@ The API never forwards provider keys: `/internal/agent/bootstrap` returns only `
 | `DEEPGRAM_API_HOST` | unset (`api.deepgram.com`) | Deepgram host for speech to text and text to speech. Only `api.deepgram.com` or `api.eu.deepgram.com` (Frankfurt, same key); anything else fails the job. | no | yes |
 | `EARLY_MEMORY_TOOL` | off; only `1`/`true` (case-insensitive) turns it on | Start a forced memory model call during the end-of-turn wait when Jev's early classification names one; used only if `/command` agrees. Needs an API with `/internal/agent/command/peek`. | no | yes |
 | `MEMORY_BACKGROUND_SAVE` | off; only `1`/`true` (case-insensitive) turns it on | Finish Automatic-mode memory saves after the reply (`/internal/agent/memory/save`); the turn speaks a fixed line instead of waiting. Needs an API with that route. | no | yes |
+| `SPECULATIVE_START` | off; only `1`/`true` (case-insensitive) turns it on | Start the model from the request predicted from the previous turn while `/turn/start` runs; the reply is used only when the compiled request is identical, otherwise discarded. Needs an API that sends `sarjy.context` notices. | no | yes |
 
 Read directly in `services/voice-agent/main.py`: `LIVEKIT_AGENT_NAME` (default `sarjy`) as
 the `server.rtc_session(agent_name=...)` registration name. `LIVEKIT_URL`,

@@ -4654,6 +4654,13 @@
             "maximum": 1000000.0,
             "minimum": 0.0,
             "title": "Completion"
+          },
+          "cached": {
+            "type": "integer",
+            "maximum": 1000000.0,
+            "minimum": 0.0,
+            "title": "Cached",
+            "default": 0
           }
         },
         "additionalProperties": false,
@@ -5987,6 +5994,19 @@
               }
             ],
             "title": "Speculation Prefix Pct"
+          },
+          "speculation_used": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 1.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Speculation Used"
           }
         },
         "additionalProperties": false,

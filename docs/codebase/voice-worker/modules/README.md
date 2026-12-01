@@ -27,7 +27,7 @@ database table.
 
 | File | Covers |
 |---|---|
-| [`generation-and-streaming.md`](generation-and-streaming.md) | `generation.py`, `stream_completion.py`, `held_stream.py`, `preempt.py`, `prefix_stability.py`: the provider stream boundary, terminal-SSE and phase observation, held early replies, interim/final transcript comparison, and prefix-cache prediction. |
+| [`generation-and-streaming.md`](generation-and-streaming.md) | `generation.py`, `stream_completion.py`, `held_stream.py`, `preempt.py`, `prefix_stability.py`, `speculation.py`: the provider stream boundary, terminal-SSE and phase observation, held early replies, interim/final transcript comparison, prefix-cache prediction, and the prediction and speculative start of the next request. |
 | [`turn-timing-and-budget.md`](turn-timing-and-budget.md) | `speech_budget.py`, `endpointing.py`, `warm.py`, `loop_lag.py`, `turn_metrics.py`, `reassurance.py`: prepaid speech characters, turn-handling options, connection warm-up, event-loop lag, metric conversion, and the one-filler rule. |
 | [`providers-and-config.md`](providers-and-config.md) | `config.py`, `provider_factory.py`, `snapshot_request.py`: the environment table, credential requirements, native provider construction, and frozen-snapshot replay. |
 | [`wordle.md`](wordle.md) | `wordle_tools.py`, `wordle_commands.py`: the model-facing Wordle tools and the shared voice-command grammar. |
@@ -48,6 +48,7 @@ are importable as top-level names because `services/voice-agent` is on the proje
 | `services/voice-agent/loop_lag.py` | [`turn-timing-and-budget.md`](turn-timing-and-budget.md) |
 | `services/voice-agent/preempt.py` | [`generation-and-streaming.md`](generation-and-streaming.md) |
 | `services/voice-agent/prefix_stability.py` | [`generation-and-streaming.md`](generation-and-streaming.md) |
+| `services/voice-agent/speculation.py` | [`generation-and-streaming.md`](generation-and-streaming.md) |
 | `services/voice-agent/provider_factory.py` | [`providers-and-config.md`](providers-and-config.md) |
 | `services/voice-agent/reassurance.py` | [`turn-timing-and-budget.md`](turn-timing-and-budget.md) |
 | `services/voice-agent/snapshot_request.py` | [`providers-and-config.md`](providers-and-config.md) |
