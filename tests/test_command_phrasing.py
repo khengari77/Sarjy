@@ -5,6 +5,7 @@ import asyncio
 import pytest
 from app.domain.commands import (
     _EXACT_COMMANDS,
+    collapse_repetition,
     normalize_utterance,
     parse_exact_command,
     parse_memory_exclusion_target,
@@ -12,7 +13,15 @@ from app.domain.commands import (
     parse_voice_selection,
     unsupported_command,
 )
-from app.domain.contracts import AdjustSpeakingSpeed, SetCaptionsVisible, SetTheme
+from app.domain.contracts import (
+    AdjustSpeakingSpeed,
+    MuteMicrophone,
+    OpenMemoryExplorer,
+    SetCaptionsVisible,
+    SetTheme,
+    ShowConversationHistory,
+    ShowHelp,
+)
 from app.domain.memory_capture import parse_capture
 from hypothesis import assume, given, settings
 from hypothesis import strategies as st
@@ -95,6 +104,81 @@ def test_voice_gender_phrasings(text, gender):
 )
 def test_near_misses_are_not_commands(text):
     assert parse_exact_command(text) is None
+
+
+# A real call (1 Dec): each of these reached the main model, which said it could not open panels.
+@pytest.mark.parametrize(
+    "text,action",
+    [
+        ("Can you show the help menu?", ShowHelp()),
+        ("Show me the help menu.", ShowHelp()),
+        ("Open the help.", ShowHelp()),
+        ("Show help", ShowHelp()),
+        ("Help menu.", ShowHelp()),
+        ("Help. Help.", ShowHelp()),
+        ("Can you show me the memory?", OpenMemoryExplorer()),
+        ("Show me my memories.", OpenMemoryExplorer()),
+        ("Open my memories, please", OpenMemoryExplorer()),
+        ("Open the memory panel.", OpenMemoryExplorer()),
+        ("show the memory panel", OpenMemoryExplorer()),
+        ("My memories.", OpenMemoryExplorer()),
+        ("Show me my history.", ShowConversationHistory()),
+        ("Open history.", ShowConversationHistory()),
+        ("Could you show my conversation history?", ShowConversationHistory()),
+        ("Show the transcript.", SetCaptionsVisible(visible=True)),
+        ("hide the transcript", SetCaptionsVisible(visible=False)),
+    ],
+)
+def test_panel_phrasings_open_the_panel(text, action):
+    assert parse_exact_command(text) == action
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "What is the memory panel?",
+        "how do I open the help menu?",
+        "what's in my memories",
+        "is the help menu useful",
+        "show me the memory of my first day at school",
+        "help me with my homework",
+        "Transcript.",  # ambiguous on its own: the model suggests "show captions"
+        "I never open my history",
+    ],
+)
+def test_questions_and_statements_about_a_panel_stay_conversation(text):
+    assert parse_exact_command(text) is None
+
+
+@pytest.mark.parametrize(
+    "text,action",
+    [
+        ("help help", ShowHelp()),
+        ("Help. Help.", ShowHelp()),
+        ("help, help, help!", ShowHelp()),
+        ("Mute. Mute.", MuteMicrophone()),
+        ("dark mode, dark mode", SetTheme(theme="dark")),
+        ("speak slower speak slower", AdjustSpeakingSpeed(delta=-0.1)),
+    ],
+)
+def test_an_immediately_repeated_command_is_one_command(text, action):
+    assert parse_exact_command(text) == action
+
+
+def test_only_an_exact_whole_repetition_collapses():
+    assert collapse_repetition("help. help") == "help"
+    assert collapse_repetition("show my memories show my memories") == "show my memories"
+    assert collapse_repetition("help me help") == "help me help"
+    assert collapse_repetition("dark mode light mode") == "dark mode light mode"
+    assert collapse_repetition("set speed to 1.2") == "set speed to 1.2"
+    assert parse_exact_command("help me help") is None
+    assert parse_exact_command("dark mode light mode") is None
+
+
+def test_every_exact_row_survives_being_said_twice():
+    for phrase, action in _EXACT_COMMANDS.items():
+        for spoken in (f"{phrase} {phrase}", f"{phrase.capitalize()}. {phrase.capitalize()}."):
+            assert parse_exact_command(spoken) == action, spoken
 
 
 def test_normalizer_strips_only_the_wrapper():

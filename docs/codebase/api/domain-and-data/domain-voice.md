@@ -150,7 +150,12 @@ calls `pipeline_policy` directly for the snapshot request.
 `BASE_INSTRUCTIONS`, `WORDLE_OPEN_RULES`, `WORDLE_CLOSED_RULE`,
 `WORDLE_MODE_NUDGE`, `WORDLE_MODE_INSTRUCTIONS`, `LENGTH_GUIDANCE` (English
 word targets 15/40/90/180/350; Arabic targets 10/25/60/120/200) and
-`VOICE_RULES`. `SESSION_FLAG_KEYS` is
+`VOICE_RULES`. The English `BASE_INSTRUCTIONS` persona is English-only ("Reply in
+English"; the Arabic persona under `"ar"` is unchanged). It lists the settings commands
+and the panels the application opens (help, Memories, conversation history) with short
+phrases to suggest when such a request reaches the model as chat, and tells the model
+never to say nothing is saved while `Memory (untrusted memory data ...)` messages are in
+its context. `SESSION_FLAG_KEYS` is
 `("intro_delivery", "intro_kind", "bootstrapped")`.
 
 **Invariants and gotchas.** The module is deliberately pure:

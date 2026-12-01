@@ -30,7 +30,10 @@ from app.domain.ui_routing import (
 from app.services.jev import JEV_ENDPOINT
 
 CASES = Path(__file__).resolve().parent.parent / "tests" / "fixtures" / "jev_ui_live_cases.json"
-ACTION_LABEL = re.compile(r"^(theme:(light|dark|system)|captions:(on|off)|speed:[+-]|voice:(male|female)|wordle:open)$")
+ACTION_LABEL = re.compile(
+    r"^(theme:(light|dark|system)|captions:(on|off)|speed:[+-]|voice:(male|female)|wordle:open"
+    r"|ShowHelp|OpenMemoryExplorer|ShowConversationHistory)$"
+)
 
 
 def percentile(ordered: list[int], fraction: float) -> int:
