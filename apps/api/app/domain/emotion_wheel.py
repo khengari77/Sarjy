@@ -5,8 +5,9 @@ not by its core: ``critical`` stays although its core is Anger (owner decision, 
 tone that is not on the wheel, because "be serious" is the most likely thing a user asks for. A tone changes how
 Sarjy talks, never what it may do or claim, and Sarjy never claims to feel it.
 
-Outer-ring words resolve to their second-ring parent ("be more hopeful" is peaceful). A word under a rejected
-parent, or a negative outer word under a kept one ("sarcastic" under critical), is refused honestly.
+Only the second ring is spoken grammar: a kept emotion is a tone, a rejected one is refused honestly. Outer-ring
+words ("open", "confident", "hopeful") are ordinary words people use in other senses ("be open with me"), so they are
+not tone requests at all; a few unambiguous everyday words are aliases ("calm" is peaceful).
 """
 
 from dataclasses import dataclass
@@ -80,8 +81,6 @@ WHEEL: Final[dict[str, dict[str, tuple[str, str]]]] = {
     },
 }
 
-# Outer-ring words that are negative although their second-ring parent is kept: refused, not mapped.
-REFUSED_OUTER: Final[frozenset[str]] = frozenset({"sarcastic"})
 # "Playful" is Sarjy's own default character, so asking for it means going back to that, not "intimate".
 DEFAULT_SELF_WORDS: Final[frozenset[str]] = frozenset({"playful", "yourself", "normal", "funny", "fun"})
 # Spoken spellings and core words that name a tone directly.
@@ -99,11 +98,11 @@ ALIASES: Final[dict[str, Tone]] = {
     "positive": "optimistic",
     "surprised": "amazed",
     "sceptical": "critical",
-    "honest": "critical",
+    "skeptical": "critical",
 }
 # Core words of the rejected sectors, spoken as adjectives.
 REFUSED_ALIASES: Final[frozenset[str]] = frozenset(
-    {"angry", "sad", "afraid", "fearful", "disgusted", "grumpy", "rude", "mean", "annoyed"}
+    {"angry", "sad", "afraid", "fearful", "disgusted", "grumpy", "rude", "mean", "annoyed", "sarcastic"}
 )
 # What Sarjy offers when it refuses a word.
 OFFERED: Final[tuple[Tone, ...]] = ("peaceful", "joyful", "interested", "serious")
@@ -137,10 +136,10 @@ def resolve(word: str) -> ToneResolution | None:
         return ToneResolution(tone="serious")
     if word in ALIASES:
         return ToneResolution(tone=ALIASES[word])
-    if word in REFUSED_ALIASES or word in REFUSED_OUTER:
+    if word in REFUSED_ALIASES:
         return ToneResolution(refused=True)
     parent = _second_ring_parent(word)
-    if parent is None:
+    if parent != word:  # not a word at all, or an outer-ring word: ordinary conversation
         return None
     tone = next((candidate for candidate in TONES if candidate == parent), None)
     return ToneResolution(tone=tone) if tone is not None else ToneResolution(refused=True)
@@ -161,7 +160,6 @@ __all__ = [
     "DEFAULT_SELF_WORDS",
     "OFFERED",
     "REFUSED_ALIASES",
-    "REFUSED_OUTER",
     "TONES",
     "WHEEL",
     "Tone",

@@ -38,11 +38,12 @@ def test_a_tone_request_sets_the_tone_and_says_so(tmp_path):
         assert again["kind"] == "unchanged" and again["spoken"] == "I'm already critical."
 
         back = voice(client, conversation, "Be yourself again.", request="r3", revision=1).json()["result"]
-        assert back["settings"]["tone"] is None
+        # An empty tone is left out of settings payloads, exactly as before tones existed.
+        assert "tone" not in back["settings"]
         assert back["spoken"] == "Back to my usual self from my next reply."
 
 
-@pytest.mark.parametrize("text", ["be terrified", "Be sarcastic with me.", "be angry"])
+@pytest.mark.parametrize("text", ["be scared", "Be sarcastic with me.", "be angry"])
 def test_a_negative_tone_is_refused_honestly_and_changes_nothing(tmp_path, text):
     app, path = tone_app(tmp_path, persona=True)
     with TestClient(app) as client:
@@ -50,21 +51,24 @@ def test_a_negative_tone_is_refused_honestly_and_changes_nothing(tmp_path, text)
         result = voice(client, conversation, text).json()["result"]
         assert result["kind"] == "unsupported" and result["detail"] == "TONE_UNSUPPORTED"
         assert result["spoken"].startswith("I can't do ") and "serious" in result["spoken"]
-        assert client.get("/v1/settings").json()["tone"] is None
+        assert "tone" not in client.get("/v1/settings").json()
     assert counts(path)[0] == 0  # no settings revision written
 
 
-@pytest.mark.parametrize("text", ["Be more critical.", "be terrified", "stop joking"])
+@pytest.mark.parametrize("text", ["Be more critical.", "be scared", "stop joking"])
 def test_with_the_persona_off_tone_phrases_stay_ordinary_conversation(tmp_path, text):
     app, path = tone_app(tmp_path, persona=False)
     with TestClient(app) as client:
         conversation = chat(client)
         assert voice(client, conversation, text).json() == {"handled": False}
-        assert client.get("/v1/settings").json()["tone"] is None
+        assert "tone" not in client.get("/v1/settings").json()
     assert counts(path) == (0, 0, 0)
 
 
-@pytest.mark.parametrize("text", ["are you serious?", "I'm so excited today", "my boss is too critical"])
+@pytest.mark.parametrize(
+    "text",
+    ["are you serious?", "I'm so excited today", "my boss is too critical", "Be honest with me.", "Be open with me."],
+)
 def test_sentences_about_feelings_are_not_commands_with_the_persona_on(tmp_path, text):
     app, _ = tone_app(tmp_path, persona=True)
     with TestClient(app) as client:
@@ -72,7 +76,7 @@ def test_sentences_about_feelings_are_not_commands_with_the_persona_on(tmp_path,
         assert voice(client, conversation, text).json() == {"handled": False}
 
 
-def _instructions_after_tone(tmp_path, *, persona: bool) -> str:
+def _instructions_after_tone(tmp_path, *, persona: bool) -> tuple[str, dict]:
     file, base = configured(tmp_path)
     with TestClient(app_for(enabled(base, persona_enabled=persona), FakeJev(answers()))) as client:
         headers = chat_with(client, file)
@@ -84,17 +88,28 @@ def _instructions_after_tone(tmp_path, *, persona: bool) -> str:
         else:
             assert voice(client, conversation, "Be more critical.", revision=revision).json() == {"handled": False}
         body = start(client, headers, "What do you think of my plan to quit my job?")
-    return body["context"]["model_request"]["instructions"]
+    request = body["context"]["model_request"]
+    return request["instructions"], request["settings"]
+
+
+def test_the_worker_bound_snapshot_never_carries_a_tone(tmp_path):
+    """An older worker validates the snapshot with extra="forbid": a tone key would fail every reply.
+
+    The tone only shapes the instructions, which the API builds, so the worker never needs it and either
+    deploy order is safe.
+    """
+    _, settings = _instructions_after_tone(tmp_path, persona=True)
+    assert "tone" not in settings
 
 
 def test_the_chosen_tone_reaches_the_next_prompt_after_the_character(tmp_path):
-    text = _instructions_after_tone(tmp_path, persona=True)
+    text, _ = _instructions_after_tone(tmp_path, persona=True)
     assert PERSONA["en"] in text and TONE_MANNER["critical"] in text
     assert text.index(PERSONA["en"]) < text.index(TONE_MANNER["critical"])
 
 
 def test_without_the_persona_no_tone_reaches_the_prompt(tmp_path):
-    text = _instructions_after_tone(tmp_path, persona=False)
+    text, _ = _instructions_after_tone(tmp_path, persona=False)
     assert PERSONA["en"] not in text and TONE_MANNER["critical"] not in text
 
 

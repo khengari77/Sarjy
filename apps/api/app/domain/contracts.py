@@ -217,8 +217,9 @@ class UserSettings(Contract):
     response_preference: ResponsePreference = ResponsePreference.AUTOMATIC
     # off: never save. ask: one spoken question per fact. auto: save without asking (P2); until then it behaves like ask.
     memory_mode: MemoryMode = "auto"
-    # A speaking tone from the wheel of emotions (app.domain.emotion_wheel); None is Sarjy's own character.
-    tone: Tone | None = None
+    # A speaking tone from the wheel of emotions (app.domain.emotion_wheel); None is Sarjy's own character. Left out of
+    # every dump while None, so snapshots and settings payloads look exactly as they did before tones existed.
+    tone: Tone | None = Field(default=None, exclude_if=lambda value: value is None)
     revision: int = Field(default=0, ge=0)
 
     _speed_step = field_validator("speaking_speed")(_on_speed_step)

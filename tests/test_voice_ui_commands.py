@@ -302,7 +302,6 @@ def test_compound_theme_utterance_falls_through_without_effects(tmp_path):
             "approved_voice_id": None,
             "response_preference": "automatic",
             "memory_mode": "auto",
-            "tone": None,
             "revision": 0,
         }
 

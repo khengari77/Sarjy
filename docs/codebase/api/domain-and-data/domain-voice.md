@@ -92,13 +92,19 @@ optimistic, excited, amazed, critical.
 
 | Symbol | What it does | Inputs -> outputs | Invariants |
 |---|---|---|---|
-| `resolve` | One spoken word to a `ToneResolution` | `str -> ToneResolution \| None` | A second-ring word is itself; an outer word resolves to its parent ("hopeful" is peaceful); `ALIASES` map everyday words ("calm", "curious", "happy"); `DEFAULT_SELF_WORDS` ("playful", "yourself", "normal") go back to Sarjy's own character; words under rejected parents, `REFUSED_OUTER` ("sarcastic") and `REFUSED_ALIASES` ("angry", "grumpy") are refused; anything else is `None` |
-| `ToneResolution` | `tone`, `default_self` or `refused` | — | Exactly one is set for every word on the handout (test) |
+| `resolve` | One spoken word to a `ToneResolution` | `str -> ToneResolution \| None` | A kept second-ring word is its tone, a rejected one is refused; `ALIASES` map a few unambiguous everyday words ("calm", "curious", "happy", "sceptical"); `DEFAULT_SELF_WORDS` ("playful", "yourself", "normal") go back to Sarjy's own character; `REFUSED_ALIASES` ("angry", "sarcastic", "grumpy") are refused. Outer-ring words ("open", "confident", "hopeful") and anything else are `None`: people say "be open with me" or "be honest" as a preface, which must never change a setting |
+| `ToneResolution` | `tone`, `default_self` or `refused` | — | Exactly one is set for every second-ring word (test) |
 | `_second_ring_parent` | Second-ring word for a second-ring or outer word | `str -> str \| None` | — |
 | `all_wheel_words` | Every word printed on the handout | `-> frozenset[str]` | The four words printed twice all sit under refused parents |
 
-**Constants.** `WHEEL`, `TONES`, `ALIASES`, `REFUSED_ALIASES`, `REFUSED_OUTER`,
-`DEFAULT_SELF_WORDS`, `OFFERED` (the tones a refusal suggests).
+**Constants.** `WHEEL`, `TONES`, `ALIASES`, `REFUSED_ALIASES`, `DEFAULT_SELF_WORDS`,
+`OFFERED` (the tones a refusal suggests).
+
+**Worker compatibility.** `UserSettings.tone` uses `exclude_if` so an empty tone is left
+out of every dump, and the turn-start route never puts a tone into the worker-bound
+`model_request` (the tone only shapes the instructions, which the API builds). A worker
+with the older strict contracts (`extra="forbid"`) therefore accepts every snapshot, and
+worker and API can deploy in either order (`tests/test_tones.py`).
 
 **Tests.** `tests/test_emotion_wheel.py`, `tests/test_tones.py`.
 

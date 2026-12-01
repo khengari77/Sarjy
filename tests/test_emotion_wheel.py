@@ -37,10 +37,13 @@ def test_tones_are_the_kept_second_ring_plus_serious():
     assert set(TONES) == KEPT_SECOND_RING | {"serious"}
 
 
-def test_every_word_on_the_handout_resolves_to_exactly_one_outcome():
-    for word in all_wheel_words():
+def test_every_second_ring_word_resolves_to_exactly_one_outcome_and_outer_words_to_none():
+    second_ring = {parent for second in WHEEL.values() for parent in second}
+    for word in all_wheel_words() - set(WHEEL):  # a core word such as "fear" is not said as "be fear"
         resolution = resolve(word)
-        if word in WHEEL:  # a core word such as "fear" is not said as "be fear"
+        if word not in second_ring:
+            # Outer-ring words are everyday words in other senses ("be open with me"): never a tone request.
+            assert resolution is None or word in ALIASES or resolution.default_self or resolution.refused, word
             continue
         assert isinstance(resolution, ToneResolution), word
         outcomes = [resolution.tone is not None, resolution.default_self, resolution.refused]
@@ -50,20 +53,19 @@ def test_every_word_on_the_handout_resolves_to_exactly_one_outcome():
 @pytest.mark.parametrize(
     ("word", "tone"),
     [
-        ("hopeful", "peaceful"),
-        ("inquisitive", "interested"),
+        ("critical", "critical"),
+        ("peaceful", "peaceful"),
         ("skeptical", "critical"),
-        ("energetic", "excited"),
-        ("confident", "proud"),
+        ("curious", "interested"),
         ("happy", "joyful"),
         ("calm", "peaceful"),
     ],
 )
-def test_outer_ring_and_everyday_words_resolve_to_their_tone(word, tone):
+def test_tone_names_and_unambiguous_everyday_words_resolve_to_their_tone(word, tone):
     assert resolve(word) == ToneResolution(tone=tone)
 
 
-@pytest.mark.parametrize("word", ["terrified", "sarcastic", "angry", "lonely", "hostile", "insecure", "bored"])
+@pytest.mark.parametrize("word", ["scared", "sarcastic", "angry", "lonely", "aggressive", "insecure", "bored"])
 def test_negative_words_are_refused(word):
     assert resolve(word) == ToneResolution(refused=True)
 
@@ -73,14 +75,13 @@ def test_playful_and_yourself_go_back_to_sarjys_own_character():
         assert resolve(word) == ToneResolution(default_self=True)
 
 
-def test_words_under_rejected_parents_are_all_refused_and_the_duplicates_agree():
+def test_rejected_second_ring_emotions_are_refused_and_outer_words_are_conversation():
     for core in ("fear", "disgust", "sad"):
-        for parent, outer in WHEEL[core].items():
-            for word in (parent, *outer):
-                assert resolve(word) == ToneResolution(refused=True), word
-    # Printed twice on the handout; every placement is under a refused parent.
-    for word in ("inadequate", "insecure", "inferior", "abandoned"):
-        assert resolve(word) == ToneResolution(refused=True)
+        for parent in WHEEL[core]:
+            assert resolve(parent) == ToneResolution(refused=True), parent
+    # Everyday words in other senses: "be open with me", "be honest", "be confident", "be vulnerable with me".
+    for word in ("open", "honest", "confident", "hopeful", "vulnerable", "terrified", "inspired"):
+        assert resolve(word) is None, word
 
 
 def test_aliases_only_point_at_real_tones_and_offers_are_tones():
@@ -92,14 +93,15 @@ def test_aliases_only_point_at_real_tones_and_offers_are_tones():
     ("text", "expected"),
     [
         ("Be more critical.", SetTone(tone="critical")),
-        ("Can you be a bit more hopeful, please?", SetTone(tone="peaceful")),
+        ("Can you be a bit calmer, please?", SetTone(tone="peaceful")),
+        ("be more curious with me", SetTone(tone="interested")),
         ("be serious", SetTone(tone="serious")),
         ("Stop joking.", SetTone(tone="serious")),
         ("serious mode", SetTone(tone="serious")),
         ("be yourself again", SetTone(tone=None)),
         ("Back to normal.", SetTone(tone=None)),
         ("be playful", SetTone(tone=None)),
-        ("be terrified", "terrified"),
+        ("be scared", "scared"),
         ("be sarcastic with me", "sarcastic"),
     ],
 )
@@ -119,6 +121,12 @@ def test_whole_utterance_tone_requests(text, expected):
         "dark mode",
         "seriously",
         "I feel peaceful",
+        "Be honest.",
+        "Be honest with me.",
+        "Be open with me.",
+        "be confident",
+        "be more hopeful",
+        "be vulnerable with me",
     ],
 )
 def test_ordinary_sentences_are_never_tone_requests(text):
@@ -135,10 +143,7 @@ def test_spoken_outcomes_are_truthful_and_short():
     assert spoken_outcome(SetTone(tone="critical"), kind=CommandKind.EXECUTED) == "Okay, critical from my next reply."
     assert spoken_outcome(SetTone(tone="critical"), kind=CommandKind.UNCHANGED) == "I'm already critical."
     assert spoken_outcome(SetTone(tone=None), kind=CommandKind.EXECUTED) == "Back to my usual self from my next reply."
-    assert (
-        tone_refusal_spoken("terrified")
-        == "I can't do terrified, but I can be peaceful, joyful, interested or serious."
-    )
+    assert tone_refusal_spoken("scared") == "I can't do scared, but I can be peaceful, joyful, interested or serious."
 
 
 def test_every_tone_has_its_own_manner_and_the_persona_carries_it():

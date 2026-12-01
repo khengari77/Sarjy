@@ -24,7 +24,6 @@ from app.domain.contracts import (
     UserSettings,
     resolve_response_policy,
 )
-from app.domain.emotion_wheel import TONES
 from app.domain.intro import intro_for
 from app.domain.memory_policy import (
     Decision,
@@ -976,7 +975,6 @@ def _register_turn_routes(app, *, config: Settings, database, guard, sessions, e
                 approved_voice_id=settings_row.approved_voice_id,
                 response_preference=settings_row.response_preference,
                 memory_mode=settings_row.memory_mode,
-                tone=settings_row.tone if settings_row.tone in TONES else None,
                 revision=settings_row.revision,
             )
         )

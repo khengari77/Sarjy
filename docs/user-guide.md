@@ -35,7 +35,7 @@ Commands work as whole sentences, with nothing else in the same breath. Say
 | "speak slower", "speak faster" | Changes speed from the next reply. |
 | "hide captions", "show captions" | Turns captions off or on. |
 | "dark mode", "light mode", "system theme" | Switches the theme. |
-| "be more critical", "be serious", "stop joking", "be yourself again" | Changes how Sarjy talks, from the next reply. Tones come from the wheel of emotions (for example joyful, curious, calm, excited, critical); Sarjy says honestly when it will not take one on ("be terrified"). Also in Settings, under Tone. |
+| "be more critical", "be serious", "stop joking", "be yourself again" | Changes how Sarjy talks, from the next reply. Tones come from the wheel of emotions (for example joyful, curious, calm, excited, critical); Sarjy says honestly when it will not take one on ("be angry"). Also in Settings, under Tone. |
 | "help", "help memory" | Lists the commands, or the memory commands. |
 
 Plain conversation is just conversation: "goodbye" or "thanks" does not hang up.
