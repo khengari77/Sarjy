@@ -168,6 +168,10 @@ class TurnStageMetrics(BaseModel):
     provider_headers_ms: StrictInt | None = Field(default=None, ge=0, le=120000)
     loop_lag_ms: StrictInt | None = Field(default=None, ge=0, le=120000)
     predicted_prefix_hit_pct: StrictInt | None = Field(default=None, ge=0, le=100)
+    # Shadow measurement of a speculative model start (#264): whether the request predicted from the previous turn
+    # matched the compiled one exactly (0/1), and the share of its messages it got right before the first difference.
+    speculation_exact: StrictInt | None = Field(default=None, ge=0, le=1)
+    speculation_prefix_pct: StrictInt | None = Field(default=None, ge=0, le=100)
 
 
 class ModelUsage(BaseModel):

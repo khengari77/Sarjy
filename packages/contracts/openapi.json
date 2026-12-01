@@ -5961,6 +5961,32 @@
               }
             ],
             "title": "Predicted Prefix Hit Pct"
+          },
+          "speculation_exact": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 1.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Speculation Exact"
+          },
+          "speculation_prefix_pct": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 100.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Speculation Prefix Pct"
           }
         },
         "additionalProperties": false,

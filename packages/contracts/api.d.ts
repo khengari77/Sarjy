@@ -2299,6 +2299,10 @@ export interface components {
             loop_lag_ms?: number | null;
             /** Predicted Prefix Hit Pct */
             predicted_prefix_hit_pct?: number | null;
+            /** Speculation Exact */
+            speculation_exact?: number | null;
+            /** Speculation Prefix Pct */
+            speculation_prefix_pct?: number | null;
         };
         /** UnhandledAction */
         UnhandledAction: {

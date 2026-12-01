@@ -92,7 +92,8 @@ Read outside `Settings`:
 `WORKER_KEYS`, in order: `API_INTERNAL_URL`, `AGENT_SERVICE_SECRET`, `DEEPGRAM_API_KEY`,
 `OPENAI_API_KEY`, `DEEPSEEK_API_KEY`, `ENDPOINTING_MIN_DELAY_SECONDS`,
 `ENDPOINTING_MAX_DELAY_SECONDS`, `GENERATION_FIRST_EVENT_SECONDS`, `PREEMPTIVE_GENERATION`,
-`VAD_MIN_SILENCE_SECONDS`, `REASSURANCE_AFTER_SECONDS`, `GLOBAL_LIMITS_ENABLED`, `MEMORY_BACKGROUND_SAVE`, `EARLY_MEMORY_TOOL`.
+`VAD_MIN_SILENCE_SECONDS`, `REASSURANCE_AFTER_SECONDS`, `GLOBAL_LIMITS_ENABLED`, `MEMORY_BACKGROUND_SAVE`,
+`DEEPGRAM_API_HOST`, `EARLY_MEMORY_TOOL`.
 
 The API never forwards provider keys: `/internal/agent/bootstrap` returns only `pipeline`,
 `instructions`, `expires_at` and `intro`. The worker process therefore needs its own
@@ -113,6 +114,7 @@ The API never forwards provider keys: `/internal/agent/bootstrap` returns only `
 | `GLOBAL_LIMITS_ENABLED` | on; `false`, `0`, `no` or `off` turn it off | When off, `SarjyAgent._send_reservation` returns without a request. | no | yes |
 | `VAD_MIN_SILENCE_SECONDS` | unset (plugin default) | Silero end-of-turn silence, 0.15-1.0; an unusable value is ignored so a typo cannot stop a call. | no | no |
 | `REASSURANCE_AFTER_SECONDS` | `1.6` | Slow-reply filler threshold; invalid or out-of-range becomes `0`, which disables it. | no | yes (disables when 0) |
+| `DEEPGRAM_API_HOST` | unset (`api.deepgram.com`) | Deepgram host for speech to text and text to speech. Only `api.deepgram.com` or `api.eu.deepgram.com` (Frankfurt, same key); anything else fails the job. | no | yes |
 | `EARLY_MEMORY_TOOL` | off; only `1`/`true` (case-insensitive) turns it on | Start a forced memory model call during the end-of-turn wait when Jev's early classification names one; used only if `/command` agrees. Needs an API with `/internal/agent/command/peek`. | no | yes |
 | `MEMORY_BACKGROUND_SAVE` | off; only `1`/`true` (case-insensitive) turns it on | Finish Automatic-mode memory saves after the reply (`/internal/agent/memory/save`); the turn speaks a fixed line instead of waiting. Needs an API with that route. | no | yes |
 
