@@ -213,6 +213,23 @@ the four orders afterwards.
 
 ## Invariants and gotchas
 
+**Which turns are history.** The window reads `HISTORY_STATUSES` (`completed`, `interrupted`): user turns, completed
+replies and the spoken part of an interrupted reply, which `_history_text` renders through `interrupted_reply`
+(`INTERRUPTED_PREFIX`, `"[interrupted] "`, in `domain/context.py`) so the model sees its own question even when the
+user cut it off; an interrupted reply with nothing spoken is empty and dropped. The stored text is LiveKit's
+synchronized transcript (what was actually played), and the reply is blocked by the same derivation and restatement
+rules as a completed one. A failed reply is never history. A user turn the worker superseded is never history
+either: when it retires an early turn opened on a transcript fragment ("What about"), it finalizes it with
+`superseded: true`, and `turn/finalize` (`_supersede_fragment`) marks the user turn `superseded` in the same
+transaction; the full utterance is its own turn. The dependency closure reads `PROVENANCE_STATUSES` (those plus
+`superseded`), so a snapshot that named a fragment before it was superseded still resolves instead of failing closed.
+
+**Tool results sit with their turn.** Each tool candidate carries `anchor` (the user turn it ran in). The compiler
+places it right after that user message and before the reply that used it, the order the tool ran in; one whose
+turn has left the window leads the history. A result therefore never moves as later turns are added, which keeps the
+cached prefix and the worker's prediction stable (previously every result sat after all history, so a weather
+result ended up between "Shall I check Kuwait City?" and "Yes.").
+
 **Determinism.** Ordered reads use a timestamp then id, and ties break by id;
 the closure's tool discovery and admitted-tool load are the exception and order
 by `ToolCall.id` alone. `test_equal_timestamp_ties_are_deterministic` and

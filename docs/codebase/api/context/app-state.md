@@ -70,7 +70,7 @@ starts with the header; any other later system message is still treated as legac
 The worker predicts the next request as "previous compiled request + stored reply (only if completed) + the new
 user message" and uses a speculative call only if the compiled request is identical (`speculation.py`). The block is
 mirrored in the same way the compiler builds it: `predict_next(..., app_state=...)` removes the previous block,
-appends the stored reply, then appends the current block, which the worker renders with `stored_app_state` from the
+appends the stored reply (completed as stored, interrupted marked, see `predict_next`), then appends the current block, which the worker renders with `stored_app_state` from the
 last turn start's server part and its newest client report (`SarjyAgent.client_app_state`).
 
 Any change to what the block shows calls `note_context_changed`, so nothing is predicted from stale state:

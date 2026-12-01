@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from app.domain.app_state import is_app_state_message
+from app.domain.context import interrupted_reply
 from prefix_stability import common_prefix_chars
 
 # The parts of a compiled ``model_request`` that decide what the provider is sent.
@@ -31,6 +32,7 @@ def predict_next(
     reply_text: str,
     *,
     completed: bool = True,
+    interrupted: bool = False,
     app_state: str | None = _SAME_STATE,
 ) -> dict[str, Any] | None:
     """The next turn's request as predicted from this turn's request and its stored reply, without the user text.
@@ -39,9 +41,12 @@ def predict_next(
 
     * the app-state block (app_state.py) sits immediately before the latest user message and appears once, so the
       previous turn's block is removed from where it was;
-    * the API builds history from completed turns only, so a reply that did not finish playing (interrupted or
-      failed) is not part of the next request, and the prediction leaves it out too; an empty reply is never a
-      history message either;
+    * the API's history holds a completed reply as stored, the spoken part of an interrupted one marked with
+      ``interrupted_reply`` (domain/context.py), and never a failed one; an empty reply is never a history message;
+    * a retired early turn's fragment is never history (the API marks it superseded), and it is never persisted
+      here, so the prediction made before it still holds;
+    * a tool result sits right after its own user message, a place that later turns never move, so nothing is
+      added for it here: the worker skips the turns until it is in a compiled request (the data-tool cooldown);
     * the current block is appended last: ``app_state`` as the worker renders it from the last turn start's server part
       and its newest client report (``None`` or empty: no block), or the previous block when left out.
 
@@ -62,7 +67,8 @@ def predict_next(
     ]
     previous_block = messages[blocks[-1]]["content"] if blocks else None
     history = [message for index, message in enumerate(messages) if index not in blocks]
-    reply = [{"role": "assistant", "content": reply_text}] if completed and reply_text else []
+    stored = reply_text if completed else interrupted_reply(reply_text) if interrupted else ""
+    reply = [{"role": "assistant", "content": stored}] if stored else []
     block = previous_block if app_state is _SAME_STATE else app_state
     state = [{"role": "system", "content": block}] if block else []
     shape["messages"] = [*history, *reply, *state]

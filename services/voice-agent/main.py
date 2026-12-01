@@ -115,6 +115,9 @@ MEMORY_SAVE_TIMEOUT_SECONDS = 30.0
 # still lands; only that next step proceeds without it (the same as before background saves, when a save the observer
 # made after the reply could also miss the next turn).
 MEMORY_SETTLE_SECONDS = 8.0
+# The longest a turn start waits for the finalize that marks a retired early turn superseded, so the fragment is never
+# in the new turn's context. Normally one short write that is already under way.
+RETIRE_SETTLE_SECONDS = 2.0
 USAGE_LIMIT_REACHED = "USAGE_LIMIT_REACHED"
 DAILY_BUDGET_EXHAUSTED = "DAILY_BUDGET_EXHAUSTED"
 # Spoken when turn start is refused because the day's model spend reached the cap; the app shows the same notice.
@@ -479,6 +482,8 @@ class SarjyAgent(WordleTools, Agent):
         self.preempt: EarlyTurn | None = None
         self.persisting: set[str] = set()  # turns whose playout is already being finalized
         self.retired_turns: set[str] = set()  # early turns closed as failed; never finalized again
+        # Their finalizes in flight; the next turn start waits for them (``_settle_retired``).
+        self.retiring: set[asyncio.Task] = set()
         self.recent_finals = RecentFinals()
         self.wordle_spoken: dict[str, list[str]] = {}
         self.wordle_calls: set[str] = set()
@@ -765,6 +770,8 @@ class SarjyAgent(WordleTools, Agent):
             self._start_speculation(message)
             # A save still committing from the last turn must land first, or this turn's context would miss it.
             await self._settle_memory_saves()
+            # So must the mark on an early turn just retired, or its fragment would still be history.
+            await self._settle_retired()
             started = time.perf_counter()
             turn_start_begin = started
             try:
@@ -1079,11 +1086,14 @@ class SarjyAgent(WordleTools, Agent):
         for placeholder in [key for key, owner in self.speculation_alias.items() if owner == turn_id]:
             del self.speculation_alias[placeholder]
         self.reassurance.finish(turn_id)
-        task = asyncio.create_task(self._finalize_turn(turn_id, "", "failed"))
+        # Superseded: the transcript fragment leaves the history; the full utterance is the turn that replaced it.
+        task = asyncio.create_task(self._finalize_turn(turn_id, "", "failed", superseded=True))
         self.pending.add(task)
+        self.retiring.add(task)
 
         def settled(done: asyncio.Task) -> None:
             self.pending.discard(done)
+            self.retiring.discard(done)
             if not done.cancelled() and done.exception() is not None:
                 logging.warning("Closing an abandoned early turn failed", exc_info=done.exception())
 
@@ -1754,12 +1764,19 @@ class SarjyAgent(WordleTools, Agent):
         self.pending.add(task)
         task.add_done_callback(self.pending.discard)
 
-    async def _finalize_turn(self, turn_id, text, status) -> bool:
+    async def _settle_retired(self) -> None:
+        """Wait, at most ``RETIRE_SETTLE_SECONDS``, for retired early turns to be marked superseded."""
+        if not self.retiring:
+            return
+        _, still_running = await asyncio.wait(list(self.retiring), timeout=RETIRE_SETTLE_SECONDS)
+        if still_running:
+            logging.warning("Starting a turn before a retired early turn was closed")
+
+    async def _finalize_turn(self, turn_id, text, status, *, superseded: bool = False) -> bool:
+        body = {"turn_id": turn_id, "text": text, "status": status, **({"superseded": True} if superseded else {})}
         for attempt in range(3):
             try:
-                response = await self.backend.post(
-                    "/internal/agent/turn/finalize", json={"turn_id": turn_id, "text": text, "status": status}
-                )
+                response = await self.backend.post("/internal/agent/turn/finalize", json=body)
                 response.raise_for_status()
                 return True
             except httpx.HTTPError:
@@ -1893,6 +1910,7 @@ class SarjyAgent(WordleTools, Agent):
                         compiled,
                         text,
                         completed=status == "completed",
+                        interrupted=status == "interrupted",
                         # Rendered now, from this turn's server part and the newest client report: any client
                         # change after this point calls note_context_changed, which drops the prediction.
                         app_state=stored_app_state(stored_state, self.client_app_state()) if stored_state else None,

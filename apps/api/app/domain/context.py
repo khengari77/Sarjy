@@ -47,6 +47,18 @@ class ContextCandidate:
     status: Literal["active", "superseded", "inactive"] = "active"
     dependencies: frozenset[str] = frozenset()
     created_at: str | None = None
+    # For a tool result: the user turn it ran in. It is placed right after that user message, before the reply
+    # that used it.
+    anchor: str | None = None
+
+
+# Marks the spoken part of an assistant reply the user cut off, so the model knows it was not heard to the end.
+INTERRUPTED_PREFIX = "[interrupted] "
+
+
+def interrupted_reply(text: str) -> str:
+    """How an interrupted reply's spoken text reaches the model; nothing at all when nothing was spoken."""
+    return f"{INTERRUPTED_PREFIX}{text}" if text else ""
 
 
 def freeze_json(value: Any) -> Any:
@@ -180,11 +192,17 @@ def compile_turn_context(
     * an excluded ID never enters the canonical messages or the included set;
     * only allowlisted origins and active memories are eligible;
     * tool results are admitted only for allowlisted tool names;
-    * memories and tool results are emitted chronologically, oldest first and
-      newest last, tied by ID, so a new record appends to its block and a
-      shuffled input yields byte-identical output;
+    * memories are emitted chronologically, oldest first and newest last, tied
+      by ID, so a new record appends to its block and a shuffled input yields
+      byte-identical output;
     * history and the current turn keep caller order because turn order is
       semantic;
+    * a tool result goes right after the user message of its own turn
+      (``anchor``), before the reply that used it, in the order the tool ran;
+      one whose turn is not in the history leads the history, chronologically;
+      one with no known turn follows the history, as before anchors existed.
+      A result therefore keeps its place as later turns are added, which keeps
+      the provider's cached prefix and the worker's prediction stable;
     * only the synthetic instructions entry and the application's own state
       block may be provider system messages: history/current-turn roles other
       than user or assistant are demoted to user;
@@ -311,14 +329,29 @@ def _select_messages(
         for candidate in sorted(memories, key=_chronological_key)
         if eligible(candidate)
     )
-    selected.extend(
-        (candidate.id, dialogue_role(candidate.role), candidate.text) for candidate in history if eligible(candidate)
-    )
-    selected.extend(
-        (candidate.id, "tool", untrusted_data_message(candidate.id, "tool", candidate.text, candidate.source))
-        for candidate in sorted(tool_results, key=_chronological_key)
-        if eligible(candidate)
-    )
+    turns = [candidate for candidate in history if eligible(candidate)]
+    present = {candidate.id for candidate in turns}
+    anchored: dict[str, list[ContextCandidate]] = {}
+    leading: list[ContextCandidate] = []
+    trailing: list[ContextCandidate] = []
+    for candidate in sorted(tool_results, key=_chronological_key):
+        if not eligible(candidate):
+            continue
+        if candidate.anchor is None:
+            trailing.append(candidate)
+        elif candidate.anchor in present:
+            anchored.setdefault(candidate.anchor, []).append(candidate)
+        else:
+            leading.append(candidate)
+
+    def tool_message(candidate: ContextCandidate) -> tuple[str, CandidateRole, str]:
+        return (candidate.id, "tool", untrusted_data_message(candidate.id, "tool", candidate.text, candidate.source))
+
+    selected.extend(tool_message(candidate) for candidate in leading)
+    for turn in turns:
+        selected.append((turn.id, dialogue_role(turn.role), turn.text))
+        selected.extend(tool_message(candidate) for candidate in anchored.get(turn.id, ()))
+    selected.extend(tool_message(candidate) for candidate in trailing)
     if app_state:
         # Trusted application text, rendered by the API from enumerated values only; a system message so the model
         # takes it as the app's word, and placed last so the cached prefix before it is unchanged.
@@ -444,12 +477,14 @@ __all__ = [
     "DEFAULT_ALLOWED_ORIGINS",
     "DEFAULT_MAX_CHARS",
     "DEFAULT_PERMITTED_TOOLS",
+    "INTERRUPTED_PREFIX",
     "LOWER_TRUST_ROLES",
     "PROVIDER_CAPTURE",
     "canonical_json",
     "canonical_messages",
     "compile_turn_context",
     "dialogue_role",
+    "interrupted_reply",
     "prompt_sha256",
     "provider_role",
     "untrusted_data_kind",

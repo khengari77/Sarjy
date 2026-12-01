@@ -131,6 +131,9 @@ class AgentOutput(BaseModel):
     turn_id: str
     text: str = Field(max_length=20000)
     status: Literal["completed", "interrupted", "failed"]
+    # The worker closed an early turn it did not adopt (a transcript fragment such as "What about"); the full utterance
+    # is its own turn. With ``failed`` the user turn is marked ``superseded`` and leaves the model's history.
+    superseded: bool = False
 
 
 class WeatherInput(BaseModel):
@@ -895,6 +898,12 @@ def _user_settings(settings_row: UserSetting | None) -> UserSettings:
     )
 
 
+def _supersede_fragment(body: AgentOutput, user_turn: Turn) -> None:
+    """A retired early turn's fragment leaves the history, in the same transaction as its failed reply."""
+    if body.superseded and body.status == "failed" and user_turn.role == "user":
+        user_turn.status = "superseded"
+
+
 def _start_early_classification(app, conversation_id: str, body: AgentInput) -> None:
     """Authorized and not a replay: Jev needs only the text, so it runs while the rest of turn/start compiles.
 
@@ -1083,6 +1092,7 @@ def _register_turn_routes(app, *, config: Settings, database, guard, sessions, e
         record_ids = (user_turn.snapshot or {}).get("included_record_ids")
         if isinstance(record_ids, list) and all(isinstance(value, str) for value in record_ids):
             turn.snapshot = {"derivation": {"turn_id": user_turn.id, "record_ids": record_ids}}
+        _supersede_fragment(body, user_turn)
         conversation_id = voice.conversation_id
         db.add(turn)
         try:

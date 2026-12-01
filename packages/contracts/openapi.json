@@ -2715,6 +2715,11 @@
               "failed"
             ],
             "title": "Status"
+          },
+          "superseded": {
+            "type": "boolean",
+            "title": "Superseded",
+            "default": false
           }
         },
         "type": "object",

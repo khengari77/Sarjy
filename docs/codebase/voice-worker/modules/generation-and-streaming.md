@@ -490,7 +490,7 @@ shadow measurement), and with `SPECULATIVE_START` on the worker starts the model
 |---|---|---|
 | `REQUEST_FIELDS` | tuple | The compiled `model_request` fields that decide the provider request: `messages`, `tools`, `settings`, `response_policy`, `language`. |
 | `request_shape` | `(model_request) -> dict` | Those fields only; ids such as `turn_id` and `attempt_id` are left out. |
-| `predict_next` | `(previous_request, reply_text, *, completed=True, app_state=<same>) -> dict \| None` | Mirrors the compiler: removes the previous app-state block ([`../../api/context/app-state.md`](../../api/context/app-state.md)), appends an assistant message holding the stored reply only when the reply completed and is not empty (the API builds history from completed turns, so an interrupted or failed reply is left out), then appends `app_state` as the current block (`None` or empty: none; left out: the previous block). `None` for no request or no messages. |
+| `predict_next` | `(previous_request, reply_text, *, completed=True, interrupted=False, app_state=<same>) -> dict \| None` | Mirrors the compiler: removes the previous app-state block ([`../../api/context/app-state.md`](../../api/context/app-state.md)), appends an assistant message holding the stored reply when it completed, or `interrupted_reply(text)` when it was interrupted (never a failed or empty one; see "Which turns are history" in [`../../api/context/context-assembly.md`](../../api/context/context-assembly.md)), then appends `app_state` as the current block (`None` or empty: none; left out: the previous block). `None` for no request or no messages. |
 | `PROVIDER_FIELDS` | frozenset | The `ModelRequest` fields the provider is sent: `instructions`, `messages`, `tools`, `tool_history`, `settings`, `response_policy`, `language`. |
 | `same_provider_request` | `(speculative, compiled) -> bool` | Whether two `ModelRequest`s send the provider exactly the same thing (`PROVIDER_FIELDS`, JSON dump). |
 | `Speculation` | dataclass | `message_id`, placeholder `turn_id` (`spec:<message id>`), the speculative `request` and its `EarlyReply`. |
@@ -501,7 +501,8 @@ shadow measurement), and with `SPECULATIVE_START` on the worker starts the model
 `SarjyAgent._shadow_speculation` runs in `compile` when `/turn/start` creates a turn. It records
 `speculation_exact` and `speculation_prefix_pct` for the turn when a prediction exists, and keeps the turn's
 compiled request in `compiled_requests`. After a successful finalize, `persist_playout` sets
-`predicted_request = predict_next(compiled, text, completed=status == "completed", app_state=...)` from the stored text
+`predicted_request = predict_next(compiled, text, completed=status == "completed", interrupted=status ==
+"interrupted", app_state=...)` from the stored text
 (filler stripped), how the playout ended, and the app-state block rendered by `stored_app_state` from the turn's
 stored server part (`compiled_app_states`) and the newest client report (`client_app_state`). The first turn of a
 call, a legacy snapshot without `model_request`, and an early turn that was never finalized record nothing.
@@ -532,6 +533,13 @@ placeholder into the turn's stages (`setdefault`) and the token usage into `turn
 maps later records to the turn; `persist_playout` removes the alias. A discarded call is cancelled and nothing it
 recorded is kept or charged to the user (`_forget_speculation`). A failed `/turn/start` (including the usage limit)
 and `_end_serve` drop it too.
+
+A retired early turn (`_finalize_retired`) is finalized with `superseded=True`, so the API drops its fragment from
+the history; the finalize runs in `retiring`, and `compile` waits for it (`_settle_retired`, at most
+`RETIRE_SETTLE_SECONDS`) after starting the speculation and before `/turn/start`, so the next compiled request never
+holds the fragment. The fragment's turn is never persisted here, so the prediction made before it still holds. A
+tool result needs no mirroring: it sits right after its own user message, which later turns never move, and the
+data-tool cooldown skips the two turns until it is inside a compiled request.
 
 A memory changed in the app reaches a live call as a `sarjy.context` notice in about 100–300 ms; a turn that starts
 inside that window may still send the old context to the provider, and that reply is discarded because the
