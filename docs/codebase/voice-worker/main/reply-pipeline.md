@@ -68,8 +68,12 @@ flowchart TD
    flow, decision, outcome, forced line or Wordle owning the turn). For such a turn no held model reply
    starts. Otherwise `_start_reply_early` may start a held model reply before the command answer is
    known; it returns `None` for a turn the application or a command owns.
-5. If a gate is present, `await asyncio.shield(gate.decided)` decides whether this early attempt is
-   adopted. A false gate returns; an early reply never acts on a transcript the turn may replace.
+5. With `EARLY_MEMORY_TOOL` on and a gate present, `_start_forced_peek` asks
+   `/internal/agent/command/peek` for Jev's memory choice while the end of turn is still being decided. A confident
+   choice (`forced_tool_choice`, the same thresholds as `_forced_memory_choice`) starts a held forced model call,
+   kept in `forced_early`. `_held_reply` later releases it only when `/command` forces that same tool, and cancels
+   every held call it does not use; `_end_serve` stops the peek and discards anything left. If a gate is present,
+   `await asyncio.shield(gate.decided)` decides whether this early attempt is adopted. A false gate returns; an early reply never acts on a transcript the turn may replace.
 6. `_command_or_direct` runs `command_for(user)` unless `command_blocked_turn == user.id` (then
    `command` is `None`). For a direct fact it posts the memory tool (`_direct_propose`, synthetic call id
    `direct-remember`, `background_save: true`) beside the command lookup, after adoption; when no

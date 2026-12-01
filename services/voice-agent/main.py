@@ -22,6 +22,7 @@ from app.domain.tool_operations import operation_key
 from app.domain.ui_routing import FORCED_MEMORY_THRESHOLDS, FORCED_MEMORY_TOOLS
 from config import (
     background_memory_save,
+    early_memory_tool,
     first_event_seconds,
     global_limits_enabled,
     preemptive_generation,
@@ -57,6 +58,8 @@ from prefix_stability import canonical_prompt, predicted_prefix_hit_pct
 from provider_factory import build_providers, speed_controller_for, tts_budget_provider
 from reassurance import PHRASES, ReassuranceTimer, with_reassurance
 from snapshot_request import snapshot_request
+from speculation import compare as compare_speculation
+from speculation import predict_next
 from speech_budget import SpeechBudget
 from stream_completion import KEEPALIVE_LIMITS, CompletionState, TracedTransport, api_phase_state
 from turn_metrics import assistant_metrics, build_payload, elapsed_ms
@@ -99,6 +102,8 @@ FAILED_NOTE = "The memory tool failed. Nothing was saved, excluded or changed; d
 
 
 OBSERVE_TIMEOUT_SECONDS = 15.0
+# A peek waits at most this long; the API itself gives up after 2 s and answers "no choice yet".
+PEEK_TIMEOUT_SECONDS = 3.0
 # A background save commits with the same checks and writes as the synchronous one; it can take seconds.
 MEMORY_SAVE_TIMEOUT_SECONDS = 30.0
 # The longest the next turn, memory tool or observer waits for such a save. A save that takes longer keeps running and
@@ -152,6 +157,27 @@ def model_usage(event) -> dict[str, int] | None:
 
 
 _MEMORY_CHANGE_KINDS = frozenset({"memory_saved", "memory_updated"})
+
+
+def forced_tool_choice(answer: object, available: set[str]) -> dict | None:
+    """The ``tool_choice`` forcing the memory tool Jev named, or ``None`` when the answer is missing, unknown, below its
+    threshold or names a tool this turn does not offer."""
+    if not isinstance(answer, dict):
+        return None
+    choice = str(answer.get("choice"))
+    tool = FORCED_MEMORY_TOOLS.get(choice)
+    threshold = FORCED_MEMORY_THRESHOLDS.get(choice)
+    probability = answer.get("probability")
+    if (
+        tool is None
+        or threshold is None
+        or tool not in available
+        or isinstance(probability, bool)
+        or not isinstance(probability, (int, float))
+        or probability < threshold
+    ):
+        return None
+    return {"type": "function", "function": {"name": tool}}
 
 
 def memory_change_command(change: object) -> dict | None:
@@ -390,12 +416,17 @@ class SarjyAgent(WordleTools, Agent):
         preemptive: bool = False,
         global_limits: bool = True,
         background_save: bool = False,
+        early_memory_tool: bool = False,
     ):
         super().__init__(instructions=instructions)
         # Ask the propose tool for ``saving`` and commit automatic saves after the reply (MEMORY_BACKGROUND_SAVE).
         self.background_save = background_save
         # Those commits in flight. The next turn, the next memory tool and the observer wait for them.
         self.memory_saves: set[asyncio.Task] = set()
+        # EARLY_MEMORY_TOOL: during an early turn, peek at Jev's memory choice and hold a forced memory call. Keyed by
+        # user message id: (tool name, held reply). Used only when /command later forces the same tool.
+        self.early_memory_tool = early_memory_tool
+        self.forced_early: dict[str, tuple[str, EarlyReply]] = {}
         # False: the global daily ledgers are off, so no reservation request is sent at all.
         self.global_limits = global_limits
         self.turn_usage: dict[str, list[dict[str, int]]] = {}
@@ -428,6 +459,10 @@ class SarjyAgent(WordleTools, Agent):
         self.turn_anchor: dict[str, float] = {}
         self.turn_anchor_pending: dict[str, float] = {}
         self.previous_prompt: str | None = None
+        # Shadow measurement of a speculative model start (#264): each turn's compiled request, and the next turn's
+        # request as predicted from it once its reply is stored. Only compared and recorded; nothing is sent.
+        self.compiled_requests: dict[str, Any] = {}
+        self.predicted_request: dict[str, Any] | None = None
         self.pending: set[asyncio.Task] = set()
         self.speeches: set[str] = set()
         self.speaking_speed_control = speed_controller_for(pipeline)
@@ -494,6 +529,21 @@ class SarjyAgent(WordleTools, Agent):
             name = second_name
         stages[name] = elapsed_ms(started, time.perf_counter())
 
+    def _shadow_speculation(self, turn_id: str, message) -> None:
+        """Compare this turn's compiled request with the one predicted from the last stored reply; record only."""
+        context = self.prepared[message.id].get("context")
+        actual = context.get("model_request") if isinstance(context, dict) else None
+        try:
+            outcome = compare_speculation(self.predicted_request, actual, message.text_content or "")
+        except (TypeError, ValueError):
+            outcome = None
+        if outcome is not None:
+            exact, prefix_pct = outcome
+            _record_value(self, turn_id, "speculation_exact", exact, first_only=True)
+            _record_value(self, turn_id, "speculation_prefix_pct", prefix_pct, first_only=True)
+        if isinstance(actual, dict):
+            self.compiled_requests[turn_id] = actual
+
     def _bind_turn_anchor(self, message_id: str, turn_id: str) -> None:
         anchor = self.turn_anchor_pending.get(message_id)
         if anchor is not None:
@@ -548,6 +598,7 @@ class SarjyAgent(WordleTools, Agent):
             self._bind_turn_anchor(message.id, turn_id)
             self.turn_stages[turn_id] = {}
             self._record_stage(turn_id, "turn_start_ms", started)
+            self._shadow_speculation(turn_id, message)
             self._record_offset(turn_id, "t_turn_start_begin_ms", turn_start_begin, first_only=True)
             self._record_offset(turn_id, "t_turn_start_end_ms", time.perf_counter(), first_only=True)
             _record_value(self, turn_id, "turn_start_server_ms", _header_int(response, "x-server-ms"), first_only=True)
@@ -1254,6 +1305,9 @@ class SarjyAgent(WordleTools, Agent):
         # An exact "remember that X" is handed straight to the memory tool: no model call decides the obvious.
         fact = self._direct_fact(user, turn_id)
         early = None if fact is not None else self._start_reply_early(user, snapshot, chat_ctx, tools, model_settings)
+        peek = (
+            self._start_forced_peek(user, snapshot, chat_ctx, tools) if gate is not None and early is not None else None
+        )
         try:
             if gate is not None:
                 logging.debug("preempt: waiting for adoption of %s", user.id[-6:])
@@ -1264,6 +1318,9 @@ class SarjyAgent(WordleTools, Agent):
                 # Adopted: nothing was spoken before this point, and the turn hook has restarted the filler clock.
                 started = self.reassurance.started_at(turn_id)
             command = await self._command_or_direct(user, fact)
+            if peek is not None:
+                # /command has answered: a peek still running could only start a call nobody will use.
+                peek.cancel()
 
             def on_filler(phrase: str) -> None:
                 if started is not None:
@@ -1288,8 +1345,65 @@ class SarjyAgent(WordleTools, Agent):
                 async for chunk in chunks:
                     yield chunk
         finally:
-            if early is not None:
-                await early.discard()
+            await self._end_serve(user, early, peek)
+
+    def _held_reply(self, user, early, usable: bool, forced: dict | None):
+        """The held reply this turn may release, cancelling every other one.
+
+        The unforced early reply when nothing is forced; the forced call started during the end-of-turn wait
+        (EARLY_MEMORY_TOOL) when ``/command`` forced that very tool; otherwise none, and a fresh call is made.
+        """
+        forced_held = self.forced_early.get(user.id)
+        held = None
+        if usable and forced is None:
+            held = early
+        elif usable and forced_held is not None and forced is not None and forced_held[0] == forced["function"]["name"]:
+            held = forced_held[1]
+        for other in (early, forced_held[1] if forced_held is not None else None):
+            if other is not None and other is not held:
+                other.cancel()
+        return held
+
+    async def _end_serve(self, user, early, peek) -> None:
+        """Stop whatever this turn held: the peek, the early reply and the early forced call."""
+        if peek is not None:
+            peek.cancel()
+        if early is not None:
+            await early.discard()
+        held = self.forced_early.pop(user.id, None)
+        if held is not None:
+            await held[1].discard()
+
+    def _start_forced_peek(self, user, snapshot, chat_ctx, tools) -> asyncio.Task | None:
+        """While the end of turn is decided, ask which memory tool Jev would force, and hold that call already.
+
+        Read-only at the API. The held call yields nothing until the turn is adopted and ``/command`` forces the same
+        tool (``_reply``); otherwise it is discarded. Its tool call can only run after adoption, like any reply's.
+        """
+        turn_id = self.prepared[user.id]["turn_id"]
+        if not self.early_memory_tool or user.id in self.memory_forced or self.decision_turn == turn_id:
+            return None
+
+        async def peek() -> None:
+            try:
+                response = await self.backend.post(
+                    "/internal/agent/command/peek", json={"turn_id": turn_id}, timeout=PEEK_TIMEOUT_SECONDS
+                )
+                response.raise_for_status()
+                answer = response.json().get("memory_op")
+            except (httpx.HTTPError, ValueError, AttributeError):
+                return
+            request, filtered, schemas = self._reply_request(user, snapshot, chat_ctx, tools)
+            choice = forced_tool_choice(answer, {schema["name"] for schema in schemas})
+            if choice is None or user.id in self.forced_early:
+                return
+            name = choice["function"]["name"]
+            self.forced_early[user.id] = (
+                name,
+                EarlyReply(lambda report: self._stream_reply(request, filtered, choice, report)),
+            )
+
+        return asyncio.create_task(peek())
 
     def _reassurance_allowed(self, user, command, turn_id: str) -> bool:
         """Turns the model or application already owns speak deterministically, so never add a filler."""
@@ -1400,18 +1514,17 @@ class SarjyAgent(WordleTools, Agent):
         forced = self._forced_memory_choice(user.id, {schema["name"] for schema in schemas})
         if forced is not None:
             tool_choice = forced
-        used_early = early is not None and usable and forced is None
+        held = self._held_reply(user, early, usable, forced)
+        used_early = held is not None
         model_started = None
         if used_early:
-            self._record_offset(turn_id, "t_model_request_ms", early.started, first_only=True)
-            stream = early.released(self._report_reservation)
+            self._record_offset(turn_id, "t_model_request_ms", held.started, first_only=True)
+            stream = held.released(self._report_reservation)
         else:
-            if early is not None:
-                early.cancel()
             model_started = time.perf_counter()
             self._record_offset(turn_id, "t_model_request_ms", model_started, first_only=True)
             stream = self._stream_reply(request, tools, tool_choice)
-        delivered = self._delivered(stream, turn_id, reply_started, model_started, early, used_early)
+        delivered = self._delivered(stream, turn_id, reply_started, model_started, held, used_early)
         async with aclosing(self._or_failure_line(delivered)) as spoken:
             async for chunk in spoken:
                 yield chunk
@@ -1526,24 +1639,11 @@ class SarjyAgent(WordleTools, Agent):
         """
         if message_id in self.memory_forced or self.current_turn == self.decision_turn:
             return None
-        answer = self.memory_ops.get(message_id)
-        if not isinstance(answer, dict):
-            return None
-        choice = str(answer.get("choice"))
-        tool = FORCED_MEMORY_TOOLS.get(choice)
-        threshold = FORCED_MEMORY_THRESHOLDS.get(choice)
-        probability = answer.get("probability")
-        if (
-            tool is None
-            or threshold is None
-            or tool not in available
-            or isinstance(probability, bool)
-            or not isinstance(probability, (int, float))
-            or probability < threshold
-        ):
+        choice = forced_tool_choice(self.memory_ops.get(message_id), available)
+        if choice is None:
             return None
         self.memory_forced.add(message_id)
-        return {"type": "function", "function": {"name": tool}}
+        return choice
 
     def _schedule_prompt_confirmation(self, key: tuple[Any, Any], handle) -> None:
         async def mark_after_playout():
@@ -1682,6 +1782,9 @@ class SarjyAgent(WordleTools, Agent):
             text, status = await _playout_result(handle)
             text = _without_leading_filler(text, self.reassurance_fillers.pop(turn_id, None))
             finalized = await self._finalize_turn(turn_id, text, status)
+            compiled = self.compiled_requests.pop(turn_id, None)
+            if finalized:
+                self.predicted_request = predict_next(compiled, text)
             await self._send_turn_metrics(turn_id, user, handle)
             if finalized and status == "completed":
                 # The observer must see this turn's own background save, not propose the same fact beside it.
@@ -2267,6 +2370,7 @@ async def entrypoint(ctx: JobContext):
             global_limits=global_limits_enabled(values),
             preemptive=preemptive_generation(values),
             background_save=background_memory_save(values),
+            early_memory_tool=early_memory_tool(values),
         )
         agent.loop_lag.start()
         # Pay for the greeting's speech now, so its first words do not wait for a reserve round trip.
