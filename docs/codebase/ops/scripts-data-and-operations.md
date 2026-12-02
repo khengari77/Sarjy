@@ -70,6 +70,35 @@ and three latency-reporting tools. Only `reconcile_voice_sessions.py` calls a ho
 |---|---|
 | `main` | Async argparse front end: parse `--apply`/`--limit`, open one session, call `reconcile`, print JSON, return whether errors remain. |
 
+## `scripts/compare_databases.py`
+
+- **Purpose**: read-only check that a dump-and-restore copied a PostgreSQL schema exactly,
+  for the move of the hosted database from Supabase to a CranL Postgres (issue #338 follow-up).
+- **Usage**: `SOURCE_DATABASE_URL=… TARGET_DATABASE_URL=… uv run python scripts/compare_databases.py
+  [--schema public] [--source-env NAME] [--target-env NAME]`. The URLs come only from the
+  environment, so they are never typed on a command line or printed.
+- **What it does**: opens one repeatable-read, read-only transaction per database. For every
+  table in the schema it takes the row count and an md5 over the rows' text, sorted, and for
+  every sequence its `last_value`. It prints one line per table and sequence (name, both
+  counts or values, `ok`/`DIFFERENT`), then `ALL EQUAL` or `DIFFERENCES FOUND`.
+- **Inputs/outputs**: two PostgreSQL URLs (`postgresql+asyncpg://`, `postgresql://` or
+  `postgres://`; `ssl=` becomes libpq's `sslmode=`) -> the lines above; exit 0 all equal,
+  1 any difference, 2 a missing URL.
+- **Env vars**: `SOURCE_DATABASE_URL`, `TARGET_DATABASE_URL` (names changeable with the flags).
+- **Money / hosted services**: reads both databases once, with whole-table scans. No writes.
+- **Who runs it**: the coordinator during a database move, after the restore and before
+  switching `DATABASE_URL`. Tests: `tests/test_compare_databases_postgres.py`.
+- **Symbols**:
+
+| Symbol | What it does |
+|---|---|
+| `libpq_url` | Turns a SQLAlchemy or platform URL into the form `asyncpg.connect` accepts; refuses non-PostgreSQL URLs. |
+| `Snapshot` | Per-table `(rows, md5)` and per-sequence `last_value` of one database. |
+| `snapshot` | Reads one `Snapshot` in a repeatable-read, read-only transaction. |
+| `_quote` | Quotes an identifier for the per-table query. |
+| `compare` | Lines for every table and sequence in either snapshot, and whether all match. |
+| `main` | argparse front end; reads the URLs from the environment, snapshots both concurrently, prints, returns the exit status. |
+
 ## `scripts/turn_latency_report.py`
 
 - **Purpose**: read-only p50/p95/p99 report from the `turn_metrics` table joined to
