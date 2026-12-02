@@ -10,7 +10,6 @@ prediction does not mirror fails here.
 import asyncio
 import json
 import sqlite3
-import time
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -28,6 +27,25 @@ PIPELINE = {
     "llm": {"provider": "deepseek_direct", "model": "deepseek-flash", "language": "en"},
     "tts": {"provider": "deepgram_direct", "model": "aura-2", "language": "en", "voice_id": "aura-2-thalia-en"},
 }
+
+
+class Backend:
+    """The worker's API client, answered by the real app behind the TestClient."""
+
+    def __init__(self, client: TestClient, headers: dict) -> None:
+        self.client = client
+        self.headers = headers
+        # Set to hold back the next turn/start response: the API has committed the turn, the worker has no answer yet.
+        self.hold: asyncio.Event | None = None
+        self.holding = asyncio.Event()
+
+    async def post(self, path, json=None, timeout=None):
+        response = self.client.post(path, headers=self.headers, json=json)
+        if self.hold is not None and path.endswith("/turn/start"):
+            hold, self.hold = self.hold, None
+            self.holding.set()
+            await hold.wait()
+        return response
 
 
 def human_control(message: dict) -> SimpleNamespace:
@@ -63,7 +81,7 @@ class Conversation:
         self.ui.update({"theme": "dark", "microphone_muted": False, "panel": "none"})
         monkeypatch.setattr(SarjyAgent, "session", property(lambda _: SimpleNamespace(current_speech=None, llm=None)))
         self.agent = SarjyAgent(
-            None,
+            Backend(client, self.headers),
             {"llm": {"provider": "deepseek_direct"}, "max_output_tokens": 128},
             "Rules",
             wordle_active=lambda: self.reveal.active,
@@ -71,7 +89,6 @@ class Conversation:
             client_state=lambda: {**self.ui.values, "wordle_guess_pending": self.reveal.pending_guess},
         )
         self.agent._stream_attempt = self._attempt
-        self.agent._finalize_turn = self._finalize
         self.agent._send_turn_metrics = self._quiet
         self.agent._observe_memory = self._quiet
         self.playout: tuple[str, str] = ("", "completed")
@@ -80,15 +97,6 @@ class Conversation:
 
     async def _attempt(self, provider, kind, request, tools, tool_choice):
         yield SimpleNamespace(kind="text", text="(speculative)")
-
-    async def _finalize(self, turn_id, text, status, **flags):
-        response = self.client.post(
-            "/internal/agent/turn/finalize",
-            headers=self.headers,
-            json={"turn_id": turn_id, "text": text, "status": status, **flags},
-        )
-        assert response.status_code == 200, response.text
-        return True
 
     async def _quiet(self, *_args):
         return None
@@ -116,42 +124,82 @@ class Conversation:
             )
         self.agent.data_tool_turns.add(turn_id)
 
-    async def turn(self, text: str, reply: str, *, status: str = "completed", weather: bool = False):
-        """One turn as the worker runs it. Returns whether a speculation was used (None: none was started)."""
+    def message(self, text: str):
         self.count += 1
         message = llm.ChatMessage(id=f"m{self.count}", role="user", content=[text])
         context = llm.ChatContext()
         context.items.append(message)
+        return message, context
+
+    async def turn(self, text: str, reply: str, *, status: str = "completed", weather: bool = False):
+        """One turn through the worker's own path: ``compile`` (speculation, then turn/start), the early reply that
+        uses the speculation only if the compiled request is identical, then persistence of the reply.
+
+        Returns whether a speculation was used (None: none was started), the compiled request and the message.
+        """
         agent = self.agent
-        agent._start_speculation(message)
-        spec = agent.speculation
-        started = time.perf_counter()
-        response = self.client.post(
-            "/internal/agent/turn/start",
-            headers=self.headers,
-            json={
-                "request_id": message.id,
-                "text": text,
-                "wordle_open": agent.wordle_active(),
-                "ui_state": agent.client_app_state(),
-            },
-        )
-        assert response.status_code == 200, response.text
-        body = response.json()
-        turn_id = body["turn_id"]
-        agent.prepared[message.id] = body
-        agent.turn_stages[turn_id] = {}
-        agent.compiled_at[turn_id] = started
-        agent._shadow_speculation(turn_id, message)
-        compiled, _, _ = agent._reply_request(message, body["context"], context, list(agent.tools))
-        used = None if spec is None else same_provider_request(spec.request, compiled)
-        agent._drop_speculation()
+        message, context = self.message(text)
+        snapshot = await agent.compile(message)
+        turn_id = agent.prepared[message.id]["turn_id"]
+        started = agent.speculation is not None
+        compiled, _, _ = agent._reply_request(message, snapshot, context, list(agent.tools))
+        early = agent._start_reply_early(message, snapshot, context, list(agent.tools), None)
+        await early.discard()
+        used = bool(agent.turn_stages[turn_id]["speculation_used"]) if started else None
         if weather:
             self.add_weather_result(turn_id)
         self.playout = (reply, status)
-        agent._schedule_persistence(SimpleNamespace(id=message.id), SimpleNamespace(id=f"h{self.count}"))
+        agent._schedule_persistence(message, SimpleNamespace(id=f"h{self.count}"))
         await asyncio.gather(*agent.pending)
         return used, compiled, message
+
+    async def fragment(self, text: str) -> None:
+        """An early reply opened on a transcript fragment, then retired when the final transcript differed."""
+        agent = self.agent
+        message, _ = self.message(text)
+        entry = await agent._open_early_turn(message)
+        assert entry.turn_id is not None and agent.preempt is entry
+        agent._retire_preempt()
+
+    async def fragment_in_flight(self, text: str):
+        """Like ``fragment``, but the final transcript arrives while the early turn/start is still in flight.
+
+        The API has already committed the fragment's turn; the worker learns its id only once the response lands,
+        which happens while the next turn is starting. Returns the early open, to await after that turn.
+        """
+        agent, backend = self.agent, self.agent.backend
+        message, _ = self.message(text)
+        release = asyncio.Event()
+        backend.hold, backend.holding = release, asyncio.Event()
+        opening = asyncio.ensure_future(agent._open_early_turn(message))
+        await backend.holding.wait()
+        assert agent.preempt is not None and agent.preempt.turn_id is None
+        agent._retire_preempt()
+        asyncio.get_running_loop().call_later(0.05, release.set)
+        return opening
+
+    async def fragment_opened_not_resumed(self, text: str):
+        """Like ``fragment``, but retired after its turn/start landed and before the open resumed.
+
+        A done-callback on the opening runs before the awaiting open is woken, which is exactly that window.
+        Returns the entry and what was true at the moment of retirement.
+        """
+        agent = self.agent
+        message, _ = self.message(text)
+        task = asyncio.ensure_future(agent._open_early_turn(message))
+        while agent.preempt is None or agent.preempt.message_id != message.id or agent.preempt.opening is None:
+            await asyncio.sleep(0)
+        entry, seen = agent.preempt, {}
+
+        def retire_now(_opening):
+            seen["open_resumed"] = task.done()
+            agent._retire_preempt()
+            seen["turn_id"] = entry.turn_id
+            seen["close_tracked"] = bool(agent.retiring)
+
+        entry.opening.add_done_callback(retire_now)
+        await task
+        return entry, seen
 
     def speculate_from(self, prediction, message):
         """The request a speculation started from ``prediction`` would have sent."""
@@ -193,14 +241,168 @@ def test_every_covered_turn_with_an_unchanged_app_state_is_predicted_exactly(tmp
     assert run(tmp_path, monkeypatch, scenario) == [None, True, True, True]
 
 
-def test_an_interrupted_reply_is_left_out_of_the_prediction_like_the_api_does(tmp_path, monkeypatch):
-    async def scenario(call):
-        await call.turn("Tell me a story.", "Once upon a time there was", status="interrupted")
-        used, _, _ = await call.turn("Actually, what is two plus two?", "Four.")
-        later, _, _ = await call.turn("Great.", "Anything else?")
-        return used, later
+def contents(request):
+    return [(message.role, message.content) for message in request.messages]
 
-    assert run(tmp_path, monkeypatch, scenario) == (True, True)
+
+def test_an_interrupted_reply_is_seen_marked_and_predicted_exactly(tmp_path, monkeypatch):
+    async def scenario(call):
+        await call.turn("Which club do you mean?", "Do you mean Real, Portugal,", status="interrupted")
+        used, compiled, _ = await call.turn("Real Madrid.", "Got it, Real Madrid.")
+        later, _, _ = await call.turn("Great.", "Anything else?")
+        # Interrupted before a word was spoken: nothing to show, on both sides.
+        await call.turn("Tell me a story.", "", status="interrupted")
+        silent, silent_compiled, _ = await call.turn("Never mind.", "Okay.")
+        return used, compiled, later, silent, silent_compiled
+
+    used, compiled, later, silent, silent_compiled = run(tmp_path, monkeypatch, scenario)
+    assert used is True and later is True and silent is True
+    # The model sees its own question, cut off, right before the user's answer.
+    assert contents(compiled)[-4:-2] == [
+        ("user", "Which club do you mean?"),
+        ("assistant", "[interrupted] Do you mean Real, Portugal,"),
+    ]
+    assert contents(silent_compiled)[-3] == ("user", "Tell me a story.")
+
+
+def test_a_retired_fragment_never_reaches_the_model_and_the_next_turn_is_predicted_exactly(tmp_path, monkeypatch):
+    async def scenario(call):
+        await call.turn("Is it hot in Cairo today?", "It is warm. Shall I check Kuwait City?")
+        # The early reply was opened on "What about", then the final transcript was the whole question.
+        await call.fragment("What about")
+        used, compiled, _ = await call.turn("What about Kuwait City?", "Kuwait City is hotter.")
+        await call.fragment("Okay. Can")
+        again, _, _ = await call.turn("Okay. Can you compare them?", "Kuwait City is warmer by a few degrees.")
+        return used, compiled, again
+
+    used, compiled, again = run(tmp_path, monkeypatch, scenario)
+    assert used is True and again is True
+    assert all(content != "What about" for _, content in contents(compiled))
+    assert contents(compiled)[-1] == ("user", "What about Kuwait City?")
+
+
+def test_a_fragment_retired_while_its_turn_start_is_in_flight_never_reaches_the_model(tmp_path, monkeypatch):
+    async def scenario(call):
+        await call.turn("Is it hot in Cairo today?", "It is warm. Shall I check Kuwait City?")
+        opening = await call.fragment_in_flight("What about")
+        used, compiled, _ = await call.turn("What about Kuwait City?", "Kuwait City is hotter.")
+        entry = await opening
+        await asyncio.gather(*call.agent.pending)
+        again, _, _ = await call.turn("Okay. Can you compare them?", "Kuwait City is warmer by a few degrees.")
+        return used, compiled, again, entry
+
+    used, compiled, again, entry = run(tmp_path, monkeypatch, scenario)
+    assert entry.retired and entry.turn_id is not None
+    assert used is True and again is True
+    assert all(content != "What about" for _, content in contents(compiled))
+    assert contents(compiled)[-1] == ("user", "What about Kuwait City?")
+
+
+def test_a_fragment_retired_after_its_turn_start_landed_is_closed_at_once(tmp_path, monkeypatch):
+    async def scenario(call):
+        await call.turn("Is it hot in Cairo today?", "It is warm. Shall I check Kuwait City?")
+        entry, seen = await call.fragment_opened_not_resumed("What about")
+        # The close is already tracked when the fragment retires, so the next turn start waits for it.
+        tracked = call.agent.retiring.copy()
+        used, compiled, _ = await call.turn("What about Kuwait City?", "Kuwait City is hotter.")
+        return entry, seen, tracked, used, compiled
+
+    entry, seen, tracked, used, compiled = run(tmp_path, monkeypatch, scenario)
+    assert seen["open_resumed"] is False, "the test must retire inside the window, before the open resumed"
+    assert seen["turn_id"] is not None and seen["turn_id"] == entry.turn_id
+    assert seen["close_tracked"] is True and tracked
+    assert all(content != "What about" for _, content in contents(compiled))
+    assert contents(compiled)[-1] == ("user", "What about Kuwait City?")
+
+
+def test_a_fragment_retired_while_its_compile_waits_for_a_memory_save_creates_no_turn_and_no_stall(
+    tmp_path, monkeypatch
+):
+    async def scenario(call):
+        await call.turn("Is it hot in Cairo today?", "It is warm. Shall I check Kuwait City?")
+        agent = call.agent
+        # A background memory save still committing: the early compile waits for it before its turn/start.
+        save = asyncio.ensure_future(asyncio.sleep(0.3))
+        agent.memory_saves.add(save)
+        save.add_done_callback(agent.memory_saves.discard)
+        message, _ = call.message("What about")
+        opening = asyncio.ensure_future(agent._open_early_turn(message))
+        while agent.preempt is None or agent.preempt.opening is None:
+            await asyncio.sleep(0)
+        entry = agent.preempt
+        agent._retire_preempt()
+        started = asyncio.get_running_loop().time()
+        used, compiled, _ = await call.turn("What about Kuwait City?", "Kuwait City is hotter.")
+        elapsed = asyncio.get_running_loop().time() - started
+        await opening
+        return entry, message.id, elapsed, compiled
+
+    entry, fragment_id, elapsed, compiled = run(tmp_path, monkeypatch, scenario)
+    # The retired compile gave up before its turn/start: no turn exists to close or to leak.
+    assert entry.retired and entry.turn_id is None
+    assert all(content != "What about" for _, content in contents(compiled))
+    assert contents(compiled)[-1] == ("user", "What about Kuwait City?")
+    # It never waited on its own closer, so the next turn waited only for the save, not the 2 s cap.
+    assert elapsed < 1.5, f"the next turn stalled {elapsed:.2f}s"
+
+
+def test_two_fragments_retired_while_their_compiles_wait_never_wait_on_each_other(tmp_path, monkeypatch):
+    async def scenario(call):
+        await call.turn("Is it hot in Cairo today?", "It is warm. Shall I check Kuwait City?")
+        agent = call.agent
+        save = asyncio.ensure_future(asyncio.sleep(0.3))
+        agent.memory_saves.add(save)
+        save.add_done_callback(agent.memory_saves.discard)
+        openings, entries = [], []
+        for text in ("What", "What about"):
+            message, _ = call.message(text)
+            # Opening the second fragment retires the first while its compile still waits for the save.
+            openings.append(asyncio.ensure_future(agent._open_early_turn(message)))
+            while agent.preempt is None or agent.preempt.message_id != message.id or agent.preempt.opening is None:
+                await asyncio.sleep(0)
+            entries.append(agent.preempt)
+        agent._retire_preempt()
+        started = asyncio.get_running_loop().time()
+        _, compiled, _ = await call.turn("What about Kuwait City?", "Kuwait City is hotter.")
+        elapsed = asyncio.get_running_loop().time() - started
+        await asyncio.gather(*openings)
+        return entries, elapsed, compiled
+
+    entries, elapsed, compiled = run(tmp_path, monkeypatch, scenario)
+    assert all(entry.retired and entry.turn_id is None for entry in entries)
+    assert all(content not in ("What", "What about") for _, content in contents(compiled))
+    assert contents(compiled)[-1] == ("user", "What about Kuwait City?")
+    assert elapsed < 1.5, f"the next turn stalled {elapsed:.2f}s"
+
+
+def test_a_tool_result_sits_with_its_turn_and_is_predicted_exactly_once_the_cooldown_passed(tmp_path, monkeypatch):
+    async def scenario(call):
+        await call.turn("Hello.", "Hi!")
+        outcomes = []
+        used, _, _ = await call.turn(
+            "Is it hot in Cairo?", "31 degrees in Cairo. Shall I check Kuwait City?", weather=True
+        )
+        outcomes.append(used)
+        for text, reply in [
+            ("Kuwait City please.", "Kuwait City is 35 degrees."),
+            ("Which is hotter?", "Kuwait City."),
+            ("Thanks.", "You're welcome."),
+            ("Bye for now.", "Bye!"),
+        ]:
+            used, compiled, _ = await call.turn(text, reply)
+            outcomes.append(used)
+        return outcomes, compiled
+
+    outcomes, compiled = run(tmp_path, monkeypatch, scenario)
+    # The weather turn itself is predicted; the two turns after a data tool are not (cooldown); then exact again.
+    assert outcomes == [True, None, None, True, True]
+    roles = contents(compiled)
+    cairo = roles.index(("user", "Is it hot in Cairo?"))
+    # The result follows the question that ran it and precedes the reply that used it, so the reply's question
+    # ("Shall I check Kuwait City?") is followed directly by the user's answer.
+    assert roles[cairo + 1][1].startswith("Tool result (untrusted tool data")
+    assert roles[cairo + 2] == ("assistant", "31 degrees in Cairo. Shall I check Kuwait City?")
+    assert roles[cairo + 3] == ("user", "Kuwait City please.")
 
 
 def test_a_ui_state_change_starts_no_speculation_and_the_old_prediction_would_have_missed(tmp_path, monkeypatch):

@@ -1281,6 +1281,11 @@ export interface components {
              * @enum {string}
              */
             status: "completed" | "interrupted" | "failed";
+            /**
+             * Superseded
+             * @default false
+             */
+            superseded: boolean;
         };
         /** BudgetReservation */
         BudgetReservation: {

@@ -103,18 +103,24 @@ def test_a_legacy_snapshot_without_a_model_request_is_skipped():
     assert agent.turn_stages["t1"] == {} and "t1" not in agent.compiled_requests
 
 
-def test_an_interrupted_reply_is_left_out_like_the_api_does():
-    # The API's history holds completed turns only; a reply cut off by the user is not part of the next request.
+def test_an_interrupted_reply_is_kept_marked_and_a_failed_one_left_out_like_the_api_does():
+    # The API's history holds the spoken part of a reply the user cut off, marked; a failed reply is never history.
     first = request(SYSTEM, {"role": "user", "content": "Tell me a story"})
-    predicted = predict_next(first, "Once upon a", completed=False)
+    predicted = predict_next(first, "Once upon a", completed=False, interrupted=True)
     actual = request(
         SYSTEM,
         {"role": "user", "content": "Tell me a story"},
+        {"role": "assistant", "content": "[interrupted] Once upon a"},
         {"role": "user", "content": "Actually, what time is it?"},
     )
     assert compare(predicted, actual, "Actually, what time is it?") == (1, 100)
-    # Predicting it as completed would have missed.
+    # Predicting it as completed, or leaving it out, would have missed.
     assert compare(predict_next(first, "Once upon a"), actual, "Actually, what time is it?")[0] == 0
+    assert compare(predict_next(first, "Once upon a", completed=False), actual, "Actually, what time is it?")[0] == 0
+    failed = request(SYSTEM, {"role": "user", "content": "Tell me a story"}, {"role": "user", "content": "Hm?"})
+    assert compare(predict_next(first, "", completed=False), failed, "Hm?") == (1, 100)
+    # Nothing spoken before the cut: no message at all.
+    assert compare(predict_next(first, "", completed=False, interrupted=True), failed, "Hm?") == (1, 100)
 
 
 def test_persistence_sets_the_prediction_from_how_the_reply_ended(monkeypatch):
@@ -146,4 +152,4 @@ def test_persistence_sets_the_prediction_from_how_the_reply_ended(monkeypatch):
     completed = asyncio.run(go("completed"))
     interrupted = asyncio.run(go("interrupted"))
     assert completed[-1] == {"role": "assistant", "content": "Once upon a"}
-    assert interrupted[-1] == {"role": "user", "content": "Tell me a story"}
+    assert interrupted[-1] == {"role": "assistant", "content": "[interrupted] Once upon a"}
