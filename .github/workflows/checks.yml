@@ -128,6 +128,14 @@ jobs:
           REQUIRE_DAY2_INTEGRATION: "1"
           TEST_POSTGRES_URL: postgresql+asyncpg://postgres:test-only@localhost/integration_tests
           TEST_MEMORY_POSTGRES_URL: postgresql+asyncpg://postgres:test-only@localhost/memory_tests
+      - name: Database copy comparison
+        # The checker used to verify a database move before DATABASE_URL is switched. A skip fails the step via
+        # tests/conftest.py.
+        run: uv run pytest -v tests/test_compare_databases_postgres.py
+        env:
+          REQUIRE_DAY2_INTEGRATION: "1"
+          TEST_POSTGRES_URL: postgresql+asyncpg://postgres:test-only@localhost/integration_tests
+          TEST_MEMORY_POSTGRES_URL: postgresql+asyncpg://postgres:test-only@localhost/memory_tests
       - name: Real vector and integration checks
         run: |
           uv run python -c "import sys; sys.path.insert(0, 'apps/api'); import app.services.memory, app.services.context_operations, app.domain.weather_permissions"

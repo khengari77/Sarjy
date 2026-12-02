@@ -4,6 +4,7 @@ import asyncio
 import os
 import runpy
 from pathlib import Path
+from urllib.parse import urlsplit
 from uuid import uuid4
 
 import asyncpg
@@ -80,12 +81,21 @@ def test_equal_copies_pass_and_any_changed_row_table_or_sequence_fails(monkeypat
         lines, equal = SCRIPT["compare"](*asyncio.run(snapshots()))
         assert not equal and any("notes_id_seq" in line and "DIFFERENT" in line for line in lines)
 
-        asyncio.run(run(f"select setval('{target}.notes_id_seq', 3); drop table {target}.empty"))
+        asyncio.run(run(f"select setval('{target}.notes_id_seq', 3); create index notes_body on {target}.notes (body)"))
+        lines, equal = SCRIPT["compare"](*asyncio.run(snapshots()))
+        assert not equal, "an index missing from one copy must fail even when every row matches"
+        assert [line.split()[:2] for line in lines if "DIFFERENT" in line] == [["schema", "notes"]]
+
+        asyncio.run(run(f"drop index {target}.notes_body; alter table {target}.notes alter column score set not null"))
+        assert not SCRIPT["compare"](*asyncio.run(snapshots()))[1], "a changed column definition must fail"
+
+        asyncio.run(run(f"alter table {target}.notes alter column score drop not null; drop table {target}.empty"))
         lines, equal = SCRIPT["compare"](*asyncio.run(snapshots()))
         assert not equal and any("empty" in line and "DIFFERENT" in line for line in lines)
 
         code, out = check(["--schema", source])
         assert code == 0 and out.strip().endswith("ALL EQUAL")
-        assert URL not in out
+        password = urlsplit(URL).password
+        assert password and password not in out
     finally:
         asyncio.run(run(f"drop schema {source} cascade; drop schema {target} cascade"))

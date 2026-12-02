@@ -77,10 +77,15 @@ and three latency-reporting tools. Only `reconcile_voice_sessions.py` calls a ho
 - **Usage**: `SOURCE_DATABASE_URL=… TARGET_DATABASE_URL=… uv run python scripts/compare_databases.py
   [--schema public] [--source-env NAME] [--target-env NAME]`. The URLs come only from the
   environment, so they are never typed on a command line or printed.
-- **What it does**: opens one repeatable-read, read-only transaction per database. For every
-  table in the schema it takes the row count and an md5 over the rows' text, sorted, and for
-  every sequence its `last_value`. It prints one line per table and sequence (name, both
-  counts or values, `ok`/`DIFFERENT`), then `ALL EQUAL` or `DIFFERENCES FOUND`.
+- **What it does**: opens one repeatable-read, read-only transaction per database, with
+  `row_security = off` (a role that would see fewer rows fails instead) and pinned text settings
+  (`TimeZone` UTC, ISO dates, `extra_float_digits` 1). For every table in the schema it takes the
+  row count, an md5 over the rows' text sorted in the `C` collation, and a definition fingerprint:
+  columns with types, nullability and defaults, indexes, constraints, triggers and row-level
+  security, with the schema name stripped. For every sequence it takes `last_value`. It prints one
+  line per table, definition and sequence (name, counts or values, `ok`/`DIFFERENT`), then
+  `ALL EQUAL` or `DIFFERENCES FOUND`. A restore that loaded every row but lost an index or a
+  constraint therefore fails.
 - **Inputs/outputs**: two PostgreSQL URLs (`postgresql+asyncpg://`, `postgresql://` or
   `postgres://`; `ssl=` becomes libpq's `sslmode=`) -> the lines above; exit 0 all equal,
   1 any difference, 2 a missing URL.
@@ -93,10 +98,12 @@ and three latency-reporting tools. Only `reconcile_voice_sessions.py` calls a ho
 | Symbol | What it does |
 |---|---|
 | `libpq_url` | Turns a SQLAlchemy or platform URL into the form `asyncpg.connect` accepts; refuses non-PostgreSQL URLs. |
-| `Snapshot` | Per-table `(rows, md5)` and per-sequence `last_value` of one database. |
+| `TEXT_SETTINGS` | Session settings pinned on both connections so equal data renders as equal text. |
+| `DEFINITION_SQL` | One sorted line per column, index, constraint, trigger and RLS flag of a table. |
+| `Snapshot` | Per-table `(rows, md5)` and definition, and per-sequence `last_value`, of one database. |
 | `snapshot` | Reads one `Snapshot` in a repeatable-read, read-only transaction. |
 | `_quote` | Quotes an identifier for the per-table query. |
-| `compare` | Lines for every table and sequence in either snapshot, and whether all match. |
+| `compare` | Lines for every table, definition and sequence in either snapshot, and whether all match. |
 | `main` | argparse front end; reads the URLs from the environment, snapshots both concurrently, prints, returns the exit status. |
 
 ## `scripts/turn_latency_report.py`
