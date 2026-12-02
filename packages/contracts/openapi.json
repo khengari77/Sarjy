@@ -905,6 +905,38 @@
         }
       }
     },
+    "/v1/account/reset": {
+      "post": {
+        "summary": "Reset",
+        "description": "Delete every conversation, memory, setting and game of the caller; the login stays (409 during a call).",
+        "operationId": "reset_v1_account_reset_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccountReset"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/conversations/{conversation_id}": {
       "delete": {
         "summary": "Delete",
@@ -2512,6 +2544,22 @@
   },
   "components": {
     "schemas": {
+      "AccountReset": {
+        "properties": {
+          "confirm": {
+            "type": "string",
+            "const": "RESET",
+            "title": "Confirm"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "confirm"
+        ],
+        "title": "AccountReset",
+        "description": "The typed confirmation: a bare POST must never wipe an account."
+      },
       "ActionSubmission": {
         "properties": {
           "conversation_id": {
