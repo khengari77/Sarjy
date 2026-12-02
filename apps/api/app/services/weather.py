@@ -17,7 +17,24 @@ _geocode_cache: OrderedDict[tuple[str, str], tuple[float, dict]] = OrderedDict()
 
 
 class WeatherError(Exception):
-    pass
+    """A typed lookup failure; ``places`` names the candidates of an ``AMBIGUOUS_LOCATION``."""
+
+    def __init__(self, code: str, places: tuple[str, ...] = ()):
+        super().__init__(code)
+        self.places = places
+
+
+def split_city(city: str, country: str | None) -> tuple[str, str | None]:
+    """Read "Riyadh, SA" as city "Riyadh" with country "SA" when no country was passed separately."""
+    name, _, rest = city.partition(",")
+    if country or not rest.strip():
+        return city.strip(), country
+    return name.strip(), rest.strip()
+
+
+def _place_label(row: dict) -> str:
+    parts = (row.get("name"), row.get("admin1"), row.get("country") or row.get("country_code"))
+    return ", ".join(str(part) for part in parts if isinstance(part, str) and part)
 
 
 def _geocode_key(city: str, country: str | None) -> tuple[str, str]:
@@ -67,19 +84,29 @@ async def close_weather_client() -> None:
         await client.aclose()
 
 
-def select_location(results: list[dict], country: str | None = None) -> dict:
+def select_location(results: list[dict], country: str | None = None, city: str | None = None) -> dict:
+    """The one geocoding result for a city (and country, ISO code or name).
+
+    A city plus its country pins the place: among the results in that country, the one whose name is exactly the
+    city wins over fuzzy matches. ``AMBIGUOUS_LOCATION`` only when several places still match, carrying their labels.
+    """
     if not isinstance(results, list) or any(not isinstance(row, dict) for row in results):
         raise WeatherError("WEATHER_UNAVAILABLE")
+    wanted = (country or "").strip().casefold()
     matches = [
         r
         for r in results
-        if not country
-        or country.casefold() in {str(r.get("country", "")).casefold(), str(r.get("country_code", "")).casefold()}
+        if not wanted or wanted in {str(r.get("country", "")).casefold(), str(r.get("country_code", "")).casefold()}
     ]
     if not matches:
         raise WeatherError("LOCATION_NOT_FOUND")
+    # Only with a country: without one, a lone exact name ("Real") would win silently over the place meant.
+    if len(matches) > 1 and city and wanted:
+        exact = [r for r in matches if str(r.get("name", "")).casefold() == city.strip().casefold()]
+        if exact:
+            matches = exact
     if len(matches) != 1:
-        raise WeatherError("AMBIGUOUS_LOCATION")
+        raise WeatherError("AMBIGUOUS_LOCATION", tuple(_place_label(r) for r in matches))
     return matches[0]
 
 
@@ -98,19 +125,22 @@ def _validate_location(location: dict) -> None:
 
 
 async def get_current_weather(city: str, country: str | None = None) -> dict:
+    city, country = split_city(city, country)
     key = _geocode_key(city, country)
     try:
         client = _weather_client()
         location = _cached_location(key)
         if location is None:
-            geocoding = await client.get(
-                "https://geocoding-api.open-meteo.com/v1/search", params={"name": city, "count": 5}
-            )
+            params: dict[str, str | int] = {"name": city, "count": 5}
+            if country and len(country.strip()) == 2 and country.strip().isalpha():
+                # An ISO code narrows the search itself, so the right place is among the few results returned.
+                params["countryCode"] = country.strip().upper()
+            geocoding = await client.get("https://geocoding-api.open-meteo.com/v1/search", params=params)
             geocoding.raise_for_status()
             places = geocoding.json()
             if not isinstance(places, dict):
                 raise WeatherError("WEATHER_UNAVAILABLE")
-            location = select_location(places.get("results", []), country)
+            location = select_location(places.get("results", []), country, city)
             _validate_location(location)
             location = {
                 "latitude": location["latitude"],

@@ -2053,7 +2053,7 @@ class SarjyAgent(WordleTools, Agent):
 
     @function_tool()
     async def get_current_weather(self, ctx: RunContext, city: str, country: str | None = None):
-        """Get current weather for an explicitly identified city. Use an ISO 3166-1 alpha-2 country code such as LY when a country is known. Ask for city if missing."""
+        """Get current weather for a city. Always pass the country when known, as an ISO 3166-1 alpha-2 code (city "Riyadh", country "SA"). Ask for the city if missing. If the result has an error, follow its message."""
         if not self.current_turn:
             raise ValueError("TOOL_TURN_REQUIRED")
         turn_id = self.current_turn

@@ -29,6 +29,8 @@ BASE_INSTRUCTIONS: Final[dict[str, str]] = {
         "settings by voice. When asked what you can do, answer in two short sentences naming only those "
         "four things. "
         "Weather: use the weather tool for current weather. Ask for a city when absent; never invent weather. "
+        "If the weather tool returns an error, follow its message; never say a lookup failed or came back empty "
+        "unless a tool result this turn says so. "
         "Never claim to have changed a setting, deleted or restored a memory, or opened a panel "
         "unless the application performed it; if you cannot perform an action, say "
         "so plainly. "
