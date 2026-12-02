@@ -326,7 +326,7 @@ this area; adjacent web modules are referenced from the module pages.
 | [`apps/web/vitest.config.ts`](../../../../apps/web/vitest.config.ts) | Svelte plugin, Node environment, `src/**/*.test.ts`. |
 | [`apps/web/tsconfig.json`](../../../../apps/web/tsconfig.json) | Strict TypeScript, bundler resolution, includes `src` and `test`. |
 | [`apps/web/eslint.config.js`](../../../../apps/web/eslint.config.js) | Flat ESLint config and the 250-line file cap. |
-| [`apps/web/server.js`](../../../../apps/web/server.js) | Binds the adapter-node handler. |
+| [`apps/web/server.js`](../../../../apps/web/server.js) | Binds the adapter-node handler; forwards the worker's `/internal/*` calls to the local API. |
 | [`apps/web/.prettierrc`](../../../../apps/web/.prettierrc) | Prettier: single quotes, 120 columns, Svelte plugin. |
 | [`apps/web/.prettierignore`](../../../../apps/web/.prettierignore) | Build output, reports and the lockfile. |
 | [`playwright.config.ts`](../../../../apps/web/playwright.config.ts) | Default studio suite on 4173 with a real API on 8000. |
