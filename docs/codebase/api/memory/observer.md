@@ -178,7 +178,7 @@ path, behind a default-off flag.
 | `OBSERVER_FACT_TIMEOUT_SECONDS` | `8.0` | DeepSeek extraction deadline, also the `fetch_observer_fact` default. |
 | `MEMORY_TOOL_NAMES` | `("memory_propose", "memory_forget", "memory_recall")` | `tool_calls.name` values that mark a turn as already handled on the reply path. |
 | `KEY_PREFIX` | `"memobs:"` | Prefix of the per-turn idempotency key. |
-| `_SYSTEM_PROMPT` | at most one durable personal fact, written in the first person as the speaker would say it (never "the speaker", "the user" or "they"); only `{"fact": "..."}`; at most 200 characters; only the user's turn; never credentials, identity or card numbers, phone numbers or email addresses; `{"fact": ""}` when none | Extraction prompt. |
+| `_SYSTEM_PROMPT` | at most one durable personal fact about the speaker or someone in their life, written in the first person as the speaker would say it (never "the speaker", "the user" or "they"); only `{"fact": "..."}`; at most 200 characters; only the user's turn; never credentials, identity or card numbers, phone numbers or email addresses; `{"fact": ""}` when none | Extraction prompt. |
 
 ### Symbols
 
