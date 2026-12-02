@@ -1116,6 +1116,7 @@ def _register_command_routes(app, *, config, database, guard, catalog, approved_
                     Turn.conversation_id.label("turn_conversation_id"),
                     Turn.request_id.label("request_id"),
                     Turn.text.label("text"),
+                    Turn.created_at.label("turn_created_at"),
                     Turn.snapshot["revision"].as_integer().label("expected_revision"),
                     Turn.snapshot["model_request"]["settings_revision"].as_integer().label("settings_revision"),
                     Conversation,
@@ -1149,6 +1150,7 @@ def _register_command_routes(app, *, config, database, guard, catalog, approved_
             turn_conversation_id = turn.conversation_id
             request_id = turn.request_id
             text = turn.text
+            asked_at = turn.created_at
         else:
             conversation = row[-1]
             expected_revision = row.expected_revision
@@ -1157,6 +1159,7 @@ def _register_command_routes(app, *, config, database, guard, catalog, approved_
             turn_conversation_id = row.turn_conversation_id
             request_id = row.request_id
             text = row.text
+            asked_at = row.turn_created_at
         if not isinstance(expected_revision, int):
             expected_revision = conversation.revision
         if not isinstance(settings_revision, int):
@@ -1183,6 +1186,7 @@ def _register_command_routes(app, *, config, database, guard, catalog, approved_
             ui_classifier=classifier if classifier.inner is not None else None,
             wordle_enabled=config.wordle_enabled,
             temporary_memory_producer=config.temporary_memory_producer_enabled,
+            asked_at=asked_at,
         )
         return {
             "command": result.model_dump(mode="json") if result is not None else None,

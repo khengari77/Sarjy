@@ -95,6 +95,8 @@ flowchart TD
 
 - the command answer is already cached for this message (`user.id in self.commands`);
 - the turn is a consent decision (`command_blocked_turn == user.id`);
+- the turn answers a spoken call-control question (`call_answer == user.id`): `/command` runs or
+  drops the control, so a model call would only be thrown away;
 - a memory outcome is waiting to be spoken (`memory_outcome is not None`);
 - a forced deterministic line exists for the current turn;
 - a memory question is due;
