@@ -114,9 +114,8 @@ still calls it for an explicit "remember …" and for a change to a stored fact.
    conversation, the effective mode and `_already_observed`, then calls
    `memory_propose_tool` with `confirmation_id=key` and `retire_pending=False`.
    The observer's proposal is never asked aloud, so it must not retire a forget
-   preview the user is confirming. When the plan is `ASK`, the proposal stays
-   pending for the memory panel's Save / Not now card and `None` is returned.
-   When it is `SAVE`, `_write` calls `save_without_asking(...,
+   preview the user is confirming. Automatic mode never asks (owner, 2 Dec), so
+   `observer_plan` only returns `SAVE` or `SKIP`. On `SAVE`, `_write` calls `save_without_asking(...,
    idempotency_key=key)` and returns its `change`.
 7. **The shared save gate.** `save_without_asking` re-reads the proposal with
    `proposal_summary`, requires `plan_for_proposal("auto", fact, explicit=False,
@@ -148,16 +147,13 @@ sequenceDiagram
     J-->>O: answers or None
     alt SKIP
         O-->>R: None
-    else ASK or SAVE
+    else SAVE
         O->>O: regex_fact, else one DeepSeek extraction (first person)
         O->>DB: memory_propose_tool(confirmation_id=key, retire_pending=False)
-        alt ASK
-            O-->>R: None (pending card)
-        else SAVE
-            O->>S: save_without_asking(idempotency_key=key)
-            S->>DB: auto_commit_memory (journal + memory)
-            S-->>O: change
-            O-->>R: change
+        O->>S: save_without_asking(idempotency_key=key)
+        S->>DB: auto_commit_memory (journal + memory)
+        S-->>O: change
+        O-->>R: change
         end
     end
     R-->>W: {"change": ...}
@@ -280,13 +276,23 @@ and the observer still requires an effective mode of `auto`.
   `MEMORY_SAVE_FAILED`; a concurrent winner returns `MEMORY_ALREADY_SAVED`. Once
   a write is attempted, the observer never falls back to a question or to a
   claim that the fact was saved.
-- The `ASK` branch deliberately keeps one pending `memory_write_requests` row.
-  A retraction (`answers.negated`), a low-confidence answer (`< 0.85`), a
-  `health`/`finance`/`third_party` tier or a non-Latin fact therefore reaches
-  the memory panel's Save / Not now card (`GET
-  /v1/conversations/{id}/memory/proposal`) instead of being saved silently.
-  The card reloads on its revision key, so a proposal that lands after the
-  reply can appear only at the next refresh.
+- **Automatic mode never asks (owner, 2 Dec).**
+  - A real fact is saved whatever Jev's confidence, including a
+    `health`/`finance`/`third_party` tier. A fact that contradicts a saved one
+    replaces it ("Updated", and Undo restores the earlier fact).
+  - A retraction (`answers.negated`) is skipped; the chat's temporary memory
+    still holds it. A hidden fact, a non-Latin fact or a long number keeps its
+    proposal and is not saved.
+  - Before 2 Dec, low confidence (`< 0.85`) and the sensitive tiers left a
+    pending row that no voice path ever asked about, so those facts were lost.
+- **Key width.** `memobs:<turn_id>` is 43 characters.
+  `memory_capture_decisions.confirmation_id` was `String(36)` until migration
+  0026 widened it to 100. Before that, PostgreSQL rejected every observer save,
+  and the request stayed `claimed`. SQLite ignores the length, so the SQLite
+  tests passed. `tests/test_memory_auto_postgres.py` (its own CI step) covers it.
+- **A database error after the claim** rolls the session back before the claim
+  is released (`confirm_memory`), so the request returns to `proposed` instead
+  of staying `claimed`.
 
 Tests: `tests/test_memory_observer_route.py` drives turn/start, finalize and
 the observe route. It covers:

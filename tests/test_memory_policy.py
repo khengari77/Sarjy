@@ -105,10 +105,12 @@ def test_classifier_examples(text, expected):
 
 def test_decisions_for_the_demo_script():
     assert decide("auto", classify_sensitivity("my favorite color is blue"), explicit=True) is Decision.SAVE
-    assert decide("auto", classify_sensitivity("my doctor put me on metformin"), explicit=False) is Decision.ASK
+    # Automatic mode never asks (owner, 2 Dec): a health fact is saved and the app shows Undo.
+    assert decide("auto", classify_sensitivity("my doctor put me on metformin"), explicit=False) is Decision.SAVE
     assert decide("auto", classify_sensitivity("my password is hunter2"), explicit=True) is Decision.SKIP
     assert decide("auto", classify_sensitivity("my openai token is sk-proj-abcd1234"), explicit=True) is Decision.SKIP
-    assert decide("auto", classify_sensitivity("أريد بطاقة ائتمان جديدة"), explicit=True) is Decision.ASK
+    # The policy saves it; the auto-save gate's ``latin_only`` keeps a non-Latin fact from being saved silently.
+    assert decide("auto", classify_sensitivity("أريد بطاقة ائتمان جديدة"), explicit=True) is Decision.SAVE
     assert decide("ask", classify_sensitivity("my favorite color is blue"), explicit=True) is Decision.ASK
     assert decide("off", classify_sensitivity("my favorite color is blue"), explicit=True) is Decision.SKIP
 
@@ -164,12 +166,12 @@ def test_auto_mode_matches_its_documented_table():
     table = {
         (Sensitivity.NORMAL, False): Decision.SAVE,
         (Sensitivity.NORMAL, True): Decision.SAVE,
-        (Sensitivity.THIRD_PARTY, False): Decision.ASK,
+        (Sensitivity.THIRD_PARTY, False): Decision.SAVE,
         (Sensitivity.THIRD_PARTY, True): Decision.SAVE,
-        (Sensitivity.HEALTH, False): Decision.ASK,
-        (Sensitivity.HEALTH, True): Decision.ASK,
-        (Sensitivity.FINANCE, False): Decision.ASK,
-        (Sensitivity.FINANCE, True): Decision.ASK,
+        (Sensitivity.HEALTH, False): Decision.SAVE,
+        (Sensitivity.HEALTH, True): Decision.SAVE,
+        (Sensitivity.FINANCE, False): Decision.SAVE,
+        (Sensitivity.FINANCE, True): Decision.SAVE,
         (Sensitivity.CREDENTIAL, False): Decision.SKIP,
         (Sensitivity.CREDENTIAL, True): Decision.SKIP,
     }

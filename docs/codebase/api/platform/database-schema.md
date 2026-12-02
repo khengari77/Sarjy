@@ -201,7 +201,7 @@ Unique constraint: `uq_memory_write_owner_request` on `(owner_id, request_key)`.
 
 | Column | Type | Null / default | Notes |
 |---|---|---|---|
-| `confirmation_id` | `String(36)` | primary key | Composite PK `(confirmation_id, revision)`. |
+| `confirmation_id` | `String(100)` | primary key | Composite PK `(confirmation_id, revision)`. Widened from 36 by 0026: the observer's `memobs:<turn_id>` key is 43 characters. |
 | `revision` | `Integer` | primary key | One row per proposal revision. |
 | `owner_id` | `String(64)` | not null, FK `identities.id`, indexed | — |
 | `conversation_id` | `String(36)` | not null, FK `conversations.id`, indexed | — |
