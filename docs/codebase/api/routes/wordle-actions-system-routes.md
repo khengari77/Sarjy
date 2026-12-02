@@ -243,6 +243,11 @@ type them.
   body `MemoryModeUpdate` (`mode` `off|ask|auto|null`; null clears the override).
   Takes the conversation row lock, and only on a change writes the mode and
   increments `revision`. Returns the conversation payload. Cold.
+- `POST /v1/account/reset` — `reset` (204): body `AccountReset`
+  (`{"confirm": "RESET"}` exactly; anything else 422). `reset_account` refuses
+  a live call (409 `CALL_ACTIVE`), then deletes every row the caller owns
+  except the login and the usage window. See
+  [scope-visibility-and-erasure.md](../memory/scope-visibility-and-erasure.md).
 - `DELETE /v1/conversations/{conversation_id}` — `delete` (204):
   `delete_conversation` refuses a live call (409 `CONVERSATION_ACTIVE`), then
   tombstones temporary memories and their lineage and scrubs copies, blanks turn
@@ -309,6 +314,7 @@ type them.
 | `ActionSubmission`, `SettingsSubmission` | request bodies | fields + `validate_action`/`one_input` → validated models |
 | `SettingsActionResult`, `NavigationActionResult`, `HandledAction`, `UnhandledAction`, `ActionResponse` | response union | dispatch outcome → discriminated response |
 | `register_system_routes`, `_register_identity_routes`, `_register_conversation_routes`, `_register_catalog_routes` | system composition | app, config, catalog, approved voice ids, db, identity, `owned`, clock → health/identity, conversation and catalog routes |
+| `AccountReset` | the reset body: `confirm: Literal["RESET"]`, extra fields forbidden | a bare or mistyped POST never wipes an account |
 | `MemoryModeUpdate`, `_conversation_payload` | memory-mode body and conversation DTO | mode override; conversation + account default → payload |
 
 ## Tests

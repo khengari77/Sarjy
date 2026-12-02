@@ -3,6 +3,7 @@
 import hashlib
 import secrets
 from datetime import UTC, datetime, timedelta
+from typing import Literal
 from uuid import uuid4
 
 from fastapi import Depends, HTTPException, Query, Request, Response
@@ -15,6 +16,7 @@ from app.config import Settings
 from app.dependencies import ACCOUNT_COOKIE, COOKIE
 from app.domain.contracts import MemoryMode
 from app.infrastructure.database import Conversation, Identity, ToolCall, Turn, UserSetting
+from app.services.account_reset import reset_account
 from app.services.accounts import AccountSessionRequired, authorize_account
 from app.services.authorization import owned_conversation
 from app.services.conversation_delete import delete_conversation
@@ -84,6 +86,13 @@ class MemoryModeUpdate(BaseModel):
     mode: MemoryMode | None
 
 
+class AccountReset(BaseModel):
+    """The typed confirmation: a bare POST must never wipe an account."""
+
+    model_config = ConfigDict(extra="forbid")
+    confirm: Literal["RESET"]
+
+
 def _conversation_payload(conversation: Conversation, account_mode: str | None) -> dict:
     return {
         "id": conversation.id,
@@ -129,6 +138,11 @@ def _register_conversation_routes(app, *, database, identity, owned):
             await db.commit()
         setting = await db.get(UserSetting, user.id)
         return _conversation_payload(conversation, setting.memory_mode if setting is not None else None)
+
+    @app.post("/v1/account/reset", status_code=204)
+    async def reset(body: AccountReset, user=Depends(identity), db: AsyncSession = Depends(database)):
+        """Delete every conversation, memory, setting and game of the caller; the login stays (409 during a call)."""
+        await reset_account(db, owner_id=user.id)
 
     @app.delete("/v1/conversations/{conversation_id}", status_code=204)
     async def delete(conversation_id: str, user=Depends(identity), db: AsyncSession = Depends(database)):

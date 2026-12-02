@@ -3,6 +3,7 @@
   import TranscriptPanel from '../chat/TranscriptPanel.svelte';
   import type { ProvisionalTranscript } from '../voice/connection';
   import VoiceSettings from '../chat/VoiceSettings.svelte';
+  import ResetAccountSection from '../account/ResetAccountSection.svelte';
   import type { CatalogState } from '../voice/catalog';
   import type { MemoryControl, MemoryMode } from '../commands/commandStore';
   import RightDrawer from './RightDrawer.svelte';
@@ -80,5 +81,7 @@
       {ontoggleCaptions}
       {onmemorymode}
     />
+    <!-- The last block of the settings drawer (owner, 2 Dec). -->
+    <ResetAccountSection {live} />
   {/snippet}
 </RightDrawer>
