@@ -42,6 +42,17 @@ def result(body=SAUCE):
 # --- the check that keeps a worded reply honest ---------------------------------------------------------------
 
 
+SLATE = {
+    **SAUCE,
+    "word": "SLATE",
+    "marks": ["gray", "gray", "green", "gray", "green"],
+    "guesses": 1,
+    "attempts_remaining": 5,
+    "spoken": "SLATE: S gray, L gray, A green, T gray, E green. 5 guesses left.",
+}
+CRANE_WON = {**WON, "word": "CRANE", "answer": "CRANE"}
+
+
 def test_a_faithful_reply_passes_and_every_contradiction_is_caught():
     assert not reply_contradicts(WORDED, result())
     assert not reply_contradicts("Nice, S, A, U, C, E: two greens and one yellow, three guesses left.", result())
@@ -60,6 +71,25 @@ def test_a_faithful_reply_passes_and_every_contradiction_is_caught():
     assert reply_contradicts("SAUCE: nice try, 3 guesses left.", result(WON))  # no win
     assert not reply_contradicts("So close with SAUCE. Out of guesses, the answer was CRANE.", result(LOST))
     assert reply_contradicts("So close with SAUCE. Out of guesses.", result(LOST))  # no answer
+    # Review W7 of e98d7527: plural spots, "S's", "correct spot", quoted letters and a bare "in four".
+    for wrong in (
+        "SLATE: S and E are in the right spots.",
+        "SLATE: S and E are in the right places, L in the wrong positions.",
+        "SLATE: S's green, E's green.",
+        "SLATE: S is in the correct spot.",
+        "SLATE: the 'S' is green.",
+        "SLATE: L and T are in the wrong spots.",
+    ):
+        assert reply_contradicts(wrong, result(SLATE)), wrong
+    for faithful in (
+        "SLATE: A and E are in the right spots, 5 guesses left.",
+        "SLATE: A's green, E's green.",
+        "SLATE: the 'A' is in the correct spot.",
+        "SLATE: S, L and T are gray.",
+    ):
+        assert not reply_contradicts(faithful, result(SLATE)), faithful
+    assert reply_contradicts("CRANE! You got it in four!", result(CRANE_WON))
+    assert not reply_contradicts("CRANE! You got it in three!", result(CRANE_WON))
 
 
 def test_only_a_recorded_guess_with_every_fact_is_worded():
@@ -103,8 +133,12 @@ class Provider:
     """The model: records each request and answers with ``reply`` (or raises ``error``)."""
 
     def __init__(self, reply=WORDED, error=None):
+        # A list of replies answers successive calls in order.
         self.reply, self.error = reply, error
         self.requests: list[dict] = []
+
+    def next_reply(self):
+        return self.reply.pop(0) if isinstance(self.reply, list) else self.reply
 
     @asynccontextmanager
     async def chat(self, *, chat_ctx, **kwargs):
@@ -112,13 +146,15 @@ class Provider:
         if self.error is not None:
             raise self.error
 
+        reply = self.next_reply()
+
         async def chunks():
             from stream_completion import completion_state
 
             state = completion_state.get()
             if state is not None:
                 state.done, state.reason = True, "stop"
-            yield llm.ChatChunk(id="r", delta=llm.ChoiceDelta(content=self.reply))
+            yield llm.ChatChunk(id="r", delta=llm.ChoiceDelta(content=reply))
 
         yield chunks()
 
@@ -238,13 +274,21 @@ class Session:
         self.agent = None
         self.inputs: list[str] = []
         self.spoken: list[str] = []
+        # The user's state each time a reply was started.
+        self.states: list[str] = []
+        # Runs while a reply is still playing (before its playout ends).
+        self.during_playout = None
 
     def generate_reply(self, *, user_input):
         self.inputs.append(user_input.text_content)
+        self.states.append(self.user_state)
 
         async def run():
             chunks = [c async for c in self.agent.llm_node(llm.ChatContext(items=[user_input]), [], None)]
             self.spoken.append("".join(chunk.delta.content or "" for chunk in chunks if chunk.delta))
+            during, self.during_playout = self.during_playout, None
+            if during is not None:
+                during()
 
         task = asyncio.ensure_future(run())
         return SimpleNamespace(wait_for_playout=lambda: task)
@@ -345,3 +389,80 @@ def test_the_next_turn_knows_a_guess_typed_on_the_board(tmp_path):
         texts = [message["content"] for message in later.json()["context"]["messages"]]
     assert note in texts and reply in texts
     assert "SLATE" in note and "S gray, L gray, A green, T gray, E green" in note and "5 guesses left" in note
+
+
+def test_a_board_guess_waits_until_the_user_stops_speaking(monkeypatch):
+    backend, provider = Backend(), Provider()
+    session = Session(provider)
+    session.user_state = "speaking"
+
+    async def run():
+        client, agent = agent_with(monkeypatch, backend, provider, session=session)
+        session.agent = agent
+        async with client:
+            agent.wordle_guessed("typed")
+            await asyncio.sleep(0.3)
+            assert session.spoken == [] and session.inputs == []
+            session.user_state = "listening"
+            await agent.wordle_reaction
+
+    asyncio.run(run())
+    assert session.states == ["listening"] and session.spoken == [WORDED]
+
+
+def test_a_board_guess_is_dropped_when_the_user_keeps_speaking(monkeypatch):
+    import main
+
+    monkeypatch.setattr(main, "WORDLE_QUIET_SECONDS", 0.2)
+    backend, provider = Backend(), Provider()
+    session = Session(provider)
+    session.user_state = "speaking"
+
+    async def run():
+        client, agent = agent_with(monkeypatch, backend, provider, session=session)
+        session.agent = agent
+        async with client:
+            agent.wordle_guessed("typed")
+            await agent.wordle_reaction
+            # The guess counts as answered: a later notice for it is not spoken either.
+            session.user_state = "listening"
+            agent.wordle_guessed("typed")
+            await agent.wordle_reaction
+
+    asyncio.run(run())
+    assert session.inputs == [] and session.spoken == [] and provider.requests == []
+
+
+def test_a_notice_during_a_reply_is_read_again_and_answered_once_per_guess(monkeypatch):
+    crane = {
+        **SAUCE,
+        "word": "CRANE",
+        "marks": ["gray"] * 5,
+        "guesses": 4,
+        "attempts_remaining": 2,
+        "spoken": "CRANE: C gray, R gray, A gray, N gray, E gray. 2 guesses left.",
+    }
+    second = "CRANE missed completely, all gray. 2 guesses left."
+    backend, provider = Backend(), Provider(reply=[WORDED, second])
+    session = Session(provider)
+
+    async def run():
+        client, agent = agent_with(monkeypatch, backend, provider, session=session)
+        session.agent = agent
+
+        def next_guess():
+            backend.latest = crane
+            agent.wordle_guessed("typed")
+
+        session.during_playout = next_guess
+        async with client:
+            agent.wordle_guessed("typed")
+            await agent.wordle_reaction
+
+    asyncio.run(run())
+    assert backend.paths().count("/internal/agent/wordle/latest") == 2
+    assert session.spoken == [WORDED, second]
+    assert [note.split(".")[0] for note in session.inputs] == [
+        "(typed on the Wordle board) SAUCE",
+        "(typed on the Wordle board) CRANE",
+    ]

@@ -33,17 +33,27 @@ LEFT_CLAIM: Final = re.compile(
     r"\b" + _NUMBER + r"\s+(?:more\s+)?(?:guess(?:es)?|attempts?|tries|try)\s+(?:left|remaining|to go)\b", re.IGNORECASE
 )
 USED_CLAIM: Final = re.compile(r"\bin\s+" + _NUMBER + r"\s+(?:guess(?:es)?|attempts?|tries|try)\b", re.IGNORECASE)
+# After a win a bare "in four" is the count too ("You got it in four!").
+WON_IN_CLAIM: Final = re.compile(r"\bin\s+(\d|one|two|three|four|five|six)\b", re.IGNORECASE)
+_SPOT = r"(?:spot|place|position)s?"
 # Mark words and what each may describe ("in the word" fits a green or a yellow letter).
 MARK_WORDS: Final = (
-    (r"green|correct|in the right (?:spot|place|position)", frozenset({"green"})),
-    (r"yellow|present|in the wrong (?:spot|place|position)|elsewhere", frozenset({"yellow"})),
+    (r"green|(?:in the )?(?:correct|right) " + _SPOT + r"|correct", frozenset({"green"})),
+    (r"yellow|present|(?:in the )?wrong " + _SPOT + r"|elsewhere", frozenset({"yellow"})),
     (r"gr[ae]y|absent|not in the word", frozenset({"gray"})),
     (r"in the word", frozenset({"green", "yellow"})),
 )
 _MARK_PHRASE = "|".join(f"(?:{words})" for words, _ in MARK_WORDS)
-# Capital letters named with a mark: "S green", "S is green", "S and E are green", "the A is in the wrong spot".
+# One capital letter, optionally quoted ("S", "'S'"), never part of a longer word.
+_LETTER = r"[\"'\u2018\u201c]?(?<![A-Za-z])[A-Z](?![A-Za-z])[\"'\u2019\u201d]?"
+# Capital letters named with a mark: "S green", "S is green", "S's green", "S and E are in the right spots",
+# "the 'A' is in the wrong spot".
 LETTER_CLAIM: Final = re.compile(
-    r"\b(?P<letters>[A-Z](?:(?:,\s*|,?\s+and\s+)[A-Z])*)\b(?:\s+(?:is|are|was|were|'s))?\s+(?P<mark>(?i:"
+    r"(?P<letters>"
+    + _LETTER
+    + r"(?:(?:,\s*|,?\s+and\s+)"
+    + _LETTER
+    + r")*)(?:\s+(?:is|are|was|were)|'s)?\s+(?P<mark>(?i:"
     + _MARK_PHRASE
     + r"))\b"
 )
@@ -171,7 +181,10 @@ def _wrong_mark_count(text: str, result: GuessResult) -> bool:
 def _wrong_count(text: str, result: GuessResult) -> bool:
     left = any(_number(claim[1]) != result.attempts_remaining for claim in LEFT_CLAIM.finditer(text))
     used = any(_number(claim[1]) != result.guesses for claim in USED_CLAIM.finditer(text))
-    return left or used
+    won_in = result.status == "won" and any(
+        _number(claim[1]) != result.guesses for claim in WON_IN_CLAIM.finditer(text)
+    )
+    return left or used or won_in
 
 
 def _wrong_outcome(text: str, result: GuessResult) -> bool:

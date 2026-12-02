@@ -219,9 +219,9 @@ recorded after a yes, or spelled letters). In a call the client then only shows 
 | `SOURCES` | dict | `via` → the note's wording: `typed` → "typed on the Wordle board", `voice` → "spoken Wordle guess". Anything else reads as `typed`. |
 | `NUMBERS` | dict | Number words (`no`, `zero` … `six`) the count checks read. |
 | `WIN_CLAIM`, `OUT_CLAIM` | compiled regexes | A claimed win ("you got it", "well done", "congrat…", "solved", "that's the word"); a claimed loss ("out of guesses", "no guesses left", "you lost"). |
-| `LEFT_CLAIM`, `USED_CLAIM` | compiled regexes | "N guesses left/remaining/to go"; "in N guesses/tries". |
-| `MARK_WORDS` | tuple | Mark phrases and the marks each may describe ("in the word" fits green or yellow). |
-| `LETTER_CLAIM` | compiled regex | Capital letters named with a mark: "S green", "S and E are green", "A is in the wrong spot". |
+| `LEFT_CLAIM`, `USED_CLAIM`, `WON_IN_CLAIM` | compiled regexes | "N guesses left/remaining/to go"; "in N guesses/tries"; after a win also a bare "in four". |
+| `MARK_WORDS` | tuple | Mark phrases and the marks each may describe: colours, `correct`/`present`/`absent`, "(in the) correct/right/wrong spot(s)/place(s)/position(s)", "not in the word", and "in the word" (green or yellow). |
+| `LETTER_CLAIM` | compiled regex | Capital letters, optionally quoted, named with a mark: "S green", "S's green", "S and E are in the right spots", "the 'A' is in the wrong spot". A capital inside a word never counts. |
 | `COUNT_CLAIM` | compiled regex | Counted marks: "two greens", "one letter is yellow". |
 | `GuessResult` | frozen dataclass | `game_id`, `word`, `marks`, `status`, `guesses`, `attempts_remaining`, `spoken`, `answer`; `key` is `(game_id, guesses, word)`, one reply per key. |
 | `_word`, `_count` | `(value) -> str \| None`, `(value) -> int \| None` | Five capital letters; an int from 0 to 6 (not a bool). |
@@ -233,7 +233,7 @@ recorded after a yes, or spelled letters). In a call the client then only shows 
 | `_number`, `_marks_for` | helpers | A number word or digit as an int; the marks a phrase may describe. |
 | `_wrong_letter_mark` | `(text, result) -> bool` | A letter claim no position of the guess supports (letters may repeat). |
 | `_wrong_mark_count` | `(text, result) -> bool` | A counted mark that differs from the stored marks. |
-| `_wrong_count` | `(text, result) -> bool` | A guesses-left or guesses-used count that differs from the stored game. |
+| `_wrong_count` | `(text, result) -> bool` | A guesses-left or guesses-used count that differs from the stored game (for a win, a bare "in N" too). |
 | `_wrong_outcome` | `(text, result) -> bool` | A win claim unless won, no win claim when won, a loss claim before the end, a loss reply without the answer, or any mention of "answer" mid-game. |
 | `names_word` | `(text, word) -> bool` | The guess appears as the word or spelled letter by letter. |
 | `reply_contradicts` | `(text, result) -> bool` | True for an empty reply, a reply without the guess, or any of the wrong outcome, count, letter or counted-mark checks. |
@@ -257,8 +257,9 @@ contradiction), `guess_result` rejecting read-backs, repeats, errors and partial
 model-worded reply to a recorded spoken guess (and the fallback on a win claim, a dropped word or a
 failed call), the read-back staying fixed without a model call, a `wordle.guessed` notice giving
 one status read and one worded reply with duplicates ignored, no reply while the popup is closed or
-for a guess already answered by voice, and the next turn's compiled context holding the board
-guess, its result and the reply.
+for a guess already answered by voice, the reply waiting while the user speaks (and dropped for
+good past `WORDLE_QUIET_SECONDS`), a notice during a reply read again and answered once per guess,
+and the next turn's compiled context holding the board guess, its result and the reply.
 
 ## `wordle_commands.py`
 
