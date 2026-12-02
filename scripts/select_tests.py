@@ -396,6 +396,7 @@ def _path_tests(path: str, index: _TestIndex, importers: dict[str, set[str]], mo
         selected.add("tests/test_quality_hooks.py")
     if path.startswith("infra/"):
         selected.add("tests/test_worker_packaging.py")
+        selected.add("tests/test_web_api_image.py")
     if path.startswith("packages/contracts/"):
         selected |= _contract_tests(path, index)
     name = _module_name(path)

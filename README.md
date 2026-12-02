@@ -147,10 +147,12 @@ pnpm dlx openapi-typescript@7.13.0 packages/contracts/openapi.json -o packages/c
 ## Deploy
 
 `infra/` holds the images: `infra/api.Dockerfile` (port 8000),
-`infra/web.Dockerfile` (port 3000) and `infra/agent.Dockerfile`, plus a local
-two-service `infra/docker-compose.yml`. The `deploy/api` and `deploy/web`
-release branches each carry a root `Dockerfile` copied from the matching
-`infra/` file. Package the worker with
+`infra/web.Dockerfile` (port 3000, web only), `infra/web-api.Dockerfile` (the
+hosted web app: the web server plus a private API copy on `127.0.0.1`, so its API
+calls never leave the container) and `infra/agent.Dockerfile`, plus a local
+two-service `infra/docker-compose.yml`. The `deploy/api` release branch carries a
+root `Dockerfile` copied from `infra/api.Dockerfile`, and `deploy/web` one copied
+from `infra/web-api.Dockerfile`; the web app then needs the API's environment too. Package the worker with
 `uv run python scripts/prepare_worker_deployment.py`, then build the generated
 `artifacts/deployment/worker` context and supply provider credentials at deploy
 time rather than baking them in. Apply `uv run alembic upgrade head` against
