@@ -48,7 +48,7 @@ KEY_PREFIX: Final = "memobs:"
 logger = logging.getLogger(__name__)
 
 _SYSTEM_PROMPT = (
-    "Extract at most one durable personal fact about the speaker from the user's turn. "
+    "Extract at most one durable personal fact about the speaker or someone in their life from the user's turn. "
     'Write it in the first person, exactly as the speaker would say it, for example "I like green tea" or '
     '"My name is Sam"; never write "the speaker", "the user" or "they". '
     'Return only JSON of the form {"fact": "..."} with a single plain statement of at most 200 characters. '
