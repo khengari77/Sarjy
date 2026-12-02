@@ -253,8 +253,7 @@ test('sends the exact command reply through the voice runtime say RPC', async ({
     )
     .toEqual([{ type: 'wordle.guessed', via: 'voice' }]);
   const said = await page.evaluate(() => (window as unknown as { __sarjySay: string[] }).__sarjySay);
-  expect(said).toHaveLength(1);
-  expect(said[0]).toContain("Today's Wordle is ready");
+  expect(said).toEqual([expect.stringContaining("Today's Wordle is ready")]);
   const shown = await voice.spoken();
   expect(shown).toContain('CRANE');
   expect(shown).toContain('5 guesses left.');
