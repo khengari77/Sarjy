@@ -1072,10 +1072,32 @@ class SarjyAgent(WordleTools, Agent):
         self._finalize_retired(entry)
 
     def _finalize_retired(self, entry: EarlyTurn) -> None:
-        turn_id = entry.turn_id
+        if entry.closing is not None:
+            return  # the turn/start was still in flight when it retired; that closer finalizes it, exactly once
+        if entry.turn_id is None:
+            opening = entry.opening
+            if opening is not None and not opening.done():
+                # The API may already have committed the fragment: the next turn start waits for this close.
+                entry.closing = self._track_retiring(self._close_when_open(entry, opening))
+            return
+        # Superseded: the transcript fragment leaves the history; the full utterance is the turn that replaced it.
+        if self._release_retired(entry.turn_id):
+            self._track_retiring(self._finalize_turn(entry.turn_id, "", "failed", superseded=True))
+
+    async def _close_when_open(self, entry: EarlyTurn, opening: asyncio.Future) -> None:
+        await asyncio.wait([opening])  # never raises the opening's error; a cancelled closer still stops here
+        prepared = self.prepared.get(entry.message_id)
+        if opening.cancelled() or prepared is None:
+            return  # the turn was never created
+        entry.turn_id = prepared["turn_id"]
+        if self._release_retired(entry.turn_id):
+            await self._finalize_turn(entry.turn_id, "", "failed", superseded=True)
+
+    def _release_retired(self, turn_id: str) -> bool:
+        """Release a retired turn's per-turn state; False when it needs no superseded finalize."""
         # ``prepared`` keeps the entry: the cancelled reply may still be unwinding and reads it.
-        if turn_id is None or turn_id in self.persisting or turn_id in self.retired_turns:
-            return  # a started playout finalizes the turn (interrupted) by itself
+        if turn_id in self.persisting or turn_id in self.retired_turns:
+            return False  # a started playout finalizes the turn (interrupted) by itself
         self.retired_turns.add(turn_id)
         self.turn_stages.pop(turn_id, None)
         self.turn_anchor.pop(turn_id, None)
@@ -1086,8 +1108,10 @@ class SarjyAgent(WordleTools, Agent):
         for placeholder in [key for key, owner in self.speculation_alias.items() if owner == turn_id]:
             del self.speculation_alias[placeholder]
         self.reassurance.finish(turn_id)
-        # Superseded: the transcript fragment leaves the history; the full utterance is the turn that replaced it.
-        task = asyncio.create_task(self._finalize_turn(turn_id, "", "failed", superseded=True))
+        return True
+
+    def _track_retiring(self, work) -> asyncio.Task:
+        task = asyncio.create_task(work)
         self.pending.add(task)
         self.retiring.add(task)
 
@@ -1098,6 +1122,7 @@ class SarjyAgent(WordleTools, Agent):
                 logging.warning("Closing an abandoned early turn failed", exc_info=done.exception())
 
         task.add_done_callback(settled)
+        return task
 
     async def _adopt_preempt(self, text: str) -> bool:
         """Let the finalized turn take over the early reply, which already opened its turn."""
@@ -1351,6 +1376,7 @@ class SarjyAgent(WordleTools, Agent):
             )
         }
         opening = asyncio.ensure_future(self.compile(user, live=lambda: not entry.retired))
+        entry.opening = opening
         try:
             await asyncio.shield(opening)
         except BaseException:

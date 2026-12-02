@@ -35,9 +35,17 @@ class Backend:
     def __init__(self, client: TestClient, headers: dict) -> None:
         self.client = client
         self.headers = headers
+        # Set to hold back the next turn/start response: the API has committed the turn, the worker has no answer yet.
+        self.hold: asyncio.Event | None = None
+        self.holding = asyncio.Event()
 
     async def post(self, path, json=None, timeout=None):
-        return self.client.post(path, headers=self.headers, json=json)
+        response = self.client.post(path, headers=self.headers, json=json)
+        if self.hold is not None and path.endswith("/turn/start"):
+            hold, self.hold = self.hold, None
+            self.holding.set()
+            await hold.wait()
+        return response
 
 
 def human_control(message: dict) -> SimpleNamespace:
@@ -153,6 +161,23 @@ class Conversation:
         assert entry.turn_id is not None and agent.preempt is entry
         agent._retire_preempt()
 
+    async def fragment_in_flight(self, text: str):
+        """Like ``fragment``, but the final transcript arrives while the early turn/start is still in flight.
+
+        The API has already committed the fragment's turn; the worker learns its id only once the response lands,
+        which happens while the next turn is starting. Returns the early open, to await after that turn.
+        """
+        agent, backend = self.agent, self.agent.backend
+        message, _ = self.message(text)
+        release = asyncio.Event()
+        backend.hold, backend.holding = release, asyncio.Event()
+        opening = asyncio.ensure_future(agent._open_early_turn(message))
+        await backend.holding.wait()
+        assert agent.preempt is not None and agent.preempt.turn_id is None
+        agent._retire_preempt()
+        asyncio.get_running_loop().call_later(0.05, release.set)
+        return opening
+
     def speculate_from(self, prediction, message):
         """The request a speculation started from ``prediction`` would have sent."""
         agent = self.agent
@@ -228,6 +253,23 @@ def test_a_retired_fragment_never_reaches_the_model_and_the_next_turn_is_predict
         return used, compiled, again
 
     used, compiled, again = run(tmp_path, monkeypatch, scenario)
+    assert used is True and again is True
+    assert all(content != "What about" for _, content in contents(compiled))
+    assert contents(compiled)[-1] == ("user", "What about Kuwait City?")
+
+
+def test_a_fragment_retired_while_its_turn_start_is_in_flight_never_reaches_the_model(tmp_path, monkeypatch):
+    async def scenario(call):
+        await call.turn("Is it hot in Cairo today?", "It is warm. Shall I check Kuwait City?")
+        opening = await call.fragment_in_flight("What about")
+        used, compiled, _ = await call.turn("What about Kuwait City?", "Kuwait City is hotter.")
+        entry = await opening
+        await asyncio.gather(*call.agent.pending)
+        again, _, _ = await call.turn("Okay. Can you compare them?", "Kuwait City is warmer by a few degrees.")
+        return used, compiled, again, entry
+
+    used, compiled, again, entry = run(tmp_path, monkeypatch, scenario)
+    assert entry.retired and entry.turn_id is not None
     assert used is True and again is True
     assert all(content != "What about" for _, content in contents(compiled))
     assert contents(compiled)[-1] == ("user", "What about Kuwait City?")
