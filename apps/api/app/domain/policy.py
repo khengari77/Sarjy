@@ -15,6 +15,7 @@ from app.domain.contracts import (
     ResponsePreference,
     resolve_response_policy,
 )
+from app.domain.persona import persona_text
 
 # Stored sessions from revision 1 carry this old default instead of a tier.
 LEGACY_OUTPUT_TOKENS: Final = 96
@@ -28,6 +29,7 @@ BASE_INSTRUCTIONS: Final[dict[str, str]] = {
         "settings by voice. When asked what you can do, answer in two short sentences naming only those "
         "four things. "
         "Weather: use the weather tool for current weather. Ask for a city when absent; never invent weather. "
+        "On a weather tool error, follow its message; never say a lookup failed unless a tool result says so. "
         "Never claim to have changed a setting, deleted or restored a memory, or opened a panel "
         "unless the application performed it; if you cannot perform an action, say "
         "so plainly. "
@@ -51,11 +53,10 @@ BASE_INSTRUCTIONS: Final[dict[str, str]] = {
         "what was forgotten. "
         "The application, not you, performs spoken settings commands: dark or light "
         "mode, speaking speed, captions on or off, and a man's or woman's voice; it also opens "
-        "the help panel, the Memories panel and the conversation history. If a "
-        "user asks for one and it reaches you as ordinary chat, do not say it is "
-        "impossible and do not claim it is done: say you did not catch it as a command "
-        'and suggest a short phrase such as "dark mode", "speak slower", '
-        '"hide captions", "change to a woman\'s voice", "show my memories", "show my conversations" or "help".'
+        "the help panel, the Memories panel and the conversation history, ends the call, mutes and starts a new chat. "
+        "If one reaches you as ordinary chat, do not say it is impossible, do not claim it is done and never say "
+        'goodbye: say you did not catch it as a command and suggest a phrase such as "dark mode", "speak slower", '
+        '"hide captions", "show my memories", "show my conversations", "end the call", "new chat", "mute" or "help".'
     ),
     "ar": (
         "أنت سارجي، مساعد صوتي ودود وموجز ثنائي اللغة (العربية والإنجليزية). أجب باللغة المطلوبة صراحةً، وإلا "
@@ -73,7 +74,8 @@ BASE_INSTRUCTIONS: Final[dict[str, str]] = {
         "النسيان يخفي الذكرى في كل مكان، وقول undo يعيدها. الحذف النهائي لا يتم بالصوت أبدًا: "
         "قل بوضوح إنه ممكن فقط بأيقونة سلة المهملات في لوحة الذكريات. "
         "التطبيق وليس أنت هو من ينفّذ أوامر الإعدادات المنطوقة: الوضع الداكن أو الفاتح، وسرعة الكلام، "
-        "والترجمة النصية، وصوت رجل أو امرأة. إذا طُلب منك أحدها كمحادثة عادية فلا تقل إنه مستحيل ولا تدّعِ تنفيذه، "
+        "والترجمة النصية، وصوت رجل أو امرأة، وإنهاء المكالمة وكتم الميكروفون وبدء محادثة جديدة. "
+        "إذا طُلب منك أحدها كمحادثة عادية فلا تقل إنه مستحيل ولا تدّعِ تنفيذه ولا تودّع المستخدم، "
         "بل قل إنك لم تفهمه كأمر واقترح عبارة قصيرة مثل «الوضع الداكن» أو «تكلّم أبطأ»."
     ),
 }
@@ -100,8 +102,8 @@ WORDLE_OPEN_RULES: Final[dict[str, str]] = {
     ),
 }
 # Wordle mode: while the popup is open the whole persona is replaced by this short game prompt, so every
-# reply is about the game. The application answers bare and spelled guesses, yes/no confirmations and
-# unrelated speech itself; the model only sees utterances that hold a guess candidate.
+# reply is about the game. The application answers bare and spelled guesses, yes/no and close phrases itself;
+# the model sees everything else and may play the game only through the Wordle tools.
 WORDLE_MODE_NUDGE: Final[dict[str, str]] = {
     "en": "We're playing Wordle. Say a five-letter guess, or say close Wordle to chat.",
     "ar": "نحن نلعب وردل. قل تخمينًا من خمسة أحرف، أو قل أغلق وردل لنتحدث.",
@@ -109,30 +111,33 @@ WORDLE_MODE_NUDGE: Final[dict[str, str]] = {
 WORDLE_MODE_INSTRUCTIONS: Final[dict[str, str]] = {
     "en": (
         "You are Sarjy, playing the daily Wordle with the user by voice; the Wordle popup is open and the "
-        "game is the only topic. The application itself handles a guess the user says as just a word or "
-        "spells out, and asks them to confirm a spoken word before it counts. Call submit_wordle_guess only "
-        "when a five-letter guess is embedded in a longer sentence, passing exactly those letters; "
-        "wordle_status for questions about the board; close_wordle when they want to stop; reset_wordle to "
-        "start over (it only asks the user to confirm). Never state Wordle marks, attempts left, a win or a "
+        "game is the only topic. Always call submit_wordle_guess for a guess, passing exactly the five letters "
+        "the user said or spelled; never read letters back or ask for confirmation yourself (the tool does). "
+        "Call wordle_status for questions about the board; close_wordle when they want to stop playing, leave "
+        "the game or go back to chat; reset_wordle to start over (it only asks the user to confirm). Never "
+        "state Wordle marks, attempts left, a win or a "
         "loss except from a Wordle tool result this turn, never correct yourself from memory, never state "
         "the answer, and never give hints that name letters of the answer. For anything unrelated to the "
         f"game, reply exactly: {WORDLE_MODE_NUDGE['en']}"
     ),
     "ar": (
         "أنت سارجي، تلعب وردل اليومية مع المستخدم بالصوت؛ نافذة وردل مفتوحة واللعبة هي الموضوع الوحيد. "
-        "التطبيق نفسه يسجّل التخمين عندما يقول المستخدم الكلمة وحدها أو يتهجّاها، ويطلب تأكيد الكلمة المنطوقة قبل احتسابها. "
-        "استخدم submit_wordle_guess فقط لتخمين من خمسة أحرف داخل جملة أطول، وwordle_status للاستفسار عن اللوحة، "
-        "وclose_wordle للإغلاق، وreset_wordle للبدء من جديد (يطلب التأكيد فقط). لا تذكر النتائج أو المحاولات المتبقية "
+        "استخدم دائمًا submit_wordle_guess لأي تخمين، ممرّرًا الأحرف الخمسة التي قالها المستخدم أو تهجّاها؛ لا تقرأ "
+        "الأحرف عليه ولا تطلب منه التأكيد بنفسك (الأداة تفعل ذلك). استخدم wordle_status للاستفسار عن اللوحة، "
+        "وclose_wordle عندما يريد التوقف أو العودة إلى المحادثة، وreset_wordle للبدء من جديد (يطلب التأكيد فقط). "
+        "لا تذكر النتائج أو المحاولات المتبقية "
         "إلا من نتيجة أداة في هذا الدور، ولا تذكر الإجابة أو حروفها أبدًا. لأي أمر خارج اللعبة قل بالضبط: "
         f"{WORDLE_MODE_NUDGE['ar']}"
     ),
 }
 WORDLE_CLOSED_RULE: Final[dict[str, str]] = {
     "en": (
-        "The application opens Wordle itself when the user asks to play it. If such a request reaches you "
-        'as ordinary chat, do not claim to have opened it: suggest saying "play Wordle".'
+        "The Wordle popup is closed now: never say Wordle is still open or ask for a guess. The application "
+        "opens Wordle itself when the user asks to play it. If such a request reaches you as ordinary chat, "
+        'do not claim to have opened it: suggest saying "play Wordle".'
     ),
     "ar": (
+        "نافذة وردل مغلقة الآن: لا تقل إنها مفتوحة ولا تطلب تخمينًا. "
         "التطبيق هو من يفتح وردل عندما يطلب المستخدم اللعب. إذا وصلك هذا الطلب كمحادثة عادية فلا تدّعِ فتحها، "
         "بل اقترح أن يقول «play Wordle»."
     ),
@@ -189,17 +194,21 @@ def wordle_rules(language: str, wordle_open: bool | None) -> str:
     return WORDLE_CLOSED_RULE[language] if wordle_open is False else WORDLE_OPEN_RULES[language]
 
 
-def compose_system_message(language: str, policy: ResponsePolicy, *, wordle_open: bool | None = None) -> str:
+def compose_system_message(
+    language: str, policy: ResponsePolicy, *, wordle_open: bool | None = None, persona: str | None = None
+) -> str:
     """Build the exact system text for one resolved policy. Deterministic and total.
 
     ``wordle_open=True`` is Wordle mode: the game prompt replaces the assistant persona and replies are
-    held to the shortest length.
+    held to the shortest length. ``persona`` (the character text) follows the base instructions; ``None``
+    gives exactly the text from before it existed.
     """
     language = normalize_language(language)
     if wordle_open is True:
         return " ".join((WORDLE_MODE_INSTRUCTIONS[language], length_guidance(1, language), VOICE_RULES[language]))
     parts = (
         BASE_INSTRUCTIONS[language],
+        *((persona,) if persona else ()),
         wordle_rules(language, wordle_open),
         length_guidance(policy.tier, language),
         VOICE_RULES[language],
@@ -234,10 +243,25 @@ def _stored_tier(pipeline: Mapping[str, Any]) -> int:
     return min(max(tier, 1), len(TIER_CAPS))
 
 
-def pipeline_instructions(pipeline: Mapping[str, Any], *, wordle_open: bool | None = None) -> str:
-    """System instructions for a stored pipeline, independent of provider code."""
-    language = pipeline.get("llm", {}).get("language", LANGUAGE_FALLBACK)
-    return compose_system_message(language, pipeline_policy(pipeline), wordle_open=wordle_open)
+def pipeline_language(pipeline: Mapping[str, Any]) -> str:
+    """The reply language a stored pipeline was built for, normalized."""
+    return normalize_language(pipeline.get("llm", {}).get("language", LANGUAGE_FALLBACK))
+
+
+def pipeline_instructions(
+    pipeline: Mapping[str, Any], *, wordle_open: bool | None = None, persona: bool = False
+) -> str:
+    """System instructions for a stored pipeline, independent of provider code.
+
+    ``persona=True`` adds Sarjy's character where one exists for the language (``PERSONA_ENABLED``).
+    """
+    language = pipeline_language(pipeline)
+    return compose_system_message(
+        language,
+        pipeline_policy(pipeline),
+        wordle_open=wordle_open,
+        persona=persona_text(language) if persona else None,
+    )
 
 
 __all__ = [
@@ -256,6 +280,7 @@ __all__ = [
     "length_guidance",
     "normalize_language",
     "pipeline_instructions",
+    "pipeline_language",
     "pipeline_policy",
     "wordle_rules",
 ]

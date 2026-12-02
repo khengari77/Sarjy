@@ -35,6 +35,8 @@ class Settings(BaseSettings):
     temporary_memory_producer_enabled: bool = False
     memory_observer_enabled: bool = False
     memory_producer_daily_units: int = Field(default=MEMORY_PRODUCER_DAILY_UNITS, ge=1)
+    # Sarjy's playful character in English replies (app.domain.persona). Off sends exactly the earlier prompt.
+    persona_enabled: bool = False
     # Per-user usage window (Sarjy tokens = completion tokens + prompt tokens / divisor). Off by default.
     usage_limit_enabled: bool = False
     usage_tokens_per_window: int = Field(default=40_000, ge=1)

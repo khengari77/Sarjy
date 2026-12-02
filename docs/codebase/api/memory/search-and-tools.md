@@ -149,27 +149,33 @@ safety floor, permanent dedupe, idempotency and the per-chat cap). It never
 writes a permanent memory and never changes the chat's mode. One small JSON call
 asks the same DeepSeek model used for titles for at most three facts; Jev's
 option-only classifier does not fit a free-form keep/skip decision, so it is not
-called. Every failure is a quiet no-op.
+called. Every failure is a quiet no-op. Only the user's own recent turns are sent
+(never an assistant reply), and every fact must read in the first person
+("My name is Sam"), the wording the observer and an explicit save use: a
+third-person rewording ("The user is called Sam") would be a near duplicate of
+the permanent save that the subject slots do not recognise.
 
 | Constant | Value | Line |
 |---|---|---|
-| `MAX_FACTS` | `3` | `:38` |
-| `MAX_SOURCE_TURNS` | `6` | `:39` |
-| `MAX_SOURCE_CHARS` | `2000` | `:40` |
-| `PRODUCER_TIMEOUT_SECONDS` | `8.0` | `:41` |
-| `MEMORY_PRODUCER_PROVIDER` | `"memory_producer"` | `:42` |
-| `_SYSTEM_PROMPT` | at most 3 durable facts; only `{"facts": ["..."]}`; each a plain statement of at most 200 characters; never credentials, passwords, tokens, identity or card numbers, phone numbers or email addresses; `{"facts": []}` when none | `:46-52` |
+| `MAX_FACTS` | `3` | `:44` |
+| `MAX_SOURCE_TURNS` | `3` (user turns) | `:45` |
+| `MAX_SOURCE_CHARS` | `2000` | `:46` |
+| `PRODUCER_TIMEOUT_SECONDS` | `8.0` | `:47` |
+| `MEMORY_PRODUCER_PROVIDER` | `"memory_producer"` | `:48` |
+| `_SYSTEM_PROMPT` | at most 3 durable facts the user stated about themselves in the user messages; only `{"facts": ["..."]}`; each written in the first person as the user would say it (never "the user", "the speaker", "they" or the user's name), one plain statement of at most 200 characters taken only from what the user said; never credentials, passwords, tokens, identity or card numbers, phone numbers or email addresses; `{"facts": []}` when none | `:52-60` |
+| `_FIRST_PERSON` | `\b(?:i\|me\|my\|mine\|myself\|we\|our\|ours)\b`, case-insensitive ("us" is left out: "the US") | `:64` |
 | `MEMORY_PRODUCER_DAILY_UNITS` | `1000` (`domain/budget.py:11`) | imported |
 
 | Symbol | Behaviour |
 |---|---|
-| `parse_facts_content` (`:55`) | Strictly reads the model JSON: a string that parses to a dict with a `facts` list; takes at most `MAX_FACTS`; **all** selected entries must be non-empty strings of at most `MAX_TEMPORARY_CHARS` or the whole response is rejected; returns stripped facts. |
-| `_bounded` (`:76`) | First `MAX_SOURCE_CHARS` characters. |
-| `build_facts_messages` (`:80`) | `[{system: _SYSTEM_PROMPT}, {user: "User: …\nAssistant: …"}]`, one line per turn with each text bounded. |
-| `fetch_temporary_facts` (`:91`) | `fetch_temporary_facts(turns, *, api_key, transport=None, timeout=8.0) -> list[str]`. Empty key or no turns → `[]`; POSTs `DEEPSEEK_TITLE_URL` with `DEEPSEEK_TITLE_MODEL`, `temperature=0`, `max_tokens=400`, `thinking={"type": "disabled"}`, `stream=False`; an 8 s timeout; `TimeoutError`/`httpx.HTTPError`/`ValueError` → `[]`; parses `_message_content(data)`. |
-| `_source_turns` (`:124`) | The conversation must exist, be owned and not deleted; takes the last `MAX_SOURCE_TURNS` turns (`created_at DESC, id DESC`), reverses them to chronological order; the trigger turn must exist, belong to the chat and have `role == "assistant"`; otherwise `None`. |
-| `produce_temporary_facts` (`:154`) | `produce_temporary_facts(sessions, *, conversation_id, owner_id, turn_id, user_text=None, assistant_text=None, api_key="", transport=None, timeout=8.0, reserve_budget=True, budget_limit=MEMORY_PRODUCER_DAILY_UNITS) -> list[TemporaryFactResult]`. Source turns or `[]`; optional `reserve(db, MEMORY_PRODUCER_PROVIDER, units=1, limit=budget_limit)` catching `ValueError` → `[]`; fetch; write each fact with `subject=None`; return the results. `user_text`/`assistant_text` are accepted and unused (the model reads the stored turns). |
-| `run_temporary_memory_producer` (`:199`) | Fire-and-forget boundary with the same keyword arguments minus transport/timeout/reserve: calls `produce_temporary_facts` inside `try`, catches every `Exception` and logs; it never lets an error reach `finalize`. |
+| `is_first_person` (`:68`) | A fact with no Latin letter passes (another script is left to the prompt and the writer's floor); a Latin fact must match `_FIRST_PERSON`. |
+| `parse_facts_content` (`:75`) | Strictly reads the model JSON: a string that parses to a dict with a `facts` list; takes at most `MAX_FACTS`; **all** selected entries must be non-empty strings of at most `MAX_TEMPORARY_CHARS` or the whole response is rejected; returns the stripped facts that pass `is_first_person` (a third-person fact is dropped, the others are kept). |
+| `_bounded` (`:96`) | First `MAX_SOURCE_CHARS` characters. |
+| `build_facts_messages` (`:100`) | `[{system: _SYSTEM_PROMPT}, {user: "User: …\nUser: …"}]`, one bounded line per **user** turn; an assistant turn is never sent. |
+| `fetch_temporary_facts` (`:109`) | `fetch_temporary_facts(turns, *, api_key, transport=None, timeout=8.0) -> list[str]`. Empty key or no turns → `[]`; POSTs `DEEPSEEK_TITLE_URL` with `DEEPSEEK_TITLE_MODEL`, `temperature=0`, `max_tokens=400`, `thinking={"type": "disabled"}`, `stream=False`; an 8 s timeout; `TimeoutError`/`httpx.HTTPError`/`ValueError` → `[]`; parses `_message_content(data)`. |
+| `_source_turns` (`:142`) | The conversation must exist, be owned and not deleted; takes the last `MAX_SOURCE_TURNS` **user** turns (`role == "user"`, `created_at DESC, id DESC`), reverses them to chronological order; the trigger turn must exist, belong to the chat and have `role == "assistant"`; otherwise `None`. |
+| `produce_temporary_facts` (`:172`) | `produce_temporary_facts(sessions, *, conversation_id, owner_id, turn_id, user_text=None, assistant_text=None, api_key="", transport=None, timeout=8.0, reserve_budget=True, budget_limit=MEMORY_PRODUCER_DAILY_UNITS) -> list[TemporaryFactResult]`. Source turns or `[]`; optional `reserve(db, MEMORY_PRODUCER_PROVIDER, units=1, limit=budget_limit)` catching `ValueError` → `[]`; fetch; write each fact with `subject=None`; return the results. `user_text`/`assistant_text` are accepted and unused (the model reads the stored turns). |
+| `run_temporary_memory_producer` (`:217`) | Fire-and-forget boundary with the same keyword arguments minus transport/timeout/reserve: calls `produce_temporary_facts` inside `try`, catches every `Exception` and logs; it never lets an error reach `finalize`. |
 
 ```mermaid
 sequenceDiagram
@@ -181,7 +187,7 @@ sequenceDiagram
     participant T as write_temporary_fact
     W->>R: BackgroundTasks (after a completed reply)
     R->>P: conversation, owner, turn_id
-    P->>DB: _source_turns (last 6, assistant trigger)
+    P->>DB: _source_turns (last 3 user turns, assistant trigger)
     P->>DB: reserve("memory_producer", 1)
     P->>L: POST facts JSON (8 s)
     L-->>P: {"facts": [...]} or failure
@@ -193,15 +199,28 @@ sequenceDiagram
 Scheduling is in the worker route: it runs only when
 `config.temporary_memory_producer_enabled` is true (default `False`,
 `apps/api/app/config.py:35`), the response status is `completed`, the triggering
-turn is a `user` turn, and the user text is neither an exact command nor an
-unsupported command. `config.memory_producer_daily_units` defaults to
-`MEMORY_PRODUCER_DAILY_UNITS`.
+turn is a `user` turn, the turn was not taken while Wordle was open
+(`turn_in_wordle`, the observer's check: a guess is never a fact), and the user
+text is neither an exact command nor an unsupported command.
+`config.memory_producer_daily_units` defaults to `MEMORY_PRODUCER_DAILY_UNITS`.
+
+With the observer on as well, the producer usually writes first. Its temporary
+row then does not block the permanent save: `proposal_conflicts` ignores this
+chat's temporary rows, so the auto save promotes the same row in place (same
+value) or replaces it in place (different value; undo restores the temporary
+text). One "Remembered" change, no Save / Not now card. A later producer pass
+skips the fact because a permanent row of that subject exists.
 
 Tests: `tests/test_memory_producer.py` (flag gating, scheduling via finalize,
 malformed JSON, strict parse/truncation, more than 3 facts, a credential among
 others, exhausted budget, chat deleted mid-call, idempotent repeat, a command
-turn schedules nothing, a failed turn schedules nothing, producer error never
-affects finalize, `memory off` still produces temporary facts).
+turn schedules nothing, a failed turn schedules nothing, a Wordle turn
+schedules nothing, only user turns reach the model and a third-person fact is
+dropped, producer error never affects finalize, `memory off` still produces
+temporary facts); `tests/test_memory_observer_with_producer.py` (both flags on:
+the observer or an explicit remember promotes the producer's fact in place with
+one change and no card, a different value replaces it and undo restores it, an
+owner-saved fact with another value still asks).
 
 ## `domain/memory_observer.py` — the Jev observer's pure half
 

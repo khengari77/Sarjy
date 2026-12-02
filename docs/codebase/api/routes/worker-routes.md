@@ -222,8 +222,14 @@ Main path, in order:
 3. `_context_instructions` computes the effective memory mode (forced `off` in
    Wordle mode), calls `_memory_proposal`, drops a credential proposal before it
    is recorded, and in `auto` mode drops any proposal, so no spoken question is
-   armed (act → show → undo). It appends `PENDING_MEMORY_INSTRUCTION` (only in
-   `ask` mode) or `SENSITIVE_MEMORY_INSTRUCTION` to the pipeline instructions.
+   armed (act → show → undo). With `PERSONA_ENABLED` the pipeline instructions
+   carry Sarjy's character, and when the observer is also ready (its flag and
+   Jev, `observer_ready`) an `auto` chat outside Wordle gets
+   `persona.automatic_memory_rule` appended, so a fact mentioned in passing is
+   answered in one call and left to the observer. It then appends
+   `PENDING_MEMORY_INSTRUCTION` (only in `ask` mode) or
+   `SENSITIVE_MEMORY_INSTRUCTION`. When the rule was sent it also returns
+   `True`, and the snapshot records `automatic_memory_rule: true`.
    The snapshot also records `wordle_open`, which the memory observer reads. `strict_capture`
    is on when a model classifier exists.
 4. `read_context_inputs(..., combined_read=True)` reads history, memory
@@ -324,25 +330,37 @@ falls back to the guard plus `db.get(Turn)` (404 on mismatch), then
 `_live_conversation` (404 when tombstoned).
 
 Policy comes from the frozen `turn.snapshot.weather_policy` through
-`decide_weather_request`: an explicit city in the user's text always allows; an
-included (active, non-excluded) memory allows its city; a city that only appears
-in the model's request and belongs to an excluded/inactive memory is denied; a
-city in both sets is allowed. A denial returns **200**
-`{"error": "LOCATION_EXCLUDED"|"LOCATION_CONTEXT_REQUIRED"}` and never reaches
-the claim or provider.
+`decide_weather_request`: the city the model chose (with its country) is
+allowed — a city named earlier, one Sarjy offered and the user accepted with
+"Yes.", or a misheard name the model corrected. The privacy guard stays: a city
+that belongs only to an excluded or hidden memory is refused
+(`LOCATION_EXCLUDED`) unless the user names it in the current turn; a city in
+both included and excluded sets is allowed. A blank city is refused
+(`CITY_REQUIRED`). A snapshot without `weather_policy` cannot say what was
+excluded, so only a city named in the turn is allowed there
+(`LOCATION_CONTEXT_REQUIRED`).
 
-Otherwise `claim_tool_operation` inserts/reads `tool_calls` with
-`operation_key=request_id`, `name="get_current_weather"` and an arguments
-fingerprint `{city, country}`, and the claim is **committed before** the network
-call. `_claim_replay` maps the claim: completed → stored result; pending → 409
-`TOOL_OPERATION_IN_PROGRESS`; failed → stored `{"error": code}`; unknown → 503
-`TOOL_OPERATION_UNKNOWN`. A claim error keeps its own status/code
-(`TOOL_OPERATION_CONFLICT` on a changed fingerprint, `TOOL_OPERATION_UNAVAILABLE`).
+Every call first claims through `claim_tool_operation`, which inserts/reads
+`tool_calls` with `operation_key=request_id`, `name="get_current_weather"` and
+an arguments fingerprint `{city, country}`. `_claim_replay` maps the claim:
+completed → stored result; pending → 409 `TOOL_OPERATION_IN_PROGRESS`; failed →
+the stored body; unknown → 503 `TOOL_OPERATION_UNKNOWN`. A claim error keeps its
+own status/code (`TOOL_OPERATION_CONFLICT` on a changed fingerprint,
+`TOOL_OPERATION_UNAVAILABLE`).
 
-Fresh call: `get_current_weather`; a `WeatherError` is classified with
-`terminal_state` — unknown becomes `unknown_tool_operation` and a 200
-`{"error": code}` on this first call (a replay of that state is a 503), terminal
-becomes `fail_tool_operation`. Any other exception is recorded as unknown and
+A refusal is then recorded with `fail_tool_operation` (state `failed`, the
+refusal code as `error_code`) and returns **200** `weather_error_body(code)`,
+`{"error": code, "message": …}`; it never reaches the provider, and a replay of
+the same call returns the same refusal. An allowed claim is **committed before**
+the network call.
+
+Fresh call: `get_current_weather`; a `WeatherError` becomes
+`weather_error_body(code, exc.places)` and is classified with `terminal_state`
+— unknown becomes `unknown_tool_operation` and that 200 body on this first call
+(a replay of that state is a 503), terminal becomes `fail_tool_operation` with
+the body stored for replay. The `message` tells the model what to do next (ask
+for the city, ask which country, say the weather service did not answer); an
+`AMBIGUOUS_LOCATION` message lists the matching places. Any other exception is recorded as unknown and
 returned as 503 `TOOL_DELIVERY_UNKNOWN`. A completion conflict also leaves the
 operation unknown and returns 503.
 
@@ -516,10 +534,13 @@ After the commit (the reply is already durable) background tasks are queued:
 `generate_conversation_title` (conditional write to `conversations.title`, may
 reserve LLM budget), `_schedule_temporary_memory_producer` when enabled and
 eligible. The memory observer is not queued here: the worker calls
-`POST /internal/agent/memory/observe` after a completed finalize (below). The
+`POST /internal/agent/memory/observe` after a `completed` or `interrupted`
+finalize (below), and the observer accepts `interrupted` only for a turn whose
+snapshot carries `automatic_memory_rule`. The
 producer helper skips anything that is not a completed conversational reply — it
 requires `temporary_memory_producer_enabled`, `status == "completed"`, a user
-turn, and neither an exact command nor an unsupported command — then queues
+turn that was not taken while Wordle was open (`turn_in_wordle`), and neither an
+exact command nor an unsupported command — then queues
 `run_temporary_memory_producer` with the DeepSeek key and budget limit.
 `POST /internal/agent/memory/observe {turn_id}` (`_register_observe_route`,
 input `MemoryObserveInput`) is called by the worker after a persisted
@@ -600,7 +621,7 @@ failure as a log line and never blocks speech, and the route runs after finalize
 | `_turn_start_context` | hot-path context resolver | db, request, request id, guard, config → conversation, turn, setting, session, usage window, spend |
 | `_memory_secret` | signing secret selector | config → `context_proposal_secret` or `agent_service_secret` |
 | `_memory_proposal` | propose a fact from a turn | config, owner/chat/turn ids, text, `strict` → proposal dict or None |
-| `_context_instructions` | prompt additions + proposal | config, pipeline, owner/chat/turn, mode, wordle flag → `(instructions, proposal|null)` |
+| `_context_instructions` | prompt additions + proposal | config, pipeline, owner/chat/turn, mode, wordle flag, `observer_ready` → `(instructions, proposal|null, left_to_observer)` |
 | `_replayed_proposal` | authoritative proposal on replay | db, owner, turn → proposal/state dict or None |
 | `_replayed_turn_response` | replay body | db, owner, turn → `{turn_id, context, memory_proposal}` |
 | `_refuse_unsaveable` | credential veto | token, config, owner/chat, mode → None or 409 `MEMORY_SENSITIVE` |

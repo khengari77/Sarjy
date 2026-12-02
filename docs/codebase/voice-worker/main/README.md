@@ -176,7 +176,7 @@ These hold across the whole module; the detail files explain and cite each one.
 | `POST /internal/agent/memory/confirm` | `_resolve_memory` | Apply or clarify the user's save/discard/replace decision. |
 | `POST /internal/agent/turn/finalize` | `_finalize_turn` | Persist the assistant text and its final status. |
 | `POST /internal/agent/turn/metrics` | `_send_turn_metrics` | Upload latencies, stages and provider counters. |
-| `POST /internal/agent/memory/observe` | `_observe_memory` | After a completed reply: run the background memory observer; publish its change as `MemoryChange`. |
+| `POST /internal/agent/memory/observe` | `_observe_memory` | After a completed or interrupted reply: run the background memory observer; publish its change as `MemoryChange`. |
 | `POST /internal/development/reserve` | `_send_reservation` | Charge a model or TTS reservation against the shared ledger. |
 | `POST /internal/agent/intro-played` | `play_greeting` | Mark a full introduction as heard. |
 | `POST /internal/agent/warm` | `ConnectionWarmup` | Best-effort connection warm-up. |

@@ -38,9 +38,13 @@ pauses the next-request prediction for two turns (see `turn-lifecycle.md`).
 
 ### `get_current_weather`
 
-Not a memory tool, but the pattern the others follow. It requires `current_turn` (otherwise
+Not a memory tool, but the pattern the others follow. Its description tells the model to always pass
+the country when known as an ISO code (city "Riyadh", country "SA") and to follow the message of an
+error result. It requires `current_turn` (otherwise
 `ValueError("TOOL_TURN_REQUIRED")`), records the tool start, posts `{city, country, turn_id,
-request_id}`, calls `raise_for_status()` and returns the JSON body. Its `finally` records the tool
+request_id}`, calls `raise_for_status()` and returns the JSON body. A refusal or failed lookup comes
+back as a 200 `{"error", "message"}` body, which the model reads as is; only a body without `error`
+marks the turn in `data_tool_turns`. Its `finally` records the tool
 end. Unlike memory tools it does **not** catch errors: weather is model-facing data, so a failed
 call surfaces to the SDK instead of being turned into a claim.
 
@@ -267,6 +271,22 @@ conversationally and no success is spoken.
     line when the play fails.
   - The command is not published. The play itself publishes `sarjy.wordle`.
 - For every other command: `_publish_command(command)` then return `command["spoken"]`.
+- It sets `call_question_open` when the command's `detail` is in `CALL_CONFIRMATION_DETAILS`
+  (`CONFIRM_END_CALL`, `CONFIRM_NEW_CONVERSATION`, `CONFIRM_MUTE`): Jev heard a call control and
+  the API asked first ("End the call?") instead of acting. The question is still published, so
+  the web shows it; it has no client effect (`needs_confirmation`, no `action`). Any other command
+  clears the flag.
+
+### `_note_call_answer`
+
+`compile` calls it for a new message before `_start_speculation`. When `call_question_open` is set
+and `parse_call_confirmation(text)` reads a yes or no, it records the message id in `call_answer`;
+either way it closes the question, because only the very next utterance can answer it. A turn whose
+id is `call_answer` gets no speculative start and no held early reply, and `_open_early_turn` waits
+for the turn hook: `/command` answers it, running the stored control on "yes" (published and
+spoken through `_command_speech` like the exact phrase) or saying nothing changed on "no". The API
+owns the pending state (`services/call_confirmations.py`); these two fields only keep model calls
+off a turn the application owns.
 
 ### `_publish_command`
 
@@ -307,10 +327,14 @@ tool guard still refuses an unsaid guess.
 - It takes `turn = current_turn` and pops any lines accumulated in `wordle_spoken[turn]`. Spoken
   lines from a Wordle tool win and are joined.
 - With the popup closed it returns `None`.
-- A whole-utterance close request (`is_close_request`) runs `_wordle_direct("wordle-close")`.
-- Otherwise `extract_guess(text)`: when the whole utterance is one five-letter word or five spelled
-  letters (fillers ignored, everyday words excluded), it runs `_wordle_direct("wordle-guess",
-  word=word, confirm=not spelled_out(text))`. Spelled letters count immediately; a spoken word is
+- A whole-utterance close request (`is_close_request`, the shared grammar's `quit` and `quit_active`
+  phrases) runs `_wordle_direct("wordle-close")`. The web client normally answers those first and the
+  worker suppresses the turn, so this is the fallback.
+- Otherwise `extract_guess(text)`: when the utterance is one five-letter word, or five spelled
+  letters with at most two other words that could be their spoken form (fillers ignored, everyday
+  words excluded; a question or a negation of the letters gives no guess), it runs
+  `_wordle_direct("wordle-guess", word=word, confirm=not counts_at_once(text))`. Only a clean
+  spelling counts immediately; a spoken word, or letters with a negation or a question opening, is
   read back and counts only after a yes.
 - A non-guess utterance returns `None`, so the normal reply path continues.
 
@@ -320,20 +344,30 @@ does not call the model.
 ### Prose guard: `_guard_wordle_prose`
 
 While the popup is closed, the stream passes through untouched. While it is open, every chunk is
-buffered and the prose is checked:
+buffered and, when no chunk carries a tool call, `_wordle_prose_replacement` decides whether the
+prose is replaced:
 
-- `called` is true when any chunk carries tool calls.
-- If no tool ran and `claims_game_state(said)` matches marks, attempts or an outcome, it calls
-  `_wordle_direct("wordle-status")`. A non-empty status line replaces the whole reply; a failed
-  read falls through and the original prose is yielded.
+- A read-back or confirmation question (`reads_back_guess`: five single letters in a row, "is that
+  your guess", "say yes") becomes the real submit: `extract_guess(current_text)` or the letters the
+  model read back (`read_back_letters`) go to `_wordle_direct("wordle-guess", ..., confirm=True)`:
+  the model only asked, so the server reads the guess back and the client arms the yes. The submit guard refuses letters the user did not say; then, or when there are
+  no letters, the nudge (`_wordle_nudge`) is spoken instead. Only the submit tool reads a guess back.
+- A claim of marks, attempts or an outcome (`claims_game_state`) becomes
+  `_wordle_direct("wordle-status")`; a failed read keeps the original prose.
+- Once the game is won or lost (`wordle_finished`), a line asking for a guess (`ASKS_FOR_GUESS`)
+  becomes `WORDLE_FINISHED_NUDGE`.
 - Otherwise the buffered chunks are yielded in order.
 
-### Nudge: `_fixed_reply`
+### Fixed lines: `_fixed_reply` and `_wordle_nudge`
 
 `_fixed_reply` first delivers a `forced_speech` that belongs to exactly this turn, once, and clears
-it. Then, while the popup is open, when no question is due, no memory outcome is pending and the
-utterance holds no guess candidate, it returns `WORDLE_MODE_NUDGE`. The comment: a consent question
-armed before the popup opened is still asked; the nudge never swallows it.
+it. Then, while the popup is open, when no question is due and no memory outcome is pending, a bare
+yes or no (`is_yes_or_no`; the client takes yes/no itself while it waits for one, so nothing is
+waiting) returns `NO_GUESS_WAITING`, or `WORDLE_FINISHED_NUDGE` once the game is won or lost.
+Everything else goes to the model under the Wordle prompt with the Wordle tools (including
+`close_wordle`). The comment: a consent question armed before the popup opened is still asked; the
+line never swallows it. `_wordle_nudge` is `WORDLE_MODE_NUDGE`, or `WORDLE_FINISHED_NUDGE` once the
+game is finished, so no line asks for a guess after a win or loss.
 
 ### Suppression and shared state
 
@@ -355,7 +389,8 @@ classify Wordle commands and to decide whether an exact command is suppressed.
 
 | Member | Behaviour | Why it matters |
 |---|---|---|
-| `RevealState` | Holds `_pending`, `_kind`, `_active`, `_cleared_at`. | One instance is created in `entrypoint` and closed over by `wordle_active` and `is_command`. |
+| `RevealState` | Holds `_pending`, `_kind`, `_active`, `_cleared_at`, `_finished`. | One instance is created in `entrypoint` and closed over by `wordle_active`, `wordle_finished` and `is_command`. |
+| `finished` (getter/setter) | True only while the popup is open and the client reported today's game won or lost. | The worker then offers to close instead of asking for a guess. |
 | `active` (getter/setter) | Reads or writes the popup flag. Setting false clears `_pending`, `_kind` and `_cleared_at`. | "A closed popup ends every Wordle yes/no at once, grace included." |
 | `pending` (getter) | With `_pending` true, returns `_active or _kind != "guess"`. With `_pending` false, returns true only while the popup is open and `monotonic() - _cleared_at < 1.5`. | A spoken-guess confirmation only exists inside the open game; reveal/reset may be asked without it. |
 | `pending` (setter) | On true→false records `_cleared_at`; assigns; clears `_kind` when false. | The grace window starts when the client clears its pending flag. |
@@ -376,6 +411,7 @@ types:
 - `wordle.reveal_pending`: `pending_kind("reveal" if value is True else None)`.
 - `wordle.pending`: the value when it is one of `reveal`, `reset` or `guess`, otherwise `None`.
 - `wordle.active`: `active = value is True`.
+- `wordle.finished`: `finished = value is True`.
 
 Anything else, including malformed JSON or an unknown type, is ignored. Agent participants cannot
 set flags.

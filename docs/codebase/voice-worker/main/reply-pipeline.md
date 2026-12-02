@@ -95,6 +95,8 @@ flowchart TD
 
 - the command answer is already cached for this message (`user.id in self.commands`);
 - the turn is a consent decision (`command_blocked_turn == user.id`);
+- the turn answers a spoken call-control question (`call_answer == user.id`): `/command` runs or
+  drops the control, so a model call would only be thrown away;
 - a memory outcome is waiting to be spoken (`memory_outcome is not None`);
 - a forced deterministic line exists for the current turn;
 - a memory question is due;
@@ -153,7 +155,7 @@ Branch by branch:
    `release_wait_ms`, yield the deterministic line, and schedule persistence. Nothing the model
    says is heard on a command turn; TTS remains budgeted and the deterministic spoken line is the
    whole assistant turn.
-2. **Fixed reply.** `_fixed_reply` can return a forced question once, or the Wordle-mode nudge.
+2. **Fixed reply.** `_fixed_reply` can return a forced question once, or the Wordle-mode answer to a stray yes/no.
    Record `release_wait_ms`, yield it, persist.
 3. **Memory question.** When a proposal exists and `_question_due()` is true, the exact question is
    `proposal["question"]` or `Should I remember this: <text>?`. Set `memory_question_key`

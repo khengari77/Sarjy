@@ -152,18 +152,14 @@ async def _postgres_migration():
             await connection.fetch("SELECT id,text,status FROM turns"),
             await connection.fetch("SELECT day,provider,reserved_units FROM development_budgets"),
         )
-        for table in (
-            "memories",
-            "context_revisions",
-            "context_operations",
-            "context_exclusions",
-            "context_snapshots",
-            "turn_metrics",
-            "user_settings",
-            "setting_revisions",
-            "memory_write_requests",
-            "memory_terms",
-        ):
+        # Every public table, not a hand-kept list: usage_windows (0022) once shipped without RLS because a list like
+        # this did not name it, leaving it readable and writable with the public anon key.
+        tables = [
+            row["tablename"]
+            for row in await connection.fetch("SELECT tablename FROM pg_tables WHERE schemaname='public'")
+        ]
+        assert "usage_windows" in tables and "memories" in tables
+        for table in tables:
             rls = await connection.fetchval("SELECT relrowsecurity FROM pg_class WHERE relname=$1", table)
             assert rls is True, table
             for role in ("anon", "authenticated"):

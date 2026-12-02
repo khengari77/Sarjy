@@ -31,12 +31,13 @@ from app.domain.memory_policy import (
     classify_sensitivity,
     plan_for_proposal,
 )
-from app.domain.policy import normalize_pipeline, pipeline_instructions
+from app.domain.persona import automatic_memory_rule
+from app.domain.policy import normalize_pipeline, pipeline_instructions, pipeline_language
 from app.domain.secrets import secret_matches
 from app.domain.sessions import call_is_live
 from app.domain.tool_operations import ToolOperationState, terminal_state
 from app.domain.usage import sarjy_tokens
-from app.domain.weather_permissions import decide_weather_request
+from app.domain.weather_permissions import LOCATION_EXCLUDED, decide_weather_request, weather_error_body
 from app.infrastructure.database import (
     Conversation,
     DevelopmentBudget,
@@ -66,7 +67,7 @@ from app.services.memory_capture import (
     record_proposal,
 )
 from app.services.memory_mode import effective_memory_mode, load_effective_memory_mode
-from app.services.memory_observer import run_memory_observer
+from app.services.memory_observer import AUTOMATIC_MEMORY_SNAPSHOT_KEY, run_memory_observer, turn_in_wordle
 from app.services.memory_producer import run_temporary_memory_producer
 from app.services.memory_save import (
     MEMORY_OFF_NOTE,
@@ -130,7 +131,8 @@ class AgentOutput(BaseModel):
 class WeatherInput(BaseModel):
     turn_id: str
     request_id: str = Field(min_length=1, max_length=100)
-    city: str = Field(min_length=1, max_length=120)
+    # An empty city reaches the weather policy, which refuses it with CITY_REQUIRED and a message to ask the user.
+    city: str = Field(max_length=120)
     country: str | None = Field(default=None, max_length=120)
 
 
@@ -390,7 +392,9 @@ def _context_instructions(
     strict_capture: bool = False,
     memory_mode: str = "auto",
     wordle_open: bool | None = None,
-) -> tuple[str, dict | None]:
+    observer_ready: bool = False,
+) -> tuple[str, dict | None, bool]:
+    """The turn's instructions, the proposal to record, and whether facts in passing were left to the observer."""
     # With memory off nothing is ever proposed, so there is no question to ask and nothing to arm.
     proposal = (
         None
@@ -410,13 +414,22 @@ def _context_instructions(
         # consent is never spoken (act, show, undo): the reply's memory tool or the background observer saves the
         # fact and the app shows it with Undo, so no "should I remember?" question is armed.
         proposal = None
-    instructions = pipeline_instructions(pipeline, wordle_open=wordle_open)
+    instructions = pipeline_instructions(pipeline, wordle_open=wordle_open, persona=config.persona_enabled)
+    # With the persona on and the observer running, Automatic mode leaves facts mentioned in passing to the observer,
+    # so the reply reacts to them in one model call instead of a save tool call and a second call.
+    rule = (
+        automatic_memory_rule(pipeline_language(pipeline))
+        if config.persona_enabled and observer_ready and memory_mode == "auto" and wordle_open is not True
+        else None
+    )
+    if rule is not None:
+        instructions = f"{instructions}\n\n{rule}"
     if proposal is not None:
         instructions = f"{instructions}\n\n{PENDING_MEMORY_INSTRUCTION}"
     elif sensitive:
         # Without this the model may claim it saved the secret; nothing was proposed or recorded.
         instructions = f"{instructions}\n\n{SENSITIVE_MEMORY_INSTRUCTION}"
-    return instructions, proposal
+    return instructions, proposal, rule is not None
 
 
 async def _replayed_proposal(db: AsyncSession, *, owner_id: str, turn) -> dict | None:
@@ -599,8 +612,13 @@ async def _warm_jev(warm) -> None:
 
 
 def _schedule_temporary_memory_producer(config, background, sessions, voice, user_turn, turn, body) -> None:
-    """Queue the automatic temporary-fact pass only for a normal completed conversational reply."""
+    """Queue the automatic temporary-fact pass only for a normal completed conversational reply.
+
+    A Wordle turn is skipped like the observer skips it: a guess such as "crane" is never a fact about the user.
+    """
     if not config.temporary_memory_producer_enabled or body.status != "completed" or user_turn.role != "user":
+        return
+    if turn_in_wordle(user_turn):
         return
     if parse_exact_command(user_turn.text) is not None or unsupported_command(user_turn.text) is not None:
         return
@@ -900,7 +918,7 @@ def _register_turn_routes(app, *, config: Settings, database, guard, sessions, e
             status="completed",
         )
         pipeline = normalize_pipeline(voice.pipeline)
-        instructions, proposal = _context_instructions(
+        instructions, proposal, left_to_observer = _context_instructions(
             config,
             pipeline,
             # Wordle mode: a guess such as "crane" is never a fact about the user, so nothing is proposed.
@@ -915,6 +933,8 @@ def _register_turn_routes(app, *, config: Settings, database, guard, sessions, e
             # With the model classifier available, regexes only keep the exact "remember that ..." fast path.
             strict_capture=getattr(app.state, "ui_classifier", None) is not None,
             wordle_open=body.wordle_open,
+            # The observer needs both its flag and Jev; without either, facts still go through the save tool.
+            observer_ready=config.memory_observer_enabled and getattr(app.state, "ui_classifier", None) is not None,
         )
         inputs = await read_context_inputs(
             db, owner_id=conversation.owner_id, conversation_id=voice.conversation_id, combined_read=True
@@ -945,6 +965,9 @@ def _register_turn_routes(app, *, config: Settings, database, guard, sessions, e
                 if proposal is not None
                 else None
             ),
+            # No save tool runs for a fact in passing, so the observer must see this turn even if the reply is cut off.
+            # Absent unless the rule was sent, so every other snapshot stays as it was.
+            **({AUTOMATIC_MEMORY_SNAPSHOT_KEY: True} if left_to_observer else {}),
         }
         settings_value = (
             UserSettings()
@@ -1093,6 +1116,7 @@ def _register_command_routes(app, *, config, database, guard, catalog, approved_
                     Turn.conversation_id.label("turn_conversation_id"),
                     Turn.request_id.label("request_id"),
                     Turn.text.label("text"),
+                    Turn.created_at.label("turn_created_at"),
                     Turn.snapshot["revision"].as_integer().label("expected_revision"),
                     Turn.snapshot["model_request"]["settings_revision"].as_integer().label("settings_revision"),
                     Conversation,
@@ -1126,6 +1150,7 @@ def _register_command_routes(app, *, config, database, guard, catalog, approved_
             turn_conversation_id = turn.conversation_id
             request_id = turn.request_id
             text = turn.text
+            asked_at = turn.created_at
         else:
             conversation = row[-1]
             expected_revision = row.expected_revision
@@ -1134,6 +1159,7 @@ def _register_command_routes(app, *, config, database, guard, catalog, approved_
             turn_conversation_id = row.turn_conversation_id
             request_id = row.request_id
             text = row.text
+            asked_at = row.turn_created_at
         if not isinstance(expected_revision, int):
             expected_revision = conversation.revision
         if not isinstance(settings_revision, int):
@@ -1160,6 +1186,7 @@ def _register_command_routes(app, *, config, database, guard, catalog, approved_
             ui_classifier=classifier if classifier.inner is not None else None,
             wordle_enabled=config.wordle_enabled,
             temporary_memory_producer=config.temporary_memory_producer_enabled,
+            asked_at=asked_at,
         )
         return {
             "command": result.model_dump(mode="json") if result is not None else None,
@@ -1263,16 +1290,16 @@ def _register_tool_routes(app, *, config, database, guard):
     @app.post("/internal/agent/tool/weather")
     async def agent_weather(body: WeatherInput, request: Request, db: AsyncSession = Depends(database)):
         _, _, turn = await _tool_turn(guard, config, db, request, body.turn_id)
-        policy = (turn.snapshot or {}).get("weather_policy") or {}
+        policy = (turn.snapshot or {}).get("weather_policy")
         decision = decide_weather_request(
             city=body.city,
             country=body.country,
             user_text=turn.text,
-            included=location_evidence(policy.get("included_locations", [])),
-            excluded=location_evidence(policy.get("excluded_locations", [])),
+            included=location_evidence((policy or {}).get("included_locations", [])),
+            excluded=location_evidence((policy or {}).get("excluded_locations", [])),
+            # A snapshot without the frozen policy cannot say what was excluded: fail closed.
+            evidence_known=isinstance(policy, dict),
         )
-        if not decision.allowed:
-            return {"error": decision.reason or "LOCATION_EXCLUDED"}
         try:
             claim = await claim_tool_operation(
                 db,
@@ -1288,19 +1315,28 @@ def _register_tool_routes(app, *, config, database, guard):
         if replay is not None:
             return replay
 
+        if not decision.allowed:
+            # A refusal is recorded like a failed lookup: auditable, and a replay of the call stays refused.
+            code = decision.reason or LOCATION_EXCLUDED
+            refusal = weather_error_body(code)
+            await fail_tool_operation(db, operation_key=body.request_id, error_code=code, result=refusal)
+            await db.commit()
+            return refusal
+
         # The claim is durable before any external effect.
         await db.commit()
         try:
             result = await get_current_weather(body.city, body.country)
         except WeatherError as exc:
             code = str(exc)
+            error = weather_error_body(code, exc.places)
             state = terminal_state(code)
             if state is ToolOperationState.UNKNOWN:
                 await unknown_tool_operation(db, operation_key=body.request_id, error_code=code)
             else:
-                await fail_tool_operation(db, operation_key=body.request_id, error_code=code)
+                await fail_tool_operation(db, operation_key=body.request_id, error_code=code, result=error)
             await db.commit()
-            return {"error": code}
+            return error
         except Exception:
             await unknown_tool_operation(db, operation_key=body.request_id, error_code="TOOL_DELIVERY_UNKNOWN")
             await db.commit()

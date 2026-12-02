@@ -8,7 +8,7 @@ import pytest
 from livekit.agents import llm
 from main import SarjyAgent
 from test_worker_commands import _command, _snapshot
-from wordle_tools import WORDLE_MODE_NUDGE
+from wordle_tools import NO_GUESS_WAITING
 
 COMMAND = _command("executed", "SetCaptionsVisible", "Captions hidden.")
 
@@ -239,7 +239,7 @@ def test_a_reply_asked_for_too_early_is_asked_for_again(monkeypatch, change):
     asyncio.run(main())
 
 
-def test_a_popup_opened_mid_reply_gets_the_wordle_nudge_and_the_early_reply_is_never_heard(monkeypatch):
+def test_a_popup_opened_mid_reply_asks_the_model_again_and_the_early_reply_is_never_heard(monkeypatch):
     async def main():
         worker = Worker(monkeypatch, {"command": None})
 
@@ -248,10 +248,26 @@ def test_a_popup_opened_mid_reply_gets_the_wordle_nudge_and_the_early_reply_is_n
             await worker.model_started.wait()
             agent.wordle_active = lambda: True
             worker.gate.set()
-            # "Hello there." has no guess candidate, so Wordle mode answers with the nudge; the early
-            # reply asked for before the popup opened is closed, never heard and never asked for again.
-            assert await reply == [WORDLE_MODE_NUDGE]
-            assert len(worker.choices) == 1 and worker.closed == 1
+            # "Hello there." goes to the model under the Wordle prompt: the early reply asked for before the
+            # popup opened is closed and never heard, and a second request (with the Wordle tools) answers.
+            assert await reply == ["hello", "world"]
+            assert len(worker.choices) == 2 and worker.closed == 2
+
+        await worker.run(scenario)
+
+    asyncio.run(main())
+
+
+def test_a_stray_yes_in_wordle_mode_gets_a_fixed_line_without_the_model(monkeypatch):
+    async def main():
+        worker = Worker(monkeypatch, {"command": None}, wordle_active=lambda: True)
+
+        async def scenario(agent, _context):
+            context = llm.ChatContext()
+            context.add_message(role="user", content="Yes.", id="m")
+            worker.gate.set()
+            assert await heard(agent, context) == [NO_GUESS_WAITING]
+            assert worker.choices == []
 
         await worker.run(scenario)
 

@@ -7,23 +7,28 @@ from types import SimpleNamespace
 import httpx
 from livekit.agents import llm
 from main import SarjyAgent
+from wordle_commands import is_close_request
 from wordle_tools import (
+    NO_GUESS_WAITING,
     POPUP_FAILED,
     WORDLE_ALREADY_OPEN,
     WORDLE_FAILED,
+    WORDLE_FINISHED_NUDGE,
     WORDLE_GAME_TOOLS,
     WORDLE_MODE_NUDGE,
     WORDLE_OPEN_DETAIL,
     claims_game_state,
+    counts_at_once,
     extract_guess,
     has_guess_candidate,
-    is_close_request,
     publish_wordle,
+    read_back_letters,
+    reads_back_guess,
     spelled_out,
 )
 
 
-def build(handler, published, active=False):
+def build(handler, published, active=False, finished=False):
     async def publish(action, word=None):
         published.append(action if word is None else (action, word))
 
@@ -34,6 +39,7 @@ def build(handler, published, active=False):
         instructions="Authoritative instructions.",
         publish_wordle=publish,
         wordle_active=lambda: active,
+        wordle_finished=lambda: finished,
     )
     return client, agent
 
@@ -134,6 +140,12 @@ def test_only_whole_utterance_guesses_are_extracted():
         ("Uh... crane.", "CRANE"),
         ("Crane. Crane.", "CRANE"),
         ("I think it's c-r-a-n-e", "CRANE"),
+        # The owner's call (1 Dec): speech-to-text heard "Sauce, S A U C E" with the word as "source".
+        ("Source, s a u c e.", "SAUCE"),
+        ("Source. Source. S a u c e.", "SAUCE"),
+        ("No, not crane, c r a n e.", "CRANE"),
+        ("No, s a u c e", "SAUCE"),
+        ("Is it s a u c e", "SAUCE"),
     ):
         assert extract_guess(text) == word, text
     for text in (
@@ -145,8 +157,43 @@ def test_only_whole_utterance_guesses_are_extracted():
         "Where am I at in this game?",
         "Make your voice a lady",
         "",
+        # Spelled letters with more than two other words, two runs, or a stray letter stay with the model.
+        "I was thinking about q u i e t but not sure",
+        "c r a n e c r a n e",
+        "x then s a u c e",
+        # Review of 052ab61: a negated or questioned spelling, or letters that are not a word, is never a guess.
+        "No, not S A U C E. Source.",
+        "No, that's not s a u c e",
+        "Wrong, not s a u c e",
+        "S a u c e is wrong.",
+        "Don't use s a u c e",
+        "I don't think it's s a u c e",
+        "Is s a u c e valid?",
+        "Is it s a u c e?",
+        "my initials are j r r t k",
+        "is it s a u c e or s a u t e",
     ):
         assert extract_guess(text) is None, text
+
+
+def test_only_a_clean_spelling_counts_without_a_read_back():
+    for text in (
+        "S N A K E.",
+        "uh, C R A N E",
+        "I think it's c-r-a-n-e",
+        "Source, s a u c e.",
+        "Source. Source. S a u c e.",
+    ):
+        assert counts_at_once(text), text
+    # A negation or a question opening around the letters is read back for a yes, and so is any spoken word.
+    for text in (
+        "No, not crane, c r a n e.",
+        "No, s a u c e",
+        "Is it s a u c e",
+        "crane",
+        "No, not S A U C E. Source.",
+    ):
+        assert not counts_at_once(text), text
 
 
 def test_state_claims_are_detected():
@@ -205,9 +252,23 @@ def test_closed_popup_offers_no_wordle_tool_and_never_records_a_bare_word():
 
 
 def test_close_requests_and_guess_candidates():
-    for text in ("Close the popup.", "back to chat please", "Please close the game", "Hide the board."):
+    for text in (
+        "Close the popup.",
+        "back to chat please",
+        "Please close the game",
+        "Hide the board.",
+        # The owner's call: speech-to-text for "close Wordle".
+        "Close word.",
+        "Close word on",
+        "close world",
+        "Can you close Wordle please?",
+        "I want to stop playing.",
+        "I'm done.",
+        "End the game.",
+        "Quit.",
+    ):
         assert is_close_request(text), text
-    for text in ("Close the door", "I closed the popup", "Tell me a joke"):
+    for text in ("Close the door", "I closed the popup", "Tell me a joke", "I want to stop", "Can we end the call?"):
         assert not is_close_request(text), text
     assert has_guess_candidate("I think it might be crane") and has_guess_candidate("s n a k e")
     assert not has_guess_candidate("How are you?") and not has_guess_candidate("Close the popup.")
@@ -243,16 +304,30 @@ def test_submit_without_a_guess_in_the_utterance_is_refused():
     assert "t1" not in agent.wordle_calls
 
 
-def _guard(active: bool, reply: str):
-    """Run the prose guard over a model reply with no tool call."""
+def _guard(active: bool, reply: str, *, said: str = "", finished: bool = False, seen: list | None = None):
+    """Run the prose guard over a model reply with no tool call; ``said`` is the user's utterance."""
     from livekit.agents import llm as _llm
 
     async def stream():
         yield _llm.ChatChunk(id="c", delta=_llm.ChoiceDelta(content=reply))
 
+    def handler(request):
+        if seen is not None:
+            seen.append((request.url.path, json.loads(request.content)))
+        if request.url.path.endswith("wordle-guess"):
+            word = json.loads(request.content)["word"]
+            if json.loads(request.content)["confirm"]:
+                spoken = f"{', '.join(word)}. Is that your guess?"
+                return httpx.Response(
+                    200, json={"status": "confirm", "ui": "confirm_guess", "word": word, "spoken": spoken}
+                )
+            return httpx.Response(200, json={"status": "in_progress", "ui": "open", "spoken": f"{word}: S green."})
+        return httpx.Response(200, json={"spoken": "Real board."})
+
     async def run():
-        _, agent = build(lambda request: httpx.Response(200, json={"spoken": "Real board."}), [], active=active)
+        _, agent = build(handler, [], active=active, finished=finished)
         agent.current_turn = "turn-1"
+        agent.current_text = said
         return "".join([c.delta.content or "" async for c in agent._guard_wordle_prose(stream())])
 
     return asyncio.run(run())
@@ -263,6 +338,39 @@ def test_prose_guard_only_applies_while_a_game_is_open():
     assert _guard(True, "You got it in three tries, the tiles are green.") == "Real board."
     # Game closed (even though Wordle was used earlier in the call): ordinary replies pass through untouched.
     assert _guard(False, "Grass is green, and it took me three tries.") == "Grass is green, and it took me three tries."
+
+
+def test_read_back_prose_becomes_the_real_submit_or_the_nudge():
+    """The owner's call: the model wrote "S, A, U, C, E. Is that your guess?" itself, so the next yes had nothing."""
+    read_back = "S, A, U, C, E. Is that your guess?"
+    assert reads_back_guess(read_back) and read_back_letters(read_back) == "SAUCE"
+    assert reads_back_guess("Is SAUCE your guess?") and not reads_back_guess("I can't give hints about letters.")
+    # The letters the model read back go to the real submit, always for a yes: the model only asked, so nothing is
+    # recorded until the user confirms (the server speaks the same read-back and the client arms it).
+    seen: list = []
+    said = "Sauce, I mean the sauce you eat, s a u c e"
+    assert _guard(True, read_back, said=said, seen=seen) == read_back
+    assert [(path, body["word"], body["confirm"]) for path, body in seen] == [
+        ("/internal/agent/tool/wordle-guess", "SAUCE", True)
+    ]
+    # Review of 052ab61: the user asked between two spellings; the model's pick is only read back, never recorded.
+    seen.clear()
+    saute = "S, A, U, T, E. Is that your guess?"
+    assert _guard(True, saute, said="is it s a u c e or s a u t e", seen=seen) == saute
+    assert [(body["word"], body["confirm"]) for _, body in seen] == [("SAUTE", True)]
+    # Letters the user never said are refused by the submit guard: nothing is recorded and the nudge is spoken.
+    seen.clear()
+    assert _guard(True, read_back, said="Is there an S in it?", seen=seen) == WORDLE_MODE_NUDGE
+    assert seen == []
+    # A bare confirmation question with no letters is never spoken either.
+    assert _guard(True, "Is that your guess?", said="Hmm.") == WORDLE_MODE_NUDGE
+    assert _guard(True, read_back, said="Hmm.", finished=True) == WORDLE_FINISHED_NUDGE
+
+
+def test_a_finished_game_never_asks_for_another_guess():
+    assert _guard(True, WORDLE_MODE_NUDGE, said="What now?", finished=True) == WORDLE_FINISHED_NUDGE
+    assert _guard(True, WORDLE_MODE_NUDGE, said="What now?") == WORDLE_MODE_NUDGE
+    assert _guard(True, "I can't give hints.", said="Any hint?", finished=True) == "I can't give hints."
 
 
 def test_reset_tool_asks_for_confirmation_through_the_client_and_never_resets():
@@ -454,21 +562,98 @@ def test_wordle_mode_offers_only_the_game_tools():
     assert names == WORDLE_GAME_TOOLS - {"play_wordle"}
 
 
-def test_wordle_mode_nudges_unrelated_speech_without_the_model():
+def test_wordle_mode_answers_a_stray_yes_and_leaves_the_rest_to_the_model():
     _, agent = build(lambda request: httpx.Response(200, json={}), [], active=True)
-    weather = llm.ChatMessage(id="m1", role="user", content=["What's the weather in Tripoli?"])
-    assert agent._fixed_reply(weather, "t1") == WORDLE_MODE_NUDGE
+    # The owner's call: "Yes." after a read-back the model made up got the generic nudge.
+    yes = llm.ChatMessage(id="m0", role="user", content=["Yes."])
+    assert agent._fixed_reply(yes, "t0") == NO_GUESS_WAITING
+    assert agent._fixed_reply(llm.ChatMessage(id="m9", role="user", content=["No."]), "t9") == NO_GUESS_WAITING
+    # Questions and other requests reach the model in Wordle mode (it has close_wordle), not a fixed line.
+    for index, text in enumerate(
+        ("What's the weather in Tripoli?", "Is there a vowel in it?", "I want to stop", "Can we end the call?", "Stop.")
+    ):
+        assert agent._fixed_reply(llm.ChatMessage(id=f"q{index}", role="user", content=[text]), f"q{index}") is None
     embedded = llm.ChatMessage(id="m2", role="user", content=["I think the word might be crane"])
     assert agent._fixed_reply(embedded, "t2") is None
-    # The answer to a consent question asked before the game is spoken, not nudged.
+    # The answer to a consent question asked before the game is spoken, not answered with a game line.
     agent.memory_outcome = "save"
-    assert agent._fixed_reply(llm.ChatMessage(id="m3", role="user", content=["Yes."]), "t3") is None
+    assert agent._fixed_reply(yes, "t3") is None
     agent.memory_outcome = None
     agent.wordle_active = lambda: False
-    assert agent._fixed_reply(weather, "t4") is None
+    assert agent._fixed_reply(yes, "t4") is None
+
+
+def test_a_finished_game_offers_to_close_instead_of_asking_for_a_guess():
+    _, agent = build(lambda request: httpx.Response(200, json={}), [], active=True, finished=True)
+    assert agent._fixed_reply(llm.ChatMessage(id="m1", role="user", content=["Yes."]), "t1") == WORDLE_FINISHED_NUDGE
+    assert "guess" not in WORDLE_FINISHED_NUDGE and "close Wordle" in WORDLE_FINISHED_NUDGE
+
+
+def test_wordle_mode_closes_on_the_owner_close_phrases_without_the_model():
+    paths: list[str] = []
+
+    def handler(request):
+        paths.append(request.url.path)
+        return httpx.Response(200, json={"status": "closed", "ui": "close", "spoken": "Closing Wordle."})
+
+    async def run():
+        client, agent = build(handler, [], active=True)
+        async with client:
+            for index, text in enumerate(("Close word.", "Close word on")):
+                agent.current_turn = f"t{index}"
+                message = llm.ChatMessage(id=f"m{index}", role="user", content=[text])
+                assert await agent._wordle_turn_speech(message) == "Closing Wordle."
+
+    asyncio.run(run())
+    assert paths == ["/internal/agent/tool/wordle-close"] * 2
+
+
+def test_wordle_mode_submits_the_owner_spelled_guess_without_the_model():
+    bodies: list[dict] = []
+
+    def handler(request):
+        bodies.append(json.loads(request.content))
+        return httpx.Response(200, json={"status": "won", "ui": "open", "spoken": "You got it in 3 guesses."})
+
+    async def run():
+        client, agent = build(handler, [], active=True)
+        async with client:
+            agent.current_turn = "t1"
+            agent.current_text = "Source, s a u c e."  # set by the turn start in a live call
+            message = llm.ChatMessage(id="m1", role="user", content=[agent.current_text])
+            assert await agent._wordle_turn_speech(message) == "You got it in 3 guesses."
+
+    asyncio.run(run())
+    assert [(body["word"], body["confirm"]) for body in bodies] == [("SAUCE", False)]
 
 
 def test_worker_and_api_agree_on_the_wordle_mode_nudge():
     from app.domain.policy import WORDLE_MODE_NUDGE as API_NUDGE
 
     assert API_NUDGE["en"] == WORDLE_MODE_NUDGE
+
+
+def test_a_spelled_rejection_or_question_is_never_recorded_without_a_yes():
+    """Review of 052ab61: correcting a read-back echoes the letters ("No, not S A U C E, source")."""
+    bodies: list[dict] = []
+
+    def handler(request):
+        body = json.loads(request.content)
+        bodies.append(body)
+        status = "confirm" if body["confirm"] else "in_progress"
+        return httpx.Response(200, json={"status": status, "ui": "refresh", "spoken": f"{body['word']} {status}."})
+
+    async def run():
+        client, agent = build(handler, [], active=True)
+        async with client:
+            for index, text in enumerate(
+                ("No, not S A U C E. Source.", "Wrong, not s a u c e", "my initials are j r r t k", "No, s a u c e")
+            ):
+                agent.current_turn, agent.current_text = f"t{index}", text
+                await agent._wordle_turn_speech(llm.ChatMessage(id=f"m{index}", role="user", content=[text]))
+            # The model may still submit letters from a question; the tool then reads them back for a yes.
+            agent.current_turn, agent.current_text = "t9", "is it s a u c e or s a u t e"
+            await agent.submit_wordle_guess._func(agent, ctx("c9"), word="saute")
+
+    asyncio.run(run())
+    assert [(body["word"], body["confirm"]) for body in bodies] == [("SAUCE", True), ("saute", True)]

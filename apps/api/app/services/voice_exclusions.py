@@ -23,6 +23,7 @@ from app.domain.commands import CommandKind, CommandResult
 from app.domain.context_operations import sign_proposal, verify_proposal
 from app.infrastructure.database import ContextExclusion, ContextOperation, Memory, now
 from app.services.authorization import owned_conversation
+from app.services.call_confirmations import CALL_CONTROL_PROPOSAL
 from app.services.context_operations import (
     EXCLUDE,
     ContextOperationError,
@@ -50,6 +51,9 @@ EXCLUDE_PROPOSAL = "exclude_proposal"
 RESTORE_PROPOSAL = "restore_proposal"
 HIDE_PROPOSAL = HIDE_OPERATION
 PROPOSAL_TYPES = (EXCLUDE_PROPOSAL, RESTORE_PROPOSAL, HIDE_PROPOSAL)
+# Every one-shot question a later turn retires: the memory proposals and an ask-first call control. One supersede
+# statement covers both, so only one pending kind can exist and a plain turn costs no extra statement.
+ONE_SHOT_TYPES = (*PROPOSAL_TYPES, CALL_CONTROL_PROPOSAL)
 PENDING = "proposed"
 APPLIED = "applied"
 DECLINED = "declined"
@@ -156,38 +160,43 @@ def _ambiguity_spoken(candidates) -> str:
     return f"I have {_number_word(len(candidates))} matches: {listing}. Which one?"
 
 
-async def _supersede_pending(db: AsyncSession, owner_id: str, conversation_id: str) -> bool:
-    """Retire any pending proposal; report whether one existed."""
-    pending_id = await db.scalar(
-        select(ContextOperation.id)
-        .where(
-            ContextOperation.owner_id == owner_id,
-            ContextOperation.conversation_id == conversation_id,
-            ContextOperation.command_type.in_(PROPOSAL_TYPES),
-            ContextOperation.outcome == PENDING,
-        )
-        .limit(1)
-    )
-    if pending_id is None:
-        return False
-    result = await db.execute(
-        update(ContextOperation)
-        .where(
-            ContextOperation.owner_id == owner_id,
-            ContextOperation.conversation_id == conversation_id,
-            ContextOperation.command_type.in_(PROPOSAL_TYPES),
-            ContextOperation.outcome == PENDING,
-        )
-        .values(outcome=SUPERSEDED)
-    )
-    return result.rowcount > 0
+async def _supersede_pending(
+    db: AsyncSession, owner_id: str, conversation_id: str, keep_key: str | None = None
+) -> tuple[bool, dict | None]:
+    """Retire any pending proposal or call-control question except ``keep_key``'s row.
+
+    Returns whether a row was retired, and the payload of the still-pending ``keep_key`` row: the question a
+    replayed ask turn recorded the first time, which it must repeat before anything else runs. One ``SELECT``
+    covers both, so a plain turn still costs no extra statement.
+    """
+    scope = [
+        ContextOperation.owner_id == owner_id,
+        ContextOperation.conversation_id == conversation_id,
+        ContextOperation.command_type.in_(ONE_SHOT_TYPES),
+        ContextOperation.outcome == PENDING,
+    ]
+    rows = (await db.execute(select(ContextOperation.idempotency_key, ContextOperation.payload).where(*scope))).all()
+    kept = next((payload for key, payload in rows if keep_key is not None and key == keep_key), None)
+    if all(key == keep_key for key, _ in rows):
+        return False, kept
+    if keep_key is not None:
+        scope.append(ContextOperation.idempotency_key != keep_key)
+    result = await db.execute(update(ContextOperation).where(*scope).values(outcome=SUPERSEDED))
+    return result.rowcount > 0, kept
 
 
-async def discard_pending(db: AsyncSession, *, owner_id: str, conversation_id: str) -> None:
-    """Disarm the pending proposal when the user moves to another memory request."""
+async def discard_pending(
+    db: AsyncSession, *, owner_id: str, conversation_id: str, keep_key: str | None = None
+) -> dict | None:
+    """Disarm the pending proposal (or call-control question) when the user moves on to something else.
+
+    Returns the payload of the still-pending ``keep_key`` row (see ``_supersede_pending``), else ``None``.
+    """
     # Every utterance checks this: only write and commit when a proposal is armed.
-    if await _supersede_pending(db, owner_id, conversation_id):
+    retired, kept = await _supersede_pending(db, owner_id, conversation_id, keep_key)
+    if retired:
         await db.commit()
+    return kept
 
 
 async def _record_pending(
