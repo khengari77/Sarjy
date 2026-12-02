@@ -78,23 +78,24 @@ past a credential."
 
 1. `mode == "off"` **or** the sensitivity is `CREDENTIAL` → `SKIP`.
 2. `mode == "ask"` **or** `negated` → `ASK`.
-3. `explicit` and the sensitivity is `NORMAL` or `THIRD_PARTY` → `SAVE`.
-4. `NORMAL` → `SAVE`.
-5. Otherwise (`HEALTH`, `FINANCE`, or a non-explicit `THIRD_PARTY`) → `ASK`.
+3. Otherwise (`auto`) → `SAVE`, whatever the sensitivity.
 
 | Mode | `normal` | `third_party` | `health` | `finance` | `credential` |
 |---|---|---|---|---|---|
 | `off` | skip | skip | skip | skip | skip |
 | `ask` | ask | ask | ask | ask | skip |
-| `auto`, not explicit | save | ask | ask | ask | skip |
-| `auto`, explicit | save | save | ask | ask | skip |
+| `auto` (explicit or not) | save | save | save | save | skip |
 | any mode, `negated=True` | ask | ask | ask | ask | skip |
 
-The asymmetry is deliberate and documented in the docstring: a credential is
-never saved in any mode however it was asked for; a negated fact retracts
-something stored, so it always asks; a spoken "remember this" is not consent to
-store medical or money details, so health and finance ask once even when
-explicit.
+The rules, as the docstring states them:
+- A credential is never saved in any mode, however it was asked for.
+- A negated fact retracts something stored, so the policy never applies it
+  silently. The background observer skips a retraction instead of asking.
+- **Automatic mode never asks (owner decision, 2 Dec).** Every other fact,
+  health, money and other people's details included, is saved permanently.
+  The app shows "Remembered" (or "Updated") with Undo, and Undo is the consent
+  step. Before 2 Dec, health and finance asked once, and so did a non-explicit
+  third-party fact.
 
 ### Invariants and gotchas
 

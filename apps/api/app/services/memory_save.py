@@ -16,7 +16,6 @@ from app.services.memory import MemoryService
 from app.services.memory_auto import auto_commit_memory, committed_change
 from app.services.memory_capture import (
     MemoryCaptureError,
-    proposal_conflicts,
     proposal_summary,
 )
 from app.services.memory_mode import load_effective_memory_mode
@@ -81,11 +80,12 @@ async def save_without_asking(
 ) -> dict:
     """``auto`` mode: a fact the policy and the keyword safety net both clear is saved now, not asked about.
 
-    Anything doubtful keeps its proposal, so the app asks as before: a fact the policy asks about (a model-proposed
-    fact is never ``explicit``, so another person's detail asks), one that contradicts a saved fact (the user decides
-    in every mode), one the owner hid (a forgotten fact is never silently re-added), and one the English-only
-    keyword net cannot judge (another script). The mode is re-read just before the write. Once a save was attempted
-    a failure never falls back to a question or to a claim that it was saved.
+    Automatic mode never asks (owner, 2 Dec): a fact that contradicts a saved one replaces it, and the app shows
+    "Updated" with Undo, which restores the earlier fact. Only these keep their proposal instead: a retraction (the
+    policy never retracts silently), a fact the owner hid (a forgotten fact is never silently re-added), and one the
+    English-only keyword net cannot judge (another script) or that holds a long number. The mode is re-read just
+    before the write. Once a save was attempted a failure never falls back to a question or to a claim that it was
+    saved.
     """
     blocked = await auto_save_blocked(db, proposed, owner_id=owner_id, conversation_id=conversation_id, secret=secret)
     if blocked is not None:
@@ -122,10 +122,6 @@ async def auto_save_blocked(
         plan_for_proposal("auto", fact, explicit=False, negated=negated) is not Decision.SAVE
         or not latin_only(fact)
         or has_long_number(fact)
-    ):
-        return proposed
-    if await proposal_conflicts(
-        db, token=proposal["token"], secret=secret, owner_id=owner_id, conversation_id=conversation_id
     ):
         return proposed
     if await hidden_fact_exists(db, owner_id, fact):

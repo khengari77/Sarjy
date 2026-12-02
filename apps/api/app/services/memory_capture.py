@@ -10,7 +10,7 @@ from uuid import uuid4
 
 from fastapi import HTTPException
 from sqlalchemy import delete, func, or_, select, text, update
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession, async_sessionmaker
 
 from app.domain.context_operations import sign_proposal, verify_proposal
@@ -1337,7 +1337,12 @@ async def confirm_memory(
             existing=existing,
             revision=revision,
         )
-    except Exception:
+    except Exception as error:
+        if isinstance(error, SQLAlchemyError):
+            # A database error leaves the transaction aborted, so the release needs a fresh one; without the rollback
+            # the release itself failed and the request stayed "claimed" for good. A refusal (MemoryCaptureError)
+            # leaves the transaction usable and callers keep reading its objects, so it is not rolled back here.
+            await db.rollback()
         await _release_proposal(db, owner_id=owner_id, confirmation_id=confirmation_id)
         raise
     await _finish_proposal(
