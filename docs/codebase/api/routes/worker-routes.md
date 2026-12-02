@@ -539,7 +539,8 @@ finalize (below), and the observer accepts `interrupted` only for a turn whose
 snapshot carries `automatic_memory_rule`. The
 producer helper skips anything that is not a completed conversational reply — it
 requires `temporary_memory_producer_enabled`, `status == "completed"`, a user
-turn, and neither an exact command nor an unsupported command — then queues
+turn that was not taken while Wordle was open (`turn_in_wordle`), and neither an
+exact command nor an unsupported command — then queues
 `run_temporary_memory_producer` with the DeepSeek key and budget limit.
 `POST /internal/agent/memory/observe {turn_id}` (`_register_observe_route`,
 input `MemoryObserveInput`) is called by the worker after a persisted

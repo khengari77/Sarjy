@@ -186,9 +186,12 @@ def test_malformed_model_json_writes_nothing(tmp_path, content):
 @pytest.mark.parametrize(
     ("content", "expected"),
     [
-        ('{"facts": ["one", "two", "three", "four"]}', ["one", "two", "three"]),
+        ('{"facts": ["I am one", "I am two", "I am three", "I am four"]}', ["I am one", "I am two", "I am three"]),
         ('{"facts": []}', []),
-        ('{"facts": ["one", 2]}', []),
+        ('{"facts": ["I am one", 2]}', []),
+        # A third-person rewording is dropped; the first-person facts beside it are kept.
+        ('{"facts": ["The user is called Sam", "My name is Sam", "Sam lives in the US"]}', ["My name is Sam"]),
+        ('{"facts": ["اسمي سام"]}', ["اسمي سام"]),
     ],
 )
 def test_parse_facts_is_strict_and_truncates_to_three(content, expected):
@@ -409,3 +412,56 @@ def test_memory_off_copy_is_flag_aware(tmp_path, monkeypatch):
     assert off_spoken(True) == (
         "Memory off for this chat. I'll still keep facts from this conversation until you delete it."
     )
+
+
+def test_a_wordle_turn_schedules_nothing(tmp_path, monkeypatch):
+    calls = []
+
+    async def fake_fetch(turns, **kwargs):
+        calls.append(turns)
+        return ["I like the word crane."]
+
+    monkeypatch.setattr(memory_producer, "fetch_temporary_facts", fake_fetch)
+    file = tmp_path / "worker.db"
+    with TestClient(create_app(_worker_settings(tmp_path, enabled=True))) as client:
+        _, _, headers = _worker_session(client, file)
+        started = client.post(
+            "/internal/agent/turn/start",
+            headers=headers,
+            json={"request_id": "guess", "text": "crane", "wordle_open": True},
+        )
+        assert started.status_code == 200, started.text
+        response = client.post(
+            "/internal/agent/turn/finalize",
+            headers=headers,
+            json={"turn_id": started.json()["turn_id"], "text": "Not quite.", "status": "completed"},
+        )
+        assert response.status_code == 200
+
+    assert calls == []
+    assert _memory_rows(file) == []
+
+
+def test_the_model_reads_only_the_user_turns_and_is_asked_for_first_person_facts(tmp_path):
+    async def run():
+        _, engine, sessions = await _seed(tmp_path)
+        calls = []
+        try:
+            await produce_temporary_facts(
+                sessions,
+                conversation_id="chat",
+                owner_id="owner",
+                turn_id="turn-assistant",
+                api_key="test-key",
+                transport=_transport('{"facts": ["The user is called Sam.", "My name is Sam."]}', calls),
+            )
+            [request] = calls
+            system, user = request["messages"]
+            assert "first person" in system["content"]
+            assert user["content"] == "User: Hello, my name is Sam."
+            # The third-person rewording is dropped before the writer; only the user's own wording is kept.
+            assert [row.content for row in await _memories(sessions)] == ["My name is Sam."]
+        finally:
+            await engine.dispose()
+
+    asyncio.run(run())
