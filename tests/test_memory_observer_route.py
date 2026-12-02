@@ -356,23 +356,33 @@ def test_jev_timeout_exception_writes_nothing(tmp_path, monkeypatch):
     assert memory_rows(file) == []
 
 
-def test_a_health_keyword_floor_is_not_saved_silently(tmp_path, monkeypatch):
+def test_a_fact_jev_is_unsure_about_is_still_saved_with_undo(tmp_path, monkeypatch):
+    # 2 Dec: "I've built Sergei", "I have a project called Electrosolve" and others were rated below 0.85, left
+    # pending and never asked about, so nothing became permanent. Automatic mode now saves them with Undo.
+    _fake_fact(monkeypatch, "I have a project called Electrosolve.")
+    file, base = configured(tmp_path)
+    jev = FakeJev(answers(confidence=0.6))
+    with TestClient(app_for(enabled(base), jev)) as client:
+        headers = chat_with(client, file)
+        _, change = exchange(client, headers, "I have a project called Electrosolve.")
+
+    assert change is not None and change["label"].startswith("Remembered:")
+    assert [content for (content,) in _rows(file, "memories", "content")] == ["I have a project called Electrosolve"]
+
+
+def test_a_health_fact_is_saved_with_undo_in_automatic_mode(tmp_path, monkeypatch):
+    # Owner, 2 Dec: Automatic mode never asks; health details are saved too and the app shows Undo.
     _fake_fact(monkeypatch, "I take metformin for diabetes.")
     file, base = configured(tmp_path)
     jev = FakeJev(answers(tier="normal"))
     with TestClient(app_for(enabled(base), jev)) as client:
         headers = chat_with(client, file)
         _, change = exchange(client, headers, "I take metformin for diabetes.")
-        # ASK keeps one pending proposal, shown on the memory panel's Save / Not now card, instead of a silent save.
-        chat = _rows(file, "conversations", "id")[0][0]
-        card = client.get(f"/v1/conversations/{chat}/memory/proposal")
-        assert card.status_code == 200, card.text
-        assert card.json()["proposal"]["text"] == "I take metformin for diabetes"
 
-    assert change is None
+    assert change is not None and change["label"].startswith("Remembered:")
     assert len(jev.calls) == 1
-    assert memory_rows(file) == []
-    assert [row[0] for row in _rows(file, "memory_write_requests", "state")] == ["proposed"]
+    states = [row[0] for row in _rows(file, "memory_write_requests", "state")]
+    assert "saved" in states and "proposed" not in states and "claimed" not in states
 
 
 def test_a_non_latin_fact_is_not_saved(tmp_path, monkeypatch):

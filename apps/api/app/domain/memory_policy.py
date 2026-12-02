@@ -169,21 +169,15 @@ def decide(mode: MemoryMode, sensitivity: Sensitivity, *, explicit: bool, negate
     * A credential is never saved in any mode, however it was asked for.
     * ``ask`` always asks, so the user hears one question per fact. So does a negated fact in any mode, because it
       retracts a stored fact instead of adding one.
-    * ``auto`` saves an ordinary fact without asking, and a fact about another person only when the user
-      explicitly asked to remember it (otherwise it asks once). Health and finance facts are asked about once even
-      when the user explicitly said to remember them: a spoken request is not consent to store medical or money
-      details, so the question is the one consent step that remains.
+    * ``auto`` never asks (owner, 2 Dec): every fact that is not a credential is saved permanently, health, money
+      and other people's details included, and the app shows "Remembered" with Undo. Undo is the consent step.
     """
     if mode == "off" or sensitivity is Sensitivity.CREDENTIAL:
         return Decision.SKIP
     if mode == "ask" or negated:
         # A negated fact ("I no longer live in X") retracts something already stored, so it always needs consent.
         return Decision.ASK
-    if explicit and sensitivity in (Sensitivity.NORMAL, Sensitivity.THIRD_PARTY):
-        return Decision.SAVE
-    if sensitivity is Sensitivity.NORMAL:
-        return Decision.SAVE
-    return Decision.ASK
+    return Decision.SAVE
 
 
 def plan_for_proposal(mode: MemoryMode, text: str, *, explicit: bool, negated: bool = False) -> Decision:

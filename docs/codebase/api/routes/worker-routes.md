@@ -489,8 +489,9 @@ grace and live conversation, then `finish_background_save`
    change (`committed_change`), so a retry never re-runs checks the first commit
    changed the answer to.
 2. `auto_save_blocked` runs the propose tool's checks again (policy, script, long
-   number, conflict with a saved fact, hidden fact, memory mode), because they may
-   have changed since the tool answered. A fact that now needs consent returns
+   number, hidden fact, memory mode), because they may have changed since the
+   tool answered. Since 2 Dec, a conflict with a saved fact is no longer a reason
+   to ask: `auto_commit_memory` replaces it, and the change says "Updated" with Undo. A fact that now needs consent returns
    `{"status":"rejected","error":"MEMORY_NEEDS_CONSENT"}` and is not saved; memory
    off returns `MEMORY_OFF`.
 3. `commit_auto_save` writes through `auto_commit_memory` exactly as the

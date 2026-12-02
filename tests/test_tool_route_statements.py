@@ -13,8 +13,9 @@ PROPOSE = "/internal/agent/tool/memory-propose"
 RECALL = "/internal/agent/tool/memory-recall"
 
 # Measured on this fixture before the joined read (guard, conversation and turn as three reads, and the memory mode
-# read twice on the background path): 15 for a background-cleared propose, 6 for a recall.
-PROPOSE_BACKGROUND_STATEMENTS = 11
+# read twice on the background path): 15 for a background-cleared propose, 6 for a recall. 11 after the joined read;
+# 9 since 2 Dec, when automatic mode stopped checking for a conflicting fact before saving (it replaces instead).
+PROPOSE_BACKGROUND_STATEMENTS = 9
 RECALL_STATEMENTS = 4
 
 
