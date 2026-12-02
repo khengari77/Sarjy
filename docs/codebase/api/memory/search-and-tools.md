@@ -237,23 +237,23 @@ its budgets and its failure behaviour are documented in
 | Constant | Value | Line |
 |---|---|---|
 | `_ANY_LANGUAGE` | a sentence stating the criteria apply in any language | `:20` |
-| `FACT_QUESTION` | a `choice` question with `yes`/`no` criteria for a lasting personal fact | `:22-39` |
-| `TIER_QUESTION` | a `choice` question over `normal`/`third_party`/`health`/`finance`/`credential`, asking for the most cautious tier | `:41-69` |
-| `NEGATION_QUESTION` | a `choice` question with `yes`/`no` for a retraction, correction or negation | `:71-86` |
-| `OBSERVER_QUESTIONS` | `{"fact": FACT_QUESTION, "tier": TIER_QUESTION, "negation": NEGATION_QUESTION}` | `:88-92` |
-| `MAX_OBSERVER_CHARS` | `2000` | `:94` |
-| `_YES_NO` | `{"yes": True, "no": False}` | `:95` |
-| `_TIERS` | `{sensitivity.value: sensitivity}` for every `Sensitivity` | `:96` |
+| `FACT_QUESTION` | a `choice` question with `yes`/`no` criteria for a lasting personal fact about the speaker or someone in their life (family, partner, friend, colleague); moods, passing remarks and one-off events such as a visit or a call are `no` | `:22-41` |
+| `TIER_QUESTION` | a `choice` question over `normal`/`third_party`/`health`/`finance`/`credential`, asking for the most cautious tier | `:43-71` |
+| `NEGATION_QUESTION` | a `choice` question with `yes`/`no` for a retraction, correction or negation | `:73-88` |
+| `OBSERVER_QUESTIONS` | `{"fact": FACT_QUESTION, "tier": TIER_QUESTION, "negation": NEGATION_QUESTION}` | `:90-94` |
+| `MAX_OBSERVER_CHARS` | `2000` | `:96` |
+| `_YES_NO` | `{"yes": True, "no": False}` | `:97` |
+| `_TIERS` | `{sensitivity.value: sensitivity}` for every `Sensitivity` | `:98` |
 | `JEV_MODEL` | `"jev-1.14.0"` (`domain/routing.py:46`) | imported |
 | `CONFIDENCE_THRESHOLD` | `0.85` (`domain/ui_routing.py:28`) | imported |
 
 | Symbol | Behaviour |
 |---|---|
-| `ObserverAnswers` (`:99`, frozen dataclass) | `has_fact: bool`, `tier: Sensitivity`, `negated: bool`, `confidence: float`. `__post_init__` rejects a bool, NaN/infinite, or a value outside `0..1` with `ValueError`. |
-| `build_observer_request` (`:113`) | The Jev request body for one observer call: over `MAX_OBSERVER_CHARS` → `ValueError("instruction too long for the observer")`; deep-copies the questions (a fresh copy every call); returns `{"model": JEV_MODEL, "state": {"current_instruction": instruction, "recent_context": [], "context_truncated": False}, "questions": …}`. |
-| `parse_observer_response` (`:125`) | Requires a `Mapping` whose `model == JEV_MODEL` and whose `answers` is a mapping; each of `fact`, `tier` and `negation` is parsed by `_parse_choice`; any failure → `None`. `confidence` is the **minimum** of the three chosen-option probabilities. |
-| `_parse_choice` (`:146`) | Delegates to `domain/ui_routing._parse_answer` exactly as the UI path does, so the observer reads answers the same way (type, choice, probabilities or confidence). |
-| `observer_plan` (`:152`) | `observer_plan(mode, floor, answers, *, explicit) -> Decision`: `mode != "auto"` → `SKIP`; a `CREDENTIAL` floor or tier → `SKIP`; no answers or `not answers.has_fact` → `SKIP`; `answers.negated` → `SKIP` (auto never asks); else `decide("auto", combine(floor, answers.tier), explicit=explicit, negated=False)`, which is `SAVE` for every non-credential tier. Jev's confidence no longer matters (owner, 2 Dec). |
+| `ObserverAnswers` (`:101`, frozen dataclass) | `has_fact: bool`, `tier: Sensitivity`, `negated: bool`, `confidence: float`. `__post_init__` rejects a bool, NaN/infinite, or a value outside `0..1` with `ValueError`. |
+| `build_observer_request` (`:115`) | The Jev request body for one observer call: over `MAX_OBSERVER_CHARS` → `ValueError("instruction too long for the observer")`; deep-copies the questions (a fresh copy every call); returns `{"model": JEV_MODEL, "state": {"current_instruction": instruction, "recent_context": [], "context_truncated": False}, "questions": …}`. |
+| `parse_observer_response` (`:127`) | Requires a `Mapping` whose `model == JEV_MODEL` and whose `answers` is a mapping; each of `fact`, `tier` and `negation` is parsed by `_parse_choice`; any failure → `None`. `confidence` is the **minimum** of the three chosen-option probabilities. |
+| `_parse_choice` (`:148`) | Delegates to `domain/ui_routing._parse_answer` exactly as the UI path does, so the observer reads answers the same way (type, choice, probabilities or confidence). |
+| `observer_plan` (`:154`) | `observer_plan(mode, floor, answers, *, explicit) -> Decision`: `mode != "auto"` → `SKIP`; a `CREDENTIAL` floor or tier → `SKIP`; no answers or `not answers.has_fact` → `SKIP`; `answers.negated` → `SKIP` (auto never asks); else `decide("auto", combine(floor, answers.tier), explicit=explicit, negated=False)`, which is `SAVE` for every non-credential tier. Jev's confidence no longer matters (owner, 2 Dec). |
 
 Tests: `tests/test_memory_observer.py` (credential floor/tier, a tier can only
 raise, negation never saves, low confidence and sensitive tiers save in auto, `off`/`ask` always
