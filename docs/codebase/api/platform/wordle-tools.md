@@ -4,15 +4,22 @@
 turns the Wordle game services into the five tools the voice model can call
 (`play`, `guess`, `status`, `close`, `reset`). Every call returns a plain dict
 with `message` (facts for the model to word), `spoken` (the exact line the voice
-worker speaks) and `ui` (how the worker syncs the web popup). Results never carry
-the answer until the server has released it for a finished game.
+worker speaks) and `ui` (how the worker syncs the web popup). A recorded guess
+also carries its facts as data (`guess_facts`), so the worker can check the reply
+the model words for it. Results never carry the answer until the server has
+released it for a finished game. `wordle_latest` serves the same facts to the
+worker after a guess typed on the board, without a turn.
 
 ## Where it sits
 
 Called by `routes/wordle_tools.py`, which registers
 `/internal/agent/tool/wordle-{play,guess,status,close,reset}` behind the worker
 secret and the durable tool-operation ledger (`run_tool` in `routes/worker.py`),
-so a retried tool call replays one result. It calls `wordle.ensure_today`,
+so a retried tool call replays one result. The same module's
+`register_wordle_latest_route` registers `/internal/agent/wordle/latest` behind
+the worker session guard (and the live-conversation check, so a deleted
+conversation 404s); it needs no turn because the worker reads it before it opens
+the turn that answers a board guess. It calls `wordle.ensure_today`,
 `ensure_game`, `game_view`, `submit_guess` and `allowed_words`, plus
 `domain.wordle` validation (`normalize_guess`, `guess_allowed`). Tables: the
 three Wordle tables. On the Wordle tool path only.
@@ -47,7 +54,8 @@ three Wordle tables. On the Wordle tool path only.
    with the letters spoken and nothing recorded.
 8. Otherwise `submit_guess` with `request_id=f"tool-{request_id}"` and the
    refreshed view.
-9. Finally build `{status, ui, spoken, message}`; `play` prepends the instruction
+9. Finally build `{status, ui, spoken, message}` (a recorded `guess` adds
+   `guess_facts(view)`); `play` prepends the instruction
    that every later five-letter word is a guess and the model must not call
    `play_wordle` again, `status` uses `ui="refresh"`, every other action
    `ui="open"`.
@@ -63,6 +71,8 @@ worker receives a coded, honest failure instead of an exception.
 | `_spoken_board` | Renders every guess as one spoken line. | view -> `str` | Each guess ends with a period; an empty board yields `""`. |
 | `_spoken_guess` | Renders the newest guess in spoken form. | guess -> `str` | Same `strict` zip requirement. |
 | `spoken_for` | The exact line the voice speaks, derived only from the stored game. | view, keyword `prefix`, `scope` (`latest`/`board`/`count`) -> `str` | Won → "You got it in N guesses. Well done."; lost → "Out of guesses. The answer was X."; in progress → guesses left, plus the latest guess (`latest`), the whole board (`board`) or only the count (`count`). Never model prose. |
+| `guess_facts` | The newest guess and the game's state as data. | view -> `{game_id, word, marks, guesses, attempts_remaining, answer}` | `word` is `None` and `marks` empty before the first guess; `answer` is the view's own field, so it stays `None` until the game is won or lost. The voice worker's `wordle_reply.guess_result` accepts only a body carrying all of them. |
+| `wordle_latest` | Today's game for the voice worker after a guess recorded outside the call's speech (typed on the board, or a spoken guess the web client recorded after a yes). | session, keyword `owner_id`, `enabled`, `source`, `timezone` -> `{**guess_facts, status, spoken}` | Read-only apart from `_today` creating the day's game if missing; no turn and no tool ledger. Disabled → `{status: "disabled"}`; a `WordleServiceError` → `{status: "error", code}`. `spoken` is `spoken_for(view)`, the worker's fallback line. |
 | `describe_game` | A factual paragraph for the model: the board, the status, the guesses remaining, and `REVEAL_HINT` while in progress. | view -> `str` | A lost game states the answer; a won game states the win and the board but not the answer; an in-progress game has neither. |
 | `_today` | Ensures today's puzzle and the owner's game, then builds the view with the answer. | session, owner id, source, timezone -> `(puzzle, day, GameView)` | Uses the puzzle's stored date, not the wall clock, so a degraded fallback keeps the whole request on the same day. |
 | `_error` | Builds `{status: "error", code, message, spoken}` from the code maps. | code, keyword `word` -> `dict` | Special-cases `WORDLE_NOT_IN_LIST` with the attempted word; unknown codes fall back to `UNAVAILABLE` and a generic spoken line. |
@@ -90,7 +100,9 @@ worker receives a coded, honest failure instead of an exception.
 `tests/test_wordle_tool_routes.py` (owner game reuse, latest-versus-board spoken
 reply, idempotent guess, invalid and not-in-list words, the answer accepted when
 absent from the list, confirm records nothing, close and disabled, worker secret,
-reset only asks), `tests/test_wordle_worker_tools.py` (worker side: registration,
+reset only asks, the latest read without a turn and the facts on a recorded tool
+guess), `tests/test_wordle_guess_reply.py` (the next turn's context after a board
+guess), `tests/test_wordle_worker_tools.py` (worker side: registration,
 popup sync, honest failure, disabled, topic, guess extraction, state claims, reset
 confirmation, turn-start popup state, Jev open command, spoken readback,
 worker/API agreement), `tests/test_select_tests.py`.

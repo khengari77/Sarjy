@@ -33,7 +33,7 @@ sequenceDiagram
         A->>A: compile state, resolve/arm memory consent
         LK->>A: llm_node(chat_ctx, tools, settings)
         A->>A: _serve → compile (cached)
-        A->>A: _wordle_turn_speech; _start_reply_early
+        A->>A: _wordle_reply_text; _start_reply_early
         A->>API: POST /internal/agent/command (once)
         API-->>A: command, memory_op
         alt command turn
@@ -155,8 +155,13 @@ important facts are:
   re-applies turn state without deciding consent twice.
 - `_serve` calls `reassurance.begin_if_missing` so a typed turn, which never ran the hook, still
   gets a start time.
-- A deterministic Wordle line, when present, is the whole answer; no command lookup or model call
-  runs.
+- An application Wordle reply, when present, is the whole answer and no command lookup runs. A
+  fixed line needs no model call; the reply to a recorded guess is one model call worded from the
+  stored result, with the server's line as the fallback.
+- A guess typed on the board has no user utterance: the `wordle.guessed` notice makes
+  `SarjyAgent.wordle_guessed` open an application turn with `session.generate_reply`, whose user
+  message is the application note (`wordle_reply.application_note`). It runs this same path, so
+  `turn/start`, the usage limit, the budget, persistence and metrics apply as for any turn.
 - Otherwise `command_for` runs before `_reply` unless the turn is command-blocked, so a command
   result can replace the model.
 

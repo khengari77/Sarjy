@@ -413,13 +413,17 @@ types:
 - `wordle.pending`: the value when it is one of `reveal`, `reset` or `guess`, otherwise `None`.
 - `wordle.active`: `active = value is True`.
 - `wordle.finished`: `finished = value is True`.
+- `wordle.guessed`: when an `on_guessed` callback was passed (the entrypoint passes
+  `SarjyAgent.wordle_guessed`), calls it with the packet's `via`. The notice carries no game state:
+  a guess was recorded on the board, and the worker reads the stored game itself (see
+  [`../modules/wordle.md`](../modules/wordle.md)).
 - `ui.state`: the browser's theme, microphone and open panel for the app-state block, kept in
   `ClientUi` (validated; see [`../../api/context/app-state.md`](../../api/context/app-state.md)).
 
 Anything else, including malformed JSON or an unknown type, is ignored. Agent participants cannot
-set flags. The parsing lives in `_apply_control`; `apply_control(packet, reveal, ui, on_change)` calls
-`on_change` (the agent's `note_context_changed`) when a `ui.state` report or the popup or pending-guess
-flag changed what the app-state block shows.
+set flags or send the notice. The parsing lives in `_apply_control`; `apply_control(packet, reveal, ui,
+on_change, on_guessed)` calls `on_change` (the agent's `note_context_changed`) when a `ui.state` report or
+the popup or pending-guess flag changed what the app-state block shows.
 
 ### `register_voice_controls`
 
@@ -428,7 +432,7 @@ Registers two things on the room:
 - RPC `sarjy.say`, whose nested closure `say` calls `perform_say(session, data,
   ctx.room.remote_participants)`.
 - The room's `data_received` event, whose nested callback `on_data` calls `apply_control(packet,
-  reveal, ui, on_change)`.
+  reveal, ui, on_change, on_guessed)`.
 
 ### `resolve_say_request` and `perform_say`
 

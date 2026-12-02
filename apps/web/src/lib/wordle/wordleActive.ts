@@ -62,3 +62,17 @@ export function applyWordleToolEvent(
   if (event.action === 'open' && !game.state.open) game.open();
   void game.refresh();
 }
+
+/**
+ * A guess was recorded (typed on the board, or a spoken guess the client
+ * recorded after a yes): tell the voice worker so it reads the stored game and
+ * speaks a reply. The notice carries no game state; nothing is sent without a call.
+ */
+export function sendGuessed(send: ((event: Record<string, unknown>) => Promise<void>) | undefined, via: string): void {
+  if (!send) return;
+  try {
+    void send({ type: 'wordle.guessed', via }).catch(() => {});
+  } catch {
+    // A runtime without control support (or a torn-down one) must never break the game.
+  }
+}

@@ -50,7 +50,7 @@ from app.infrastructure.database import (
     VoiceSession,
 )
 from app.infrastructure.upsert import insert_ignore
-from app.routes.wordle_tools import register_wordle_tool_routes
+from app.routes.wordle_tools import register_wordle_latest_route, register_wordle_tool_routes
 from app.services.app_state import server_app_state
 from app.services.budget import record_spend, spent_out
 from app.services.budget import reserve as reserve_development_budget
@@ -359,6 +359,13 @@ def register_worker_routes(
             return await _run_memory_tool(guard, config, db, request, body, name, arguments, effect)
 
         register_wordle_tool_routes(app, config=config, database=database, run_tool=run_tool, source=wordle_source)
+
+        async def owner_of(request, db):
+            # The live session's conversation owner; a deleted conversation 404s like every worker write.
+            voice = await guard(request, db)
+            return (await _live_conversation(db, voice.conversation_id)).owner_id
+
+        register_wordle_latest_route(app, config=config, database=database, owner_of=owner_of, source=wordle_source)
 
 
 def _memory_secret(config: Settings) -> str:

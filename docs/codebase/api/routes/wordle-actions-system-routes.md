@@ -121,9 +121,26 @@ A disabled game returns a 200 `disabled` dict. Guess behaviour:
   own idempotency key is derived from the tool call;
 - a `WordleServiceError` becomes an `error` dict with its code and a spoken line.
 
-The worker may speak the returned `spoken` directly without a model call, which
-is why these tools are **HOT** on Wordle turns. Tables: `wordle_puzzles`,
-`wordle_games`, `wordle_guesses`, `tool_calls`.
+- a recorded guess also carries `guess_facts` (`game_id`, `word`, `marks`,
+  `guesses`, `attempts_remaining`, `answer`, the last `null` until the game ends).
+
+The worker speaks the returned `spoken` directly for read-backs, closes and other
+fixed lines; for a recorded guess it has the model word the reply from the facts
+and falls back to `spoken`. That is why these tools are **HOT** on Wordle turns.
+Tables: `wordle_puzzles`, `wordle_games`, `wordle_guesses`, `tool_calls`.
+
+### `POST /internal/agent/wordle/latest` — `agent_latest_wordle`
+
+`register_wordle_latest_route` takes an `owner_of(request, db)` callable from
+`worker.register_worker_routes`: the worker session guard (401/403 as above)
+followed by the live-conversation check (404 for a deleted conversation). No body
+and no turn: the worker calls it after a `wordle.guessed` notice from the web
+client (a guess typed on the board, or a spoken guess the client recorded after a
+yes), before it opens the application turn that answers it. Returns
+`wordle_tools.wordle_latest`: the facts above plus `status` and `spoken`, or
+`{"status":"disabled"}` / `{"status":"error","code":…}`. Read-only apart from
+creating the day's game if missing; no `tool_calls` row. Hot only on such a
+notice.
 
 ## Settings and actions
 
