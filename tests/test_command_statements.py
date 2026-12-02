@@ -106,9 +106,10 @@ def test_the_joined_read_does_not_load_the_whole_turn_snapshot(tmp_path):
     ).lower()
     assert "json_extract(turns.snapshot" in joined
     assert "turns.text" in joined
-    # A whole-entity select would also fetch these unused columns and the snapshot blob itself.
+    # A whole-entity select would also fetch these unused columns and the snapshot blob itself. The ask turn's time
+    # is read on purpose, as one labelled column (a call question counts its next turn from it).
     assert "turns.status" not in joined
-    assert "turns.created_at" not in joined
+    assert "turns.created_at as turn_created_at" in joined
 
 
 def test_command_with_a_pending_proposal_supersedes_it(tmp_path):

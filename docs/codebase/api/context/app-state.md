@@ -86,8 +86,14 @@ Any change to what the block shows calls `note_context_changed`, so nothing is p
 `createUiStateSync` (`send`, `delayMs`) sends `{type: "ui.state", theme, microphone_muted, panel}` on `sarjy.control`
 when the state changes, debounced by `UI_STATE_DEBOUNCE_MS` (150 ms), never twice for the same state, and again on
 every connect or agent status (a message published before the room connected is dropped). `uiPanel` names the panel
-in front (help, then Memories, then conversation history). `+page.svelte` feeds it the resolved theme, `voice.muted`
-and the open panels. Types: `UiState`, `UiStateMessage`, `UiPanel`.
+in front (help, then Memories, then conversation history). Types: `UiState`, `UiStateMessage`, `UiPanel`.
+
+[`apps/web/src/lib/audio/uiStateBinding.svelte.ts`](../../../../apps/web/src/lib/audio/uiStateBinding.svelte.ts):
+`bindUiStateSync(read)` wires that sync into a component. `+page.svelte` calls it once with the runtime, the resolved
+theme, `voice.muted` and the open panels (`OpenPanels`). One effect sends every change. A second subscribes to the
+runtime's events through a `$derived`, so only a new runtime re-subscribes; a theme or panel change does not. The
+third disposes the pending send with the page. It is not unit-tested: the web tests run in Node, where Svelte's
+server build never runs effects.
 
 The worker keeps the newest report in `ClientUi`
 ([`services/voice-agent/ui_state.py`](../../../../services/voice-agent/ui_state.py)), validated with the same

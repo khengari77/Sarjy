@@ -106,7 +106,9 @@ async def fail_tool_operation(
     *,
     operation_key: str,
     error_code: str,
+    result: dict | None = None,
 ) -> None:
+    """Record a definite failure (or refusal). ``result`` is the body a replay returns; it defaults to the bare code."""
     changed = await db.execute(
         update(ToolCall)
         .where(
@@ -115,7 +117,7 @@ async def fail_tool_operation(
         )
         .values(
             state="failed",
-            result={"error": error_code},
+            result=result if result is not None else {"error": error_code},
             error_code=error_code,
         )
     )

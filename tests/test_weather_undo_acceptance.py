@@ -36,7 +36,7 @@ def test_weather_eligibility_returns_after_signed_exclusion_and_undo(tmp_path, m
         excluded = client.post(
             "/internal/agent/turn/start", headers=headers, json={"request_id": "excluded", "text": "Weather?"}
         ).json()
-        assert request_weather(excluded, "blocked").json() == {"error": "LOCATION_EXCLUDED"}
+        assert request_weather(excluded, "blocked").json()["error"] == "LOCATION_EXCLUDED"
         assert calls == ["Tripoli"]
         response = client.post(
             base + "/undo",

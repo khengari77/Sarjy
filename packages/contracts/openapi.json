@@ -6279,7 +6279,6 @@
           "city": {
             "type": "string",
             "maxLength": 120,
-            "minLength": 1,
             "title": "City"
           },
           "country": {

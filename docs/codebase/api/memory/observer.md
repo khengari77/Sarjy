@@ -122,7 +122,9 @@ still calls it for an explicit "remember …" and for a change to a stored fact.
    `proposal_summary`, requires `plan_for_proposal("auto", fact, explicit=False,
    negated=negated) is Decision.SAVE`, `latin_only(fact)` (the English keyword
    net cannot judge another script), no `has_long_number`, no
-   `proposal_conflicts` and no `hidden_fact_exists`. It then re-reads the
+   `proposal_conflicts` (this chat's temporary rows do not count, so a fact the
+   producer already kept is promoted in place rather than asked about) and no
+   `hidden_fact_exists`. It then re-reads the
    effective mode: `off` returns a `MEMORY_OFF` rejection, a mode other than
    `auto` keeps the proposal, and `auto` calls `auto_commit_memory` with
    `MemoryService`. Any leftover doubt keeps the proposal instead of saving it.

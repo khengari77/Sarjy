@@ -40,7 +40,7 @@ def test_weather_operation_replays_without_second_external_call(tmp_path, monkey
         first_unknown = client.post("/internal/agent/tool/weather", headers=headers, json=unknown_payload)
         replay_unknown = client.post("/internal/agent/tool/weather", headers=headers, json=unknown_payload)
         assert first_unknown.status_code == 200
-        assert first_unknown.json() == {"error": "WEATHER_UNAVAILABLE"}
+        assert first_unknown.json()["error"] == "WEATHER_UNAVAILABLE"
         assert replay_unknown.status_code == 503
         assert replay_unknown.json()["detail"]["code"] == "WEATHER_UNAVAILABLE"
         assert calls == ["Tripoli", "unknown"]

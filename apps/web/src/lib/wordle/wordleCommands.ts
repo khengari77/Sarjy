@@ -37,6 +37,7 @@ const QUIT = new RegExp(spec.exact.quit);
 const REVEAL = new RegExp(spec.exact.reveal);
 const RESET = new RegExp(spec.exact.reset);
 const RESET_ACTIVE = new RegExp(spec.reset_active);
+const QUIT_ACTIVE = new RegExp(spec.quit_active);
 const CONFIRM = new RegExp(spec.exact.confirm);
 const CANCEL = new RegExp(spec.exact.cancel);
 const AMBIGUOUS_PLAY = new RegExp(spec.ambiguous_play);
@@ -117,7 +118,8 @@ export function parseWordleCommand(text: string, options: { active?: boolean } =
   if (PLAY.test(normalized)) return { kind: 'play' };
   if (REMAINING.test(normalized)) return { kind: 'remaining' };
   if (GUESSES.test(normalized)) return { kind: 'guesses' };
-  if (QUIT.test(normalized)) return { kind: 'quit' };
+  // While the game is open, looser closes count too: "close word" (speech-to-text for "close Wordle"), "I'm done".
+  if (QUIT.test(normalized) || (active && QUIT_ACTIVE.test(normalized))) return { kind: 'quit' };
   if (REVEAL.test(normalized)) return { kind: 'reveal' };
 
   if (AMBIGUOUS_ACTION.test(normalized)) {

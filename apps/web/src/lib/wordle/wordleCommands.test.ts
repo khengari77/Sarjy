@@ -66,7 +66,20 @@ describe('parseWordleCommand', () => {
     expect(parseWordleCommand('play the wordle with my friends')?.kind).toBe('ambiguous');
   });
 
-  it.each(['end the call', 'mute the mic', 'new conversation'])(
+  it.each(['Close word.', 'Close word on', "I'm done", 'I want to stop playing', 'quit'])(
+    'closes on the loose close %s only while the game is open',
+    (text) => {
+      expect(parseWordleCommand(text, { active: true })).toEqual({ kind: 'quit' });
+      expect(parseWordleCommand(text)).toBeNull();
+    },
+  );
+
+  it('leaves spelled letters that come with the spoken word to the worker', () => {
+    // The worker records "Source, s a u c e" itself (extract_guess); the client must not act on it too.
+    expect(parseWordleCommand('Source, s a u c e.', { active: true })).toBeNull();
+  });
+
+  it.each(['end the call', 'mute the mic', 'new conversation', 'can we end the call', 'I want to stop'])(
     'does not swallow %s while the game is open',
     (text) => {
       expect(parseWordleCommand(text, { active: true })).toBeNull();

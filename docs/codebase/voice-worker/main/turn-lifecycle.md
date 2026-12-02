@@ -178,7 +178,7 @@ a consent decision and owns its turn. Details and publication rules are in
 `_reply` applies this order:
 
 1. A command result speaks the command line and returns.
-2. A fixed deterministic line (`_fixed_reply`: a forced question, or the Wordle-mode nudge)
+2. A fixed deterministic line (`_fixed_reply`: a forced question, or the Wordle-mode answer to a stray yes/no)
    speaks and returns.
 3. A due memory question speaks the exact proposal question, arms the playout watcher and
    schedules persistence before returning.
@@ -309,7 +309,7 @@ stateDiagram-v2
 | `_release_retired` | Releases a retired turn's per-turn state. | Returns false when the turn is already persisting (a started playout finalizes it as interrupted) or already in `retired_turns`; otherwise adds it there, pops stages and anchor and the turn's `compiled_at`, `compiled_requests`, `compiled_app_states` and `speculation_alias` entries (it is never persisted), finishes reassurance and returns true. |
 | `_track_retiring` | Runs a retire close as a task. | Adds it to `pending` and `retiring`; its `settled` callback removes it from both and logs a failure from the task. |
 | `_adopt_preempt` | Hands the early turn to the finalized turn. | Requires mode `"early"`, a non-command utterance, and `transcripts_equivalent`; waits up to 3 s on the shielded `ready` future; an `Exception` returns false, a `BaseException` retires and re-raises so a cancelled hook never leaves the gate hanging; on success marks adopted, clears `self.preempt` and resolves `decided` true. |
-| `_open_early_turn` | Opens a turn speculatively. | Retires any previous entry; returns mode `"wait"` when a proposal, a due question, Wordle, a command, forced speech or a memory outcome is in play; otherwise saves memory/current state, compiles with `live=lambda: not entry.retired` (kept as `entry.opening`), and resolves `ready`; a `BaseException` resolves `ready` false, retires, arranges `_close_orphan`, and re-raises without storing the error. |
+| `_open_early_turn` | Opens a turn speculatively. | Retires any previous entry; returns mode `"wait"` when a proposal, a due question, Wordle, a command, a yes/no to an open call-control question (`call_question_open` and `parse_call_confirmation`), forced speech or a memory outcome is in play; otherwise saves memory/current state, compiles with `live=lambda: not entry.retired` (kept as `entry.opening`), and resolves `ready`; a `BaseException` resolves `ready` false, retires, arranges `_close_orphan`, and re-raises without storing the error. |
 | `_retire_preempt_entry` | Retires one specific entry. | No-op when it is retired or adopted; otherwise makes it current and calls `_retire_preempt`. |
 
 The early turn's fields live in `EarlyTurn` (`services/voice-agent/preempt.py`): `message_id`,
