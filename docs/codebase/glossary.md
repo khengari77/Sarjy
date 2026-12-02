@@ -18,8 +18,8 @@ the API owns accounts and sessions, and the web edge checks each page by calling
 `GET /v1/auth/session`.
 ([accounts-and-oauth.md](web/shell-and-auth/accounts-and-oauth.md))
 
-**active sync** — The Wordle bridge that sends `wordle.active` and
-`wordle.pending` control events to the voice worker whenever the room or agent
+**active sync** — The Wordle bridge that sends `wordle.active`,
+`wordle.pending` and `wordle.finished` control events to the voice worker whenever the room or agent
 reports a status that is neither `disconnected` nor `reconnecting`.
 ([wordle.md](web/shell-and-auth/wordle.md))
 
