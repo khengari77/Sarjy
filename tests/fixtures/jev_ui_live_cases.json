@@ -362,5 +362,97 @@
  {
   "text": "We talked about this in a previous conversation.",
   "expected": "NONE"
+ },
+ {
+  "text": "Can we wrap things up and end this call?",
+  "expected": "confirm:EndCall"
+ },
+ {
+  "text": "I think we're done here, you can hang up now.",
+  "expected": "confirm:EndCall"
+ },
+ {
+  "text": "How do I end a call?",
+  "expected": "NONE"
+ },
+ {
+  "text": "The call ended early yesterday.",
+  "expected": "NONE"
+ },
+ {
+  "text": "Goodbye, it was nice talking to you.",
+  "expected": "NONE"
+ },
+ {
+  "text": "Let's begin a brand new chat.",
+  "expected": "confirm:NewConversation"
+ },
+ {
+  "text": "Could you open up a fresh conversation for me?",
+  "expected": "confirm:NewConversation"
+ },
+ {
+  "text": "New conversation topic: dogs.",
+  "expected": "NONE"
+ },
+ {
+  "text": "Let's talk about something else.",
+  "expected": "NONE"
+ },
+ {
+  "text": "Please mute me for a second.",
+  "expected": "confirm:MuteMicrophone"
+ },
+ {
+  "text": "Can you turn my microphone off for a bit?",
+  "expected": "confirm:MuteMicrophone"
+ },
+ {
+  "text": "I muted the TV.",
+  "expected": "NONE"
+ },
+ {
+  "text": "How do I mute myself on Zoom?",
+  "expected": "NONE"
+ },
+ {
+  "text": "Please stop saving stuff about me in this chat.",
+  "expected": "memory_mode:off"
+ },
+ {
+  "text": "Ask me before you save anything.",
+  "expected": "memory_mode:ask"
+ },
+ {
+  "text": "You can save things automatically again.",
+  "expected": "memory_mode:auto"
+ },
+ {
+  "text": "Go back to my usual memory setting.",
+  "expected": "memory_mode:default"
+ },
+ {
+  "text": "How does your memory work?",
+  "expected": "NONE"
+ },
+ {
+  "text": "I never remember anything in meetings.",
+  "expected": "NONE"
+ },
+ {
+  "text": "Undo that last forget.",
+  "expected": "memory:undo"
+ },
+ {
+  "text": "Put that memory back, please.",
+  "expected": "memory:undo"
+ },
+ {
+  "text": "Undo the last change in my essay.",
+  "expected": "NONE"
+ },
+ {
+  "text": "Can I undo a sent email?",
+  "expected": "NONE"
  }
 ]

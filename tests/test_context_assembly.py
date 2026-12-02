@@ -362,7 +362,7 @@ def test_weather_boundary_is_denied_for_excluded_and_allowed_for_explicit_or_inc
             )
 
         denied = weather("Tripoli", "w1", "")
-        assert denied.json() == {"error": "LOCATION_EXCLUDED"}
+        assert denied.json()["error"] == "LOCATION_EXCLUDED"
         assert calls == []
 
         allowed_memory = weather("Paris", "w2", "")
@@ -455,7 +455,7 @@ def test_city_in_both_included_and_excluded_allowed_by_inclusion(tmp_path, monke
 
         # Normal excluded case still works
         denied = weather("Tripoli", "w1", "")
-        assert denied.json() == {"error": "LOCATION_EXCLUDED"}
+        assert denied.json()["error"] == "LOCATION_EXCLUDED"
         assert calls == []
 
 

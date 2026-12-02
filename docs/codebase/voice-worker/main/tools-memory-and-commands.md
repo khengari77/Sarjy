@@ -38,9 +38,13 @@ pauses the next-request prediction for two turns (see `turn-lifecycle.md`).
 
 ### `get_current_weather`
 
-Not a memory tool, but the pattern the others follow. It requires `current_turn` (otherwise
+Not a memory tool, but the pattern the others follow. Its description tells the model to always pass
+the country when known as an ISO code (city "Riyadh", country "SA") and to follow the message of an
+error result. It requires `current_turn` (otherwise
 `ValueError("TOOL_TURN_REQUIRED")`), records the tool start, posts `{city, country, turn_id,
-request_id}`, calls `raise_for_status()` and returns the JSON body. Its `finally` records the tool
+request_id}`, calls `raise_for_status()` and returns the JSON body. A refusal or failed lookup comes
+back as a 200 `{"error", "message"}` body, which the model reads as is; only a body without `error`
+marks the turn in `data_tool_turns`. Its `finally` records the tool
 end. Unlike memory tools it does **not** catch errors: weather is model-facing data, so a failed
 call surfaces to the SDK instead of being turned into a claim.
 
@@ -267,6 +271,22 @@ conversationally and no success is spoken.
     line when the play fails.
   - The command is not published. The play itself publishes `sarjy.wordle`.
 - For every other command: `_publish_command(command)` then return `command["spoken"]`.
+- It sets `call_question_open` when the command's `detail` is in `CALL_CONFIRMATION_DETAILS`
+  (`CONFIRM_END_CALL`, `CONFIRM_NEW_CONVERSATION`, `CONFIRM_MUTE`): Jev heard a call control and
+  the API asked first ("End the call?") instead of acting. The question is still published, so
+  the web shows it; it has no client effect (`needs_confirmation`, no `action`). Any other command
+  clears the flag.
+
+### `_note_call_answer`
+
+`compile` calls it for a new message before `_start_speculation`. When `call_question_open` is set
+and `parse_call_confirmation(text)` reads a yes or no, it records the message id in `call_answer`;
+either way it closes the question, because only the very next utterance can answer it. A turn whose
+id is `call_answer` gets no speculative start and no held early reply, and `_open_early_turn` waits
+for the turn hook: `/command` answers it, running the stored control on "yes" (published and
+spoken through `_command_speech` like the exact phrase) or saying nothing changed on "no". The API
+owns the pending state (`services/call_confirmations.py`); these two fields only keep model calls
+off a turn the application owns.
 
 ### `_publish_command`
 

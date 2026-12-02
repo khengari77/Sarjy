@@ -46,7 +46,10 @@ const EN: Copy = {
   saving: 'Saving…',
   current: 'Right now: ',
   modes: {
-    off: { label: 'Off', description: 'Nothing new is saved from this chat.' },
+    off: {
+      label: 'Off',
+      description: 'Nothing new is saved to your memory. Sarjy still keeps facts from this chat until you delete it.',
+    },
     ask: { label: 'Ask first', description: 'Sarjy suggests a fact and saves it only after you approve it.' },
     auto: { label: 'Automatic', description: 'New facts are saved without asking.' },
   },
@@ -65,7 +68,10 @@ const AR: Copy = {
   saving: 'جارٍ الحفظ…',
   current: 'الآن: ',
   modes: {
-    off: { label: 'إيقاف', description: 'لا تُحفظ معلومات جديدة من هذه المحادثة.' },
+    off: {
+      label: 'إيقاف',
+      description: 'لا تُحفظ معلومات جديدة في ذاكرتك. يحتفظ سَرْجي بمعلومات هذه المحادثة حتى تحذفها.',
+    },
     ask: { label: 'اسأل أولًا', description: 'يقترح سَرْجي معلومة ولا يحفظها إلا بعد موافقتك.' },
     auto: { label: 'تلقائي', description: 'تُحفظ المعلومات الجديدة دون سؤال.' },
   },

@@ -16,7 +16,7 @@ from uuid import uuid4
 import httpx
 from app.domain.app_state import stored_app_state
 from app.domain.budget import DEEPSEEK_MAX_REQUEST_BYTES
-from app.domain.commands import parse_exact_command
+from app.domain.commands import CALL_CONFIRMATION_DETAILS, parse_call_confirmation, parse_exact_command
 from app.domain.contracts import AssistantContinuation, ModelRequest, ModelToolItem, SetMemoryMode, ToolSpec
 from app.domain.memory_capture import is_referential, parse_capture
 from app.domain.tool_operations import operation_key
@@ -558,6 +558,10 @@ class SarjyAgent(WordleTools, Agent):
         self.tool_armed_turn: str | None = None
         # The turn that answered a pending confirmation may not start another proposal.
         self.decision_turn: str | None = None
+        # A spoken "End the call?" (a Jev-routed call control asks first): the next utterance, when it is a yes or
+        # no, is answered by /command, never the model, so it gets no speculative or early model call.
+        self.call_question_open = False
+        self.call_answer: str | None = None
         self.forced_speech: tuple[str, str] | None = None
         # Exact Wordle commands are answered by the web client through
         # sarjy.say; the conversational LLM must stay silent for those turns.
@@ -625,6 +629,12 @@ class SarjyAgent(WordleTools, Agent):
         started = self.compiled_at.pop(turn_id, None)
         return started is not None and (self.context_changed_at is None or self.context_changed_at < started)
 
+    def _note_call_answer(self, message) -> None:
+        """The utterance after a call-control question: remember it when it answers yes or no; close the question."""
+        if self.call_question_open and parse_call_confirmation(message.text_content or "") is not None:
+            self.call_answer = message.id
+        self.call_question_open = False
+
     def _start_speculation(self, message) -> None:
         """Start the model from the predicted request while turn/start runs (SPECULATIVE_START).
 
@@ -645,6 +655,7 @@ class SarjyAgent(WordleTools, Agent):
             or self.memory_outcome is not None
             or self.forced_speech is not None
             or self.is_command(text)
+            or self.call_answer == message.id
             or _memory_decision(text) is not None
             or _clarify_decision(text) is not None
             or (self.background_save and _explicit_fact(text))
@@ -768,6 +779,7 @@ class SarjyAgent(WordleTools, Agent):
     async def compile(self, message, live=None):
         self.loop_lag.take()  # this turn's window starts here, not at the end of the last reply
         if message.id not in self.prepared:
+            self._note_call_answer(message)
             self._start_speculation(message)
             # A save still committing from the last turn must land first, or this turn's context would miss it.
             await self._settle_memory_saves()
@@ -1240,6 +1252,8 @@ class SarjyAgent(WordleTools, Agent):
             if self.wordle_active():
                 return await self._wordle_direct("wordle-status", turn=turn_id) or WORDLE_ALREADY_OPEN
             return await self._wordle_direct("wordle-play", turn=turn_id) or command["spoken"]
+        # "End the call?" is a question: the next yes or no belongs to /command (see _note_call_answer).
+        self.call_question_open = command.get("detail") in CALL_CONFIRMATION_DETAILS
         await self._publish_command(command)
         return command["spoken"]
 
@@ -1331,6 +1345,7 @@ class SarjyAgent(WordleTools, Agent):
             or self._question_due()
             or self.wordle_active()
             or self.is_command(text)
+            or (self.call_question_open and parse_call_confirmation(text) is not None)
             or self.forced_speech is not None
             or self.memory_outcome is not None
         ):
@@ -1520,6 +1535,7 @@ class SarjyAgent(WordleTools, Agent):
         if (
             user.id in self.commands
             or self.command_blocked_turn == user.id
+            or self.call_answer == user.id
             or self.memory_outcome is not None
             or (self.forced_speech is not None and self.forced_speech[0] == self.current_turn)
             or self._question_due()
@@ -2082,7 +2098,7 @@ class SarjyAgent(WordleTools, Agent):
 
     @function_tool()
     async def get_current_weather(self, ctx: RunContext, city: str, country: str | None = None):
-        """Get current weather for an explicitly identified city. Use an ISO 3166-1 alpha-2 country code such as LY when a country is known. Ask for city if missing."""
+        """Get current weather for a city. Always pass the country when known, as an ISO 3166-1 alpha-2 code (city "Riyadh", country "SA"). Ask for the city if missing. If the result has an error, follow its message."""
         if not self.current_turn:
             raise ValueError("TOOL_TURN_REQUIRED")
         turn_id = self.current_turn

@@ -514,7 +514,8 @@ builds a `ModelRequest` from `predicted_base` with the predicted messages plus t
 placeholder turn id `spec:<message id>`, no tool history and today's tool list, and starts it as an `EarlyReply`
 (held: nothing it produces is heard before adoption) with no `tool_choice`. It starts nothing while a memory save
 is in flight, in Wordle, during a memory question, outcome or forced line, or for an exact command, a consent
-answer, a clarify answer or an exact "remember that X" the direct path answers (`_explicit_fact`: the text test
+answer, a clarify answer, the yes/no answer to a spoken call-control question (`call_answer`, see
+[../main/tools-memory-and-commands.md](../main/tools-memory-and-commands.md)) or an exact "remember that X" the direct path answers (`_explicit_fact`: the text test
 of `_direct_fact` alone, a recognised kind of fact, explicit, not negated and not referential). A context change (a
 `sarjy.context` notice, a command this worker published, or a `ui.state`/Wordle control change) clears the
 prediction first. It also starts nothing
