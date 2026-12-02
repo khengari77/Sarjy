@@ -359,6 +359,21 @@ def parse_tool_fact(fact: str) -> MemoryCapture | None:
     return _capture_for(candidate, explicit=True)
 
 
+def judged_fact_capture(fact: str) -> MemoryCapture | None:
+    """A fact Jev already judged to be a lasting, non-retracted fact, as worded by DeepSeek: shape checks only.
+
+    The background observer must not second-guess Jev with the meaning regexes (hypotheticals, negation,
+    replacement words; owner, 2 Dec), so only questions, empty, over-long and back-reference-only text are refused.
+    The subject is the machine slot new rows carry for indexing; it no longer decides a contradiction on this path.
+    """
+    if fact.strip().endswith("?"):
+        return None
+    candidate = _plain_text(fact)
+    if not candidate or len(candidate) > MAX_TOOL_FACT_CHARS or candidate.endswith("?") or is_referential(candidate):
+        return None
+    return MemoryCapture(text=candidate, subject=resolve_subject(candidate), value=candidate.casefold(), explicit=True)
+
+
 def _ordinary_matches_pronoun(content: str) -> bool:
     for pattern, _subject in (*_ORDINARY, *_NEGATED):
         match = pattern.match(content)

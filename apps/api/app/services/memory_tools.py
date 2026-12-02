@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.commands import CommandKind
 from app.domain.contracts import SCOPE_CONVERSATION
-from app.domain.memory_capture import clean_tool_query, parse_tool_fact
+from app.domain.memory_capture import clean_tool_query, judged_fact_capture, parse_tool_fact
 from app.infrastructure.database import Memory
 from app.services.context_operations import MemorySearcher, query_tokens, recent_memories
 from app.services.memory_capture import proposal_for_capture, record_proposal
@@ -72,13 +72,15 @@ async def memory_propose_tool(
     secret: str,
     confirmation_id: str | None = None,
     retire_pending: bool = True,
+    judged: bool = False,
 ) -> dict:
     """Propose one model- or observer-supplied fact.
 
     ``retire_pending=False`` is for the background observer: its proposal is never asked aloud, so it must not retire
-    a forget preview the user is in the middle of confirming.
+    a forget preview the user is in the middle of confirming. ``judged=True`` is also the observer's: Jev already
+    decided the turn states a lasting, non-retracted fact, so only shape checks apply, not the meaning regexes.
     """
-    capture = parse_tool_fact(fact)
+    capture = judged_fact_capture(fact) if judged else parse_tool_fact(fact)
     if capture is None:
         return {
             "status": "rejected",

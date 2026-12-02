@@ -165,7 +165,7 @@ for review, not an automatic change to production routing.
 - `app.services.jev.JevClient(api_key, reserve, transport=..., clock=...)`
   requires an injected reservation callback and enforces the 750 ms deadline,
   zero retries and the circuit breaker.
-- `app.services.action_extraction.extract_action(...)` requires injected
+- (Removed 2 Dec, R1.) `app.services.action_extraction.extract_action(...)` required injected
   reservation and generation callbacks plus an explicit `GenerationConfig`
   (`model`, bounded `max_output_tokens`, input/output prices). The reservation
   covers worst-case input plus bounded output tokens, and the generation callback

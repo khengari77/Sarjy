@@ -567,6 +567,7 @@ def _register_background_save_route(app, *, config: Settings, database, guard, e
                 owner_id=conversation.owner_id,
                 conversation_id=voice.conversation_id,
                 secret=_memory_secret(config),
+                jev=getattr(app.state, "ui_classifier", None),
             )
         except MemoryCaptureError as exc:
             raise HTTPException(exc.status, detail={"code": exc.code, **exc.details}) from exc

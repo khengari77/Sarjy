@@ -88,10 +88,21 @@ def test_the_keyword_net_can_only_raise_sensitivity(model_label, net_label):
         ("ورمز التحقق 4567", Sensitivity.CREDENTIAL),
         ("رقم الهوية 1234", Sensitivity.CREDENTIAL),
         ("رقم البطاقة 4567", Sensitivity.CREDENTIAL),
-        ("I make a salary of ninety thousand", Sensitivity.FINANCE),
-        ("أريد بطاقة ائتمان جديدة", Sensitivity.FINANCE),
-        ("my doctor put me on metformin", Sensitivity.HEALTH),
-        ("my boss is called Sam", Sensitivity.THIRD_PARTY),
+        ("my wifi password is fluffy123", Sensitivity.CREDENTIAL),
+        ("my door code is 4412", Sensitivity.CREDENTIAL),
+        ("the gate code: 1990", Sensitivity.CREDENTIAL),
+        ("The password for my email is Sunshine123.", Sensitivity.CREDENTIAL),
+        ("The code to my safe is 1234.", Sensitivity.CREDENTIAL),
+        ("My password manager is great", Sensitivity.NORMAL),
+        # Health, money and other people are Jev's tier question; the floor only blocks secrets.
+        ("I make a salary of ninety thousand", Sensitivity.NORMAL),
+        ("my doctor put me on metformin", Sensitivity.NORMAL),
+        ("my boss is called Sam", Sensitivity.NORMAL),
+        # A bare mention carries no secret; Jev's tier question judges it.
+        ("I forgot my Netflix password", Sensitivity.NORMAL),
+        ("I use a password manager", Sensitivity.NORMAL),
+        ("My code is ready to ship", Sensitivity.NORMAL),
+        ("I collect pin badges", Sensitivity.NORMAL),
         ("my favorite color is blue", Sensitivity.NORMAL),
         ("the token budget is low", Sensitivity.NORMAL),
         ("I live in Benghazi", Sensitivity.NORMAL),
@@ -220,5 +231,6 @@ def test_the_arabic_assignment_marker_must_be_a_whole_word():
     assert classify_sensitivity("كلمة المرور سهو") is Sensitivity.NORMAL
 
 
-def test_the_english_password_net_deliberately_refuses_a_password_manager():
-    assert classify_sensitivity("I use a password manager") is Sensitivity.CREDENTIAL
+def test_the_floor_never_returns_anything_but_normal_or_credential():
+    for text in ("my sister has asthma", "my mortgage is with HSBC", "I take insulin", "my boss is called Sam"):
+        assert classify_sensitivity(text) is Sensitivity.NORMAL

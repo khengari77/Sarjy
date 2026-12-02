@@ -50,13 +50,16 @@ still calls it for an explicit "remember …" and for a change to a stored fact.
   `build_observer_request`, `parse_observer_response`, `observer_plan`,
   `MAX_OBSERVER_CHARS` and `ObserverAnswers` from `domain/memory_observer.py`;
   `parse_exact_command` and `unsupported_command` from `domain/commands.py`;
-  `parse_capture` from `domain/memory_capture.py`; `classify_sensitivity`,
+  `classify_sensitivity`,
   `combine`, `has_long_number` and `Decision` from `domain/memory_policy.py`;
   `reserve` from `services/budget.py`; `load_effective_memory_mode` from
   `services/memory_mode.py`; `MEMORY_PRODUCER_PROVIDER` from
   `services/memory_producer.py`; `memory_propose_tool` from
   `services/memory_tools.py`; `save_without_asking` from
-  `services/memory_save.py`; and `DEEPSEEK_TITLE_MODEL`, `DEEPSEEK_TITLE_URL`
+  `services/memory_save.py`; `decide_replacement` and `ReplacementVerdict` from
+  `services/memory_replacement.py`; `decided_proposal_token` and
+  `MemoryCaptureError` from `services/memory_capture.py`; `MemoryService` from
+  `services/memory.py`; and `DEEPSEEK_TITLE_MODEL`, `DEEPSEEK_TITLE_URL`
   and `_message_content` from `services/titles.py`.
 - `services/memory_save.py` is the shared `auto` save gate. Both the reply
   flow's `_save_without_asking` in `routes/worker.py` and the observer's
@@ -100,23 +103,43 @@ still calls it for an explicit "remember …" and for a change to a stored fact.
    malformed body becomes `None` and logs `memory observer skipped: JEV_FAILURE`.
    `observer_plan("auto", floor, answers, explicit=False)` is checked before
    extraction: `SKIP` (no fact, credential, or not `auto`) ends the run.
-5. **Word the fact.** `_extract` first tries `regex_fact(user_text)`: the scoped
-   `parse_capture` wording when it matches and is not a negation, at no cost.
-   Otherwise it returns when the DeepSeek key is blank; with `reserve_budget`
+5. **Word the fact.** DeepSeek words every fact (owner, 2 Dec: no regex decides
+   or rewrites it). `_extract` returns when the DeepSeek key is blank; with `reserve_budget`
    true it calls `reserve(db, MEMORY_PRODUCER_PROVIDER, units=1,
    limit=budget_limit)`, where a refusal logs `memory observer skipped: BUDGET`;
    then `fetch_observer_fact` POSTs the title model once under
    `OBSERVER_FACT_TIMEOUT_SECONDS`, asking for one first-person fact as strict
    JSON `{"fact": "..."}`. The plan is recomputed with
-   `combine(floor, classify_sensitivity(fact))`, so the keyword floor can raise
-   the model's tier but never lower it. A `SKIP` plan writes nothing.
+   `combine(floor, classify_sensitivity(fact))`, so the credential floor (a
+   credential with its value, a long number) can block but never decides. A
+   `SKIP` plan writes nothing.
+5b. **Jev decides contradiction.** Before any transaction, `decide_replacement`
+   (`services/memory_replacement.py`) finds up to `MAX_REPLACEMENT_CANDIDATES` (3)
+   of the owner's closest active facts visible in this chat (`closest_saved_facts`:
+   the embedding search and the keyword search, which also finds this chat's
+   temporary facts; an exact copy of the new fact is left out) and asks Jev, in one
+   request, "does the new fact replace this one?" per candidate. Only a "yes"
+   replaces (the most probable "yes" when there are several); otherwise every
+   saved fact is kept next to the new one, so "I like espresso" keeps "I prefer
+   tea" while "I moved to Dubai" replaces "I live in Cairo". No candidates means
+   no Jev call. A search failure, a Jev failure or an invalid answer is
+   "undecided" and saves nothing.
 6. **Propose, then maybe save.** `_write` reopens a session and re-checks the
    conversation, the effective mode and `_already_observed`, then calls
-   `memory_propose_tool` with `confirmation_id=key` and `retire_pending=False`.
+   `memory_propose_tool` with `confirmation_id=key`, `retire_pending=False` and
+   `judged=True` (shape checks only, see `judged_fact_capture`), then re-signs the
+   proposal with Jev's verdict through `decided_proposal_token`.
    The observer's proposal is never asked aloud, so it must not retire a forget
    preview the user is confirming. Automatic mode never asks (owner, 2 Dec), so
    `observer_plan` only returns `SAVE` or `SKIP`. On `SAVE`, `_write` calls `save_without_asking(...,
-   idempotency_key=key)` and returns its `change`.
+   idempotency_key=key)` and returns its `change`. A `MemoryCaptureError` (for
+   example `MEMORY_PROPOSAL_TARGET_CHANGED` when the fact Jev compared against
+   changed meanwhile) logs `memory observer skipped: <code>` and saves nothing.
+   In the save transaction a decided proposal uses Jev's one target instead of
+   the regex subject slot (`_previous_and_conflicting` in
+   `services/memory_capture.py`), so the existing replace flow writes
+   "Updated" with Undo, and the replace guard does not refuse because another
+   saved fact shares the slot.
 7. **The shared save gate.** `save_without_asking` re-reads the proposal with
    `proposal_summary`, requires `plan_for_proposal("auto", fact, explicit=False,
    negated=negated) is Decision.SAVE`, `latin_only(fact)` (the English keyword
@@ -148,8 +171,11 @@ sequenceDiagram
     alt SKIP
         O-->>R: None
     else SAVE
-        O->>O: regex_fact, else one DeepSeek extraction (first person)
-        O->>DB: memory_propose_tool(confirmation_id=key, retire_pending=False)
+        O->>O: one DeepSeek extraction (first person)
+        O->>DB: closest saved facts (embedding + keyword search)
+        O->>J: ask(memobs:<turn_id>:replace, one replaces_N question per fact)
+        J-->>O: which one it replaces, or none
+        O->>DB: memory_propose_tool(judged, confirmation_id=key), signed with the verdict
         O->>S: save_without_asking(idempotency_key=key)
         S->>DB: auto_commit_memory (journal + memory)
         S-->>O: change
@@ -200,10 +226,9 @@ path, behind a default-off flag.
 | `_already_observed` | True when a `context_operations` row has this `idempotency_key` or a `memory_write_requests` row has this `request_key` for the owner. | db, owner, key → `bool` |
 | `_eligible_text` | Every eligibility check in one session (walkthrough step 2); returns the user turn's text or `None`. | sessions, conversation/owner/turn ids, key → `str \| None` |
 | `_jev_answers` | Calls `jev.ask` and `parse_observer_response`; any exception logs `JEV_FAILURE` and returns `None`. | jev, key, user text → `ObserverAnswers \| None` |
-| `regex_fact` | The `parse_capture` wording when it matches, is not negated and fits `MAX_OBSERVER_FACT_CHARS`. | user text → `str \| None` |
-| `_extract` | `regex_fact`, else one budgeted DeepSeek extraction; re-plans with the keyword floor and returns `(fact, plan)` only when the plan is not `SKIP`. | sessions, user text, floor, answers, DeepSeek key, budget limit, flags → `tuple[str, Decision] \| None` |
-| `_write` | Re-checks the conversation, mode and idempotency; proposes with `confirmation_id=key` and `retire_pending=False`; on `SAVE`, saves through `save_without_asking` with `idempotency_key=key` and returns its `change`; on `ASK`, leaves the proposal pending. | sessions, ids, key, fact, plan, embedder, secret → `dict \| None` |
-| `_observe` | The internal pipeline: guards, eligibility, keyword floor, Jev questions, wording and write. | sessions, observer inputs → `dict \| None` |
+| `_extract` | One budgeted DeepSeek extraction (no regex wording); re-plans with the keyword floor and returns `(fact, plan)` only when the plan is not `SKIP`. | sessions, user text, floor, answers, DeepSeek key, budget limit, flags → `tuple[str, Decision] \| None` |
+| `_write` | Re-checks the conversation, mode and idempotency; proposes with `confirmation_id=key`, `retire_pending=False` and `judged=True`, and re-signs it with Jev's `verdict` (`decided_proposal_token`); on `SAVE`, saves through `save_without_asking` with `idempotency_key=key` and returns its `change`; on `ASK`, leaves the proposal pending. | sessions, ids, key, fact, plan, verdict, embedder, secret → `dict \| None` |
+| `_observe` | The internal pipeline: guards, eligibility, credential floor, Jev questions, DeepSeek wording, Jev's replacement verdict (outside any transaction) and write. | sessions, observer inputs → `dict \| None` |
 | `run_memory_observer` | Public boundary called by the route; calls `_observe` inside one `try`, logs any escaped exception and returns `None` for it. | sessions, observer inputs → change `dict \| None` |
 
 ## `services/memory_save.py`
@@ -222,12 +247,16 @@ checks.
 | `MEMORY_OFF_NOTE` | "Memory is turned off, so nothing was saved. Tell the user memory is off; do not claim it was saved." |
 | `AUTO_SAVED_NOTE` | "Saved. Tell the user in one short sentence what you remembered; the app shows an undo. Do not ask a question and do not offer to save it again." |
 | `ALREADY_SAVED_NOTE` | "That is already saved. Tell the user it is already saved; do not propose it again." |
+| `SENSITIVE_NOTE` | "Not saved: that is a password, code or other secret, and secrets are never kept." — the background save's answer when Jev's tier is `credential`. |
 | `AUTO_SAVE_FAILED_NOTE` | "The save could not be confirmed. Tell the user you could not confirm it was saved; do not claim it was saved and do not ask them to confirm." |
 
 ### Symbols
 
 | Symbol | Behaviour | Inputs → outputs |
 |---|---|---|
+| `finish_background_save` | `finish_background_save(db, embedder, token, *, owner_id, conversation_id, secret, jev=None)`: the second half of a save the propose tool answered `saving` for. A committed replay returns the same change; otherwise `_jev_says_credential` asks Jev's tier, then `auto_save_blocked` and `commit_auto_save` run. | db, embedder, token, ids, secret, Jev → `dict` |
+| `TierJev` | Protocol: `ask(request_id, body) -> dict \| None`, the `JevUiClient` shape. | — |
+| `_jev_says_credential` | Jev's tier question (`build_tier_request`, `parse_tier_response`) on a tool-proposed fact, under the request id `<confirmation_id>:tier`. It commits the request's read-only transaction first, so Jev is never awaited inside a transaction. No Jev, an exception or an invalid answer leaves the floor alone in charge (returns `False`), so a Jev outage does not stop ordinary saves. | db, Jev, token, ids, secret → `bool` |
 | `latin_only` | True only when the text has at least one letter and every letter has a Unicode name starting with `LATIN`. The keyword safety net only knows English, so another script is never judged safe by it. | text → `bool` |
 | `save_without_asking` | `save_without_asking(db, embedder, proposed, *, owner_id, conversation_id, secret, idempotency_key=None) -> dict`; the full gate described in the walkthrough. It returns the original proposal when doubtful, `{"status": "rejected", "error": "MEMORY_OFF" \| "MEMORY_SAVE_FAILED" \| "MEMORY_ALREADY_SAVED", "message": …}` on a terminal outcome, or `{"status": "saved", "change_id": …, "change": {id, kind, label, undoable, memory_id}, "message": AUTO_SAVED_NOTE}`; the worker publishes `change` and the model reads only `message`. | db, embedder, proposal, ids, secret, optional key → `dict` |
 
@@ -312,3 +341,25 @@ the observe route. It covers:
 `MemoryChange` contract, malformed changes, observing only a completed and
 persisted reply, and publishing a tool auto-save. The `ask` cases are in
 `tests/test_jev_ui_commands.py`.
+
+## `services/memory_replacement.py`
+
+> `apps/api/app/services/memory_replacement.py`
+
+Purpose: Jev decides whether a new fact replaces a saved one (owner, 2 Dec: Jev
+decides, regex only guards). Runs after the reply and before the save opens its
+transaction; never raises.
+
+| Symbol | Behaviour | Inputs → outputs |
+|---|---|---|
+| `ReplacementJev` | Protocol: `ask(request_id, body) -> dict \| None`. | — |
+| `ReplacementVerdict` | `replace_id`/`replace_version` of the saved fact to replace, both `None` to keep all. | — |
+| `KEEP_ALL` | `ReplacementVerdict()`: replace nothing. | — |
+| `SavedFact` | `id`, `content`, `version` of one candidate. | — |
+| `_interleave` | Alternates between result lists, closest first, without repeats. | lists → `list[SavedFact]` |
+| `closest_saved_facts` | `MemoryService.search_memories` (embedding; a failure logs and falls back) interleaved with `keyword_search` (finds this chat's temporary facts, which carry no vector), versions read in the same session, exact copies of the new fact dropped, capped at `MAX_REPLACEMENT_CANDIDATES`. | memory service, ids, fact → `list[SavedFact]` |
+| `decide_replacement` | No candidates → `KEEP_ALL` without a Jev call; else one `jev.ask("<key>:replace", build_replacement_request(...))` and `parse_replacement_response`. Search failure, Jev exception or invalid answer → `None` (undecided). | Jev, memory service, ids, fact, request id → `ReplacementVerdict \| None` |
+
+Tests: `tests/test_memory_jev_contradiction.py`. Live check:
+`scripts/jev_contradiction_eval.py` (22 labelled pairs; subject slots 11/22, Jev
+22/22 on 2 Dec).

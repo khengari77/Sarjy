@@ -86,7 +86,7 @@ a later user turn. Recall is a read-only, owner-scoped lookup.
 |---|---|
 | `_snippet` (`:46`) | Collapses whitespace and truncates to `limit` with `…`. |
 | `_already_saved` (`:51`) | Active, **non-temporary** (`scope != conversation`), visible rows; compares normalised whitespace + casefold **in Python**, because SQL `lower()` and `casefold()` differ. A hidden row deliberately does not count, so the user can be asked again. |
-| `memory_propose_tool` (`:64`) | `memory_propose_tool(db, *, owner_id, conversation_id, turn_id, fact, secret, confirmation_id=None) -> dict`. `parse_tool_fact` → `{"status": "rejected", "error": "MEMORY_FACT_NOT_REMEMBERABLE", …}`; already saved → `MEMORY_ALREADY_SAVED`; otherwise `proposal_for_capture(..., confirmation_id=confirmation_id)`, `discard_pending` (one armed proposal at a time: a remember retires a pending forget), `record_proposal`, commit, and `{"status": "proposed", "proposal": …, "message": NOT_SAVED_NOTE}`. The optional `confirmation_id` fixes the proposal key so the observer can retry the same turn idempotently (`memobs:<turn_id>`). |
+| `memory_propose_tool` (`:64`) | `memory_propose_tool(db, *, owner_id, conversation_id, turn_id, fact, secret, confirmation_id=None, retire_pending=True, judged=False) -> dict`. `parse_tool_fact` (or `judged_fact_capture` when `judged=True`, the observer's Jev-judged fact: shape checks only) → `{"status": "rejected", "error": "MEMORY_FACT_NOT_REMEMBERABLE", …}`; already saved → `MEMORY_ALREADY_SAVED`; otherwise `proposal_for_capture(..., confirmation_id=confirmation_id)`, `discard_pending` (one armed proposal at a time: a remember retires a pending forget), `record_proposal`, commit, and `{"status": "proposed", "proposal": …, "message": NOT_SAVED_NOTE}`. The optional `confirmation_id` fixes the proposal key so the observer can retry the same turn idempotently (`memobs:<turn_id>`). |
 | `_searchable` (`:94`) | Terms minus `REFERENTIAL`; drops single characters unless the whole query is one; true when anything remains. |
 | `memory_forget_tool` (`:102`) | `memory_forget_tool(db, *, owner_id, conversation_id, request_id, topic="", scope="topic", secret, search=None) -> dict`; see below. |
 | `memory_recall_tool` (`:168`) | `memory_recall_tool(db, *, owner_id, conversation_id, query, search=None) -> dict`; see below. |
@@ -239,7 +239,7 @@ its budgets and its failure behaviour are documented in
 | `_ANY_LANGUAGE` | a sentence stating the criteria apply in any language | `:20` |
 | `FACT_QUESTION` | a `choice` question with `yes`/`no` criteria for a lasting personal fact about the speaker or someone in their life (family, partner, friend, colleague); moods, passing remarks and one-off events such as a visit or a call are `no` | `:22-41` |
 | `TIER_QUESTION` | a `choice` question over `normal`/`third_party`/`health`/`finance`/`credential`, asking for the most cautious tier | `:43-71` |
-| `NEGATION_QUESTION` | a `choice` question with `yes`/`no` for a retraction, correction or negation | `:73-88` |
+| `NEGATION_QUESTION` | a `choice` question with `yes`/`no`: does the turn only retract or deny something, without stating what is true now? A correction that gives the new value ("I moved to Dubai") is "no", so it is saved and Jev's replacement question decides what it replaces | `:73-88` |
 | `OBSERVER_QUESTIONS` | `{"fact": FACT_QUESTION, "tier": TIER_QUESTION, "negation": NEGATION_QUESTION}` | `:90-94` |
 | `MAX_OBSERVER_CHARS` | `2000` | `:96` |
 | `_YES_NO` | `{"yes": True, "no": False}` | `:97` |
@@ -253,6 +253,12 @@ its budgets and its failure behaviour are documented in
 | `build_observer_request` (`:115`) | The Jev request body for one observer call: over `MAX_OBSERVER_CHARS` → `ValueError("instruction too long for the observer")`; deep-copies the questions (a fresh copy every call); returns `{"model": JEV_MODEL, "state": {"current_instruction": instruction, "recent_context": [], "context_truncated": False}, "questions": …}`. |
 | `parse_observer_response` (`:127`) | Requires a `Mapping` whose `model == JEV_MODEL` and whose `answers` is a mapping; each of `fact`, `tier` and `negation` is parsed by `_parse_choice`; any failure → `None`. `confidence` is the **minimum** of the three chosen-option probabilities. |
 | `_parse_choice` (`:148`) | Delegates to `domain/ui_routing._parse_answer` exactly as the UI path does, so the observer reads answers the same way (type, choice, probabilities or confidence). |
+| `build_tier_request` | Only the `tier` question for one fact, for the tool's background save. | fact → request `dict` |
+| `parse_tier_response` | The validated tier, or `None` on any deviation. | body → `Sensitivity \| None` |
+| `replacement_question` | One yes/no question: does the new fact (the current instruction) replace the saved one (quoted as JSON)? "yes" for the same detail changed or corrected, or the same thing in other words; "no" when both can be true (an extra preference, a different person or detail). | saved text → question `dict` |
+| `build_replacement_request` | One request with `replaces_0`…`replaces_N` questions, 1 to `MAX_REPLACEMENT_CANDIDATES` saved facts. | fact, saved texts → request `dict` |
+| `ReplacementAnswer` | `index` of the saved fact the new one replaces, or `None`. | — |
+| `parse_replacement_response` | Every `replaces_N` must parse; the most probable "yes" wins; all "no" → `ReplacementAnswer(None)`; any deviation → `None` (undecided). | body, count → `ReplacementAnswer \| None` |
 | `observer_plan` (`:154`) | `observer_plan(mode, floor, answers, *, explicit) -> Decision`: `mode != "auto"` → `SKIP`; a `CREDENTIAL` floor or tier → `SKIP`; no answers or `not answers.has_fact` → `SKIP`; `answers.negated` → `SKIP` (auto never asks); else `decide("auto", combine(floor, answers.tier), explicit=explicit, negated=False)`, which is `SAVE` for every non-credential tier. Jev's confidence no longer matters (owner, 2 Dec). |
 
 Tests: `tests/test_memory_observer.py` (credential floor/tier, a tier can only

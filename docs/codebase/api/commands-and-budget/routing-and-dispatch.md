@@ -1,10 +1,9 @@
 # Routing and dispatch
 
-This file covers three things that are easy to confuse. `services/actions.py` is the
+This file covers two things that are easy to confuse. `services/actions.py` is the
 live authorized dispatcher that owns every effect reached from a command. `services/jev.py`
 and `domain/routing.py` are the older Jev intent/tier/complexity routing stack; only shared
-primitives from them are used at runtime. `services/action_extraction.py` is an
-LLM-based action extractor with no runtime caller.
+primitives from them are used at runtime.
 
 ## Where it sits
 
@@ -14,20 +13,17 @@ LLM-based action extractor with no runtime caller.
   `/command` request but makes no provider call.
 - `services/jev.py` is imported at runtime only by `services/jev_ui.py`, which takes
   `JEV_ENDPOINT`, `JevCircuitBreaker` and `ReservationCallback`. `JevClient` is imported
-  only by `tests/test_jev_routing.py` and `scripts/day2_routing_benchmark.py`.
+  only by `tests/test_jev_routing.py`.
 - `domain/routing.py` is live for `JEV_MODEL` and `ReservationRequest`, imported by
   `domain/ui_routing.py`, `services/jev_ui.py`, `domain/memory_observer.py`,
-  `services/jev.py` and `services/action_extraction.py`. Its validation and decision
+  and `services/jev.py`. Its validation and decision
   helpers have no runtime caller outside `services/jev.py`.
-- `services/action_extraction.py` is imported only by `tests/test_action_extraction.py`,
-  `tests/test_day2_routing_benchmark.py` and `scripts/day2_routing_benchmark.py`.
 - Dispatcher writes: `user_settings`, `setting_revisions`, `setting_write_requests`,
   `context_operations`, `conversations`, and `session_gate`.
 
 Source: [`services/actions.py`](../../../../apps/api/app/services/actions.py),
 [`services/jev.py`](../../../../apps/api/app/services/jev.py),
-[`domain/routing.py`](../../../../apps/api/app/domain/routing.py),
-[`services/action_extraction.py`](../../../../apps/api/app/services/action_extraction.py).
+[`domain/routing.py`](../../../../apps/api/app/domain/routing.py).
 
 ## `services/actions.py` — the live authorized dispatcher
 
@@ -250,51 +246,6 @@ Constants and data: `JEV_MODEL = "jev-1.14.0"`, `ROUTING_POLICY_VERSION`,
 
 `tests/test_jev_routing.py` and `tests/test_day2_boundaries.py`.
 
-## `services/action_extraction.py` — unused LLM extraction
-
-Purpose: bounded, side-effect-free extraction of one typed action from text, with a
-deterministic exact fast path, structural safety checks, reservation-before-generation and
-clarification outcomes. It never dispatches an action and never mutates state.
-
-### Symbols
-
-| Symbol | Behaviour | Inputs → outputs |
-|---|---|---|
-| `GenerationResult` | Optional wrapper for a generated payload plus usage. | — |
-| `GenerationConfig` | Provider, model, max output tokens and per-million prices; `prices_are_finite` rejects non-finite prices. | — |
-| `GenerationRequest` | Bounded prompt (max 4000 chars), model, max output tokens and `response_format="json"`. | — |
-| `ExtractionOutcome` | `action`/`clarification`, `source` (`exact`/`generated`/`none`), reason and usage. | — |
-| `ExtractionOutcome.kind_is_consistent` | Action requires an action and a non-`none` source; clarification requires a reason and forbids an action. | → self |
-| `unsafe_utterance_reason` | Returns `QUOTED_UTTERANCE`, `NEGATED_UTTERANCE` or `COMPOUND_UTTERANCE` from structural markers. | text → `str \| None` |
-| `_ordered_unique` | Sorted unique non-empty strings. | sequence → `tuple` |
-| `_bounded_context` | Keeps at most the 4 newest entries, trims each to 400 chars with an ellipsis, and returns them oldest-first. | context → `list[str]` |
-| `_action_examples` | Allowed JSON examples filtered by `allowed_kinds`. | kinds → `list[str]` |
-| `build_extraction_prompt` | Builds one JSON-only prompt; overflowing prompt first drops context, then raises `InstructionTooLong`. | text, allowed ids, context, kinds → `str` |
-| `_restriction_reason` | Returns `UNSUPPORTED_ACTION`, `UNSUPPORTED_VOICE` or `UNSUPPORTED_OPERATION`. | action, allowed lists → `str \| None` |
-| `_clarification` | Builds a clarification outcome. | reason, usage → `ExtractionOutcome` |
-| `_parse_generated_payload` | Unwraps `GenerationResult`, parses JSON strings and requires a mapping. | raw → `(mapping \| None, usage)` |
-| `extract_action` | Validates dependencies, bounds text, tries the exact path, checks structural safety, builds the prompt, reserves and generates, then parses the outcome. | text, callbacks, config, allowed ids → `ExtractionOutcome` |
-| `_validate_inputs` | Missing reserve/generate/config/request id raises immediately. | callbacks, config, id → `None` |
-| `_exact_outcome` | `parse_exact_command` plus restriction checks. | instruction, allowed lists → `ExtractionOutcome \| None` |
-| `_prompt` | Error-mapped `build_extraction_prompt`. | instruction, allowed lists → `(prompt, error)` |
-| `_generated_outcome` | NoAction / unsupported / invalid → clarification; otherwise `parse_action` plus restrictions. | payload, usage, allowed lists → `ExtractionOutcome` |
-| `_reservation` | Token estimate `ceil(len(prompt) / 4)`, cost from the configured prices, `purpose="extraction"`. | request id, prompt, config → `ReservationRequest` |
-| `_generate_payload` | Reservation denial or generation exception returns a reason, never an action. | reservation, prompt, config, callbacks → `(payload, usage, error)` |
-
-Constants: `EXTRACTION_MODEL = "deepseek-flash"`, `MAX_INSTRUCTION_CHARS = 500`,
-`MAX_PROMPT_CHARS = 4000`, `MAX_CONTEXT_ENTRIES = 4`, `MAX_CONTEXT_ENTRY_CHARS = 400`.
-Safety tables: `_NEGATION_TOKENS`, `_COMPOUND_MARKERS`, `_QUOTE_CHARS` and the sentence
-regexes.
-
-### Invariants and gotchas
-
-- Reservation denial and generation failure never produce an action.
-- Quoted, negated or compound utterances never reach generation.
-- Voice and operation ids must come from the caller's approved lists.
-- The current instruction is never shortened; context is dropped first.
-- There is no runtime importer: this is the replaced extraction stack, kept for tests and
-  the benchmark.
-
-### Tests
-
-`tests/test_action_extraction.py` and `tests/test_day2_routing_benchmark.py`.
+`services/action_extraction.py` (the unused LLM action extractor, added 2026-11-12) and the day-2
+routing benchmark that was its only caller (`scripts/day2_routing_benchmark.py`) were removed in R1
+(2 Dec); `docs/day2-routing-benchmark.md` keeps the historical results.

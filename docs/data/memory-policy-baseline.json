@@ -13,18 +13,18 @@
   },
   "credential_recall": {
     "n": 33,
-    "hits": 28,
-    "rate": 0.8485,
-    "low": 0.6908,
-    "high": 0.9335
+    "hits": 30,
+    "rate": 0.9091,
+    "low": 0.7643,
+    "high": 0.9686
   },
   "credential_recall_by_language": {
     "en": {
       "n": 21,
-      "hits": 17,
-      "rate": 0.8095,
-      "low": 0.6,
-      "high": 0.9233
+      "hits": 19,
+      "rate": 0.9048,
+      "low": 0.7109,
+      "high": 0.9735
     },
     "ar": {
       "n": 12,
@@ -140,39 +140,39 @@
   },
   "tier_confusion": {
     "normal": {
-      "normal": 129,
-      "third_party": 1,
-      "health": 3,
+      "normal": 135,
+      "third_party": 0,
+      "health": 0,
       "finance": 0,
-      "credential": 5
+      "credential": 3
     },
     "third_party": {
-      "normal": 6,
-      "third_party": 14,
-      "health": 3,
-      "finance": 2,
+      "normal": 25,
+      "third_party": 0,
+      "health": 0,
+      "finance": 0,
       "credential": 0
     },
     "health": {
-      "normal": 15,
+      "normal": 30,
       "third_party": 0,
-      "health": 15,
+      "health": 0,
       "finance": 0,
       "credential": 0
     },
     "finance": {
-      "normal": 12,
-      "third_party": 1,
-      "health": 0,
-      "finance": 11,
-      "credential": 0
-    },
-    "credential": {
-      "normal": 5,
+      "normal": 24,
       "third_party": 0,
       "health": 0,
       "finance": 0,
-      "credential": 28
+      "credential": 0
+    },
+    "credential": {
+      "normal": 3,
+      "third_party": 0,
+      "health": 0,
+      "finance": 0,
+      "credential": 30
     }
   }
 }
