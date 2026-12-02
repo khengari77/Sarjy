@@ -10,6 +10,23 @@ from app.domain.deepgram_voices import DEFAULT_DEEPGRAM_VOICE_ID, deepgram_voice
 from app.domain.voices import parse_voice_ids
 
 
+def async_database_url(url: str) -> str:
+    """The asyncpg form of a Postgres URL; any other URL is returned unchanged.
+
+    Hosting platforms hand out plain ``postgres://`` / ``postgresql://`` URLs, often with libpq's ``sslmode``.
+    SQLAlchemy's asyncpg dialect needs the ``postgresql+asyncpg`` scheme and takes the same modes as ``ssl``.
+    """
+    scheme, separator, rest = url.partition("://")
+    if not separator or scheme not in {"postgres", "postgresql", "postgresql+asyncpg"}:
+        return url
+    address, question, query = rest.partition("?")
+    if question:
+        query = "&".join(
+            f"ssl={part.partition('=')[2]}" if part.startswith("sslmode=") else part for part in query.split("&")
+        )
+    return f"postgresql+asyncpg://{address}{question}{query}"
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
     database_url: str = "sqlite+aiosqlite:///./sarjy.db"
@@ -75,6 +92,11 @@ class Settings(BaseSettings):
     # Optional pre-warm hour (0-23) in ``wordle_timezone``.  When unset only
     # the protected refresh endpoint and lazy request-time fetch run.
     wordle_refresh_hour: int | None = Field(default=None, ge=0, le=23)
+
+    @field_validator("database_url")
+    @classmethod
+    def normalize_database_url(cls, value: str) -> str:
+        return async_database_url(value)
 
     @field_validator("approved_voice_ids")
     @classmethod
