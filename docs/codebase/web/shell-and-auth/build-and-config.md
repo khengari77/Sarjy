@@ -103,12 +103,27 @@ warning is a build gate too.
 
 File: [`apps/web/server.js`](../../../../apps/web/server.js).
 
-Imports `./build/handler.js` and binds it with
-`createServer(handler).listen(Number(process.env.PORT || 3000),
-process.env.HOST || '0.0.0.0')`. The comment: the request gate lives in the
-SvelteKit `handle` hook; this wrapper only binds the adapter-node handler. It
+Imports `./build/handler.js` and serves it on
+`Number(process.env.PORT || 3000)` / `process.env.HOST || '0.0.0.0'`, with one
+exception: a request whose path starts with `/internal/` goes to `toApi`, which
+streams it unchanged (method, path, headers, body) to the API at
+`API_INTERNAL_URL` (default `http://127.0.0.1:8000`, the private API in the
+combined container) and streams the answer back; an unreachable API is a 502
+`{"detail":{"code":"API_UNAVAILABLE"}}`. These are the LiveKit worker's calls
+(turn start/finalize, commands, tools, the memory observer), so the combined app
+can replace the separate API app (owner, 2 Dec). Every `/internal` route checks
+the worker's `x-agent-secret` in the API itself, and the old API app exposed the
+same paths publicly, so the forward adds no exposure. The server keeps idle connections for 65 s
+(`keepAliveTimeout = 65_000`, `headersTimeout = 66_000`), like the API (#224):
+the worker reuses its connection for 50 s between turns, and Node's 5 s default
+would force a new handshake after every pause. Everything else, including
+the request gate in the SvelteKit `handle` hook, stays with the web handler. It
 expects a prior `pnpm build`; `playwright.proxy.config.ts` runs
 `node build/index.js` (the adapter's own entry) instead.
+
+Test: `tests/test_web_accounts.py::test_worker_calls_reach_the_local_api_and_none_works_without_the_worker_secret`
+(every `/internal` route through the web server reaches the API and is refused
+without the secret; other paths stay with the web gate).
 
 ## Prettier
 
