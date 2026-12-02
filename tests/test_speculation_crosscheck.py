@@ -346,6 +346,35 @@ def test_a_fragment_retired_while_its_compile_waits_for_a_memory_save_creates_no
     assert elapsed < 1.5, f"the next turn stalled {elapsed:.2f}s"
 
 
+def test_two_fragments_retired_while_their_compiles_wait_never_wait_on_each_other(tmp_path, monkeypatch):
+    async def scenario(call):
+        await call.turn("Is it hot in Cairo today?", "It is warm. Shall I check Kuwait City?")
+        agent = call.agent
+        save = asyncio.ensure_future(asyncio.sleep(0.3))
+        agent.memory_saves.add(save)
+        save.add_done_callback(agent.memory_saves.discard)
+        openings, entries = [], []
+        for text in ("What", "What about"):
+            message, _ = call.message(text)
+            # Opening the second fragment retires the first while its compile still waits for the save.
+            openings.append(asyncio.ensure_future(agent._open_early_turn(message)))
+            while agent.preempt is None or agent.preempt.message_id != message.id or agent.preempt.opening is None:
+                await asyncio.sleep(0)
+            entries.append(agent.preempt)
+        agent._retire_preempt()
+        started = asyncio.get_running_loop().time()
+        _, compiled, _ = await call.turn("What about Kuwait City?", "Kuwait City is hotter.")
+        elapsed = asyncio.get_running_loop().time() - started
+        await asyncio.gather(*openings)
+        return entries, elapsed, compiled
+
+    entries, elapsed, compiled = run(tmp_path, monkeypatch, scenario)
+    assert all(entry.retired and entry.turn_id is None for entry in entries)
+    assert all(content not in ("What", "What about") for _, content in contents(compiled))
+    assert contents(compiled)[-1] == ("user", "What about Kuwait City?")
+    assert elapsed < 1.5, f"the next turn stalled {elapsed:.2f}s"
+
+
 def test_a_tool_result_sits_with_its_turn_and_is_predicted_exactly_once_the_cooldown_passed(tmp_path, monkeypatch):
     async def scenario(call):
         await call.turn("Hello.", "Hi!")

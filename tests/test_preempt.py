@@ -218,6 +218,37 @@ def test_a_cancelled_early_open_does_not_cancel_a_hook_waiting_for_it():
     _run(body)
 
 
+def test_an_open_cancelled_after_its_turn_start_was_posted_is_closed_once_and_leaves_state_alone():
+    async def body(agent):
+        posted, release = asyncio.Event(), asyncio.Event()
+        original = agent._post_turn_start
+
+        async def held(message):
+            response = await original(message)  # the API has committed the turn
+            posted.set()
+            await release.wait()  # the response is still on its way back
+            return response
+
+        agent._post_turn_start = held
+        agent.current_turn = "live-turn"
+        opening = asyncio.create_task(agent._open_early_turn(SimpleNamespace(id="early", text_content="hello")))
+        await posted.wait()
+        opening.cancel()  # the hook abandons the open while the turn/start is in flight
+        agent._retire_preempt()
+        with __import__("contextlib").suppress(asyncio.CancelledError):
+            await opening
+        release.set()
+        await asyncio.sleep(0.05)
+        assert agent.current_turn == "live-turn"  # the late compile did not clobber it
+
+    calls = _run(body)
+    assert _starts(calls) == ["early"]
+    # Exactly one superseded close, whichever of the closer and the orphan path saw it first.
+    finalizes = [p for path, p in calls if path.endswith("/turn/finalize")]
+    assert [p["turn_id"] for p in finalizes] == ["turn-early"]
+    assert finalizes[0].get("superseded") is True
+
+
 def test_an_open_cancelled_before_its_turn_start_creates_no_turn_and_leaves_state_alone():
     async def body(agent):
         gate = asyncio.Event()

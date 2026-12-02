@@ -490,8 +490,10 @@ class SarjyAgent(WordleTools, Agent):
         self.retired_turns: set[str] = set()  # early turns closed as failed; never finalized again
         # Their finalizes in flight; the next turn start waits for them (``_settle_retired``).
         self.retiring: set[asyncio.Task] = set()
-        # Closer -> the early compile it waits for, so that compile's own settle never waits on its closer.
+        # Closer -> the early compile it waits for (see ``_closes_unposted``).
         self.retiring_opening: dict[asyncio.Task, asyncio.Future] = {}
+        # Compiles past their last retire check: they will post a turn/start, so their closers are worth waiting for.
+        self.posted_openings: set[asyncio.Future] = set()
         self.recent_finals = RecentFinals()
         self.wordle_spoken: dict[str, list[str]] = {}
         self.wordle_calls: set[str] = set()
@@ -794,6 +796,8 @@ class SarjyAgent(WordleTools, Agent):
             await self._settle_retired()
             if self._retired_while_settling(message, live):
                 return None
+            # From here this compile creates a turn: a closer waiting for it must be waited for (no await before).
+            self._mark_posted()
             started = time.perf_counter()
             turn_start_begin = started
             try:
@@ -1848,6 +1852,12 @@ class SarjyAgent(WordleTools, Agent):
         self.pending.add(task)
         task.add_done_callback(self.pending.discard)
 
+    def _mark_posted(self) -> None:
+        task = asyncio.current_task()
+        if task is not None and task not in self.posted_openings:
+            self.posted_openings.add(task)
+            task.add_done_callback(self.posted_openings.discard)
+
     def _retired_while_settling(self, message, live) -> bool:
         """An early turn retired while its compile waited: it creates no turn, so no fragment can close late or leak."""
         if live is None or live():
@@ -1856,11 +1866,16 @@ class SarjyAgent(WordleTools, Agent):
             self._drop_speculation()
         return True
 
+    def _closes_unposted(self, closer: asyncio.Task) -> bool:
+        opening = self.retiring_opening.get(closer)
+        return opening is not None and not opening.done() and opening not in self.posted_openings
+
     async def _settle_retired(self) -> None:
         """Wait, at most ``RETIRE_SETTLE_SECONDS``, for retired early turns to be marked superseded."""
-        # A closer waiting for the calling compile itself would only wait out the timeout: skip it.
-        current = asyncio.current_task()
-        waits = [task for task in self.retiring if self.retiring_opening.get(task) is not current]
+        # A closer whose compile has not posted its turn/start needs no wait: that compile is retired, so it returns
+        # before posting and no turn exists. Waiting would only stall, and two retired compiles waiting for each
+        # other's closers (or one for its own) would each wait out the timeout.
+        waits = [task for task in self.retiring if not self._closes_unposted(task)]
         if not waits:
             return
         _, still_running = await asyncio.wait(waits, timeout=RETIRE_SETTLE_SECONDS)
