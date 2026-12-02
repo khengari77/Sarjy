@@ -24,7 +24,8 @@ class MemoryCaptureDecision(Base):
     """Durable consent and clarification state for one proposal revision."""
 
     __tablename__ = "memory_capture_decisions"
-    confirmation_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    # Room for the prefixed keys ("memobs:<turn uuid>" is 43 characters), the same width as request_key.
+    confirmation_id: Mapped[str] = mapped_column(String(100), primary_key=True)
     revision: Mapped[int] = mapped_column(Integer, primary_key=True)
     owner_id: Mapped[str] = mapped_column(ForeignKey("identities.id"), index=True)
     conversation_id: Mapped[str] = mapped_column(ForeignKey("conversations.id"), index=True)

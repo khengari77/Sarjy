@@ -15,7 +15,7 @@ from typing import Any, Final
 
 from app.domain.memory_policy import Decision, Sensitivity, combine, decide
 from app.domain.routing import JEV_MODEL
-from app.domain.ui_routing import CONFIDENCE_THRESHOLD, _parse_answer
+from app.domain.ui_routing import _parse_answer
 
 _ANY_LANGUAGE = " The criteria apply in any language; the instruction may be in Arabic or English."
 
@@ -153,8 +153,11 @@ def observer_plan(mode: str, floor: Sensitivity, answers: ObserverAnswers | None
     """What the background observer should do with a finalized user turn.
 
     The keyword floor can only be raised by the model's tier.  Nothing can lower
-    a credential (always SKIP).  A retraction or a low-confidence answer about a
-    real, non-credential fact asks; with no fact there is nothing to ask about.
+    a credential (always SKIP).  Automatic mode never asks (owner, 2 Dec): a real,
+    non-credential fact is saved whatever Jev's confidence, and the app shows it
+    with Undo.  A retraction is skipped, not asked about: removing a stored fact
+    silently is not the observer's call (the forget tool does that on request),
+    and the chat's temporary memory still holds what was said.
     """
     if mode != "auto":
         return Decision.SKIP
@@ -162,7 +165,6 @@ def observer_plan(mode: str, floor: Sensitivity, answers: ObserverAnswers | None
         return Decision.SKIP
     if answers is None or not answers.has_fact:
         return Decision.SKIP
-    combined = combine(floor, answers.tier)
-    if answers.negated or answers.confidence < CONFIDENCE_THRESHOLD:
-        return Decision.ASK
-    return decide("auto", combined, explicit=explicit, negated=False)
+    if answers.negated:
+        return Decision.SKIP
+    return decide("auto", combine(floor, answers.tier), explicit=explicit, negated=False)

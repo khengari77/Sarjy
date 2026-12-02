@@ -235,15 +235,16 @@ def test_the_propose_tool_re_reads_the_chat_mode_just_before_it_saves(tmp_path, 
     cm, client, file, headers = started(tmp_path, "auto")
     try:
         turn_id = turn(client, headers, "hello there", "t1").json()["turn_id"]
-        original = save_module.proposal_conflicts
+        original = save_module.hidden_fact_exists
 
-        async def conflicts_then_chat_off(*args, **kwargs):
+        async def hidden_check_then_chat_off(*args, **kwargs):
             result = await original(*args, **kwargs)
             with closing(sqlite3.connect(file)) as db, db:
                 db.execute("UPDATE conversations SET memory_mode = 'off'")
             return result
 
-        monkeypatch.setattr(save_module, "proposal_conflicts", conflicts_then_chat_off)
+        # The last read before the mode re-read (the conflict check is gone since 2 Dec: auto mode replaces).
+        monkeypatch.setattr(save_module, "hidden_fact_exists", hidden_check_then_chat_off)
         body = propose_tool(client, headers, "I live in Benghazi", "p1", turn_id)
         assert body["status"] == "rejected" and body["error"] == "MEMORY_OFF", body
         assert memory_rows(file) == []

@@ -133,8 +133,8 @@ def test_an_explicit_remember_in_automatic_mode_promotes_the_producer_fact(tmp_p
     assert operations(file) == [("memory_auto_save", "applied")]
 
 
-def test_a_permanent_fact_with_another_value_still_asks(tmp_path, producer_facts):
-    """Only this chat's temporary fact stops counting as a conflict; an owner-saved fact still asks."""
+def test_a_permanent_fact_with_another_value_is_replaced_without_asking_and_undo_restores_it(tmp_path, producer_facts):
+    """Automatic mode never asks (owner, 2 Dec): a new value replaces the saved one, "Updated" with Undo."""
     file, base = configured(tmp_path)
     with TestClient(app_for(both_on(base), FakeJev(answers()))) as client:
         headers = chat_with(client, file)
@@ -143,9 +143,16 @@ def test_a_permanent_fact_with_another_value_still_asks(tmp_path, producer_facts
 
         producer_facts.append("My name is Samuel.")
         turn_id = produce(client, headers, "My name is Samuel.", "t2")
-        assert observe(client, headers, turn_id) is None
-        card = pending_card(client)
+        change = observe(client, headers, turn_id)
+        assert pending_card(client) is None
+        assert change is not None and change["kind"] == "memory_updated"
+        assert change["label"].startswith("Updated:") and "Samuel" in change["label"]
+        active = [(scope, content) for _, scope, status, content in memories(file) if status == "active"]
+        assert len(active) == 1 and active[0][0] == SCOPE_GLOBAL and "Samuel" in active[0][1]
 
-    assert card is not None and "Samuel" in card["text"]
-    # The producer never writes a temporary fact over a permanent one of the same subject.
-    assert [(scope, status) for _, scope, status, _ in memories(file)] == [(SCOPE_GLOBAL, "active")]
+        undone = client.post(f"/v1/changes/{change['id']}/undo")
+        assert undone.status_code == 200, undone.text
+
+    # Undo brings the earlier permanent fact back.
+    active = [(scope, content) for _, scope, status, content in memories(file) if status == "active"]
+    assert len(active) == 1 and active[0][0] == SCOPE_GLOBAL and "Samuel" not in active[0][1]
