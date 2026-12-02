@@ -29,7 +29,7 @@ whether the value is secret, and whether it gates a feature.
 
 | Name | Component | Default | Purpose | Secret? | Gates a feature? |
 |---|---|---|---|---|---|
-| `DATABASE_URL` | API | `sqlite+aiosqlite:///./sarjy.db` | Async SQLAlchemy URL for sessions, memories, budget ledger. | yes (may carry a password) | no |
+| `DATABASE_URL` | API | `sqlite+aiosqlite:///./sarjy.db` | Async SQLAlchemy URL for sessions, memories, budget ledger. A plain `postgres://` / `postgresql://` URL is rewritten to `postgresql+asyncpg://` and `sslmode=` to asyncpg's `ssl=` (`config.async_database_url`), so a platform-issued URL works unchanged. | yes (may carry a password) | no |
 | `COOKIE_SECURE` | API | `false` | Secure cookie flag; required by account mode. | no | yes (startup validation) |
 | `DEVELOPMENT_PROTECTED` | API | `false` | Protected-development switch; `true` requires `WEB_SERVICE_SECRET` (`create_app` raises `WEB_SERVICE_SECRET_REQUIRED`); the web app additionally refuses a protected boot without account mode. | no | yes |
 | `WEB_SERVICE_SECRET` | API | `""` | Shared web-to-API service secret; required by protected development and account mode. | yes | yes |
@@ -170,6 +170,7 @@ variables (`REVIEWER_ACCESS_ENABLED`, `REVIEW_ACCESS_*`, `DEVELOPMENT_USER`,
 | `REASSURANCE_AFTER_SECONDS` | worker `config.py`. |
 | `ORIGIN` | web `guard.server.ts`, `routes/auth/[provider]/+server.ts`. |
 | `PORT`, `HOST` | web `server.js` (container defaults). |
+| `SARJY_LOCAL_API_PORT`, `SARJY_LOCAL_API_WAIT_SECONDS` | `infra/web-api-entrypoint.sh`: the private API's loopback port (default 8000) and how long the web server waits for its `/healthz` (default 30 s). In that image the entrypoint sets the web's `API_INTERNAL_URL` itself, and the web app must also carry every API variable except `PORT`. |
 | `TEST_POSTGRES_URL`, `TEST_MEMORY_POSTGRES_URL` | `tests/conftest.py`, PostgreSQL twin tests, `scripts/check_regression_env.py`. |
 | `REQUIRE_DAY2_INTEGRATION`, `REQUIRE_WORDLE_POSTGRES` | `tests/conftest.py`, `tests/test_wordle_postgres.py`. |
 | `CI` | `tests/test_web_accounts.py` (`os.environ.get("CI")`); the workflow's pytest step sets it to `true`. |
