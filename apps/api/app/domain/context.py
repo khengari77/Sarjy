@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any, Literal, cast
 
+from app.domain.app_state import APP_STATE_ID
 from app.domain.contracts import ContextEntry, ContextSelection
 
 PROVIDER_CAPTURE = "canonical_pre_adapter"
@@ -170,6 +171,7 @@ def compile_turn_context(
     allowed_origins: frozenset[str] = DEFAULT_ALLOWED_ORIGINS,
     permitted_tools: frozenset[str] = DEFAULT_PERMITTED_TOOLS,
     max_chars: int = DEFAULT_MAX_CHARS,
+    app_state: str = "",
 ) -> CompiledContext:
     """Compile one revision's provider-bound messages.
 
@@ -183,9 +185,12 @@ def compile_turn_context(
       shuffled input yields byte-identical output;
     * history and the current turn keep caller order because turn order is
       semantic;
-    * only the synthetic instructions entry may be a provider system message:
-      history/current-turn roles other than user or assistant are demoted to
-      user.
+    * only the synthetic instructions entry and the application's own state
+      block may be provider system messages: history/current-turn roles other
+      than user or assistant are demoted to user;
+    * ``app_state`` (the rendered app-state block, see app_state.py) goes after
+      everything else and immediately before the current turn, never into the
+      cached prefix, and is never truncated away.
     """
     if revision < 0:
         raise ValueError("REVISION_INVALID")
@@ -203,6 +208,7 @@ def compile_turn_context(
         excluded=excluded,
         allowed_origins=allowed_origins,
         permitted_tools=permitted_tools,
+        app_state=app_state,
     )
     kept = _truncate(
         _dedupe(selected),
@@ -285,6 +291,7 @@ def _select_messages(
     excluded: frozenset[str],
     allowed_origins: frozenset[str],
     permitted_tools: frozenset[str],
+    app_state: str = "",
 ) -> list[tuple[str, CandidateRole, str]]:
     def eligible(candidate: ContextCandidate) -> bool:
         return _eligible(
@@ -312,6 +319,10 @@ def _select_messages(
         for candidate in sorted(tool_results, key=_chronological_key)
         if eligible(candidate)
     )
+    if app_state:
+        # Trusted application text, rendered by the API from enumerated values only; a system message so the model
+        # takes it as the app's word, and placed last so the cached prefix before it is unchanged.
+        selected.append((APP_STATE_ID, "system", app_state))
     if current_turn is not None and current_turn.id not in excluded:
         selected.append((current_turn.id, dialogue_role(current_turn.role), current_turn.text))
     return selected

@@ -29,6 +29,7 @@ and the turn-start route is in [`../routes/worker-routes.md`](../routes/worker-r
 | Source | Documented in | Role |
 |---|---|---|
 | [`apps/api/app/services/context_assembly.py`](../../../../apps/api/app/services/context_assembly.py) | [`context-assembly.md`](context-assembly.md) | Authoritative reader: history window, permission-split memories, tool results, dependency closure, blocking fixpoint. Hot. |
+| [`apps/api/app/domain/app_state.py`](../../../../apps/api/app/domain/app_state.py), [`apps/api/app/services/app_state.py`](../../../../apps/api/app/services/app_state.py) | [`app-state.md`](app-state.md) | The app-state block: validated server and browser state rendered as one trusted message right before the latest user message, mirrored by the worker's prediction. Hot. |
 | [`apps/api/app/services/context_operations.py`](../../../../apps/api/app/services/context_operations.py) | [`context-operations.md`](context-operations.md) | Transactional preview/confirm/undo for conversation exclusions, keyword search, operation journal. |
 | [`apps/api/app/services/context_actions.py`](../../../../apps/api/app/services/context_actions.py) | [`context-operations.md`](context-operations.md) | Dispatcher adapters for the UI and transcript actions. |
 | [`apps/api/app/services/context_blocks.py`](../../../../apps/api/app/services/context_blocks.py) | [`context-blocks-and-receipts.md`](context-blocks-and-receipts.md) | Read-only block inventory with states, paging and token estimates. |

@@ -15,6 +15,7 @@ from sqlalchemy import cast, inspect, literal, null, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only
 
+from app.domain.app_state import APP_STATE_ID
 from app.domain.context import ContextCandidate, canonical_json
 from app.domain.restatement import restating_turn_ids
 from app.domain.weather_permissions import LocationEvidence
@@ -278,9 +279,11 @@ def _dependency_ids(turn: Turn, snapshots: Mapping[str, dict] | None = None) -> 
     derivation = snapshot.get("derivation")
     values = derivation.get("record_ids") if isinstance(derivation, dict) else snapshot.get("included_record_ids")
     if isinstance(values, list):
-        # Synthetic retraction ids are not stored records; they never propagate.
+        # Synthetic retraction ids and the app-state block are not stored records; they never propagate.
         references.update(
-            value for value in values if isinstance(value, str) and not value.startswith(RETRACTION_PREFIX)
+            value
+            for value in values
+            if isinstance(value, str) and not value.startswith(RETRACTION_PREFIX) and value != APP_STATE_ID
         )
     return references
 

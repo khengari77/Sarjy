@@ -55,6 +55,9 @@ sequenceDiagram
     R-->>W: turn id, context, memory proposal
 ```
 
+The route also renders the app-state block (`render_app_state`, see [`app-state.md`](app-state.md)) and passes it
+to `compile_turn_context(..., app_state=...)`, which puts it immediately before the current user message.
+
 With no exclusion and no blocked source the route performs three statements:
 lock, combined read, insert (pinned by
 `tests/test_turn_start_statements.py`). The route's own statement and locking

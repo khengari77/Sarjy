@@ -30,6 +30,7 @@
   import { learnedPulseKey } from '../lib/chat/learnedPulse';
   import WordleLauncher from '../lib/wordle/WordleLauncher.svelte';
   import GetStarted from '../lib/onboarding/GetStarted.svelte';
+  import { bindUiStateSync } from '../lib/audio/uiStateBinding.svelte';
   import '../lib/chat/chat.css';
 
   // English-first release: Arabic copy and provider plumbing stay in place but
@@ -80,10 +81,12 @@
   const commands = createCommandSession(catalog, panels, { setTheme: (preference) => shellTheme?.set(preference) });
   const memoryRevision = $derived(memoryRevisionKey(conversation, commands.memoryRevision));
 
+  // What the model is told about the visible app (its app-state block): reported to the worker on change.
+  bindUiStateSync(() => ({ runtime, theme, microphone_muted: voice.muted, panels }));
+
   // One projection owns the phase, copy and orb presentation; the orb button
   // dispatches whatever action that presentation advertises.
   const view = $derived(deriveStage(voice, arabic, devOverlay, theme));
-  const presentation = $derived(view.presentation);
 
   async function run(work: () => Promise<void>, onError?: (error: unknown) => void) {
     busy = true;
@@ -100,7 +103,7 @@
   const onVoiceError = (error: unknown) => setVoiceError(voice, errorCode(error));
 
   function handleOrb() {
-    activateOrb(presentation, {
+    activateOrb(view.presentation, {
       start: startConnect,
       cancel: () => void run(() => connection!.cancelConnect(), onVoiceError),
       mute: () => void toggleMute(),
@@ -140,7 +143,7 @@
 
   const toggleLanguage = () => void storeLanguage((arabic = !arabic));
 
-  const announcement = createAnnouncement(() => (arabic ? presentation.statusLabel.ar : presentation.statusLabel.en));
+  const announcement = createAnnouncement(() => view.presentation.statusLabel[arabic ? 'ar' : 'en']);
 
   onMount(() => {
     const boot = bootStudio({
@@ -193,7 +196,7 @@
     <WordleLauncher {runtime} />
     <GetStarted {arabic} />
     <VoiceStage
-      {presentation}
+      presentation={view.presentation}
       micLevel={voice.micLevel}
       outputLevel={voice.outputLevel}
       {arabic}

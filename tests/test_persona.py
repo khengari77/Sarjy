@@ -4,6 +4,7 @@ import pytest
 from app.domain.contracts import TIER_CAPS, ResponsePolicy
 from app.domain.persona import AUTOMATIC_MEMORY_RULE, PERSONA, automatic_memory_rule, persona_text
 from app.domain.policy import (
+    APP_STATE_RULE,
     BASE_INSTRUCTIONS,
     VOICE_RULES,
     WORDLE_MODE_INSTRUCTIONS,
@@ -30,6 +31,8 @@ def _earlier_prompt(language: str, tier: int, wordle_open: bool | None) -> str:
         (
             BASE_INSTRUCTIONS[language],
             wordle_rules(language, wordle_open),
+            # Added with the app-state block (#264): the one line that makes that message authoritative.
+            APP_STATE_RULE[language],
             length_guidance(tier, language),
             VOICE_RULES[language],
         )
