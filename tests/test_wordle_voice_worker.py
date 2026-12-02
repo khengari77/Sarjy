@@ -9,7 +9,8 @@ import httpx
 from livekit import rtc
 from livekit.agents import llm
 from main import RevealState, SarjyAgent, apply_control, perform_say, resolve_say_request
-from wordle_commands import command_kind, is_wordle_command
+from wordle_commands import command_kind, is_close_request, is_wordle_command
+from wordle_tools import extract_guess
 
 FIXTURES_PATH = Path(__file__).resolve().parents[1] / "packages/contracts/wordle_command_fixtures.json"
 HUMAN = SimpleNamespace(kind=rtc.ParticipantKind.PARTICIPANT_KIND_STANDARD)
@@ -27,6 +28,16 @@ def test_worker_classifier_matches_the_shared_fixture_corpus():
         if "workerPending" in case:
             pending = is_wordle_command(case["text"], reveal_pending=True, wordle_active=active)
             assert pending is case["workerPending"], case["text"]
+
+
+def test_exactly_one_side_acts_on_each_shared_fixture():
+    """The client's quit is also the worker's close; a guess the client leaves alone is the worker's to record."""
+    for case in fixtures():
+        if case["client"] == "quit":
+            assert is_close_request(case["text"]), case["text"]
+        if "workerGuess" in case:
+            assert case["client"] is None and case["worker"] is False, case["text"]
+            assert extract_guess(case["text"]) == case["workerGuess"], case["text"]
 
 
 def test_worker_classifier_returns_the_client_command_kind():
@@ -104,6 +115,25 @@ def test_wordle_active_flag_is_human_only_and_gates_guess_intents():
     assert is_wordle_command("guess crane", wordle_active=state.active)
     apply_control(packet(HUMAN, False), state)
     assert state.active is False
+
+
+def test_wordle_finished_flag_is_human_only_and_ends_with_the_popup():
+    state = RevealState()
+
+    def control(participant, kind, value):
+        data = json.dumps({"type": kind, "value": value}).encode()
+        apply_control(SimpleNamespace(topic="sarjy.control", participant=participant, data=data), state)
+
+    control(HUMAN, "wordle.active", True)
+    control(AGENT, "wordle.finished", True)
+    assert state.finished is False
+    control(HUMAN, "wordle.finished", True)
+    assert state.finished is True
+    control(HUMAN, "wordle.active", False)
+    assert state.finished is False  # a closed popup is not a finished game on screen
+    control(HUMAN, "wordle.active", True)
+    control(HUMAN, "wordle.finished", False)
+    assert state.finished is False
 
 
 def test_ordinary_speech_is_not_suppressed_when_no_game_is_open():
