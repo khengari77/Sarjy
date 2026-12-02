@@ -112,6 +112,7 @@ async def handle_finalized_utterance(
     ui_classifier: UiClassifier | None = None,
     wordle_enabled: bool = False,
     temporary_memory_producer: bool = False,
+    asked_at: str | None = None,
 ) -> CommandResult | None:
     """Interpret and, when deterministic, execute exactly one action.
 
@@ -122,6 +123,7 @@ async def handle_finalized_utterance(
 
     Precedence: the answer to an open call-control question first, then memory consent, then memory wording, then
     the action grammar. Only one question can be open at a time (see ``services/call_confirmations.py``).
+    ``asked_at`` is the source turn's stored time: a call question counts its "next turn" from it.
     """
     answered = await _answer_pending(
         db,
@@ -142,7 +144,12 @@ async def handle_finalized_utterance(
         return resolved
     if isinstance(resolved, _AskFirst):
         return await ask_first(
-            db, owner_id=owner_id, conversation_id=conversation_id, request_id=request_id, action=resolved.action
+            db,
+            owner_id=owner_id,
+            conversation_id=conversation_id,
+            request_id=request_id,
+            action=resolved.action,
+            asked_at=asked_at,
         )
     if isinstance(resolved, _MemoryUndo):
         return await _run_memory_command(

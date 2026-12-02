@@ -72,9 +72,19 @@ def _stored_action(row: ContextOperation) -> Action | None:
 
 
 async def ask_first(
-    db: AsyncSession, *, owner_id: str, conversation_id: str, request_id: str, action: Action
+    db: AsyncSession,
+    *,
+    owner_id: str,
+    conversation_id: str,
+    request_id: str,
+    action: Action,
+    asked_at: str | None = None,
 ) -> CommandResult:
-    """Record the question for ``action`` and return it; a replayed ask turn returns the same question."""
+    """Record the question for ``action`` and return it; a replayed ask turn returns the same question.
+
+    ``asked_at`` is the ask turn's stored time. A slow classification can store the question after the user's next
+    turn; counting from the ask turn keeps "the very next user turn" exact in that case.
+    """
     key = call_question_key(owner_id, conversation_id, request_id)
     existing = await db.scalar(select(ContextOperation).where(ContextOperation.idempotency_key == key))
     if existing is not None:
@@ -89,7 +99,12 @@ async def ask_first(
             owner_id=owner_id,
             conversation_id=conversation_id,
             command_type=CALL_CONTROL_PROPOSAL,
-            payload={"action": action.kind, "expires_at": expires_at, "question": question.model_dump(mode="json")},
+            payload={
+                "action": action.kind,
+                "expires_at": expires_at,
+                "question": question.model_dump(mode="json"),
+                "asked_at": asked_at,
+            },
             revision_before=None,
             revision_after=None,
             idempotency_key=key,
@@ -157,11 +172,12 @@ async def _next_user_turn(db: AsyncSession, pending: ContextOperation) -> bool:
     itself). A client-owned exact Wordle command never reaches turn/start, so it stores no turn and is not seen
     here; the TTL bounds that case.
     """
+    asked_at = (pending.payload or {}).get("asked_at")
     newer = await db.scalar(
         select(func.count(Turn.id)).where(
             Turn.conversation_id == pending.conversation_id,
             Turn.role == "user",
-            Turn.created_at > pending.created_at,
+            Turn.created_at > (asked_at if isinstance(asked_at, str) and asked_at else pending.created_at),
         )
     )
     return (newer or 0) <= 1

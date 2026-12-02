@@ -289,6 +289,16 @@ def test_only_the_very_next_user_turn_can_answer(call):
     assert dispatched_kinds(call) == []
 
 
+def test_a_question_stored_after_the_user_moved_on_never_answers_a_later_yes(call):
+    # Jev was slow: the user's next turn was stored before the ask turn's /command recorded "End the call?". The
+    # question was never heard in time, so a "yes" two turns after the ask turn must not end the call.
+    ask_turn = call.start(END)
+    call.start("what's the weather in Rome")
+    assert call.command(ask_turn)["detail"] == "CONFIRM_END_CALL"
+    assert call.say("Yes.") is None
+    assert dispatched_kinds(call) == []
+
+
 def test_replays_are_idempotent(call):
     ask_turn = call.start(END)
     first = call.command(ask_turn)

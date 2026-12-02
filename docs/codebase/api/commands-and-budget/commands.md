@@ -108,7 +108,7 @@ Purpose: orchestrate interpretation and effect routing; make no provider call.
 | `_AskFirst` | Frozen dataclass: Jev heard a call control; carries the `EndCall`/`MuteMicrophone`/`NewConversation` to ask about. | — |
 | `_MemoryUndo` | Frozen dataclass: Jev heard "undo the last memory change". | — |
 | `_answer_pending` | Steps 0-3: the call-question answer, memory consent, memory wording, then `_retire_questions`. | db, ids, `expected_revision`, text, catalog, handlers, `secret` → `CommandResult \| None` |
-| `handle_finalized_utterance` | Ordered pipeline described above; one effect at most. | keyword args: `db`, `owner_id`, `conversation_id`, `request_id`, `expected_revision`, `settings_revision`, `text`, `catalog`, `approved_voice_ids`, `handlers`, `secret`, `search`, `ui_classifier`, `wordle_enabled`, `temporary_memory_producer` → `CommandResult \| None` |
+| `handle_finalized_utterance` | Ordered pipeline described above; one effect at most. | keyword args: `db`, `owner_id`, `conversation_id`, `request_id`, `expected_revision`, `settings_revision`, `text`, `catalog`, `approved_voice_ids`, `handlers`, `secret`, `search`, `ui_classifier`, `wordle_enabled`, `temporary_memory_producer`, `asked_at` → `CommandResult \| None` |
 | `_resolve_action` | Exact grammar first, then voice gender/name, then the Jev UI classifier only on a full miss. | `text`, `request_id`, `catalog`, `approved`, `ui_classifier`, `wordle_enabled` → `(Action, spoken_name) \| CommandResult \| _AskFirst \| _MemoryUndo \| (None, None)` |
 | `_jev_ui_action` | Rejects ineligible text and yes/no words, calls `classify`, logs the decision, maps it to an action (including the help, Memories and history panels and chat-scope memory mode), `_AskFirst` for a call control, `_MemoryUndo`, a gendered-voice result, a Wordle-open refusal, or a clarification refusal. Any exception is a miss. | classifier, text, ids, catalog, approved, `wordle_enabled` → action tuple `\| CommandResult \| _AskFirst \| _MemoryUndo \| None` |
 | `_log_ui_decision` | Writes one `jev_ui_decision` INFO line (compact JSON: request id, choices, probabilities, decision; never text) to `ui_decision_logger` (`sarjy.jev_ui`); a logging failure is swallowed. | fields → `None` |
@@ -204,12 +204,15 @@ the very next "yes".
 
 - **State**: one `context_operations` row, `command_type = CALL_CONTROL_PROPOSAL`
   (`"call_control_proposal"`), `outcome` `proposed` → `applied` / `declined` / `expired` /
-  `superseded`. The payload holds the action kind, `expires_at`, the spoken `question`, and once
+  `superseded`. The payload holds the action kind, `expires_at`, the spoken `question`, `asked_at`
+  (the ask turn's stored time, passed by `/internal/agent/command`), and once
   answered `answered_by` (the answering request id) and `response`. It is in the database, so a
   worker restart loses nothing.
 - **TTL**: `CONFIRM_TTL_SECONDS = 30`. A "yes" after that speaks `CONFIRM_EXPIRED` and runs nothing.
 - **Next turn only**: a "yes" counts only when at most one user turn (the answer itself) was
-  stored after the question (`_next_user_turn`), so a turn that reached `turn/start` but never
+  stored after the ask turn (`_next_user_turn`; `asked_at`, or the row's own time when absent). A
+  slow Jev can store the question after the user already moved on; counting from the ask turn
+  keeps that unheard question from answering a later "yes". Also, a turn that reached `turn/start` but never
   `/command` (a Wordle guess the worker records and answers itself) still moves past the
   question. A client-owned exact Wordle command never reaches `turn/start` and stores no turn, so
   only the TTL bounds that case.
@@ -228,10 +231,10 @@ the very next "yes".
 | Symbol | Behaviour | Inputs → outputs |
 |---|---|---|
 | `call_question_key` | `call:<sha256(owner, conversation, request_id)>`, at most 100 characters. | ids → `str` |
-| `ask_first` | Replays an existing question for this request id, else records the pending row and returns `call_question_result`. | db, ids, action → `CommandResult` |
+| `ask_first` | Replays an existing question for this request id, else records the pending row (with `asked_at`) and returns `call_question_result`. | db, ids, action, `asked_at` → `CommandResult` |
 | `answer_question` | `None` unless the text is a yes/no. Reads the five newest answerable rows: an `answered_by` match replays (the action for `applied`, the stored result otherwise); with no pending row → `None`. A mismatched "yes, <other control>" or a question a later turn moved past is superseded → `None`. "No" → declined; expired → expired; "yes" claims the row (`applied`) and returns the action, or `None` if a concurrent answer claimed it first. | db, ids, text → `CommandResult \| Action \| None` |
 | `replayed_question` | The `question` stored in a still-pending row's payload, as a `CommandResult`. | payload → `CommandResult \| None` |
-| `_next_user_turn` | Counts user turns stored after the question; true when at most one. | db, row → `bool` |
+| `_next_user_turn` | Counts user turns stored after the ask turn (`asked_at`, else the row's time); true when at most one. | db, row → `bool` |
 | `_finish` | Conditional `UPDATE ... WHERE outcome = 'proposed'` with `answered_by` and the response, then commit; true when this call won. | db, row, outcome, request id, response → `bool` |
 | `_response` | Reads a stored `CommandResult` from the payload (`response` or `question`). | row, field → `CommandResult \| None` |
 | `_stored_action` | The call-control action named by the payload. | row → `Action \| None` |
