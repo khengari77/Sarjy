@@ -95,7 +95,7 @@
       "p50": 1594,
       "p95": 2522,
       "n": 228,
-      "note": "12-round shadow-speculation measurement; server TTFA from turn_metrics, probe account only, 6-round standard probe (#264)"
+      "note": "12-round shadow-speculation measurement; server TTFA from turn_metrics, probe account only (#264)"
     },
     {
       "label": "1201f",
