@@ -241,14 +241,23 @@ test('sends the exact command reply through the voice runtime say RPC', async ({
 
   await voice.finalize({ text: 'play wordle', segmentId: 's1', epoch: 1 });
   await voice.finalize({ text: 'guess c r a n e', segmentId: 's2', epoch: 1 });
+  // A recorded guess is shown, not said: the worker words the spoken reply from the stored game (W7), so the
+  // client only sends the notice.
   await expect
-    .poll(() => page.evaluate(() => (window as unknown as { __sarjySay: string[] }).__sarjySay))
-    .toHaveLength(2);
+    .poll(() =>
+      page.evaluate(() =>
+        (window as unknown as { __sarjyControl: { type: string; via?: string }[] }).__sarjyControl.filter(
+          (event) => event.type === 'wordle.guessed',
+        ),
+      ),
+    )
+    .toEqual([{ type: 'wordle.guessed', via: 'voice' }]);
   const said = await page.evaluate(() => (window as unknown as { __sarjySay: string[] }).__sarjySay);
-  expect(said[0]).toContain("Today's Wordle is ready");
-  expect(said[1]).toContain('CRANE');
-  expect(said[1]).toContain('5 guesses left.');
-  expect(said.join(' ')).not.toContain('PLANT');
+  expect(said).toEqual([expect.stringContaining("Today's Wordle is ready")]);
+  const shown = await voice.spoken();
+  expect(shown).toContain('CRANE');
+  expect(shown).toContain('5 guesses left.');
+  expect([...said, shown].join(' ')).not.toContain('PLANT');
 
   await voice.finalize({ text: 'reveal the answer', segmentId: 's3', epoch: 1 });
   await voice.finalize({ text: 'no', segmentId: 's4', epoch: 1 });

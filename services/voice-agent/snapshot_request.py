@@ -15,6 +15,7 @@ identity/hash, not silently trusted beyond the top-level fields.
 from collections.abc import Mapping, Sequence
 from uuid import uuid4
 
+from app.domain.app_state import APP_STATE_ID, is_app_state_message
 from app.domain.context import (
     prompt_sha256,
     provider_role,
@@ -85,7 +86,7 @@ def _metadata_replay(snapshot: Mapping, turn_id: str) -> ModelRequest:
     entries = tuple(
         ContextEntry(
             id=identifier,
-            role=_legacy_role(index, message),
+            role=_metadata_role(index, identifier, message),
             text=message["content"],
         )
         for index, (identifier, message) in enumerate(zip(identifiers, messages, strict=True))
@@ -150,6 +151,13 @@ def _validate_selection_identity(snapshot: Mapping, selection: ContextSelection)
         raise ValueError("SELECTION_EXCLUSION_MISMATCH")
 
 
+def _metadata_role(index: int, identifier: str, message: Mapping[str, str]) -> str:
+    """A stored message's role; the app-state block keeps its own (it postdates the legacy formats)."""
+    if index > 0 and identifier == APP_STATE_ID and is_app_state_message(message["role"], message["content"]):
+        return "system"
+    return _legacy_role(index, message)
+
+
 def _legacy_role(index: int, message: Mapping[str, str]) -> str:
     role = message["role"]
     if index == 0:
@@ -183,6 +191,12 @@ def _safe_projection(
             raise ValueError("SELECTION_TEXT_MISMATCH")
         role = message["role"]
         if index == 0:
+            safe.append({"role": "system", "content": message["content"]})
+            continue
+        if role == "system" and entry.id == APP_STATE_ID and entry.role == "system":
+            # The application's own state block (app_state.py): trusted, enumerated text the API rendered.
+            if not is_app_state_message(role, message["content"]):
+                raise ValueError("SELECTION_ROLE_MISMATCH")
             safe.append({"role": "system", "content": message["content"]})
             continue
         if role == "system":

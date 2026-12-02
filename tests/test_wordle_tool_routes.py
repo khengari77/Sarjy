@@ -12,6 +12,7 @@ GUESS = "/internal/agent/tool/wordle-guess"
 STATUS = "/internal/agent/tool/wordle-status"
 CLOSE = "/internal/agent/tool/wordle-close"
 RESET = "/internal/agent/tool/wordle-reset"
+LATEST = "/internal/agent/wordle/latest"
 
 
 def build(tmp_path, *, enabled=True):
@@ -183,3 +184,30 @@ def test_reset_tool_only_requests_confirmation_and_never_resets(tmp_path):
         assert asked["spoken"] == "Reset today's game? Say yes to confirm."
         assert [row["word"] for row in client.get("/v1/wordle/today").json()["game"]["guesses"]] == ["SLATE"]
         assert call(client, headers, RESET, turn, "r1").json() == asked  # ledger replay
+
+
+def test_latest_reads_a_board_guess_without_a_turn_and_keeps_the_answer_until_the_end(tmp_path):
+    file, app = build(tmp_path)
+    with TestClient(app) as client:
+        headers, _ = begin(client, file)
+        assert client.post(LATEST).status_code in {401, 403}
+        client.post("/v1/wordle/guesses", json={"guess": "slate", "request_id": "typed-1"})
+        latest = client.post(LATEST, headers=headers).json()
+        assert latest["word"] == "SLATE" and latest["marks"] == ["gray", "gray", "green", "gray", "green"]
+        assert (latest["status"], latest["guesses"], latest["attempts_remaining"]) == ("in_progress", 1, 5)
+        assert latest["spoken"] == "SLATE: S gray, L gray, A green, T gray, E green. 5 guesses left."
+        assert latest["answer"] is None and "CRANE" not in str(latest)
+        client.post("/v1/wordle/guesses", json={"guess": "crane", "request_id": "typed-2"})
+        won = client.post(LATEST, headers=headers).json()
+        assert (won["status"], won["word"], won["answer"], won["guesses"]) == ("won", "CRANE", "CRANE", 2)
+
+
+def test_a_recorded_tool_guess_carries_its_facts(tmp_path):
+    file, app = build(tmp_path)
+    with TestClient(app) as client:
+        headers, turn = begin(client, file)
+        guess = call(client, headers, GUESS, turn, "g1", word="slate").json()
+        assert (guess["word"], guess["guesses"], guess["attempts_remaining"]) == ("SLATE", 1, 5)
+        assert guess["marks"] == ["gray", "gray", "green", "gray", "green"] and guess["answer"] is None
+        confirm = call(client, headers, GUESS, turn, "g2", word="plant", confirm=True).json()
+        assert "marks" not in confirm and "attempts_remaining" not in confirm

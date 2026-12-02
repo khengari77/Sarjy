@@ -1971,6 +1971,22 @@
         }
       }
     },
+    "/internal/agent/wordle/latest": {
+      "post": {
+        "summary": "Agent Latest Wordle",
+        "operationId": "agent_latest_wordle_internal_agent_wordle_latest_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/conversations/{conversation_id}/context": {
       "get": {
         "summary": "Get Context",
@@ -2674,6 +2690,19 @@
               }
             ],
             "title": "Wordle Open"
+          },
+          "ui_state": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object",
+                "maxProperties": 16
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ui State"
           }
         },
         "type": "object",
@@ -2702,6 +2731,11 @@
               "failed"
             ],
             "title": "Status"
+          },
+          "superseded": {
+            "type": "boolean",
+            "title": "Superseded",
+            "default": false
           }
         },
         "type": "object",

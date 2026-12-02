@@ -39,7 +39,7 @@ def test_worker_turn_retry_snapshot_and_finalization(tmp_path):
             == first.json()
         )
         result = first.json()
-        assert result["context"]["included_record_ids"] == ["system", result["turn_id"]]
+        assert result["context"]["included_record_ids"] == ["system", "app_state", result["turn_id"]]
         body = {"turn_id": result["turn_id"], "text": "Welcome", "status": "completed"}
         final = client.post("/internal/agent/turn/finalize", headers=headers, json=body)
         assert client.post("/internal/agent/turn/finalize", headers=headers, json=body).json() == final.json()

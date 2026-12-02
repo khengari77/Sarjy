@@ -3,7 +3,7 @@
   import type { VoiceEvent, VoiceRuntime } from '../audio/voice-runtime';
   import { createWordleGame, type WordleGame } from './wordleGame.svelte';
   import { createWordleVoice, speakWordleReply, type PendingKind, type WordleVoice } from './wordleVoice';
-  import { applyWordleToolEvent, createActiveSync } from './wordleActive';
+  import { applyWordleToolEvent, createActiveSync, sendGuessed } from './wordleActive';
   import { wordleOpenRequests, setWordleDialogOpen, clearWordleOpener } from './wordleOpen.svelte';
   import WordleStage from './WordleStage.svelte';
 
@@ -42,7 +42,11 @@
     }
   }
 
-  const game: WordleGame = createWordleGame();
+  // Every recorded guess (typed, or spoken and confirmed) is answered aloud by the voice worker, worded by the
+  // model from the stored game; the client only sends the notice.
+  const game: WordleGame = createWordleGame({
+    onGuessed: (via) => sendGuessed(runtime ? (event) => runtime.sendControl(event) : undefined, via),
+  });
   // Per-tab idempotency scope; sessionStorage survives reloads so a retried
   // spoken guess replays the same server request instead of consuming a guess.
   let scope = readScope();
@@ -65,7 +69,19 @@
     void runtime.sendControl({ type: 'wordle.pending', value: kind }).catch(() => {});
   }
 
-  const voice: WordleVoice = createWordleVoice({ game, speak, scope: () => scope, onPending: pendingAction });
+  // A recorded guess's line is shown, not spoken here: the worker speaks the reply to it.
+  function showOnly(text: string) {
+    game.state.voiceReply = text;
+    game.state.announcement = text;
+  }
+
+  const voice: WordleVoice = createWordleVoice({
+    game,
+    speak,
+    scope: () => scope,
+    onPending: pendingAction,
+    showOnly,
+  });
 
   function handleVoiceEvent(event: VoiceEvent) {
     // The adapter itself re-checks final/speaker; the runtime also emits

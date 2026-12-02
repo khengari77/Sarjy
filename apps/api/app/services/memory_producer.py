@@ -50,13 +50,17 @@ MEMORY_PRODUCER_PROVIDER: Final = "memory_producer"
 logger = logging.getLogger(__name__)
 
 _SYSTEM_PROMPT = (
-    "Extract at most 3 durable key facts the user stated about themselves in these user messages. "
+    "Extract at most 3 facts the user stated about themselves, their life or their day in these user messages. "
+    "Include details that matter only today or only in this conversation, such as what they ate, how they feel, "
+    "where they are, or what they are doing or planning; keep time words as said, for example "
+    '"I had an egg for breakfast today". '
+    "Skip greetings, questions, requests and commands: only the user's own statements of fact count. "
     'Return only JSON of the form {"facts": ["..."]}. '
     'Write each fact in the first person, exactly as the user would say it, for example "My name is Sam" or '
     '"I live in Benghazi"; never write "the user", "the speaker", "they" or the user\'s name in the third person. '
     "Each fact is one plain statement of at most 200 characters, taken only from what the user said. "
     "Never include credentials, passwords, tokens, identity or card numbers, phone numbers or email addresses. "
-    'If there are no durable facts, return {"facts": []}.'
+    'If there are no such facts, return {"facts": []}.'
 )
 
 # A Latin-script fact must carry one of these words; another script is left to the prompt and the writer's floor.

@@ -14,6 +14,7 @@ from typing import Any, Literal
 from uuid import uuid4
 
 import httpx
+from app.domain.app_state import stored_app_state
 from app.domain.budget import DEEPSEEK_MAX_REQUEST_BYTES
 from app.domain.commands import CALL_CONFIRMATION_DETAILS, parse_call_confirmation, parse_exact_command
 from app.domain.contracts import AssistantContinuation, ModelRequest, ModelToolItem, SetMemoryMode, ToolSpec
@@ -65,8 +66,10 @@ from speculation import compare as compare_speculation
 from speech_budget import SpeechBudget
 from stream_completion import KEEPALIVE_LIMITS, CompletionState, TracedTransport, api_phase_state
 from turn_metrics import assistant_metrics, build_payload, elapsed_ms
+from ui_state import ClientUi
 from warm import ConnectionWarmup
 from wordle_commands import is_close_request, is_wordle_command, is_yes_or_no, parse_say_payload
+from wordle_reply import SOURCES, GuessResult, application_note, guess_result, reply_contradicts, reply_note
 from wordle_tools import (
     ASKS_FOR_GUESS,
     NO_GUESS_WAITING,
@@ -116,10 +119,15 @@ MEMORY_SAVE_TIMEOUT_SECONDS = 30.0
 # still lands; only that next step proceeds without it (the same as before background saves, when a save the observer
 # made after the reply could also miss the next turn).
 MEMORY_SETTLE_SECONDS = 8.0
+# The longest a turn start waits for the finalize that marks a retired early turn superseded, so the fragment is never
+# in the new turn's context. Normally one short write that is already under way.
+RETIRE_SETTLE_SECONDS = 2.0
 USAGE_LIMIT_REACHED = "USAGE_LIMIT_REACHED"
 DAILY_BUDGET_EXHAUSTED = "DAILY_BUDGET_EXHAUSTED"
 # Spoken when turn start is refused because the day's model spend reached the cap; the app shows the same notice.
 DAILY_BUDGET_LINE = "The daily voice budget is used up. Please try again later."
+# How long a reply to a guess typed on the board waits for the user to stop speaking before it is dropped.
+WORDLE_QUIET_SECONDS = 8.0
 
 
 class UsageLimitReached(Exception):
@@ -406,6 +414,16 @@ async def _playout_result(handle) -> tuple[str, str]:
     return text, status
 
 
+async def _user_quiet(session) -> bool:
+    """Wait, at most ``WORDLE_QUIET_SECONDS``, until the user is not speaking; an agent reply queues by itself."""
+    deadline = time.monotonic() + WORDLE_QUIET_SECONDS
+    while getattr(session, "user_state", None) == "speaking":
+        if time.monotonic() >= deadline:
+            return False
+        await asyncio.sleep(0.1)
+    return True
+
+
 def _header_int(response: httpx.Response, name: str) -> int | None:
     value = response.headers.get(name)
     if value is None:
@@ -454,9 +472,13 @@ class SarjyAgent(WordleTools, Agent):
         background_save: bool = False,
         early_memory_tool: bool = False,
         speculative_start: bool = False,
+        client_state=None,
         wordle_finished=None,
     ):
         super().__init__(instructions=instructions)
+        # The browser's newest report for the app-state block (theme, microphone, open panel, a Wordle guess awaiting
+        # yes or no), as enums and booleans only; the popup flag is added from ``wordle_active``.
+        self.client_state = client_state or (lambda: {})
         # Ask the propose tool for ``saving`` and commit automatic saves after the reply (MEMORY_BACKGROUND_SAVE).
         self.background_save = background_save
         # Those commits in flight. The next turn, the next memory tool and the observer wait for them.
@@ -479,9 +501,23 @@ class SarjyAgent(WordleTools, Agent):
         self.preempt: EarlyTurn | None = None
         self.persisting: set[str] = set()  # turns whose playout is already being finalized
         self.retired_turns: set[str] = set()  # early turns closed as failed; never finalized again
+        # Their finalizes in flight; the next turn start waits for them (``_settle_retired``).
+        self.retiring: set[asyncio.Task] = set()
+        # Closer -> the early compile it waits for (see ``_closes_unposted``).
+        self.retiring_opening: dict[asyncio.Task, asyncio.Future] = {}
+        # Compiles past their last retire check: they will post a turn/start, so their closers are worth waiting for.
+        self.posted_openings: set[asyncio.Future] = set()
         self.recent_finals = RecentFinals()
         self.wordle_spoken: dict[str, list[str]] = {}
         self.wordle_calls: set[str] = set()
+        self.wordle_recorded: dict[str, GuessResult] = {}
+        self.wordle_reacted: tuple[str, int, str] | None = None
+        # Guesses recorded outside speech (``wordle.guessed``), keyed by the application turn's message id, and the
+        # one reaction task answering them; a notice arriving meanwhile is checked once that one is spoken.
+        self.wordle_typed: dict[str, GuessResult] = {}
+        self.wordle_reaction: asyncio.Task | None = None
+        self.wordle_notice_again = False
+        self.wordle_notice_via = "typed"
         self.current_text = ""
         self.backend = backend
         self.pipeline = pipeline
@@ -502,6 +538,8 @@ class SarjyAgent(WordleTools, Agent):
         # Shadow measurement of a speculative model start (#264): each turn's compiled request, and the next turn's
         # request as predicted from it once its reply is stored. Only compared and recorded; nothing is sent.
         self.compiled_requests: dict[str, Any] = {}
+        # Each turn's app-state parts as turn/start stored them; the next block is rendered from the server part.
+        self.compiled_app_states: dict[str, Any] = {}
         self.predicted_request: dict[str, Any] | None = None
         # When each turn's turn/start was sent, and when the context last changed outside the turn path (an app change
         # announced on sarjy.context, or a memory change or command this worker published). A prediction is only made
@@ -600,6 +638,11 @@ class SarjyAgent(WordleTools, Agent):
             _record_value(self, turn_id, "speculation_prefix_pct", prefix_pct, first_only=True)
         if isinstance(actual, dict):
             self.compiled_requests[turn_id] = actual
+            self.compiled_app_states[turn_id] = context.get("app_state")
+
+    def client_app_state(self) -> dict[str, Any]:
+        """The client part of the app-state block, exactly as it is sent to turn/start."""
+        return {**self.client_state(), "wordle_open": self.wordle_active()}
 
     def note_context_changed(self) -> None:
         """Something the next prompt is built from changed outside this call's turns: predict nothing from before."""
@@ -739,7 +782,12 @@ class SarjyAgent(WordleTools, Agent):
                 response = await self.backend.post(
                     "/internal/agent/turn/start",
                     # The API includes the Wordle rules only while the popup is open (the tools follow the same flag).
-                    json={"request_id": message.id, "text": message.text_content, "wordle_open": self.wordle_active()},
+                    json={
+                        "request_id": message.id,
+                        "text": message.text_content,
+                        "wordle_open": self.wordle_active(),
+                        "ui_state": self.client_app_state(),
+                    },
                 )
                 response.raise_for_status()
             except httpx.HTTPStatusError as exc:
@@ -765,6 +813,12 @@ class SarjyAgent(WordleTools, Agent):
             self._start_speculation(message)
             # A save still committing from the last turn must land first, or this turn's context would miss it.
             await self._settle_memory_saves()
+            # So must the mark on an early turn just retired, or its fragment would still be history.
+            await self._settle_retired()
+            if self._retired_while_settling(message, live):
+                return None
+            # From here this compile creates a turn: a closer waiting for it must be waited for (no await before).
+            self._mark_posted()
             started = time.perf_counter()
             turn_start_begin = started
             try:
@@ -1065,28 +1119,64 @@ class SarjyAgent(WordleTools, Agent):
         self._finalize_retired(entry)
 
     def _finalize_retired(self, entry: EarlyTurn) -> None:
-        turn_id = entry.turn_id
+        if entry.closing is not None:
+            return  # the turn/start was still in flight when it retired; that closer finalizes it, exactly once
+        if entry.turn_id is None:
+            opening = entry.opening
+            if opening is not None and not opening.done():
+                # The API may already have committed the fragment: the next turn start waits for this close.
+                entry.closing = self._track_retiring(self._close_when_open(entry, opening))
+                self.retiring_opening[entry.closing] = opening
+                return
+            # Opened but not yet resumed: the turn exists now, so close it here rather than after the next turn start.
+            prepared = self.prepared.get(entry.message_id) if opening is not None and not opening.cancelled() else None
+            if prepared is None:
+                return
+            entry.turn_id = prepared["turn_id"]
+        # Superseded: the transcript fragment leaves the history; the full utterance is the turn that replaced it.
+        if self._release_retired(entry.turn_id):
+            self._track_retiring(self._finalize_turn(entry.turn_id, "", "failed", superseded=True))
+
+    async def _close_when_open(self, entry: EarlyTurn, opening: asyncio.Future) -> None:
+        await asyncio.wait([opening])  # never raises the opening's error; a cancelled closer still stops here
+        prepared = self.prepared.get(entry.message_id)
+        if opening.cancelled() or prepared is None:
+            return  # the turn was never created
+        entry.turn_id = prepared["turn_id"]
+        if self._release_retired(entry.turn_id):
+            await self._finalize_turn(entry.turn_id, "", "failed", superseded=True)
+
+    def _release_retired(self, turn_id: str) -> bool:
+        """Release a retired turn's per-turn state; False when it needs no superseded finalize."""
         # ``prepared`` keeps the entry: the cancelled reply may still be unwinding and reads it.
-        if turn_id is None or turn_id in self.persisting or turn_id in self.retired_turns:
-            return  # a started playout finalizes the turn (interrupted) by itself
+        if turn_id in self.persisting or turn_id in self.retired_turns:
+            return False  # a started playout finalizes the turn (interrupted) by itself
         self.retired_turns.add(turn_id)
         self.turn_stages.pop(turn_id, None)
         self.turn_anchor.pop(turn_id, None)
         # Never persisted, so the per-turn prediction and speculation entries are released here.
         self.compiled_at.pop(turn_id, None)
         self.compiled_requests.pop(turn_id, None)
+        self.compiled_app_states.pop(turn_id, None)
         for placeholder in [key for key, owner in self.speculation_alias.items() if owner == turn_id]:
             del self.speculation_alias[placeholder]
         self.reassurance.finish(turn_id)
-        task = asyncio.create_task(self._finalize_turn(turn_id, "", "failed"))
+        return True
+
+    def _track_retiring(self, work) -> asyncio.Task:
+        task = asyncio.create_task(work)
         self.pending.add(task)
+        self.retiring.add(task)
 
         def settled(done: asyncio.Task) -> None:
             self.pending.discard(done)
+            self.retiring.discard(done)
+            self.retiring_opening.pop(done, None)
             if not done.cancelled() and done.exception() is not None:
                 logging.warning("Closing an abandoned early turn failed", exc_info=done.exception())
 
         task.add_done_callback(settled)
+        return task
 
     async def _adopt_preempt(self, text: str) -> bool:
         """Let the finalized turn take over the early reply, which already opened its turn."""
@@ -1348,6 +1438,7 @@ class SarjyAgent(WordleTools, Agent):
             )
         }
         opening = asyncio.ensure_future(self.compile(user, live=lambda: not entry.retired))
+        entry.opening = opening
         try:
             await asyncio.shield(opening)
         except BaseException:
@@ -1379,7 +1470,7 @@ class SarjyAgent(WordleTools, Agent):
         turn_id = self.prepared[user.id]["turn_id"]
         self.reassurance.begin_if_missing(turn_id, time.perf_counter())
         started = self.reassurance.started_at(turn_id)
-        direct = await self._wordle_turn_speech(user)
+        direct = await self._wordle_reply_text(user, snapshot, chat_ctx, tools)
         if direct is not None:
             # The application owns Wordle speech; an armed memory question must not follow it.
             self._disarm_memory_proposal()
@@ -1713,6 +1804,94 @@ class SarjyAgent(WordleTools, Agent):
             return WORDLE_FINISHED_NUDGE
         return None
 
+    async def _wordle_reply_text(self, user, snapshot, chat_ctx, tools) -> str | None:
+        """The application-owned Wordle reply for this turn, or ``None`` to leave the turn to the model.
+
+        A read-back, a close or any other fixed line is spoken as it is. A guess recorded this turn (spoken, or the
+        application turn for a guess made on the board) is worded by the model from the stored result.
+        """
+        recorded = self.wordle_typed.pop(user.id, None)
+        fixed = recorded.spoken if recorded is not None else await self._wordle_turn_speech(user)
+        if recorded is None:
+            recorded = self.wordle_recorded.pop(self.prepared[user.id]["turn_id"], None)
+        # A line with more than the result in it (a popup that could not be updated) stays the server's own.
+        if fixed is None or recorded is None or fixed != recorded.spoken:
+            return fixed
+        return await self._worded_guess_reply(user, snapshot, chat_ctx, tools, recorded)
+
+    async def _worded_guess_reply(self, user, snapshot, chat_ctx, tools, result: GuessResult) -> str:
+        """One model call words the reply to a recorded guess from its stored result.
+
+        The reply is checked whole before it is spoken (Wordle mode buffers every reply). A failed or timed-out call,
+        a tool call, or a reply that contradicts the stored result is replaced by the server's own line.
+        """
+        try:
+            request, offered, _ = self._reply_request(user, snapshot, chat_ctx, tools)
+            stream = self._stream_reply(_with_memory_note(request, reply_note(result)), offered, "none")
+            async with aclosing(stream):
+                chunks = [chunk async for chunk in stream if chunk.delta]
+        except (GenerationFailure, ValueError) as exc:
+            logging.warning("Worded Wordle reply failed (%s); speaking the stored result", exc)
+            return result.spoken
+        said = "".join(chunk.delta.content or "" for chunk in chunks).strip()
+        if any(chunk.delta.tool_calls for chunk in chunks) or reply_contradicts(said, result):
+            logging.warning("Worded Wordle reply did not match the stored result; speaking the stored result")
+            return result.spoken
+        return said
+
+    def wordle_guessed(self, via: object = None) -> None:
+        """``wordle.guessed`` from the client: a guess was recorded outside speech; answer it once, in the call.
+
+        The notice carries no game state. The reaction reads the stored game, so a forged or repeated notice can at
+        most repeat a reply about the real board, and only once per guess.
+        """
+        if not self.wordle_active():
+            return
+        self.wordle_notice_via = via if isinstance(via, str) and via in SOURCES else "typed"
+        if self.wordle_reaction is not None and not self.wordle_reaction.done():
+            self.wordle_notice_again = True
+            return
+        task = asyncio.create_task(self._react_to_guesses())
+        self.wordle_reaction = task
+        self.pending.add(task)
+        task.add_done_callback(self.pending.discard)
+
+    async def _react_to_guesses(self) -> None:
+        while True:
+            self.wordle_notice_again = False
+            try:
+                await self._react_once(self.wordle_notice_via)
+            except Exception:
+                # A background reply (a session closing under generate_reply, a failed playout) must never end the
+                # call; the guess itself is already stored and the board shows it.
+                logging.warning("Reply to a Wordle board guess failed", exc_info=True)
+            if not self.wordle_notice_again:
+                return
+
+    async def _react_once(self, via: str) -> None:
+        """Read the stored game; when its newest guess is not answered yet, open an application turn for it."""
+        try:
+            session = self.session
+        except RuntimeError:
+            return  # no call is live
+        try:
+            response = await self.backend.post("/internal/agent/wordle/latest")
+            response.raise_for_status()
+            result = guess_result(response.json())
+        except (httpx.HTTPError, ValueError):
+            logging.warning("Reading the Wordle game failed; the board guess gets no spoken reply")
+            return
+        if result is None or result.key == self.wordle_reacted or not self.wordle_active():
+            return
+        self.wordle_reacted = result.key
+        if not await _user_quiet(session):
+            return
+        # The user side is the application's note with the stored result, so later turns know the guess and outcome.
+        message = llm.ChatMessage(role="user", content=[application_note(result, via)])
+        self.wordle_typed[message.id] = result
+        handle = session.generate_reply(user_input=message)
+        await handle.wait_for_playout()
+
     async def _wordle_turn_speech(self, user) -> str | None:
         """Deterministic Wordle speech: the reply after a Wordle tool, or a bare guess while a game is open.
 
@@ -1782,12 +1961,41 @@ class SarjyAgent(WordleTools, Agent):
         self.pending.add(task)
         task.add_done_callback(self.pending.discard)
 
-    async def _finalize_turn(self, turn_id, text, status) -> bool:
+    def _mark_posted(self) -> None:
+        task = asyncio.current_task()
+        if task is not None and task not in self.posted_openings:
+            self.posted_openings.add(task)
+            task.add_done_callback(self.posted_openings.discard)
+
+    def _retired_while_settling(self, message, live) -> bool:
+        """An early turn retired while its compile waited: it creates no turn, so no fragment can close late or leak."""
+        if live is None or live():
+            return False
+        if self.speculation is not None and self.speculation.message_id == message.id:
+            self._drop_speculation()
+        return True
+
+    def _closes_unposted(self, closer: asyncio.Task) -> bool:
+        opening = self.retiring_opening.get(closer)
+        return opening is not None and not opening.done() and opening not in self.posted_openings
+
+    async def _settle_retired(self) -> None:
+        """Wait, at most ``RETIRE_SETTLE_SECONDS``, for retired early turns to be marked superseded."""
+        # A closer whose compile has not posted its turn/start needs no wait: that compile is retired, so it returns
+        # before posting and no turn exists. Waiting would only stall, and two retired compiles waiting for each
+        # other's closers (or one for its own) would each wait out the timeout.
+        waits = [task for task in self.retiring if not self._closes_unposted(task)]
+        if not waits:
+            return
+        _, still_running = await asyncio.wait(waits, timeout=RETIRE_SETTLE_SECONDS)
+        if still_running:
+            logging.warning("Starting a turn before a retired early turn was closed")
+
+    async def _finalize_turn(self, turn_id, text, status, *, superseded: bool = False) -> bool:
+        body = {"turn_id": turn_id, "text": text, "status": status, **({"superseded": True} if superseded else {})}
         for attempt in range(3):
             try:
-                response = await self.backend.post(
-                    "/internal/agent/turn/finalize", json={"turn_id": turn_id, "text": text, "status": status}
-                )
+                response = await self.backend.post("/internal/agent/turn/finalize", json=body)
                 response.raise_for_status()
                 return True
             except httpx.HTTPError:
@@ -1904,6 +2112,7 @@ class SarjyAgent(WordleTools, Agent):
             text = _without_leading_filler(text, self.reassurance_fillers.pop(turn_id, None))
             finalized = await self._finalize_turn(turn_id, text, status)
             compiled = self.compiled_requests.pop(turn_id, None)
+            stored_state = self.compiled_app_states.pop(turn_id, None)
             # Popped for every persisted turn, finalized or not, so the map never outlives its turns.
             current = self._compiled_after_last_change(turn_id)
             # A speculative call this turn used is finished with; its placeholder id is not seen again.
@@ -1916,7 +2125,17 @@ class SarjyAgent(WordleTools, Agent):
             self.data_tool_cooldown = max(0, self.data_tool_cooldown - 1)
             if finalized:
                 self.predicted_request = (
-                    predict_next(compiled, text, completed=status == "completed") if predictable else None
+                    predict_next(
+                        compiled,
+                        text,
+                        completed=status == "completed",
+                        interrupted=status == "interrupted",
+                        # Rendered now, from this turn's server part and the newest client report: any client
+                        # change after this point calls note_context_changed, which drops the prediction.
+                        app_state=stored_app_state(stored_state, self.client_app_state()) if stored_state else None,
+                    )
+                    if predictable
+                    else None
                 )
                 self.predicted_base = compiled if self.predicted_request is not None else None
             await self._send_turn_metrics(turn_id, user, handle)
@@ -2311,6 +2530,11 @@ class RevealState:
         if not value:
             self._kind = None
 
+    @property
+    def pending_guess(self) -> bool:
+        """A spoken guess is waiting for the user's yes or no in the open game (for the app-state block)."""
+        return self._active and self._pending and self._kind == "guess"
+
     def pending_kind(self, kind: str | None) -> None:
         """Record which yes/no the client is waiting for (None clears it).
 
@@ -2346,8 +2570,11 @@ async def perform_say(session, data, participants) -> str:
     return json.dumps({"ok": True})
 
 
-def register_voice_controls(ctx, session, reveal: RevealState) -> None:
-    """Expose the client-owned speech RPC and the reveal-pending control flag."""
+def register_voice_controls(
+    ctx, session, reveal: RevealState, ui: ClientUi | None = None, on_change=None, on_guessed=None
+) -> None:
+    """Expose the client-owned speech RPC, the control flags (Wordle and the ``ui.state`` report) and the board-guess
+    notice."""
 
     @ctx.room.local_participant.register_rpc_method("sarjy.say")
     async def say(data: rtc.RpcInvocationData):
@@ -2357,21 +2584,35 @@ def register_voice_controls(ctx, session, reveal: RevealState) -> None:
 
     @ctx.room.on("data_received")
     def on_data(packet: rtc.DataPacket):
-        apply_control(packet, reveal)
+        apply_control(packet, reveal, ui, on_change, on_guessed)
 
 
-def apply_control(packet, reveal: RevealState) -> None:
-    """Accept only human control messages, and only the supported flags."""
+def apply_control(packet, reveal: RevealState, ui: ClientUi | None = None, on_change=None, on_guessed=None) -> None:
+    """Accept only human control messages, and only the supported flags and the ``wordle.guessed`` notice.
+
+    ``on_change`` runs when something the app-state block shows changed (the popup, a pending guess, the ``ui.state``
+    report), so the worker predicts nothing from a context compiled with the old state.
+    """
+    before = (reveal.active, reveal.pending_guess)
+    changed = _apply_control(packet, reveal, ui, on_guessed) or (reveal.active, reveal.pending_guess) != before
+    if changed and on_change is not None:
+        on_change()
+
+
+def _apply_control(packet, reveal: RevealState, ui: ClientUi | None, on_guessed=None) -> bool:
+    """Apply one message; whether a ``ui.state`` report changed."""
     if packet.topic != "sarjy.control" or packet.participant is None:
-        return
+        return False
     if packet.participant.kind == rtc.ParticipantKind.PARTICIPANT_KIND_AGENT:
-        return
+        return False
     try:
         value = json.loads(packet.data)
     except (TypeError, ValueError):
-        return
+        return False
     if not isinstance(value, dict):
-        return
+        return False
+    if value.get("type") == "ui.state":
+        return ui is not None and ui.update(value)
     if value.get("type") == "wordle.reveal_pending":
         reveal.pending_kind("reveal" if value.get("value") is True else None)
     elif value.get("type") == "wordle.pending":
@@ -2382,6 +2623,10 @@ def apply_control(packet, reveal: RevealState) -> None:
         reveal.active = value.get("value") is True
     elif value.get("type") == "wordle.finished":
         reveal.finished = value.get("value") is True
+    elif value.get("type") == "wordle.guessed" and on_guessed is not None:
+        # A guess was recorded on the board; the worker reads the stored game itself and words the reply.
+        on_guessed(value.get("via"))
+    return False
 
 
 INTRO_WAIT_SECONDS = 15
@@ -2486,6 +2731,7 @@ async def entrypoint(ctx: JobContext):
         "x-room-name": ctx.job.room.name,
     }
     reveal = RevealState()
+    ui = ClientUi()
     async with backend_client(values["API_INTERNAL_URL"], headers) as backend:
         response = await bootstrap_with_connection(ctx, backend, stages, call_started)
         bootstrap = response.json()
@@ -2517,6 +2763,7 @@ async def entrypoint(ctx: JobContext):
             background_save=background_memory_save(values),
             early_memory_tool=early_memory_tool(values),
             speculative_start=speculative_start(values),
+            client_state=lambda: {**ui.values, "wordle_guess_pending": reveal.pending_guess},
         )
         agent.loop_lag.start()
         # Pay for the greeting's speech now, so its first words do not wait for a reserve round trip.
@@ -2538,7 +2785,9 @@ async def entrypoint(ctx: JobContext):
             await session.interrupt()
             return "ok"
 
-        register_voice_controls(ctx, session, reveal)
+        register_voice_controls(
+            ctx, session, reveal, ui, on_change=agent.note_context_changed, on_guessed=agent.wordle_guessed
+        )
         ctx.room.on("data_received", agent.apply_context_notice)
 
         gone = asyncio.Event()

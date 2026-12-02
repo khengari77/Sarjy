@@ -349,6 +349,10 @@ def test_budget_denial_writes_nothing_and_reports_429(tmp_path):
         assert memory_rows(file) == []
 
 
+# The client part of the app-state block a worker sends with no browser report yet.
+IDLE_UI = {"wordle_open": False}
+
+
 def test_worker_confirms_pending_memory_only_on_explicit_affirmative():
     import asyncio
     from types import SimpleNamespace
@@ -378,7 +382,10 @@ def test_worker_confirms_pending_memory_only_on_explicit_affirmative():
     paths, remaining, _ = asyncio.run(exchange("save it"))
     assert remaining is None
     assert paths == [
-        ("/internal/agent/turn/start", {"request_id": "message", "text": "save it", "wordle_open": False}),
+        (
+            "/internal/agent/turn/start",
+            {"request_id": "message", "text": "save it", "wordle_open": False, "ui_state": IDLE_UI},
+        ),
         ("/internal/agent/memory/confirm", {"token": "signed", "decision": "save"}),
     ]
 
@@ -388,7 +395,10 @@ def test_worker_confirms_pending_memory_only_on_explicit_affirmative():
 
     paths, remaining, outcome = asyncio.run(exchange("maybe later"))
     assert paths == [
-        ("/internal/agent/turn/start", {"request_id": "message", "text": "maybe later", "wordle_open": False})
+        (
+            "/internal/agent/turn/start",
+            {"request_id": "message", "text": "maybe later", "wordle_open": False, "ui_state": IDLE_UI},
+        )
     ]
     assert remaining is None and outcome == "not_saved"
 
@@ -396,7 +406,7 @@ def test_worker_confirms_pending_memory_only_on_explicit_affirmative():
     assert paths == [
         (
             "/internal/agent/turn/start",
-            {"request_id": "message", "text": "okay what's the weather", "wordle_open": False},
+            {"request_id": "message", "text": "okay what's the weather", "wordle_open": False, "ui_state": IDLE_UI},
         )
     ]
     assert remaining is None and outcome == "not_saved"
