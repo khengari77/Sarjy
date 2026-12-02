@@ -69,6 +69,7 @@ from turn_metrics import assistant_metrics, build_payload, elapsed_ms
 from ui_state import ClientUi
 from warm import ConnectionWarmup
 from wordle_commands import is_close_request, is_wordle_command, is_yes_or_no, parse_say_payload
+from wordle_reply import SOURCES, GuessResult, application_note, guess_result, reply_contradicts, reply_note
 from wordle_tools import (
     ASKS_FOR_GUESS,
     NO_GUESS_WAITING,
@@ -125,6 +126,8 @@ USAGE_LIMIT_REACHED = "USAGE_LIMIT_REACHED"
 DAILY_BUDGET_EXHAUSTED = "DAILY_BUDGET_EXHAUSTED"
 # Spoken when turn start is refused because the day's model spend reached the cap; the app shows the same notice.
 DAILY_BUDGET_LINE = "The daily voice budget is used up. Please try again later."
+# How long a reply to a guess typed on the board waits for the user to stop speaking before it is dropped.
+WORDLE_QUIET_SECONDS = 8.0
 
 
 class UsageLimitReached(Exception):
@@ -411,6 +414,16 @@ async def _playout_result(handle) -> tuple[str, str]:
     return text, status
 
 
+async def _user_quiet(session) -> bool:
+    """Wait, at most ``WORDLE_QUIET_SECONDS``, until the user is not speaking; an agent reply queues by itself."""
+    deadline = time.monotonic() + WORDLE_QUIET_SECONDS
+    while getattr(session, "user_state", None) == "speaking":
+        if time.monotonic() >= deadline:
+            return False
+        await asyncio.sleep(0.1)
+    return True
+
+
 def _header_int(response: httpx.Response, name: str) -> int | None:
     value = response.headers.get(name)
     if value is None:
@@ -497,6 +510,14 @@ class SarjyAgent(WordleTools, Agent):
         self.recent_finals = RecentFinals()
         self.wordle_spoken: dict[str, list[str]] = {}
         self.wordle_calls: set[str] = set()
+        self.wordle_recorded: dict[str, GuessResult] = {}
+        self.wordle_reacted: tuple[str, int, str] | None = None
+        # Guesses recorded outside speech (``wordle.guessed``), keyed by the application turn's message id, and the
+        # one reaction task answering them; a notice arriving meanwhile is checked once that one is spoken.
+        self.wordle_typed: dict[str, GuessResult] = {}
+        self.wordle_reaction: asyncio.Task | None = None
+        self.wordle_notice_again = False
+        self.wordle_notice_via = "typed"
         self.current_text = ""
         self.backend = backend
         self.pipeline = pipeline
@@ -1449,7 +1470,7 @@ class SarjyAgent(WordleTools, Agent):
         turn_id = self.prepared[user.id]["turn_id"]
         self.reassurance.begin_if_missing(turn_id, time.perf_counter())
         started = self.reassurance.started_at(turn_id)
-        direct = await self._wordle_turn_speech(user)
+        direct = await self._wordle_reply_text(user, snapshot, chat_ctx, tools)
         if direct is not None:
             # The application owns Wordle speech; an armed memory question must not follow it.
             self._disarm_memory_proposal()
@@ -1782,6 +1803,94 @@ class SarjyAgent(WordleTools, Agent):
         if self.wordle_finished() and ASKS_FOR_GUESS.search(said):
             return WORDLE_FINISHED_NUDGE
         return None
+
+    async def _wordle_reply_text(self, user, snapshot, chat_ctx, tools) -> str | None:
+        """The application-owned Wordle reply for this turn, or ``None`` to leave the turn to the model.
+
+        A read-back, a close or any other fixed line is spoken as it is. A guess recorded this turn (spoken, or the
+        application turn for a guess made on the board) is worded by the model from the stored result.
+        """
+        recorded = self.wordle_typed.pop(user.id, None)
+        fixed = recorded.spoken if recorded is not None else await self._wordle_turn_speech(user)
+        if recorded is None:
+            recorded = self.wordle_recorded.pop(self.prepared[user.id]["turn_id"], None)
+        # A line with more than the result in it (a popup that could not be updated) stays the server's own.
+        if fixed is None or recorded is None or fixed != recorded.spoken:
+            return fixed
+        return await self._worded_guess_reply(user, snapshot, chat_ctx, tools, recorded)
+
+    async def _worded_guess_reply(self, user, snapshot, chat_ctx, tools, result: GuessResult) -> str:
+        """One model call words the reply to a recorded guess from its stored result.
+
+        The reply is checked whole before it is spoken (Wordle mode buffers every reply). A failed or timed-out call,
+        a tool call, or a reply that contradicts the stored result is replaced by the server's own line.
+        """
+        try:
+            request, offered, _ = self._reply_request(user, snapshot, chat_ctx, tools)
+            stream = self._stream_reply(_with_memory_note(request, reply_note(result)), offered, "none")
+            async with aclosing(stream):
+                chunks = [chunk async for chunk in stream if chunk.delta]
+        except (GenerationFailure, ValueError) as exc:
+            logging.warning("Worded Wordle reply failed (%s); speaking the stored result", exc)
+            return result.spoken
+        said = "".join(chunk.delta.content or "" for chunk in chunks).strip()
+        if any(chunk.delta.tool_calls for chunk in chunks) or reply_contradicts(said, result):
+            logging.warning("Worded Wordle reply did not match the stored result; speaking the stored result")
+            return result.spoken
+        return said
+
+    def wordle_guessed(self, via: object = None) -> None:
+        """``wordle.guessed`` from the client: a guess was recorded outside speech; answer it once, in the call.
+
+        The notice carries no game state. The reaction reads the stored game, so a forged or repeated notice can at
+        most repeat a reply about the real board, and only once per guess.
+        """
+        if not self.wordle_active():
+            return
+        self.wordle_notice_via = via if isinstance(via, str) and via in SOURCES else "typed"
+        if self.wordle_reaction is not None and not self.wordle_reaction.done():
+            self.wordle_notice_again = True
+            return
+        task = asyncio.create_task(self._react_to_guesses())
+        self.wordle_reaction = task
+        self.pending.add(task)
+        task.add_done_callback(self.pending.discard)
+
+    async def _react_to_guesses(self) -> None:
+        while True:
+            self.wordle_notice_again = False
+            try:
+                await self._react_once(self.wordle_notice_via)
+            except Exception:
+                # A background reply (a session closing under generate_reply, a failed playout) must never end the
+                # call; the guess itself is already stored and the board shows it.
+                logging.warning("Reply to a Wordle board guess failed", exc_info=True)
+            if not self.wordle_notice_again:
+                return
+
+    async def _react_once(self, via: str) -> None:
+        """Read the stored game; when its newest guess is not answered yet, open an application turn for it."""
+        try:
+            session = self.session
+        except RuntimeError:
+            return  # no call is live
+        try:
+            response = await self.backend.post("/internal/agent/wordle/latest")
+            response.raise_for_status()
+            result = guess_result(response.json())
+        except (httpx.HTTPError, ValueError):
+            logging.warning("Reading the Wordle game failed; the board guess gets no spoken reply")
+            return
+        if result is None or result.key == self.wordle_reacted or not self.wordle_active():
+            return
+        self.wordle_reacted = result.key
+        if not await _user_quiet(session):
+            return
+        # The user side is the application's note with the stored result, so later turns know the guess and outcome.
+        message = llm.ChatMessage(role="user", content=[application_note(result, via)])
+        self.wordle_typed[message.id] = result
+        handle = session.generate_reply(user_input=message)
+        await handle.wait_for_playout()
 
     async def _wordle_turn_speech(self, user) -> str | None:
         """Deterministic Wordle speech: the reply after a Wordle tool, or a bare guess while a game is open.
@@ -2461,8 +2570,11 @@ async def perform_say(session, data, participants) -> str:
     return json.dumps({"ok": True})
 
 
-def register_voice_controls(ctx, session, reveal: RevealState, ui: ClientUi | None = None, on_change=None) -> None:
-    """Expose the client-owned speech RPC and the control flags (Wordle and the ``ui.state`` report)."""
+def register_voice_controls(
+    ctx, session, reveal: RevealState, ui: ClientUi | None = None, on_change=None, on_guessed=None
+) -> None:
+    """Expose the client-owned speech RPC, the control flags (Wordle and the ``ui.state`` report) and the board-guess
+    notice."""
 
     @ctx.room.local_participant.register_rpc_method("sarjy.say")
     async def say(data: rtc.RpcInvocationData):
@@ -2472,22 +2584,22 @@ def register_voice_controls(ctx, session, reveal: RevealState, ui: ClientUi | No
 
     @ctx.room.on("data_received")
     def on_data(packet: rtc.DataPacket):
-        apply_control(packet, reveal, ui, on_change)
+        apply_control(packet, reveal, ui, on_change, on_guessed)
 
 
-def apply_control(packet, reveal: RevealState, ui: ClientUi | None = None, on_change=None) -> None:
-    """Accept only human control messages, and only the supported flags.
+def apply_control(packet, reveal: RevealState, ui: ClientUi | None = None, on_change=None, on_guessed=None) -> None:
+    """Accept only human control messages, and only the supported flags and the ``wordle.guessed`` notice.
 
     ``on_change`` runs when something the app-state block shows changed (the popup, a pending guess, the ``ui.state``
     report), so the worker predicts nothing from a context compiled with the old state.
     """
     before = (reveal.active, reveal.pending_guess)
-    changed = _apply_control(packet, reveal, ui) or (reveal.active, reveal.pending_guess) != before
+    changed = _apply_control(packet, reveal, ui, on_guessed) or (reveal.active, reveal.pending_guess) != before
     if changed and on_change is not None:
         on_change()
 
 
-def _apply_control(packet, reveal: RevealState, ui: ClientUi | None) -> bool:
+def _apply_control(packet, reveal: RevealState, ui: ClientUi | None, on_guessed=None) -> bool:
     """Apply one message; whether a ``ui.state`` report changed."""
     if packet.topic != "sarjy.control" or packet.participant is None:
         return False
@@ -2511,6 +2623,9 @@ def _apply_control(packet, reveal: RevealState, ui: ClientUi | None) -> bool:
         reveal.active = value.get("value") is True
     elif value.get("type") == "wordle.finished":
         reveal.finished = value.get("value") is True
+    elif value.get("type") == "wordle.guessed" and on_guessed is not None:
+        # A guess was recorded on the board; the worker reads the stored game itself and words the reply.
+        on_guessed(value.get("via"))
     return False
 
 
@@ -2670,7 +2785,9 @@ async def entrypoint(ctx: JobContext):
             await session.interrupt()
             return "ok"
 
-        register_voice_controls(ctx, session, reveal, ui, on_change=agent.note_context_changed)
+        register_voice_controls(
+            ctx, session, reveal, ui, on_change=agent.note_context_changed, on_guessed=agent.wordle_guessed
+        )
         ctx.room.on("data_received", agent.apply_context_notice)
 
         gone = asyncio.Event()

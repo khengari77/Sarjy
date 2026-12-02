@@ -1971,6 +1971,22 @@
         }
       }
     },
+    "/internal/agent/wordle/latest": {
+      "post": {
+        "summary": "Agent Latest Wordle",
+        "operationId": "agent_latest_wordle_internal_agent_wordle_latest_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/conversations/{conversation_id}/context": {
       "get": {
         "summary": "Get Context",

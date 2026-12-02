@@ -59,10 +59,19 @@ flowchart TD
    `prepared[user.id]`.
 2. `reassurance.begin_if_missing(turn_id, now)` gives a typed-input turn a start time; `started` is
    read back for the first-answer metric.
-3. `_wordle_turn_speech(user)` may return deterministic Wordle speech. If so, the memory proposal
-   is disarmed (the comment: "The application owns Wordle speech; an armed memory question must not
-   follow it"), `first_answer_ms` is recorded, one chunk with the exact text is yielded, and
-   persistence is scheduled. There is no command lookup and no model call.
+3. `_wordle_reply_text(user, snapshot, chat_ctx, tools)` may return the application's Wordle reply.
+   A read-back, a close, a nudge or any other fixed line comes from `_wordle_turn_speech(user)` as it
+   is. A guess recorded this turn (the server's result is in `wordle_recorded[turn_id]`, or the user
+   message is an application turn for a board guess in `wordle_typed`) is worded by
+   `_worded_guess_reply`: one model call through `_stream_reply` with `tool_choice="none"`, the
+   snapshot request plus a trailing system note (`wordle_reply.reply_note`) holding the stored
+   result. The reply is collected whole and checked with `wordle_reply.reply_contradicts`; a
+   `GenerationFailure` or `ValueError` (timeout, provider error, size bound), a tool call or a
+   contradiction speaks the server's `spoken` line instead. If a reply is returned, the memory
+   proposal is disarmed (the comment: "The application owns Wordle speech; an armed memory question
+   must not follow it"), `first_answer_ms` is recorded, one chunk with the text is yielded, and
+   persistence is scheduled. There is no command lookup; the only model call is the worded guess
+   reply, whose usage is recorded against the turn like any reply.
 4. `_direct_fact` picks out an exact "remember that X" (`MEMORY_BACKGROUND_SAVE` on, a recognised kind
    of fact from `parse_capture`, explicit and not negated, not a memory-mode command, and no consent
    flow, decision, outcome, forced line or Wordle owning the turn). For such a turn no held model reply

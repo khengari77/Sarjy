@@ -13,6 +13,11 @@ export interface WordleVoiceDeps {
   scope(): string;
   /** Tells the worker which spoken yes/no confirmation is pending (it then leaves yes/no to the client). */
   onPending?(kind: PendingKind | null): void;
+  /**
+   * Shows a recorded guess's line without speaking it: in a call the voice worker words the spoken reply from
+   * the stored game. Without it the line is spoken as before.
+   */
+  showOnly?(text: string): void;
 }
 
 /** Deliver one command reply to the visible announcer and the non-LLM TTS RPC. */
@@ -96,7 +101,10 @@ async function guessCommand(deps: WordleVoiceDeps, say: Say, word: string): Prom
   const outcome = await deps.game.guessWord(word, guessRequestId(deps.scope(), state.puzzleDate, word));
   if (outcome.status === 'busy') return say('One moment, the last guess is still saving.');
   if (outcome.status === 'error') return say(state.notice || friendlyError(outcome.code));
-  return say(`${describeGuess(outcome.guess)} ${statusLine(state)}`);
+  const line = `${describeGuess(outcome.guess)} ${statusLine(state)}`;
+  if (!deps.showOnly) return say(line);
+  deps.showOnly(line);
+  return line;
 }
 
 async function remainingCommand(deps: WordleVoiceDeps, say: Say): Promise<string> {
