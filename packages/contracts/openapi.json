@@ -2690,6 +2690,19 @@
               }
             ],
             "title": "Wordle Open"
+          },
+          "ui_state": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object",
+                "maxProperties": 16
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ui State"
           }
         },
         "type": "object",
@@ -6277,7 +6290,6 @@
           "city": {
             "type": "string",
             "maxLength": 120,
-            "minLength": 1,
             "title": "City"
           },
           "country": {

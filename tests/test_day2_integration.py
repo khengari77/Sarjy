@@ -250,7 +250,7 @@ def test_weather_cannot_use_an_excluded_location_memory(tmp_path, monkeypatch):
             json={"turn_id": turn["turn_id"], "request_id": "w1", "city": "Tripoli"},
         )
         assert "weather_policy" in turn["context"], "authoritative weather policy is required"
-        assert response.json() == {"error": "LOCATION_EXCLUDED"}
+        assert response.json()["error"] == "LOCATION_EXCLUDED"
         assert calls == []
 
 

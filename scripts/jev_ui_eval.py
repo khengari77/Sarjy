@@ -20,7 +20,9 @@ import httpx
 from app.domain.ui_routing import (
     UiActionDecision,
     UiClarificationDecision,
+    UiConfirmDecision,
     UiDecision,
+    UiMemoryUndoDecision,
     UiVoiceGenderDecision,
     UiWordleOpenDecision,
     build_ui_request,
@@ -30,9 +32,11 @@ from app.domain.ui_routing import (
 from app.services.jev import JEV_ENDPOINT
 
 CASES = Path(__file__).resolve().parent.parent / "tests" / "fixtures" / "jev_ui_live_cases.json"
+# confirm:<action> is a call control the application asks about first; it is never applied without a "yes".
 ACTION_LABEL = re.compile(
     r"^(theme:(light|dark|system)|captions:(on|off)|speed:[+-]|voice:(male|female)|wordle:open"
-    r"|ShowHelp|OpenMemoryExplorer|ShowConversationHistory)$"
+    r"|ShowHelp|OpenMemoryExplorer|ShowConversationHistory"
+    r"|confirm:(EndCall|NewConversation|MuteMicrophone)|memory_mode:(off|ask|auto|default)|memory:undo)$"
 )
 
 
@@ -107,6 +111,10 @@ def label(decision: UiDecision | None) -> str:
         return f"voice:{decision.gender}"
     if isinstance(decision, UiWordleOpenDecision):
         return "wordle:open"
+    if isinstance(decision, UiConfirmDecision):
+        return f"confirm:{decision.action.kind}"
+    if isinstance(decision, UiMemoryUndoDecision):
+        return "memory:undo"
     assert isinstance(decision, UiActionDecision)
     action = decision.action
     kind = type(action).__name__
@@ -116,6 +124,8 @@ def label(decision: UiDecision | None) -> str:
         return f"captions:{'on' if action.visible else 'off'}"  # type: ignore[attr-defined]
     if kind == "AdjustSpeakingSpeed":
         return f"speed:{'+' if action.delta > 0 else '-'}"  # type: ignore[attr-defined]
+    if kind == "SetMemoryMode":
+        return f"memory_mode:{action.mode or 'default'}"  # type: ignore[attr-defined]
     return kind
 
 
@@ -162,7 +172,9 @@ def main() -> None:
                 if result:
                     family = result.family.choice
                     detail = (
-                        getattr(result, family, None) if family in ("theme", "captions", "speed", "voice") else None
+                        getattr(result, family, None)
+                        if family in ("theme", "captions", "speed", "voice", "memory_mode")
+                        else None
                     )
                     gates = (
                         f"route={result.route.choice}:{result.route.probability:.2f} "

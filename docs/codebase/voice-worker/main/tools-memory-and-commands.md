@@ -38,9 +38,13 @@ pauses the next-request prediction for two turns (see `turn-lifecycle.md`).
 
 ### `get_current_weather`
 
-Not a memory tool, but the pattern the others follow. It requires `current_turn` (otherwise
+Not a memory tool, but the pattern the others follow. Its description tells the model to always pass
+the country when known as an ISO code (city "Riyadh", country "SA") and to follow the message of an
+error result. It requires `current_turn` (otherwise
 `ValueError("TOOL_TURN_REQUIRED")`), records the tool start, posts `{city, country, turn_id,
-request_id}`, calls `raise_for_status()` and returns the JSON body. Its `finally` records the tool
+request_id}`, calls `raise_for_status()` and returns the JSON body. A refusal or failed lookup comes
+back as a 200 `{"error", "message"}` body, which the model reads as is; only a body without `error`
+marks the turn in `data_tool_turns`. Its `finally` records the tool
 end. Unlike memory tools it does **not** catch errors: weather is model-facing data, so a failed
 call surfaces to the SDK instead of being turned into a claim.
 
@@ -267,6 +271,22 @@ conversationally and no success is spoken.
     line when the play fails.
   - The command is not published. The play itself publishes `sarjy.wordle`.
 - For every other command: `_publish_command(command)` then return `command["spoken"]`.
+- It sets `call_question_open` when the command's `detail` is in `CALL_CONFIRMATION_DETAILS`
+  (`CONFIRM_END_CALL`, `CONFIRM_NEW_CONVERSATION`, `CONFIRM_MUTE`): Jev heard a call control and
+  the API asked first ("End the call?") instead of acting. The question is still published, so
+  the web shows it; it has no client effect (`needs_confirmation`, no `action`). Any other command
+  clears the flag.
+
+### `_note_call_answer`
+
+`compile` calls it for a new message before `_start_speculation`. When `call_question_open` is set
+and `parse_call_confirmation(text)` reads a yes or no, it records the message id in `call_answer`;
+either way it closes the question, because only the very next utterance can answer it. A turn whose
+id is `call_answer` gets no speculative start and no held early reply, and `_open_early_turn` waits
+for the turn hook: `/command` answers it, running the stored control on "yes" (published and
+spoken through `_command_speech` like the exact phrase) or saying nothing changed on "no". The API
+owns the pending state (`services/call_confirmations.py`); these two fields only keep model calls
+off a turn the application owns.
 
 ### `_publish_command`
 
@@ -374,6 +394,7 @@ classify Wordle commands and to decide whether an exact command is suppressed.
 | `active` (getter/setter) | Reads or writes the popup flag. Setting false clears `_pending`, `_kind` and `_cleared_at`. | "A closed popup ends every Wordle yes/no at once, grace included." |
 | `pending` (getter) | With `_pending` true, returns `_active or _kind != "guess"`. With `_pending` false, returns true only while the popup is open and `monotonic() - _cleared_at < 1.5`. | A spoken-guess confirmation only exists inside the open game; reveal/reset may be asked without it. |
 | `pending` (setter) | On true→false records `_cleared_at`; assigns; clears `_kind` when false. | The grace window starts when the client clears its pending flag. |
+| `pending_guess` (getter) | True while the popup is open and a spoken guess awaits yes or no. | Shown in the app-state block. |
 | `pending_kind` | A `"guess"` while the popup is closed is dropped. Sets `pending = kind is not None`, then stores the kind. | A stale guess flag cannot revive when the popup reopens. |
 
 `PENDING_GRACE_SECONDS` is 1.5. The comment explains the window: the client clears its pending
@@ -396,9 +417,13 @@ types:
   `SarjyAgent.wordle_guessed`), calls it with the packet's `via`. The notice carries no game state:
   a guess was recorded on the board, and the worker reads the stored game itself (see
   [`../modules/wordle.md`](../modules/wordle.md)).
+- `ui.state`: the browser's theme, microphone and open panel for the app-state block, kept in
+  `ClientUi` (validated; see [`../../api/context/app-state.md`](../../api/context/app-state.md)).
 
 Anything else, including malformed JSON or an unknown type, is ignored. Agent participants cannot
-set flags or send the notice.
+set flags or send the notice. The parsing lives in `_apply_control`; `apply_control(packet, reveal, ui,
+on_change, on_guessed)` calls `on_change` (the agent's `note_context_changed`) when a `ui.state` report or
+the popup or pending-guess flag changed what the app-state block shows.
 
 ### `register_voice_controls`
 
@@ -407,7 +432,7 @@ Registers two things on the room:
 - RPC `sarjy.say`, whose nested closure `say` calls `perform_say(session, data,
   ctx.room.remote_participants)`.
 - The room's `data_received` event, whose nested callback `on_data` calls `apply_control(packet,
-  reveal, on_guessed)`.
+  reveal, ui, on_change, on_guessed)`.
 
 ### `resolve_say_request` and `perform_say`
 

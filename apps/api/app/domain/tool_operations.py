@@ -25,6 +25,7 @@ FAILED_TOOL_ERRORS: Final = frozenset(
         "LOCATION_NOT_FOUND",
         "AMBIGUOUS_LOCATION",
         "LOCATION_EXCLUDED",
+        "LOCATION_CONTEXT_REQUIRED",
         "CITY_REQUIRED",
     }
 )

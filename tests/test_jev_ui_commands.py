@@ -11,14 +11,19 @@ import pytest
 from app.config import Settings
 from app.domain.contracts import (
     AdjustSpeakingSpeed,
+    EndCall,
+    MuteMicrophone,
+    NewConversation,
     OpenMemoryExplorer,
     SetCaptionsVisible,
+    SetMemoryMode,
     SetTheme,
     ShowConversationHistory,
     ShowHelp,
 )
 from app.domain.routing import JEV_MODEL
 from app.domain.ui_routing import (
+    CALL_CONTROL_FAMILIES,
     CONFIDENCE_THRESHOLD,
     PANEL_FAMILIES,
     QUESTION_OPTIONS,
@@ -27,6 +32,8 @@ from app.domain.ui_routing import (
     UiAnswer,
     UiClarificationDecision,
     UiClassification,
+    UiConfirmDecision,
+    UiMemoryUndoDecision,
     UiVoiceGenderDecision,
     UiWordleOpenDecision,
     build_ui_request,
@@ -40,7 +47,7 @@ from app.main import create_app
 from app.services.budget import reserve_jev_request
 from app.services.jev_ui import JevUiClient
 from fastapi.testclient import TestClient
-from hypothesis import given
+from hypothesis import given, settings
 from hypothesis import strategies as st
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
@@ -55,6 +62,7 @@ def classification(
     speed="none",
     voice="none",
     memory_op="none",
+    memory_mode="none",
     p=HIGH,
 ):
     def answer(choice, probability=p):
@@ -68,6 +76,7 @@ def classification(
         speed=answer(speed),
         voice=answer(voice),
         memory_op=answer(memory_op),
+        memory_mode=answer(memory_mode),
     )
 
 
@@ -80,6 +89,7 @@ def payload(**choices):
         "speed": "none",
         "voice": "none",
         "memory_op": "none",
+        "memory_mode": "none",
     }
     base.update(choices)
     answers = {}
@@ -127,6 +137,41 @@ TABLE = [
     (classification(family="memory_panel", memory_op="forget"), None),
     (classification(family="memory_panel", memory_op="remember"), None),
     (classification(family="help", memory_op="recall"), UiActionDecision(action=ShowHelp())),
+    # Call controls are asked about first, never applied by a Jev answer alone.
+    (classification(family="end_call"), UiConfirmDecision(action=EndCall())),
+    (classification(family="new_conversation"), UiConfirmDecision(action=NewConversation())),
+    (classification(family="mute"), UiConfirmDecision(action=MuteMicrophone())),
+    (classification(route="conversation", family="end_call"), None),  # "the call ended early yesterday"
+    (classification(family="end_call", p=CONFIDENCE_THRESHOLD - 0.01), None),
+    (classification(family="mute", p=CONFIDENCE_THRESHOLD - 0.01), None),
+    # Memory mode by Jev is this chat only; the account default stays exact-only.
+    (
+        classification(family="memory_mode", memory_mode="off"),
+        UiActionDecision(action=SetMemoryMode(mode="off", scope="chat")),
+    ),
+    (
+        classification(family="memory_mode", memory_mode="ask"),
+        UiActionDecision(action=SetMemoryMode(mode="ask", scope="chat")),
+    ),
+    (
+        classification(family="memory_mode", memory_mode="auto"),
+        UiActionDecision(action=SetMemoryMode(mode="auto", scope="chat")),
+    ),
+    (
+        classification(family="memory_mode", memory_mode="default"),
+        UiActionDecision(action=SetMemoryMode(mode=None, scope="chat")),
+    ),
+    (classification(family="memory_mode", memory_mode="none"), None),
+    (classification(family="memory_mode", memory_mode="off", p=CONFIDENCE_THRESHOLD - 0.01), None),
+    (classification(family="theme", memory_mode="off"), None),  # a memory-mode answer under another family
+    (classification(family="memory_undo"), UiMemoryUndoDecision()),
+    (classification(route="conversation", family="memory_undo"), None),  # "can I undo a sent email?"
+    # A confident memory_op keeps its forced tool: "stop remembering my job" is a forget, not a mode change.
+    (classification(family="memory_mode", memory_mode="off", memory_op="forget"), None),
+    (classification(family="memory_mode", memory_mode="auto", memory_op="remember"), None),
+    (classification(family="memory_undo", memory_op="recall"), None),
+    # "restore" never forces a tool, so it does not veto the undo.
+    (classification(family="memory_undo", memory_op="restore"), UiMemoryUndoDecision()),
 ]
 
 
@@ -166,11 +211,33 @@ def test_a_panel_needs_a_confident_family_and_a_route_that_is_not_confident_chat
     assert built(HIGH, route="conversation", route_p=CONFIDENCE_THRESHOLD) is None
 
 
-def test_call_controls_are_never_jev_families():
-    # Ending the call, starting a new conversation or muting are disruptive; only exact phrases trigger them.
-    for unsafe in ("end_call", "new_conversation", "mute"):
-        assert unsafe not in QUESTION_OPTIONS["family"]
+def test_call_controls_are_families_that_only_ever_ask_first():
+    # Owner decision (1 Dec): a Jev-heard end call / new chat / mute asks first; only exact phrases act at once.
+    assert set(CALL_CONTROL_FAMILIES) == {"end_call", "new_conversation", "mute"}
+    assert set(CALL_CONTROL_FAMILIES) <= set(QUESTION_OPTIONS["family"])
     assert set(PANEL_FAMILIES) == {"help", "memory_panel", "history"}
+    for family in CALL_CONTROL_FAMILIES:
+        decision = evaluate_ui_classification(classification(family=family))
+        assert isinstance(decision, UiConfirmDecision), family
+        assert not isinstance(decision, UiActionDecision)
+
+
+def test_family_wording_names_the_near_misses_of_the_new_families():
+    criteria = build_ui_request("x")["questions"]["family"]["criteria"]
+    assert "how do I end a call?" in criteria["end_call"] and "the call ended early yesterday" in criteria["end_call"]
+    assert "new conversation topic: dogs" in criteria["new_conversation"]
+    assert "I muted the TV" in criteria["mute"]
+    assert "for my account" in criteria["memory_mode"]
+    assert "undo the last change in my essay" in criteria["memory_undo"]
+    assert QUESTION_OPTIONS["memory_mode"] == ("off", "ask", "auto", "default", "none")
+
+
+def test_a_payload_without_the_memory_mode_answer_is_rejected():
+    missing = payload(family="memory_mode", memory_mode="off")
+    del missing["answers"]["memory_mode"]
+    assert parse_ui_response(missing) is None
+    parsed = parse_ui_response(payload(family="memory_mode", memory_mode="off"))
+    assert evaluate_ui_classification(parsed) == UiActionDecision(action=SetMemoryMode(mode="off", scope="chat"))
 
 
 def test_decision_record_has_choices_and_probabilities_but_no_text():
@@ -193,6 +260,16 @@ def test_decision_record_has_choices_and_probabilities_but_no_text():
     assert ui_decision_record(panel, None)["decision"] == "none"
     clarification = classification(route="multiple_commands")
     assert ui_decision_record(clarification, evaluate_ui_classification(clarification))["decision"] == "clarification"
+    # A call control is logged with its action and the fact that the application asked first.
+    ending = classification(family="end_call")
+    record = ui_decision_record(ending, evaluate_ui_classification(ending))
+    assert record["decision"] == "EndCall" and record["confirm"] == "asked" and record["family"] == "end_call"
+    assert "confirm" not in ui_decision_record(panel, evaluate_ui_classification(panel))
+    mode = classification(family="memory_mode", memory_mode="ask")
+    mode_record = ui_decision_record(mode, evaluate_ui_classification(mode))
+    assert mode_record["decision"] == "SetMemoryMode" and mode_record["detail"] == "ask"
+    undo = classification(family="memory_undo")
+    assert ui_decision_record(undo, evaluate_ui_classification(undo))["decision"] == "memory_undo"
 
 
 def test_ui_commands_keep_the_single_confidence_threshold():
@@ -279,14 +356,15 @@ def test_results_are_immutable():
 
 
 answers_strategy = st.builds(
-    lambda route, family, theme, captions, speed, voice, ps: UiClassification(
+    lambda route, family, theme, captions, speed, voice, memory_op, memory_mode, ps: UiClassification(
         route=UiAnswer(choice=route, probability=ps[0]),
         family=UiAnswer(choice=family, probability=ps[1]),
         theme=UiAnswer(choice=theme, probability=ps[2]),
         captions=UiAnswer(choice=captions, probability=ps[3]),
         speed=UiAnswer(choice=speed, probability=ps[4]),
         voice=UiAnswer(choice=voice, probability=ps[5]),
-        memory_op=UiAnswer(choice="none", probability=0.5),
+        memory_op=UiAnswer(choice=memory_op, probability=ps[6]),
+        memory_mode=UiAnswer(choice=memory_mode, probability=ps[7]),
     ),
     st.sampled_from(QUESTION_OPTIONS["route"]),
     st.sampled_from(QUESTION_OPTIONS["family"]),
@@ -294,13 +372,25 @@ answers_strategy = st.builds(
     st.sampled_from(QUESTION_OPTIONS["captions"]),
     st.sampled_from(QUESTION_OPTIONS["speed"]),
     st.sampled_from(QUESTION_OPTIONS["voice"]),
-    st.tuples(*[st.sampled_from([0.0, 0.5, 0.84, 0.85, 0.99, 1.0])] * 6),
+    st.sampled_from(QUESTION_OPTIONS["memory_op"]),
+    st.sampled_from(QUESTION_OPTIONS["memory_mode"]),
+    st.tuples(*[st.sampled_from([0.0, 0.5, 0.74, 0.75, 0.84, 0.85, 0.99, 1.0])] * 8),
 )
 
 
+# No deadline: the property is pure and cheap, and the default 200 ms deadline only flaked under machine load.
+@settings(deadline=None)
 @given(answers_strategy)
 def test_action_only_when_family_and_detail_are_confident_and_agree_and_route_is_not_confident_chat(result):
     decision = evaluate_ui_classification(result)
+    memory_tool = result.memory_op.probability >= {"remember": 0.85, "forget": 0.75, "recall": 0.75}.get(
+        result.memory_op.choice, 2.0
+    )
+    if result.family.choice in ("memory_panel", "memory_mode", "memory_undo") and memory_tool:
+        # A confident memory_op keeps its forced tool: the memory families never take the turn.
+        assert decision is None
+    if isinstance(decision, UiConfirmDecision):
+        assert result.family.choice in CALL_CONTROL_FAMILIES and result.family.probability >= CONFIDENCE_THRESHOLD
     if not isinstance(decision, (UiActionDecision, UiVoiceGenderDecision)):
         return
     detail_name = result.family.choice
@@ -314,7 +404,7 @@ def test_action_only_when_family_and_detail_are_confident_and_agree_and_route_is
     assert detail.probability >= CONFIDENCE_THRESHOLD
     assert detail.choice != "none"
     if isinstance(decision, UiActionDecision):
-        assert detail_name in ("theme", "captions", "speed")
+        assert detail_name in ("theme", "captions", "speed", "memory_mode")
     else:
         assert detail_name == "voice" and detail.choice == decision.gender
 
@@ -714,7 +804,8 @@ def test_live_fixture_is_valid_and_has_no_duplicate_texts():
     assert isinstance(cases, list)
     action = re.compile(
         r"^(theme:(light|dark|system)|captions:(on|off)|speed:[+-]|voice:(male|female)|wordle:open"
-        r"|ShowHelp|OpenMemoryExplorer|ShowConversationHistory)$"
+        r"|ShowHelp|OpenMemoryExplorer|ShowConversationHistory"
+        r"|confirm:(EndCall|NewConversation|MuteMicrophone)|memory_mode:(off|ask|auto|default)|memory:undo)$"
     )
     for case in cases:
         assert isinstance(case, dict)
@@ -724,6 +815,13 @@ def test_live_fixture_is_valid_and_has_no_duplicate_texts():
         assert expected in {"NONE", "MULTI"} or action.fullmatch(expected)
     texts = [case["text"].casefold() for case in cases]
     assert len(texts) == len(set(texts))
+    # Every new family has a positive case and paired near misses, so a live run measures false triggers too.
+    expected = {case["expected"] for case in cases}
+    for label in ("confirm:EndCall", "confirm:NewConversation", "confirm:MuteMicrophone", "memory:undo"):
+        assert label in expected, label
+    assert {f"memory_mode:{mode}" for mode in ("off", "ask", "auto", "default")} <= expected
+    for near_miss in ("How do I end a call?", "New conversation topic: dogs.", "I muted the TV."):
+        assert {"text": near_miss, "expected": "NONE"} in cases
 
 
 def test_wordle_open_is_a_worker_command_only_when_wordle_is_enabled():

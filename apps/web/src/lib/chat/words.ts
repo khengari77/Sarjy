@@ -73,7 +73,8 @@ const EN: BaseWords = {
   memoryModeAsk: 'Ask first',
   memoryModeAuto: 'Automatic',
   memoryModeNote:
-    'Controls whether new facts are saved in all chats. Each chat can follow this default or set its own mode.',
+    'Controls whether new facts are saved to your memory from all chats. Each chat can follow this default or set ' +
+    'its own mode. Off still keeps facts from a chat in that chat until you delete it.',
   undo: 'Undo',
   dismiss: 'Dismiss',
   delete: 'Delete',
@@ -115,7 +116,9 @@ const AR: BaseWords = {
   memoryModeOff: 'إيقاف',
   memoryModeAsk: 'اسأل أولًا',
   memoryModeAuto: 'تلقائي',
-  memoryModeNote: 'يتحكم في حفظ المعلومات الجديدة في كل المحادثات. يمكن لكل محادثة اتباع هذا الافتراضي أو ضبط وضعها.',
+  memoryModeNote:
+    'يتحكم في حفظ المعلومات الجديدة في ذاكرتك من كل المحادثات. يمكن لكل محادثة اتباع هذا الافتراضي أو ضبط وضعها. ' +
+    'حتى عند الإيقاف تبقى معلومات المحادثة فيها حتى تحذفها.',
   undo: 'تراجع',
   dismiss: 'تجاهل',
   delete: 'حذف',

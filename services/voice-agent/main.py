@@ -14,8 +14,9 @@ from typing import Any, Literal
 from uuid import uuid4
 
 import httpx
+from app.domain.app_state import stored_app_state
 from app.domain.budget import DEEPSEEK_MAX_REQUEST_BYTES
-from app.domain.commands import parse_exact_command
+from app.domain.commands import CALL_CONFIRMATION_DETAILS, parse_call_confirmation, parse_exact_command
 from app.domain.contracts import AssistantContinuation, ModelRequest, ModelToolItem, SetMemoryMode, ToolSpec
 from app.domain.memory_capture import is_referential, parse_capture
 from app.domain.tool_operations import operation_key
@@ -65,6 +66,7 @@ from speculation import compare as compare_speculation
 from speech_budget import SpeechBudget
 from stream_completion import KEEPALIVE_LIMITS, CompletionState, TracedTransport, api_phase_state
 from turn_metrics import assistant_metrics, build_payload, elapsed_ms
+from ui_state import ClientUi
 from warm import ConnectionWarmup
 from wordle_commands import is_close_request, is_wordle_command, is_yes_or_no, parse_say_payload
 from wordle_reply import SOURCES, GuessResult, application_note, guess_result, reply_contradicts, reply_note
@@ -467,9 +469,13 @@ class SarjyAgent(WordleTools, Agent):
         background_save: bool = False,
         early_memory_tool: bool = False,
         speculative_start: bool = False,
+        client_state=None,
         wordle_finished=None,
     ):
         super().__init__(instructions=instructions)
+        # The browser's newest report for the app-state block (theme, microphone, open panel, a Wordle guess awaiting
+        # yes or no), as enums and booleans only; the popup flag is added from ``wordle_active``.
+        self.client_state = client_state or (lambda: {})
         # Ask the propose tool for ``saving`` and commit automatic saves after the reply (MEMORY_BACKGROUND_SAVE).
         self.background_save = background_save
         # Those commits in flight. The next turn, the next memory tool and the observer wait for them.
@@ -523,6 +529,8 @@ class SarjyAgent(WordleTools, Agent):
         # Shadow measurement of a speculative model start (#264): each turn's compiled request, and the next turn's
         # request as predicted from it once its reply is stored. Only compared and recorded; nothing is sent.
         self.compiled_requests: dict[str, Any] = {}
+        # Each turn's app-state parts as turn/start stored them; the next block is rendered from the server part.
+        self.compiled_app_states: dict[str, Any] = {}
         self.predicted_request: dict[str, Any] | None = None
         # When each turn's turn/start was sent, and when the context last changed outside the turn path (an app change
         # announced on sarjy.context, or a memory change or command this worker published). A prediction is only made
@@ -571,6 +579,10 @@ class SarjyAgent(WordleTools, Agent):
         self.tool_armed_turn: str | None = None
         # The turn that answered a pending confirmation may not start another proposal.
         self.decision_turn: str | None = None
+        # A spoken "End the call?" (a Jev-routed call control asks first): the next utterance, when it is a yes or
+        # no, is answered by /command, never the model, so it gets no speculative or early model call.
+        self.call_question_open = False
+        self.call_answer: str | None = None
         self.forced_speech: tuple[str, str] | None = None
         # Exact Wordle commands are answered by the web client through
         # sarjy.say; the conversational LLM must stay silent for those turns.
@@ -617,6 +629,11 @@ class SarjyAgent(WordleTools, Agent):
             _record_value(self, turn_id, "speculation_prefix_pct", prefix_pct, first_only=True)
         if isinstance(actual, dict):
             self.compiled_requests[turn_id] = actual
+            self.compiled_app_states[turn_id] = context.get("app_state")
+
+    def client_app_state(self) -> dict[str, Any]:
+        """The client part of the app-state block, exactly as it is sent to turn/start."""
+        return {**self.client_state(), "wordle_open": self.wordle_active()}
 
     def note_context_changed(self) -> None:
         """Something the next prompt is built from changed outside this call's turns: predict nothing from before."""
@@ -632,6 +649,12 @@ class SarjyAgent(WordleTools, Agent):
     def _compiled_after_last_change(self, turn_id: str) -> bool:
         started = self.compiled_at.pop(turn_id, None)
         return started is not None and (self.context_changed_at is None or self.context_changed_at < started)
+
+    def _note_call_answer(self, message) -> None:
+        """The utterance after a call-control question: remember it when it answers yes or no; close the question."""
+        if self.call_question_open and parse_call_confirmation(message.text_content or "") is not None:
+            self.call_answer = message.id
+        self.call_question_open = False
 
     def _start_speculation(self, message) -> None:
         """Start the model from the predicted request while turn/start runs (SPECULATIVE_START).
@@ -653,6 +676,7 @@ class SarjyAgent(WordleTools, Agent):
             or self.memory_outcome is not None
             or self.forced_speech is not None
             or self.is_command(text)
+            or self.call_answer == message.id
             or _memory_decision(text) is not None
             or _clarify_decision(text) is not None
             or (self.background_save and _explicit_fact(text))
@@ -749,7 +773,12 @@ class SarjyAgent(WordleTools, Agent):
                 response = await self.backend.post(
                     "/internal/agent/turn/start",
                     # The API includes the Wordle rules only while the popup is open (the tools follow the same flag).
-                    json={"request_id": message.id, "text": message.text_content, "wordle_open": self.wordle_active()},
+                    json={
+                        "request_id": message.id,
+                        "text": message.text_content,
+                        "wordle_open": self.wordle_active(),
+                        "ui_state": self.client_app_state(),
+                    },
                 )
                 response.raise_for_status()
             except httpx.HTTPStatusError as exc:
@@ -771,6 +800,7 @@ class SarjyAgent(WordleTools, Agent):
     async def compile(self, message, live=None):
         self.loop_lag.take()  # this turn's window starts here, not at the end of the last reply
         if message.id not in self.prepared:
+            self._note_call_answer(message)
             self._start_speculation(message)
             # A save still committing from the last turn must land first, or this turn's context would miss it.
             await self._settle_memory_saves()
@@ -1084,6 +1114,7 @@ class SarjyAgent(WordleTools, Agent):
         # Never persisted, so the per-turn prediction and speculation entries are released here.
         self.compiled_at.pop(turn_id, None)
         self.compiled_requests.pop(turn_id, None)
+        self.compiled_app_states.pop(turn_id, None)
         for placeholder in [key for key, owner in self.speculation_alias.items() if owner == turn_id]:
             del self.speculation_alias[placeholder]
         self.reassurance.finish(turn_id)
@@ -1242,6 +1273,8 @@ class SarjyAgent(WordleTools, Agent):
             if self.wordle_active():
                 return await self._wordle_direct("wordle-status", turn=turn_id) or WORDLE_ALREADY_OPEN
             return await self._wordle_direct("wordle-play", turn=turn_id) or command["spoken"]
+        # "End the call?" is a question: the next yes or no belongs to /command (see _note_call_answer).
+        self.call_question_open = command.get("detail") in CALL_CONFIRMATION_DETAILS
         await self._publish_command(command)
         return command["spoken"]
 
@@ -1333,6 +1366,7 @@ class SarjyAgent(WordleTools, Agent):
             or self._question_due()
             or self.wordle_active()
             or self.is_command(text)
+            or (self.call_question_open and parse_call_confirmation(text) is not None)
             or self.forced_speech is not None
             or self.memory_outcome is not None
         ):
@@ -1522,6 +1556,7 @@ class SarjyAgent(WordleTools, Agent):
         if (
             user.id in self.commands
             or self.command_blocked_turn == user.id
+            or self.call_answer == user.id
             or self.memory_outcome is not None
             or (self.forced_speech is not None and self.forced_speech[0] == self.current_turn)
             or self._question_due()
@@ -1997,6 +2032,7 @@ class SarjyAgent(WordleTools, Agent):
             text = _without_leading_filler(text, self.reassurance_fillers.pop(turn_id, None))
             finalized = await self._finalize_turn(turn_id, text, status)
             compiled = self.compiled_requests.pop(turn_id, None)
+            stored_state = self.compiled_app_states.pop(turn_id, None)
             # Popped for every persisted turn, finalized or not, so the map never outlives its turns.
             current = self._compiled_after_last_change(turn_id)
             # A speculative call this turn used is finished with; its placeholder id is not seen again.
@@ -2009,7 +2045,16 @@ class SarjyAgent(WordleTools, Agent):
             self.data_tool_cooldown = max(0, self.data_tool_cooldown - 1)
             if finalized:
                 self.predicted_request = (
-                    predict_next(compiled, text, completed=status == "completed") if predictable else None
+                    predict_next(
+                        compiled,
+                        text,
+                        completed=status == "completed",
+                        # Rendered now, from this turn's server part and the newest client report: any client
+                        # change after this point calls note_context_changed, which drops the prediction.
+                        app_state=stored_app_state(stored_state, self.client_app_state()) if stored_state else None,
+                    )
+                    if predictable
+                    else None
                 )
                 self.predicted_base = compiled if self.predicted_request is not None else None
             await self._send_turn_metrics(turn_id, user, handle)
@@ -2162,7 +2207,7 @@ class SarjyAgent(WordleTools, Agent):
 
     @function_tool()
     async def get_current_weather(self, ctx: RunContext, city: str, country: str | None = None):
-        """Get current weather for an explicitly identified city. Use an ISO 3166-1 alpha-2 country code such as LY when a country is known. Ask for city if missing."""
+        """Get current weather for a city. Always pass the country when known, as an ISO 3166-1 alpha-2 code (city "Riyadh", country "SA"). Ask for the city if missing. If the result has an error, follow its message."""
         if not self.current_turn:
             raise ValueError("TOOL_TURN_REQUIRED")
         turn_id = self.current_turn
@@ -2404,6 +2449,11 @@ class RevealState:
         if not value:
             self._kind = None
 
+    @property
+    def pending_guess(self) -> bool:
+        """A spoken guess is waiting for the user's yes or no in the open game (for the app-state block)."""
+        return self._active and self._pending and self._kind == "guess"
+
     def pending_kind(self, kind: str | None) -> None:
         """Record which yes/no the client is waiting for (None clears it).
 
@@ -2439,8 +2489,11 @@ async def perform_say(session, data, participants) -> str:
     return json.dumps({"ok": True})
 
 
-def register_voice_controls(ctx, session, reveal: RevealState, on_guessed=None) -> None:
-    """Expose the client-owned speech RPC, the reveal-pending control flag and the board-guess notice."""
+def register_voice_controls(
+    ctx, session, reveal: RevealState, ui: ClientUi | None = None, on_change=None, on_guessed=None
+) -> None:
+    """Expose the client-owned speech RPC, the control flags (Wordle and the ``ui.state`` report) and the board-guess
+    notice."""
 
     @ctx.room.local_participant.register_rpc_method("sarjy.say")
     async def say(data: rtc.RpcInvocationData):
@@ -2450,21 +2503,35 @@ def register_voice_controls(ctx, session, reveal: RevealState, on_guessed=None) 
 
     @ctx.room.on("data_received")
     def on_data(packet: rtc.DataPacket):
-        apply_control(packet, reveal, on_guessed)
+        apply_control(packet, reveal, ui, on_change, on_guessed)
 
 
-def apply_control(packet, reveal: RevealState, on_guessed=None) -> None:
-    """Accept only human control messages, and only the supported flags and the ``wordle.guessed`` notice."""
+def apply_control(packet, reveal: RevealState, ui: ClientUi | None = None, on_change=None, on_guessed=None) -> None:
+    """Accept only human control messages, and only the supported flags and the ``wordle.guessed`` notice.
+
+    ``on_change`` runs when something the app-state block shows changed (the popup, a pending guess, the ``ui.state``
+    report), so the worker predicts nothing from a context compiled with the old state.
+    """
+    before = (reveal.active, reveal.pending_guess)
+    changed = _apply_control(packet, reveal, ui, on_guessed) or (reveal.active, reveal.pending_guess) != before
+    if changed and on_change is not None:
+        on_change()
+
+
+def _apply_control(packet, reveal: RevealState, ui: ClientUi | None, on_guessed=None) -> bool:
+    """Apply one message; whether a ``ui.state`` report changed."""
     if packet.topic != "sarjy.control" or packet.participant is None:
-        return
+        return False
     if packet.participant.kind == rtc.ParticipantKind.PARTICIPANT_KIND_AGENT:
-        return
+        return False
     try:
         value = json.loads(packet.data)
     except (TypeError, ValueError):
-        return
+        return False
     if not isinstance(value, dict):
-        return
+        return False
+    if value.get("type") == "ui.state":
+        return ui is not None and ui.update(value)
     if value.get("type") == "wordle.reveal_pending":
         reveal.pending_kind("reveal" if value.get("value") is True else None)
     elif value.get("type") == "wordle.pending":
@@ -2478,6 +2545,7 @@ def apply_control(packet, reveal: RevealState, on_guessed=None) -> None:
     elif value.get("type") == "wordle.guessed" and on_guessed is not None:
         # A guess was recorded on the board; the worker reads the stored game itself and words the reply.
         on_guessed(value.get("via"))
+    return False
 
 
 INTRO_WAIT_SECONDS = 15
@@ -2582,6 +2650,7 @@ async def entrypoint(ctx: JobContext):
         "x-room-name": ctx.job.room.name,
     }
     reveal = RevealState()
+    ui = ClientUi()
     async with backend_client(values["API_INTERNAL_URL"], headers) as backend:
         response = await bootstrap_with_connection(ctx, backend, stages, call_started)
         bootstrap = response.json()
@@ -2613,6 +2682,7 @@ async def entrypoint(ctx: JobContext):
             background_save=background_memory_save(values),
             early_memory_tool=early_memory_tool(values),
             speculative_start=speculative_start(values),
+            client_state=lambda: {**ui.values, "wordle_guess_pending": reveal.pending_guess},
         )
         agent.loop_lag.start()
         # Pay for the greeting's speech now, so its first words do not wait for a reserve round trip.
@@ -2634,7 +2704,9 @@ async def entrypoint(ctx: JobContext):
             await session.interrupt()
             return "ok"
 
-        register_voice_controls(ctx, session, reveal, on_guessed=agent.wordle_guessed)
+        register_voice_controls(
+            ctx, session, reveal, ui, on_change=agent.note_context_changed, on_guessed=agent.wordle_guessed
+        )
         ctx.room.on("data_received", agent.apply_context_notice)
 
         gone = asyncio.Event()

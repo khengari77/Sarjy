@@ -310,7 +310,7 @@ def test_a_board_guess_notice_reads_the_game_once_and_gets_one_worded_reply(monk
         client, agent = agent_with(monkeypatch, backend, provider, session=session)
         session.agent = agent
         async with client:
-            apply_control(notice(), RevealState(), agent.wordle_guessed)
+            apply_control(notice(), RevealState(), on_guessed=agent.wordle_guessed)
             await agent.wordle_reaction
             assert backend.paths().count("/internal/agent/wordle/latest") == 1
             # Duplicates (a repeated notice, or one for the same stored guess) are not answered again.

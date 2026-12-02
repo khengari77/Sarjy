@@ -51,7 +51,7 @@ Each chat has a memory mode:
 | --- | --- |
 | Automatic | Sarjy just talks with you and saves ordinary facts right after it replies. Facts about health, money or other people wait as a **Save / Not now** card in the memory window. |
 | Ask first | Sarjy proposes a fact and waits for your yes or no. |
-| Off | Nothing new is saved from this chat. |
+| Off | Nothing new is saved to your memory. Sarjy still keeps facts from this chat, in this chat only, until you delete it. |
 | Follow my default | The chat uses your account-wide setting. |
 
 By voice: "turn memory off", "ask before remembering", "remember automatically",

@@ -11,6 +11,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from app.domain.app_state import is_app_state_message
 from prefix_stability import common_prefix_chars
 
 # The parts of a compiled ``model_request`` that decide what the provider is sent.
@@ -21,13 +22,30 @@ def request_shape(model_request: Mapping[str, Any]) -> dict[str, Any]:
     return {field: model_request.get(field) for field in REQUEST_FIELDS}
 
 
+# ``app_state`` left out: the previous request's own app-state block is reused unchanged.
+_SAME_STATE: Any = object()
+
+
 def predict_next(
-    previous_request: Mapping[str, Any] | None, reply_text: str, *, completed: bool = True
+    previous_request: Mapping[str, Any] | None,
+    reply_text: str,
+    *,
+    completed: bool = True,
+    app_state: str | None = _SAME_STATE,
 ) -> dict[str, Any] | None:
     """The next turn's request as predicted from this turn's request and its stored reply, without the user text.
 
-    The API builds history from completed turns only, so a reply that did not finish playing (interrupted or failed)
-    is not part of the next request, and the prediction leaves it out too.
+    Mirrors the API compiler (domain/context.py) step by step:
+
+    * the app-state block (app_state.py) sits immediately before the latest user message and appears once, so the
+      previous turn's block is removed from where it was;
+    * the API builds history from completed turns only, so a reply that did not finish playing (interrupted or
+      failed) is not part of the next request, and the prediction leaves it out too; an empty reply is never a
+      history message either;
+    * the current block is appended last: ``app_state`` as the worker renders it from the last turn start's server part
+      and its newest client report (``None`` or empty: no block), or the previous block when left out.
+
+    The caller appends the new user message.
     """
     if not isinstance(previous_request, Mapping):
         return None
@@ -35,8 +53,19 @@ def predict_next(
     messages = shape.get("messages")
     if not isinstance(messages, list) or not messages:
         return None
-    reply = [{"role": "assistant", "content": reply_text}] if completed else []
-    shape["messages"] = [*messages, *reply]
+    blocks = [
+        index
+        for index, message in enumerate(messages)
+        if index > 0
+        and isinstance(message, Mapping)
+        and is_app_state_message(message.get("role"), message.get("content"))
+    ]
+    previous_block = messages[blocks[-1]]["content"] if blocks else None
+    history = [message for index, message in enumerate(messages) if index not in blocks]
+    reply = [{"role": "assistant", "content": reply_text}] if completed and reply_text else []
+    block = previous_block if app_state is _SAME_STATE else app_state
+    state = [{"role": "system", "content": block}] if block else []
+    shape["messages"] = [*history, *reply, *state]
     return shape
 
 

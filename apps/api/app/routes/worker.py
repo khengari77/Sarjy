@@ -3,7 +3,7 @@
 import asyncio
 import logging
 from datetime import UTC, datetime, timedelta
-from typing import Literal
+from typing import Any, Literal
 from uuid import uuid4
 
 from fastapi import BackgroundTasks, Depends, HTTPException, Request
@@ -13,6 +13,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings
+from app.domain.app_state import client_state, render_app_state, state_json
 from app.domain.budget import budget_day, deepseek_cost_micro_usd
 from app.domain.commands import CommandResult, parse_exact_command, unsupported_command
 from app.domain.context import ContextCandidate, compile_turn_context, validate_assembly
@@ -37,7 +38,7 @@ from app.domain.secrets import secret_matches
 from app.domain.sessions import call_is_live
 from app.domain.tool_operations import ToolOperationState, terminal_state
 from app.domain.usage import sarjy_tokens
-from app.domain.weather_permissions import decide_weather_request
+from app.domain.weather_permissions import LOCATION_EXCLUDED, decide_weather_request, weather_error_body
 from app.infrastructure.database import (
     Conversation,
     DevelopmentBudget,
@@ -50,6 +51,7 @@ from app.infrastructure.database import (
 )
 from app.infrastructure.upsert import insert_ignore
 from app.routes.wordle_tools import register_wordle_latest_route, register_wordle_tool_routes
+from app.services.app_state import server_app_state
 from app.services.budget import record_spend, spent_out
 from app.services.budget import reserve as reserve_development_budget
 from app.services.command_classification import StoredClassifier, classification_key
@@ -67,7 +69,7 @@ from app.services.memory_capture import (
     record_proposal,
 )
 from app.services.memory_mode import effective_memory_mode, load_effective_memory_mode
-from app.services.memory_observer import AUTOMATIC_MEMORY_SNAPSHOT_KEY, run_memory_observer
+from app.services.memory_observer import AUTOMATIC_MEMORY_SNAPSHOT_KEY, run_memory_observer, turn_in_wordle
 from app.services.memory_producer import run_temporary_memory_producer
 from app.services.memory_save import (
     MEMORY_OFF_NOTE,
@@ -107,6 +109,9 @@ class AgentInput(BaseModel):
     # Whether the Wordle popup is open, reported by the worker; None (an older worker) keeps the full Wordle rules.
     # A retried turn/start replays the first attempt's snapshot, so its rules keep that attempt's popup state.
     wordle_open: bool | None = None
+    # The browser's part of the app-state block (theme, microphone, open panel, Wordle popup), relayed by the worker.
+    # Validated field by field (app_state.client_state): an unknown key or invalid value is dropped, never an error.
+    ui_state: dict[str, Any] | None = Field(default=None, max_length=16)
 
 
 class MemoryConfirm(BaseModel):
@@ -131,7 +136,8 @@ class AgentOutput(BaseModel):
 class WeatherInput(BaseModel):
     turn_id: str
     request_id: str = Field(min_length=1, max_length=100)
-    city: str = Field(min_length=1, max_length=120)
+    # An empty city reaches the weather policy, which refuses it with CITY_REQUIRED and a message to ask the user.
+    city: str = Field(max_length=120)
     country: str | None = Field(default=None, max_length=120)
 
 
@@ -618,8 +624,13 @@ async def _warm_jev(warm) -> None:
 
 
 def _schedule_temporary_memory_producer(config, background, sessions, voice, user_turn, turn, body) -> None:
-    """Queue the automatic temporary-fact pass only for a normal completed conversational reply."""
+    """Queue the automatic temporary-fact pass only for a normal completed conversational reply.
+
+    A Wordle turn is skipped like the observer skips it: a guess such as "crane" is never a fact about the user.
+    """
     if not config.temporary_memory_producer_enabled or body.status != "completed" or user_turn.role != "user":
+        return
+    if turn_in_wordle(user_turn):
         return
     if parse_exact_command(user_turn.text) is not None or unsupported_command(user_turn.text) is not None:
         return
@@ -764,7 +775,7 @@ async def _record_turn_metrics(db: AsyncSession, voice: VoiceSession, body: Turn
 
 
 def _compile_turn_context(
-    *, revision, instructions, history, memories, tool_results, current_turn, excluded_ids, pipeline
+    *, revision, instructions, history, memories, tool_results, current_turn, excluded_ids, pipeline, app_state=""
 ):
     try:
         return compile_turn_context(
@@ -776,6 +787,7 @@ def _compile_turn_context(
             current_turn=current_turn,
             excluded_ids=excluded_ids,
             pipeline=pipeline,
+            app_state=app_state,
         )
     except ValueError as exc:
         if str(exc) == "CONTEXT_BUDGET_EXCEEDED":
@@ -883,6 +895,19 @@ async def _turn_start_context(db: AsyncSession, request: Request, request_id: st
     return conversation, existing, settings_row, voice, usage_window, spent
 
 
+def _user_settings(settings_row: UserSetting | None) -> UserSettings:
+    if settings_row is None:
+        return UserSettings()
+    return UserSettings(
+        speaking_speed=settings_row.speaking_speed,
+        captions_visible=settings_row.captions_visible,
+        approved_voice_id=settings_row.approved_voice_id,
+        response_preference=settings_row.response_preference,
+        memory_mode=settings_row.memory_mode,
+        revision=settings_row.revision,
+    )
+
+
 def _start_early_classification(app, conversation_id: str, body: AgentInput) -> None:
     """Authorized and not a replay: Jev needs only the text, so it runs while the rest of turn/start compiles.
 
@@ -940,6 +965,18 @@ def _register_turn_routes(app, *, config: Settings, database, guard, sessions, e
         inputs = await read_context_inputs(
             db, owner_id=conversation.owner_id, conversation_id=voice.conversation_id, combined_read=True
         )
+        settings_value = _user_settings(settings_row)
+        # The worker's popup flag is the one the rules follow; the rest of its report is checked field by field.
+        client = client_state({**(body.ui_state or {}), "wordle_open": body.wordle_open})
+        server = await server_app_state(
+            db,
+            owner_id=conversation.owner_id,
+            settings=settings_value,
+            pipeline=pipeline,
+            conversation_mode=conversation.memory_mode,
+            account_mode=settings_row.memory_mode if settings_row is not None else None,
+            wordle_open=client.wordle_open is True,
+        )
         compiled = _compile_turn_context(
             revision=conversation.revision,
             instructions=instructions,
@@ -949,6 +986,7 @@ def _register_turn_routes(app, *, config: Settings, database, guard, sessions, e
             current_turn=ContextCandidate(id=turn.id, role="user", text=turn.text, origin="history"),
             excluded_ids=inputs.excluded_ids,
             pipeline=pipeline,
+            app_state=render_app_state(server, client),
         )
         # The weather decision is frozen with the snapshot: the tool call later
         # authorizes against this revision, never against live or stale state.
@@ -957,6 +995,9 @@ def _register_turn_routes(app, *, config: Settings, database, guard, sessions, e
             "weather_policy": inputs.weather_policy(),
             # The background memory observer skips Wordle turns; memory is off while the popup is open.
             "wordle_open": body.wordle_open is True,
+            # The app-state block's two validated parts: the worker renders the next turn's block from this server
+            # part and its own newest client report, to predict that request exactly.
+            "app_state": {"server": state_json(server), "client": state_json(client)},
             # Lookup key only. The proposal row is the authoritative state.
             "memory_proposal": (
                 {
@@ -970,18 +1011,6 @@ def _register_turn_routes(app, *, config: Settings, database, guard, sessions, e
             # Absent unless the rule was sent, so every other snapshot stays as it was.
             **({AUTOMATIC_MEMORY_SNAPSHOT_KEY: True} if left_to_observer else {}),
         }
-        settings_value = (
-            UserSettings()
-            if settings_row is None
-            else UserSettings(
-                speaking_speed=settings_row.speaking_speed,
-                captions_visible=settings_row.captions_visible,
-                approved_voice_id=settings_row.approved_voice_id,
-                response_preference=settings_row.response_preference,
-                memory_mode=settings_row.memory_mode,
-                revision=settings_row.revision,
-            )
-        )
         memory_rows = await _model_request_memories(
             db, conversation.owner_id, voice.conversation_id, compiled.included_ids, inputs.memories
         )
@@ -1117,6 +1146,7 @@ def _register_command_routes(app, *, config, database, guard, catalog, approved_
                     Turn.conversation_id.label("turn_conversation_id"),
                     Turn.request_id.label("request_id"),
                     Turn.text.label("text"),
+                    Turn.created_at.label("turn_created_at"),
                     Turn.snapshot["revision"].as_integer().label("expected_revision"),
                     Turn.snapshot["model_request"]["settings_revision"].as_integer().label("settings_revision"),
                     Conversation,
@@ -1150,6 +1180,7 @@ def _register_command_routes(app, *, config, database, guard, catalog, approved_
             turn_conversation_id = turn.conversation_id
             request_id = turn.request_id
             text = turn.text
+            asked_at = turn.created_at
         else:
             conversation = row[-1]
             expected_revision = row.expected_revision
@@ -1158,6 +1189,7 @@ def _register_command_routes(app, *, config, database, guard, catalog, approved_
             turn_conversation_id = row.turn_conversation_id
             request_id = row.request_id
             text = row.text
+            asked_at = row.turn_created_at
         if not isinstance(expected_revision, int):
             expected_revision = conversation.revision
         if not isinstance(settings_revision, int):
@@ -1184,6 +1216,7 @@ def _register_command_routes(app, *, config, database, guard, catalog, approved_
             ui_classifier=classifier if classifier.inner is not None else None,
             wordle_enabled=config.wordle_enabled,
             temporary_memory_producer=config.temporary_memory_producer_enabled,
+            asked_at=asked_at,
         )
         return {
             "command": result.model_dump(mode="json") if result is not None else None,
@@ -1287,16 +1320,16 @@ def _register_tool_routes(app, *, config, database, guard):
     @app.post("/internal/agent/tool/weather")
     async def agent_weather(body: WeatherInput, request: Request, db: AsyncSession = Depends(database)):
         _, _, turn = await _tool_turn(guard, config, db, request, body.turn_id)
-        policy = (turn.snapshot or {}).get("weather_policy") or {}
+        policy = (turn.snapshot or {}).get("weather_policy")
         decision = decide_weather_request(
             city=body.city,
             country=body.country,
             user_text=turn.text,
-            included=location_evidence(policy.get("included_locations", [])),
-            excluded=location_evidence(policy.get("excluded_locations", [])),
+            included=location_evidence((policy or {}).get("included_locations", [])),
+            excluded=location_evidence((policy or {}).get("excluded_locations", [])),
+            # A snapshot without the frozen policy cannot say what was excluded: fail closed.
+            evidence_known=isinstance(policy, dict),
         )
-        if not decision.allowed:
-            return {"error": decision.reason or "LOCATION_EXCLUDED"}
         try:
             claim = await claim_tool_operation(
                 db,
@@ -1312,19 +1345,28 @@ def _register_tool_routes(app, *, config, database, guard):
         if replay is not None:
             return replay
 
+        if not decision.allowed:
+            # A refusal is recorded like a failed lookup: auditable, and a replay of the call stays refused.
+            code = decision.reason or LOCATION_EXCLUDED
+            refusal = weather_error_body(code)
+            await fail_tool_operation(db, operation_key=body.request_id, error_code=code, result=refusal)
+            await db.commit()
+            return refusal
+
         # The claim is durable before any external effect.
         await db.commit()
         try:
             result = await get_current_weather(body.city, body.country)
         except WeatherError as exc:
             code = str(exc)
+            error = weather_error_body(code, exc.places)
             state = terminal_state(code)
             if state is ToolOperationState.UNKNOWN:
                 await unknown_tool_operation(db, operation_key=body.request_id, error_code=code)
             else:
-                await fail_tool_operation(db, operation_key=body.request_id, error_code=code)
+                await fail_tool_operation(db, operation_key=body.request_id, error_code=code, result=error)
             await db.commit()
-            return {"error": code}
+            return error
         except Exception:
             await unknown_tool_operation(db, operation_key=body.request_id, error_code="TOOL_DELIVERY_UNKNOWN")
             await db.commit()

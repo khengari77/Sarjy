@@ -305,7 +305,9 @@ def test_assistant_turn_falls_back_to_the_preceding_user_snapshot(tmp_path):
         assert body["turn_id"] == assistant_turn
         assert body["prompt_sha256"] != context["canonical_prompt_sha256"][:12] and len(body["prompt_sha256"]) == 12
         included_ids = {entry["id"] for entry in body["included"]}
-        assert included_ids == {value for value in context["included_record_ids"] if value not in ("system", user_turn)}
+        assert included_ids == {
+            value for value in context["included_record_ids"] if value not in ("system", "app_state", user_turn)
+        }
         assert body["previous_turn_id"] is None
 
 

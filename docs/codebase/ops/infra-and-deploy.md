@@ -1,8 +1,9 @@
 # Infrastructure and deployment
 
-`infra/` holds three Dockerfiles and one Compose file; the repository contains no
-hosting configuration beyond them. The `deploy/api` and `deploy/web` release branches each
-add a root `Dockerfile` copied from the matching `infra/` file, and
+`infra/` holds four Dockerfiles, the web image's entrypoint and one Compose file; the repository
+contains no hosting configuration beyond them. The `deploy/api` release branch adds a root
+`Dockerfile` copied from `infra/api.Dockerfile`, `deploy/web` one copied from
+`infra/web-api.Dockerfile` (the web server plus a private API copy), and
 `scripts/prepare_worker_deployment.py` produces the worker build context. This page records
 what those files do and what the repository does not describe.
 
@@ -13,7 +14,9 @@ what those files do and what the repository does not describe.
 | File | Role |
 |---|---|
 | `infra/api.Dockerfile` | FastAPI image. |
-| `infra/web.Dockerfile` | SvelteKit adapter-node image. |
+| `infra/web.Dockerfile` | SvelteKit adapter-node image (web only; used by Compose). |
+| `infra/web-api.Dockerfile` | The hosted web app's image: the web server plus a private API copy on `127.0.0.1`. |
+| `infra/web-api-entrypoint.sh` | Starts and supervises both processes of that image. |
 | `infra/agent.Dockerfile` | LiveKit worker image. |
 | `infra/docker-compose.yml` | Local two-service stack (API + web). |
 
@@ -36,6 +39,31 @@ Runtime: `node:22-slim`, `WORKDIR /app`, `ENV NODE_ENV=production HOST=0.0.0.0 P
 copies `build`, `node_modules`, `package.json` and `apps/web/server.js`, `EXPOSE 3000`,
 CMD `node server.js`. `apps/web/server.js` reads `process.env.PORT` (default 3000) and
 `process.env.HOST` (default `0.0.0.0`) and serves the adapter-node handler.
+
+### `infra/web-api.Dockerfile` and `infra/web-api-entrypoint.sh`
+
+The hosted web app reached the API through the API's public hostname, a hairpin through the
+hosting platform's front door that failed with 502s after deploys (issue #338). This image puts
+a private copy of the API in the web container, so the web server's calls never leave it. The
+public API app still serves the voice worker. The two halves of the API are disjoint: the web
+server calls only `/v1/*` and the worker only `/internal/*`, and everything they share is in
+Postgres. So two API processes on one database are safe; the Wordle refresh loop and the pool
+keepalive run in both, which is harmless.
+
+- Build: the web stage of `infra/web.Dockerfile`. Runtime: `python:3.12-slim` with uv 0.9.11,
+  `uv sync --locked --no-dev`, `apps/api`, `migrations` and `alembic.ini` as in
+  `infra/api.Dockerfile`, the Node 22 binary copied from `node:22-slim` (it needs only
+  libstdc++, already in the base), the web `build`, `node_modules`, `package.json` and
+  `server.js`. `ENV PORT=3000`, `EXPOSE 3000`, CMD `bash ./entrypoint.sh`.
+- Entrypoint: starts uvicorn on `127.0.0.1` (`SARJY_LOCAL_API_PORT`, default 8000) with the
+  API image's arguments; waits up to `SARJY_LOCAL_API_WAIT_SECONDS` (default 30) for its
+  `/healthz`; then starts `node server.js` with `API_INTERNAL_URL` set to that local address
+  (the app's own `API_INTERNAL_URL` is ignored). If either process exits, it stops the other
+  and exits non-zero, so the platform restarts the container; TERM/INT stop both (exit 143).
+  It runs no migrations.
+- The web app's environment must carry the API's variables (every one the API app has, except
+  `PORT`); see [environment-variables.md](environment-variables.md).
+- Tests: `tests/test_web_api_image.py` runs the entrypoint with stand-ins for uvicorn and node.
 
 ### `infra/agent.Dockerfile`
 
@@ -89,9 +117,9 @@ the [area README](README.md); the table below names the file that documents each
 ## `deploy/api` and `deploy/web`
 
 `deploy/api` and `deploy/web` are release branches in this repository. Each carries a root
-`Dockerfile` copied from `infra/api.Dockerfile` (API on port 8000) or `infra/web.Dockerfile`
-(web on port 3000); `git show deploy/api:Dockerfile` and `git show deploy/web:Dockerfile`
-show them. `CONTRIBUTING.md` ("Required agent workflow") forbids altering those branches or
+`Dockerfile` copied from `infra/api.Dockerfile` (API on port 8000) or
+`infra/web-api.Dockerfile` (web on port 3000, private API inside); `git show
+deploy/api:Dockerfile` and `git show deploy/web:Dockerfile` show them. `CONTRIBUTING.md` ("Required agent workflow") forbids altering those branches or
 their worktrees. No script, workflow job or platform file promotes `main` to them.
 
 The release branches build from a root `Dockerfile` per application instead of the `infra/`
