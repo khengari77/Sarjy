@@ -58,8 +58,9 @@ joins `wordle_spoken[turn]`. It returns that line, or `None` when the tool produ
 may already have moved `current_turn`.
 
 The five tool methods are thin wrappers: `play_wordle` refuses when a game is already active;
-`submit_wordle_guess` passes `confirm = not spelled_out(current_text)` so a spoken word is read
-back for a yes while spelled letters count immediately; `wordle_status` reads the board;
+`submit_wordle_guess` passes `confirm = not counts_at_once(current_text)` so a spoken word, or letters
+that came with a negation, a question or other words, is read back for a yes while a clean spelling
+counts immediately; `wordle_status` reads the board;
 `reset_wordle` only asks the API to arm a confirmation; `close_wordle` closes the popup and leaves
 the game saved.
 
@@ -69,31 +70,42 @@ the game saved.
 |---|---|---|
 | `NOT_GUESSES` | frozenset of five-letter words | Ordinary speech words (`about`, `close`, `board`, `start`, `hello`, `wordle`, `guess`, and others) that are never treated as guesses. |
 | `NOT_SAID` | string | Instruction returned when the model guessed a word the user did not say: ignore the tool, answer normally, and do not mention guesses, marks or counts. |
-| `CLOSE_REQUEST` | compiled regex | Whole-utterance request to close, hide, dismiss, exit, leave or quit the Wordle/game/popup/board/window, or go back to chat. |
 | `WORDLE_FAILED` | string | Spoken line on tool failure: tell the user the action could not be done and do not guess the outcome. |
 | `WORDLE_GAME_TOOLS` | frozenset | `play_wordle`, `submit_wordle_guess`, `wordle_status`, `reset_wordle`, `close_wordle`. |
 | `WORDLE_OPEN_DETAIL` | `"WORDLE_OPEN"` | Command detail that `SarjyAgent._command_speech` treats as a loose "play Wordle". |
 | `POPUP_FAILED` | `"The popup could not be updated; the game state is saved."` | Appended to the spoken line when publishing fails after a committed tool call. |
 | `WORDLE_ALREADY_OPEN` | string | Spoken when the popup is open and the board cannot be read. |
-| `WORDLE_MODE_NUDGE` | string | Spoken without a model call for unrelated speech while the popup is open. |
+| `WORDLE_MODE_NUDGE` | string | The game prompt's reply for unrelated speech; the worker speaks it when it replaces tool-less prose that read a guess back and no guess can be submitted. |
+| `NO_GUESS_WAITING` | string | Spoken without a model call for a bare yes/no while nothing is waiting for one. |
+| `WORDLE_FINISHED_NUDGE` | string | Replaces any line asking for a guess once today's game is won or lost: offers to close. |
 | `WORDLE_UI_ACTIONS` | frozenset | `open`, `refresh`, `close`, `confirm_reset`, `confirm_guess`. |
 | `publish_wordle` | `async (room, action: str, word: str \| None = None) -> None` | Publishes `{"action": action}`, or `{"action", "word"}`, as reliable data on topic `sarjy.wordle`. |
-| `WordleTools` | mixin class | Declares the host attributes it expects: `backend`, `current_turn`, `publish_wordle`, `wordle_spoken`, `wordle_calls`, `current_text`, `wordle_active`. |
+| `WordleTools` | mixin class | Declares the host attributes it expects: `backend`, `current_turn`, `publish_wordle`, `wordle_spoken`, `wordle_calls`, `current_text`, `wordle_active`, `wordle_finished`. |
 | `WordleTools._wordle_direct` | `async (path: str, *, turn: str \| None = None, **arguments) -> str \| None` | Runs a tool without the model using a stub `RunContext` whose `call_id` is `direct-<path>`; pops and joins `wordle_spoken[turn]`; returns `None` when there is no spoken line. |
 | `WordleTools._wordle_tool` | `async (path: str, ctx: RunContext, *, turn: str \| None = None, **arguments) -> str` | Core implementation: turn resolution, guess guard, `wordle_calls` bookkeeping, idempotent POST, spoken-line capture, UI publish and failure honesty. |
 | `WordleTools.play_wordle` | `async (ctx: RunContext)` | Refuses when `wordle_active()`; otherwise posts `wordle-play`. |
-| `WordleTools.submit_wordle_guess` | `async (ctx: RunContext, word: str)` | Posts `wordle-guess` with `confirm = not spelled_out(current_text)`. |
+| `WordleTools.submit_wordle_guess` | `async (ctx: RunContext, word: str)` | Posts `wordle-guess` with `confirm = not counts_at_once(current_text)`. |
 | `WordleTools.wordle_status` | `async (ctx: RunContext)` | Posts `wordle-status` and returns the server's line. |
 | `WordleTools.reset_wordle` | `async (ctx: RunContext)` | Posts `wordle-reset`; it only asks the user to confirm by voice. |
 | `WordleTools.close_wordle` | `async (ctx: RunContext)` | Posts `wordle-close`. |
 | `FILLER` | frozenset | Tokens ignored when deciding whether the whole utterance is a guess (`uh`, `um`, `my`, `word`, `is`, `i`, `think`, `guess`, `the`, `a`, and others). |
 | `STATE_CLAIM` | compiled regex | Prose claims about marks (`green`, `yellow`, `gray`, `correct position`, `wrong position`, `not in the word`), outcomes (`you won`, `you lost`, `out of guesses`) or counts (`N guesses`, `zero … five/six attempts`). |
-| `extract_guess` | `(text: str) -> str \| None` | Whole-utterance guess only: five single letters, or one five-letter word after removing fillers; returns uppercase. A leading `i` is dropped in "I think it's c r a n e". |
-| `is_close_request` | `(text: str) -> bool` | `CLOSE_REQUEST` match after replacing non-letter characters with spaces. |
+| `LETTER_RUN` | compiled regex | Five single letters in a row in model prose ("S, A, U, C, E"). |
+| `CONFIRM_QUESTION` | compiled regex | "is that/this/it/<word> your guess", "say yes" in model prose. |
+| `ASKS_FOR_GUESS` | compiled regex | Prose asking for a guess ("five-letter", "say ... guess"). |
+| `NEGATIONS` | frozenset | `no`, `not`, `wrong`, `don't`, `isn't` and similar: around spelled letters they make a rejection or a doubt. |
+| `QUESTION_STARTS` | frozenset | First words (`is`, `can`, `what`, ...) that make an utterance a question when speech-to-text drops the `?`. |
+| `_spelled_run` | `(raw: list[str]) -> tuple[str, int, int] \| None` | The one run of exactly five single-letter tokens as (letters, start, end) (a leading pronoun `i` in a run of six is dropped); `None` for no run, two runs, or a non-filler stray letter. |
+| `_could_be_spoken_as` | `(word: str, letters: str) -> bool` | A possible spoken form of the spelled guess: same first letter, 3-8 letters ("source" for SAUCE). |
+| `_spelled_guess` | `(text: str) -> tuple[str, bool] \| None` | Spelled letters plainly offered as a guess, with whether they need a read-back. Besides fillers, at most two other words, each a possible spoken form of the letters or a negation of an earlier different word ("No, not crane, c r a n e"). A `?`, a negation right before or anywhere after the letters ("not s a u c e", "s a u c e is wrong") or any other word ("my initials are j r r t k") gives `None`. A negation or a question opening ("is it s a u c e") needs a read-back. |
+| `extract_guess` | `(text: str) -> str \| None` | A plain guess: the letters of `_spelled_guess`, or one five-letter word (possibly repeated) after removing fillers; returns uppercase. |
+| `counts_at_once` | `(text: str) -> bool` | True only for a clean spelling (`_spelled_guess` without a read-back); every other guess is submitted with `confirm=True`. |
 | `spelled_out` | `(text: str) -> bool` | True when five single-letter tokens occur in a row. |
 | `has_guess_candidate` | `(text: str) -> bool` | True when the utterance holds five single-letter tokens or any five-letter non-`NOT_GUESSES` word. |
 | `said_word` | `(utterance: str, word: str) -> bool` | True when the word's letters occur literally in the utterance after removing non-letters. |
 | `claims_game_state` | `(text: str) -> bool` | `bool(STATE_CLAIM.search(text))`. |
+| `read_back_letters` | `(text: str) -> str \| None` | The five letters of a `LETTER_RUN` in model prose, uppercase. |
+| `reads_back_guess` | `(text: str) -> bool` | True when prose reads a guess back or asks to confirm one (`LETTER_RUN` or `CONFIRM_QUESTION`); only the submit tool may. |
 
 ### Callers in `main.py`
 
@@ -102,17 +114,20 @@ the game saved.
   keeps the whole list; while the popup is open it keeps `WORDLE_GAME_TOOLS - {"play_wordle"}`;
   while the popup is closed it removes every `WORDLE_GAME_TOOLS` entry.
 - `_wordle_turn_speech` pops `wordle_spoken`, calls `_wordle_direct("wordle-close")` for a close
-  request, and calls `_wordle_direct("wordle-guess", word=..., confirm=not spelled_out(text))` for
+  request (`wordle_commands.is_close_request`), and calls `_wordle_direct("wordle-guess", word=..., confirm=not counts_at_once(text))` for
   an extracted guess.
-- `_guard_wordle_prose` calls `claims_game_state` on buffered prose and, when a claim exists and no
-  tool ran, speaks the server's real status from `_wordle_direct("wordle-status")`.
+- `_guard_wordle_prose` buffers prose and, when no tool ran, `_wordle_prose_replacement` turns a
+  read-back (`reads_back_guess`) into the real submit (`extract_guess` or `read_back_letters`) or the
+  nudge, a state claim (`claims_game_state`) into `_wordle_direct("wordle-status")`, and, once the game
+  is finished, a line matching `ASKS_FOR_GUESS` into `WORDLE_FINISHED_NUDGE`.
 - `_command_speech` compares `command["detail"]` with `WORDLE_OPEN_DETAIL`, then calls
   `_wordle_direct("wordle-status", turn=turn_id)` or `_wordle_direct("wordle-play", turn=turn_id)`
   and falls back to `WORDLE_ALREADY_OPEN` or the command's spoken hint.
-- `_fixed_reply` returns `WORDLE_MODE_NUDGE` for unrelated speech while the popup is open, no
-  consent question is due, no memory outcome is pending, and the utterance has no guess candidate.
-- `entrypoint` passes `publish_wordle=partial(publish_wordle, ctx.room)` and
-  `wordle_active=lambda: reveal.active` into the agent.
+- `_fixed_reply` returns `NO_GUESS_WAITING` (or `WORDLE_FINISHED_NUDGE` after a win or loss) for a
+  bare yes/no while the popup is open, no consent question is due and no memory outcome is pending.
+  Anything else reaches the model under the Wordle prompt.
+- `entrypoint` passes `publish_wordle=partial(publish_wordle, ctx.room)`,
+  `wordle_active=lambda: reveal.active` and `wordle_finished=lambda: reveal.finished` into the agent.
 - LiveKit invokes the tool methods through the decorators; tests call the underlying functions
   directly.
 
@@ -132,14 +147,15 @@ the game saved.
   uses `direct-<path>` as the call id.
 - The turn is added to `wordle_calls` before the POST, so a continuation keeps the tools offered
   even when the call fails.
-- The prose guard buffers only while the popup is open, and replaces a state claim with the
-  server's status only when no tool ran in that reply.
+- The prose guard buffers only while the popup is open, and replaces prose only when no tool ran in
+  that reply: the model never reads a guess back, asks for a yes, or states marks or outcomes itself.
 
 ### Tests
 
 `tests/test_wordle_worker_tools.py` pins tool registration, routes, request ids, popup
 synchronization, failure honesty, extraction/spelling/state-claim helpers, tool filtering, the
-nudge and the prose guard. `tests/test_worker_early_reply.py` covers the nudge interaction, and
+fixed lines, the owner's 1 December call utterances and the prose guard (read-back, state claim,
+finished game). `tests/test_worker_early_reply.py` covers the fixed-line interaction, and
 `tests/test_wordle_voice_worker.py` covers the command side.
 
 ## `wordle_commands.py`
@@ -166,7 +182,7 @@ there is no API or database access.
 ### Walkthrough
 
 At import, `SPEC_PATH` is read into `_SPEC`, and the module compiles the shared patterns:
-`_CONVERSATIONAL`, `_GUESS_PATTERNS`, `_SPELLED`, `_EXACT` (eight kinds), `_RESET_ACTIVE`,
+`_CONVERSATIONAL`, `_GUESS_PATTERNS`, `_SPELLED`, `_EXACT` (eight kinds), `_RESET_ACTIVE`, `_QUIT_ACTIVE`,
 `_AMBIGUOUS_PLAY` and `_AMBIGUOUS_ACTION`. A missing or invalid spec file fails the import rather
 than silently degrading the grammar.
 
@@ -178,7 +194,7 @@ strips. Its docstring says it must "Match the web client's normalization exactly
 
 1. Normalize; an empty string is `None`.
 2. When `reveal_pending` is true, an exact `confirm` or `cancel` wins.
-3. When `wordle_active` is true, `_open_game_kind` may return `guess`, `ambiguous` or `reset`.
+3. When `wordle_active` is true, `_open_game_kind` may return `guess`, `ambiguous`, `reset` or `quit`.
 4. The exact patterns are tested in the order `play`, `remaining`, `guesses`, `quit`, `reveal`,
    `reset`.
 5. `_AMBIGUOUS_ACTION` returns `"ambiguous"`.
@@ -188,7 +204,9 @@ strips. Its docstring says it must "Match the web client's normalization exactly
 
 `_open_game_kind` is the gate for intents that match everyday speech. It returns a guess intent
 when `_guess_intent` recognizes one (including the malformed `"ambiguous"` case), a guess when
-`_SPELLED` matches after an optional `please`/`for me`, and `reset` when `_RESET_ACTIVE` matches.
+`_SPELLED` matches after an optional `please`/`for me`, `reset` when `_RESET_ACTIVE` matches, and
+`quit` when `_QUIT_ACTIVE` matches (the looser closes: "close word", "close word on", "close world",
+polite lead-ins, "stop playing", "I'm done", "end the game", a bare "quit").
 `_guess_intent` drops trailing `please`, `for me` or `now`, drops a leading `the`, `a` or `word`,
 returns `"ambiguous"` for an empty tail, returns `None` when the first word is one of
 `_CONVERSATIONAL`, and otherwise returns `"guess"`. The code comment explains why a malformed
@@ -211,14 +229,17 @@ characters, or any control character (`ord < 32`) with
 | `_SPELLED` | compiled regex | The spec's `spelled_pattern`. |
 | `_EXACT` | dict of compiled regexes | Eight kinds: `confirm`, `cancel`, `play`, `remaining`, `guesses`, `quit`, `reveal`, `reset`. |
 | `_RESET_ACTIVE` | compiled regex | Reset wording that counts only while a game is active. |
+| `_QUIT_ACTIVE` | compiled regex | The spec's `quit_active`: close wording that counts only while a game is active. |
 | `_AMBIGUOUS_PLAY` | compiled regex | Bare play/open/start/game wording. |
 | `_AMBIGUOUS_ACTION` | compiled regex | Action verb followed by `wordle`, reported as ambiguous. |
 | `normalize_utterance` | `(text: str) -> str` | Lowercase; curly quotes to straight; commas/semicolons to spaces; strip trailing `.!?:`; collapse whitespace; strip. |
 | `_guess_tail` | `(normalized: str) -> str \| None` | First guess-pattern match; returns the text after it. |
 | `_guess_intent` | `(normalized: str) -> str \| None` | Strips trailing `please`/`for me`/`now` and leading `the`/`a`/`word`; empty -> `"ambiguous"`; a conversational first word -> `None`; otherwise `"guess"`. |
-| `_open_game_kind` | `(normalized: str) -> str \| None` | Guess intent -> guess; spelled pattern (after optional please/for me) -> guess; `_RESET_ACTIVE` -> reset. |
+| `_open_game_kind` | `(normalized: str) -> str \| None` | Guess intent -> guess; spelled pattern (after optional please/for me) -> guess; `_RESET_ACTIVE` -> reset; `_QUIT_ACTIVE` -> quit. |
 | `command_kind` | `(text: str, *, reveal_pending: bool = False, wordle_active: bool = False) -> str \| None` | Returns the command kind or `None` for ordinary speech, using the order above. |
 | `is_wordle_command` | `(text: str, *, reveal_pending: bool = False, wordle_active: bool = False) -> bool` | `command_kind(...) is not None`. |
+| `is_close_request` | `(text: str) -> bool` | The exact `quit` or `_QUIT_ACTIVE` phrases, after `normalize_utterance`; used by `SarjyAgent._wordle_turn_speech` while the popup is open. |
+| `is_yes_or_no` | `(text: str) -> bool` | An exact `confirm` or `cancel` phrase other than a bare "stop" (which may mean stop playing); `SarjyAgent._fixed_reply` answers it when nothing is waiting. |
 | `parse_say_payload` | `(payload: str) -> str` | Parses JSON; requires a dict with a string `text`; strips; rejects empty, over 300 characters, or any control character with `SARJY_SAY_PAYLOAD_INVALID`. |
 
 ### Callers in `main.py`
@@ -245,5 +266,7 @@ characters, or any control character (`ord < 32`) with
 ### Tests
 
 `tests/test_wordle_voice_worker.py` runs the shared fixture corpus, command kinds, `sarjy.say`
-authentication and payload validation, active gating and suppression.
+authentication and payload validation, active gating and suppression. It also checks that exactly one
+side acts on each fixture: every client `quit` is a worker `is_close_request`, and a `workerGuess` case
+is left alone by the client and recorded by the worker's `extract_guess`.
 `tests/sim/wordle_sim.py` exercises the flow in simulation.

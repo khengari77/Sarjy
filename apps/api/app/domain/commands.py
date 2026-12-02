@@ -70,6 +70,8 @@ _EXACT_COMMANDS: dict[str, Action] = {
     "end this call": EndCall(),
     "hang up": EndCall(),
     "stop the call": EndCall(),
+    "wrap up the call": EndCall(),
+    "wrap up this call": EndCall(),
     # There is deliberately no voice "unmute": a muted microphone is not
     # published, so the agent cannot hear it.
     "mute": MuteMicrophone(),
@@ -196,6 +198,12 @@ _EXACT_COMMANDS.update(
         ),
     }
 )
+_CALL_CONTROL_ACTIONS = (EndCall, MuteMicrophone, NewConversation)
+# Call controls only: "we" / "let's" / "can we" lead-ins and a trailing "here" or "now". On a real call (1 Dec)
+# "Can we end the call here?" reached the model, which said "we can wrap up here" and left the call running. Other
+# commands keep the plain grammar, and the bare words ("end", "stop", "bye") are still not rows.
+_CALL_CONTROL_LEAD = re.compile(r"^(?:(?:can|could) we|we|let['\u2019]?s|let us)(?: just)? ")
+_CALL_CONTROL_TAIL = re.compile(r" (?:here|now|right now|here and now)$")
 # A whole utterance said twice or more in a row ("help. help.") is one request; separators between copies are ignored.
 _REPEAT_SEPARATORS = re.compile(r"[,.!?;:]*\s+")
 
@@ -474,9 +482,16 @@ def collapse_repetition(normalized: str) -> str:
     return normalized
 
 
+def _call_control(normalized: str) -> Action | None:
+    """A call-control row behind a "we" / "let's" / "can we" lead-in or before "here" / "now"; nothing else."""
+    phrase = _CALL_CONTROL_TAIL.sub("", _CALL_CONTROL_LEAD.sub("", normalized, count=1))
+    action = _EXACT_COMMANDS.get(phrase)
+    return action if isinstance(action, _CALL_CONTROL_ACTIONS) else None
+
+
 def parse_exact_command(text: str) -> Action | None:
     normalized = collapse_repetition(normalize_utterance(text))
-    action = _EXACT_COMMANDS.get(normalized)
+    action = _EXACT_COMMANDS.get(normalized) or _call_control(normalized)
     if action is not None:
         return action
     memory_mode = _memory_mode_with_scope(normalized)
@@ -591,6 +606,70 @@ def parse_exclusion_confirmation(text: str) -> bool | None:
     if normalized in _NO:
         return False
     return None
+
+
+# Jev-routed call controls ask first (owner decision, 1 Dec): a false positive would end or reset the call, or mute
+# a microphone voice cannot unmute. Exact phrases still act at once. The question names the action, so the answer
+# "yes" is bound to it; any other reply drops the question.
+CALL_CONTROL_QUESTIONS: dict[str, tuple[str, str]] = {
+    "EndCall": ("CONFIRM_END_CALL", "End the call?"),
+    "NewConversation": ("CONFIRM_NEW_CONVERSATION", "Start a new chat?"),
+    "MuteMicrophone": ("CONFIRM_MUTE", "Mute your microphone? You'll need to tap to unmute."),
+}
+CALL_CONFIRMATION_DETAILS = frozenset(detail for detail, _ in CALL_CONTROL_QUESTIONS.values())
+_CALL_DECLINED = {
+    "EndCall": "Okay, the call continues.",
+    "NewConversation": "Okay, staying in this chat.",
+    "MuteMicrophone": "Okay, your microphone stays on.",
+}
+_CALL_EXPIRED = {
+    "EndCall": 'That question timed out, so the call continues. Say "end the call" to end it.',
+    "NewConversation": 'That question timed out, so nothing changed. Say "new chat" to start one.',
+    "MuteMicrophone": 'That question timed out, so nothing changed. Say "mute" to mute.',
+}
+# "exclude it" answers a memory question only; it never confirms a call control.
+_CALL_YES = _YES - {"exclude it", "exclude that"}
+_CALL_YES_LEAD = re.compile(r"^(?:yes|yeah|yep|sure)(?: please)? (?P<rest>.+)$")
+
+
+def is_call_control(action: Action) -> bool:
+    return isinstance(action, _CALL_CONTROL_ACTIONS)
+
+
+def parse_call_confirmation(text: str, asked: Action | None = None) -> bool | None:
+    """The answer to a call-control question: ``True`` yes, ``False`` no, ``None`` for anything else.
+
+    "Yes, end the call" is a yes only when the phrase names the control that was asked about (``asked``; any call
+    control when ``None``), so "yes, mute" can never confirm ending the call.
+    """
+    normalized = re.sub(r"[.,!?]+", "", " ".join(text.strip().casefold().replace("’", "'").split()))
+    if normalized in _CALL_YES:
+        return True
+    if normalized in _NO:
+        return False
+    match = _CALL_YES_LEAD.match(normalized)
+    named = parse_exact_command(match.group("rest")) if match is not None else None
+    if named is not None and is_call_control(named) and (asked is None or named == asked):
+        return True
+    return None
+
+
+def call_question_result(*, request_id: str, action: Action) -> CommandResult:
+    """The spoken question for a Jev-routed call control; nothing is applied and no client effect runs."""
+    detail, spoken = CALL_CONTROL_QUESTIONS[action.kind]
+    return CommandResult(request_id=request_id, kind=CommandKind.NEEDS_CONFIRMATION, spoken=spoken, detail=detail)
+
+
+def call_declined_result(*, request_id: str, action: Action) -> CommandResult:
+    return CommandResult(
+        request_id=request_id, kind=CommandKind.UNCHANGED, spoken=_CALL_DECLINED[action.kind], detail="CONFIRM_DECLINED"
+    )
+
+
+def call_expired_result(*, request_id: str, action: Action) -> CommandResult:
+    return CommandResult(
+        request_id=request_id, kind=CommandKind.UNCHANGED, spoken=_CALL_EXPIRED[action.kind], detail="CONFIRM_EXPIRED"
+    )
 
 
 def unsupported_command(text: str) -> tuple[str, str] | None:
@@ -760,15 +839,22 @@ def spoken_outcome(
 
 
 __all__ = [
+    "CALL_CONFIRMATION_DETAILS",
+    "CALL_CONTROL_QUESTIONS",
     "CommandKind",
     "CommandResult",
     "TEMPORARY_MEMORY_OFF_COPY",
+    "call_declined_result",
+    "call_expired_result",
+    "call_question_result",
     "collapse_repetition",
     "command_result",
+    "is_call_control",
     "failed_result",
     "memory_forget_everything_requested",
     "memory_request_is_global",
     "memory_restore_requested",
+    "parse_call_confirmation",
     "parse_exact_command",
     "parse_exclusion_confirmation",
     "parse_memory_exclusion_target",

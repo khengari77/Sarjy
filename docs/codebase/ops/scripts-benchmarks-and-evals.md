@@ -103,7 +103,9 @@ None is part of CI.
   prefix is required even though the module docstring omits it. `--limit` must be at least
   1; `--out` is created before the first paid call so a bad path cannot discard results.
 - **What it does**: validates the fixture before any call (`NONE`, `MULTI` or one of the
-  `ACTION_LABEL` forms), posts each text to `JEV_ENDPOINT`, labels the decision
+  `ACTION_LABEL` forms; a call control is labelled `confirm:<action>` because Jev never applies
+  one directly, the application asks first; memory mode is `memory_mode:<off|ask|auto|default>`
+  and memory undo `memory:undo`), posts each text to `JEV_ENDPOINT`, labels the decision
   (`parse_ui_response` -> `evaluate_ui_classification` -> `label`), prints each miss with
   route/family/detail gates, and writes a JSON report in a `finally` block so an
   interrupted paid run still saves its evidence. A report write failure exits 1.
