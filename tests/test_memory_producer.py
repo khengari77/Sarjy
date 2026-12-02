@@ -198,6 +198,15 @@ def test_parse_facts_is_strict_and_truncates_to_three(content, expected):
     assert parse_facts_content(content) == expected
 
 
+def test_the_prompt_keeps_today_only_facts_because_the_context_keeps_only_recent_turns():
+    """Temporary memory stands in for turns that fell out of the context window, so a passing detail such as
+    breakfast must be extracted; only the permanent path asks whether a fact lasts."""
+    prompt = memory_producer.build_facts_messages([])[0]["content"]
+    assert "durable" not in prompt.casefold()
+    assert "only today" in prompt and "breakfast today" in prompt
+    assert "Skip greetings, questions, requests and commands" in prompt
+
+
 def test_more_than_three_facts_write_only_three(tmp_path):
     async def run():
         _, engine, sessions = await _seed(tmp_path)
