@@ -490,6 +490,8 @@ class SarjyAgent(WordleTools, Agent):
         self.retired_turns: set[str] = set()  # early turns closed as failed; never finalized again
         # Their finalizes in flight; the next turn start waits for them (``_settle_retired``).
         self.retiring: set[asyncio.Task] = set()
+        # Closer -> the early compile it waits for, so that compile's own settle never waits on its closer.
+        self.retiring_opening: dict[asyncio.Task, asyncio.Future] = {}
         self.recent_finals = RecentFinals()
         self.wordle_spoken: dict[str, list[str]] = {}
         self.wordle_calls: set[str] = set()
@@ -790,6 +792,8 @@ class SarjyAgent(WordleTools, Agent):
             await self._settle_memory_saves()
             # So must the mark on an early turn just retired, or its fragment would still be history.
             await self._settle_retired()
+            if self._retired_while_settling(message, live):
+                return None
             started = time.perf_counter()
             turn_start_begin = started
             try:
@@ -1097,6 +1101,7 @@ class SarjyAgent(WordleTools, Agent):
             if opening is not None and not opening.done():
                 # The API may already have committed the fragment: the next turn start waits for this close.
                 entry.closing = self._track_retiring(self._close_when_open(entry, opening))
+                self.retiring_opening[entry.closing] = opening
                 return
             # Opened but not yet resumed: the turn exists now, so close it here rather than after the next turn start.
             prepared = self.prepared.get(entry.message_id) if opening is not None and not opening.cancelled() else None
@@ -1141,6 +1146,7 @@ class SarjyAgent(WordleTools, Agent):
         def settled(done: asyncio.Task) -> None:
             self.pending.discard(done)
             self.retiring.discard(done)
+            self.retiring_opening.pop(done, None)
             if not done.cancelled() and done.exception() is not None:
                 logging.warning("Closing an abandoned early turn failed", exc_info=done.exception())
 
@@ -1842,11 +1848,22 @@ class SarjyAgent(WordleTools, Agent):
         self.pending.add(task)
         task.add_done_callback(self.pending.discard)
 
+    def _retired_while_settling(self, message, live) -> bool:
+        """An early turn retired while its compile waited: it creates no turn, so no fragment can close late or leak."""
+        if live is None or live():
+            return False
+        if self.speculation is not None and self.speculation.message_id == message.id:
+            self._drop_speculation()
+        return True
+
     async def _settle_retired(self) -> None:
         """Wait, at most ``RETIRE_SETTLE_SECONDS``, for retired early turns to be marked superseded."""
-        if not self.retiring:
+        # A closer waiting for the calling compile itself would only wait out the timeout: skip it.
+        current = asyncio.current_task()
+        waits = [task for task in self.retiring if self.retiring_opening.get(task) is not current]
+        if not waits:
             return
-        _, still_running = await asyncio.wait(list(self.retiring), timeout=RETIRE_SETTLE_SECONDS)
+        _, still_running = await asyncio.wait(waits, timeout=RETIRE_SETTLE_SECONDS)
         if still_running:
             logging.warning("Starting a turn before a retired early turn was closed")
 

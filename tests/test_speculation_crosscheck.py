@@ -315,6 +315,37 @@ def test_a_fragment_retired_after_its_turn_start_landed_is_closed_at_once(tmp_pa
     assert contents(compiled)[-1] == ("user", "What about Kuwait City?")
 
 
+def test_a_fragment_retired_while_its_compile_waits_for_a_memory_save_creates_no_turn_and_no_stall(
+    tmp_path, monkeypatch
+):
+    async def scenario(call):
+        await call.turn("Is it hot in Cairo today?", "It is warm. Shall I check Kuwait City?")
+        agent = call.agent
+        # A background memory save still committing: the early compile waits for it before its turn/start.
+        save = asyncio.ensure_future(asyncio.sleep(0.3))
+        agent.memory_saves.add(save)
+        save.add_done_callback(agent.memory_saves.discard)
+        message, _ = call.message("What about")
+        opening = asyncio.ensure_future(agent._open_early_turn(message))
+        while agent.preempt is None or agent.preempt.opening is None:
+            await asyncio.sleep(0)
+        entry = agent.preempt
+        agent._retire_preempt()
+        started = asyncio.get_running_loop().time()
+        used, compiled, _ = await call.turn("What about Kuwait City?", "Kuwait City is hotter.")
+        elapsed = asyncio.get_running_loop().time() - started
+        await opening
+        return entry, message.id, elapsed, compiled
+
+    entry, fragment_id, elapsed, compiled = run(tmp_path, monkeypatch, scenario)
+    # The retired compile gave up before its turn/start: no turn exists to close or to leak.
+    assert entry.retired and entry.turn_id is None
+    assert all(content != "What about" for _, content in contents(compiled))
+    assert contents(compiled)[-1] == ("user", "What about Kuwait City?")
+    # It never waited on its own closer, so the next turn waited only for the save, not the 2 s cap.
+    assert elapsed < 1.5, f"the next turn stalled {elapsed:.2f}s"
+
+
 def test_a_tool_result_sits_with_its_turn_and_is_predicted_exactly_once_the_cooldown_passed(tmp_path, monkeypatch):
     async def scenario(call):
         await call.turn("Hello.", "Hi!")

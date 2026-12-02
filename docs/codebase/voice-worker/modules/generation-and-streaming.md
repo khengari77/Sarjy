@@ -540,7 +540,8 @@ the history; the finalize runs in `retiring`, and `compile` waits for it (`_sett
 `RETIRE_SETTLE_SECONDS`) after starting the speculation and before `/turn/start`, so the next compiled request never
 holds the fragment. When the final transcript arrives while the fragment's own `/turn/start` is still in flight,
 the turn id is not known yet: `_close_when_open` waits for that opening and then finalizes it, and `compile` waits
-for that close the same way. The fragment's turn is never persisted here, so the prediction made before it still holds. A
+for that close the same way. The fragment's own compile never waits for its closer; if it was retired while it waited
+(for a memory save or another close), it returns before its `/turn/start`, so no turn exists to close. The fragment's turn is never persisted here, so the prediction made before it still holds. A
 tool result needs no mirroring: it sits right after its own user message, which later turns never move, and the
 data-tool cooldown skips the two turns until it is inside a compiled request.
 
