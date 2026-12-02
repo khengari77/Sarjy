@@ -9,6 +9,10 @@ const { handler } = await import(handlerPath);
 // hook (account session), stays with the web handler.
 const api = new URL(process.env.API_INTERNAL_URL || 'http://127.0.0.1:8000');
 
+/**
+ * @param {import('node:http').IncomingMessage} req
+ * @param {import('node:http').ServerResponse} res
+ */
 function toApi(req, res) {
   const upstream = forward(
     {
