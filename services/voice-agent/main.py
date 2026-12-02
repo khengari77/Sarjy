@@ -1079,7 +1079,12 @@ class SarjyAgent(WordleTools, Agent):
             if opening is not None and not opening.done():
                 # The API may already have committed the fragment: the next turn start waits for this close.
                 entry.closing = self._track_retiring(self._close_when_open(entry, opening))
-            return
+                return
+            # Opened but not yet resumed: the turn exists now, so close it here rather than after the next turn start.
+            prepared = self.prepared.get(entry.message_id) if opening is not None and not opening.cancelled() else None
+            if prepared is None:
+                return
+            entry.turn_id = prepared["turn_id"]
         # Superseded: the transcript fragment leaves the history; the full utterance is the turn that replaced it.
         if self._release_retired(entry.turn_id):
             self._track_retiring(self._finalize_turn(entry.turn_id, "", "failed", superseded=True))

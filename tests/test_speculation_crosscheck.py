@@ -178,6 +178,29 @@ class Conversation:
         asyncio.get_running_loop().call_later(0.05, release.set)
         return opening
 
+    async def fragment_opened_not_resumed(self, text: str):
+        """Like ``fragment``, but retired after its turn/start landed and before the open resumed.
+
+        A done-callback on the opening runs before the awaiting open is woken, which is exactly that window.
+        Returns the entry and what was true at the moment of retirement.
+        """
+        agent = self.agent
+        message, _ = self.message(text)
+        task = asyncio.ensure_future(agent._open_early_turn(message))
+        while agent.preempt is None or agent.preempt.message_id != message.id or agent.preempt.opening is None:
+            await asyncio.sleep(0)
+        entry, seen = agent.preempt, {}
+
+        def retire_now(_opening):
+            seen["open_resumed"] = task.done()
+            agent._retire_preempt()
+            seen["turn_id"] = entry.turn_id
+            seen["close_tracked"] = bool(agent.retiring)
+
+        entry.opening.add_done_callback(retire_now)
+        await task
+        return entry, seen
+
     def speculate_from(self, prediction, message):
         """The request a speculation started from ``prediction`` would have sent."""
         agent = self.agent
@@ -271,6 +294,23 @@ def test_a_fragment_retired_while_its_turn_start_is_in_flight_never_reaches_the_
     used, compiled, again, entry = run(tmp_path, monkeypatch, scenario)
     assert entry.retired and entry.turn_id is not None
     assert used is True and again is True
+    assert all(content != "What about" for _, content in contents(compiled))
+    assert contents(compiled)[-1] == ("user", "What about Kuwait City?")
+
+
+def test_a_fragment_retired_after_its_turn_start_landed_is_closed_at_once(tmp_path, monkeypatch):
+    async def scenario(call):
+        await call.turn("Is it hot in Cairo today?", "It is warm. Shall I check Kuwait City?")
+        entry, seen = await call.fragment_opened_not_resumed("What about")
+        # The close is already tracked when the fragment retires, so the next turn start waits for it.
+        tracked = call.agent.retiring.copy()
+        used, compiled, _ = await call.turn("What about Kuwait City?", "Kuwait City is hotter.")
+        return entry, seen, tracked, used, compiled
+
+    entry, seen, tracked, used, compiled = run(tmp_path, monkeypatch, scenario)
+    assert seen["open_resumed"] is False, "the test must retire inside the window, before the open resumed"
+    assert seen["turn_id"] is not None and seen["turn_id"] == entry.turn_id
+    assert seen["close_tracked"] is True and tracked
     assert all(content != "What about" for _, content in contents(compiled))
     assert contents(compiled)[-1] == ("user", "What about Kuwait City?")
 
