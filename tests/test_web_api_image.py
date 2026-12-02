@@ -114,7 +114,7 @@ def test_the_web_server_starts_after_the_local_api_answers_and_is_pointed_at_it(
 
 def test_a_stopped_api_stops_the_web_server_and_the_container(stubs):
     tmp_path, env = stubs
-    process = _start(env, API_EXIT_AFTER="1")
+    process = _start(env, API_EXIT_AFTER="3")
     try:
         _wait_for(tmp_path / "node.api_url")
         assert process.wait(timeout=15) != 0
@@ -128,6 +128,22 @@ def test_an_api_that_never_answers_fails_the_start_without_the_web_server(stubs)
     process = _start(env, API_NEVER_HEALTHY="1", SARJY_LOCAL_API_WAIT_SECONDS="1")
     try:
         assert process.wait(timeout=15) == 1
+    finally:
+        process.kill()
+    assert not (tmp_path / "node.api_url").exists()
+    assert _no_children_left(process)
+
+
+def test_sigterm_while_waiting_for_the_api_stops_at_once(stubs):
+    tmp_path, env = stubs
+    process = _start(env, API_NEVER_HEALTHY="1", SARJY_LOCAL_API_WAIT_SECONDS="30")
+    try:
+        _wait_for(tmp_path / "api.port")
+        time.sleep(0.5)
+        started = time.monotonic()
+        process.send_signal(signal.SIGTERM)
+        assert process.wait(timeout=10) == 143
+        assert time.monotonic() - started < 5
     finally:
         process.kill()
     assert not (tmp_path / "node.api_url").exists()

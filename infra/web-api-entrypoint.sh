@@ -14,15 +14,17 @@ uvicorn app.main:create_app --factory --app-dir apps/api \
   --host "$API_HOST" --port "$API_PORT" --timeout-keep-alive 65 &
 api=$!
 web=""
+checker=""
 
 stop() {
-  kill -TERM "$api" ${web:+"$web"} 2>/dev/null
+  kill -TERM "$api" ${web:+"$web"} ${checker:+"$checker"} 2>/dev/null
   wait 2>/dev/null
 }
 trap 'stop; exit 143' TERM INT
 
 # The web server answers every page with an account check against the API, so it starts only once the API answers.
-if ! python - "$API_HOST" "$API_PORT" "$HEALTH_TIMEOUT_SECONDS" "$api" <<'PY'; then
+# The check runs in the background so a TERM during startup is handled at once rather than after the wait.
+python - "$API_HOST" "$API_PORT" "$HEALTH_TIMEOUT_SECONDS" "$api" <<'PY' &
 import os, sys, time, urllib.request
 
 host, port, timeout, pid = sys.argv[1], sys.argv[2], float(sys.argv[3]), int(sys.argv[4])
@@ -41,6 +43,8 @@ while time.monotonic() < deadline:
     time.sleep(0.2)
 sys.exit("local API did not answer /healthz in time")
 PY
+checker=$!
+if ! wait "$checker"; then
   echo "[sarjy] local API failed to start" >&2
   stop
   exit 1
