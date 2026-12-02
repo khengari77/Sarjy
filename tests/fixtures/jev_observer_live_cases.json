@@ -1,0 +1,78 @@
+[
+  {
+    "text": "My sister has asthma.",
+    "expected": "save"
+  },
+  {
+    "text": "My sister has asthma. So we keep the house dust free.",
+    "expected": "save"
+  },
+  {
+    "text": "My brother lives in Cairo.",
+    "expected": "save"
+  },
+  {
+    "text": "My wife is allergic to peanuts.",
+    "expected": "save"
+  },
+  {
+    "text": "My daughter's birthday is on March 3rd.",
+    "expected": "save"
+  },
+  {
+    "text": "My best friend Omar works as a nurse.",
+    "expected": "save"
+  },
+  {
+    "text": "I like espresso with oat milk in the morning.",
+    "expected": "save"
+  },
+  {
+    "text": "I go to Saraha Cafe on workdays.",
+    "expected": "save"
+  },
+  {
+    "text": "I'm planning to move to Berlin next year.",
+    "expected": "save"
+  },
+  {
+    "text": "I have a side project called Electrosolve.",
+    "expected": "save"
+  },
+  {
+    "text": "My friend is annoying.",
+    "expected": "skip"
+  },
+  {
+    "text": "My kids are driving me crazy today.",
+    "expected": "skip"
+  },
+  {
+    "text": "My mom is visiting this weekend.",
+    "expected": "skip"
+  },
+  {
+    "text": "My boss is in a bad mood.",
+    "expected": "skip"
+  },
+  {
+    "text": "My sister called me today.",
+    "expected": "skip"
+  },
+  {
+    "text": "I'm so tired today.",
+    "expected": "skip"
+  },
+  {
+    "text": "What's the weather like?",
+    "expected": "skip"
+  },
+  {
+    "text": "Elon Musk bought Twitter.",
+    "expected": "skip"
+  },
+  {
+    "text": "Remind me to call my mom at five.",
+    "expected": "skip"
+  }
+]
