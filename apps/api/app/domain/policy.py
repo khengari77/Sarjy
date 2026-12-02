@@ -115,7 +115,8 @@ WORDLE_MODE_INSTRUCTIONS: Final[dict[str, str]] = {
         "Call wordle_status for questions about the board; close_wordle when they want to stop playing, leave "
         "the game or go back to chat; reset_wordle to start over (it only asks the user to confirm). Never "
         "state Wordle marks, attempts left, a win or a "
-        "loss except from a Wordle tool result this turn, never correct yourself from memory, never state "
+        "loss except from a Wordle tool result or the game's stored result this turn, never correct yourself "
+        "from memory, never state "
         "the answer, and never give hints that name letters of the answer. For anything unrelated to the "
         f"game, reply exactly: {WORDLE_MODE_NUDGE['en']}"
     ),

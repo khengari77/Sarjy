@@ -392,9 +392,13 @@ types:
 - `wordle.pending`: the value when it is one of `reveal`, `reset` or `guess`, otherwise `None`.
 - `wordle.active`: `active = value is True`.
 - `wordle.finished`: `finished = value is True`.
+- `wordle.guessed`: when an `on_guessed` callback was passed (the entrypoint passes
+  `SarjyAgent.wordle_guessed`), calls it with the packet's `via`. The notice carries no game state:
+  a guess was recorded on the board, and the worker reads the stored game itself (see
+  [`../modules/wordle.md`](../modules/wordle.md)).
 
 Anything else, including malformed JSON or an unknown type, is ignored. Agent participants cannot
-set flags.
+set flags or send the notice.
 
 ### `register_voice_controls`
 
@@ -403,7 +407,7 @@ Registers two things on the room:
 - RPC `sarjy.say`, whose nested closure `say` calls `perform_say(session, data,
   ctx.room.remote_participants)`.
 - The room's `data_received` event, whose nested callback `on_data` calls `apply_control(packet,
-  reveal)`.
+  reveal, on_guessed)`.
 
 ### `resolve_say_request` and `perform_say`
 

@@ -1,9 +1,11 @@
 # Wordle
 
-This area covers the two Wordle modules:
+This area covers the three Wordle modules:
 [`wordle_tools.py`](../../../../services/voice-agent/wordle_tools.py) supplies the model-facing
 function tools and the pure text helpers that decide whether speech contains a guess, a close
-request, spelled letters or an illegal game-state claim; and
+request, spelled letters or an illegal game-state claim;
+[`wordle_reply.py`](../../../../services/voice-agent/wordle_reply.py) holds the facts and checks
+for the model-worded reply to a recorded guess; and
 [`wordle_commands.py`](../../../../services/voice-agent/wordle_commands.py) classifies a finalized
 transcript as a Wordle voice command so the worker can suppress the conversational reply. The API
 owns the game and the answer, the web client owns argument parsing and spoken results, and the
@@ -44,7 +46,10 @@ this turn stays offered for a continuation. It then posts `/internal/agent/tool/
 `turn_id` and `request_id=operation_key(turn, call_id)`, calls `raise_for_status`, and parses the
 JSON body. Any `httpx.HTTPError` or `ValueError`, or a non-dict body, returns `WORDLE_FAILED`.
 
-When the body has a non-empty string `spoken`, the line is appended to `wordle_spoken[turn]` so the
+When the call was `wordle-guess` and the body is a recorded guess with every fact
+(`wordle_reply.guess_result`), the result is stored in `wordle_recorded[turn]` for the worded
+reply and its `key` becomes `wordle_reacted`, so a later board notice for the same guess is not
+answered twice. When the body has a non-empty string `spoken`, the line is appended to `wordle_spoken[turn]` so the
 worker can speak the server's exact words instead of model prose. When `ui` is one of
 `WORDLE_UI_ACTIONS` and a publisher exists, it publishes the action; `confirm_guess` also passes
 the word. A publish exception appends `POPUP_FAILED` to the spoken lines when the server supplied
@@ -80,7 +85,7 @@ the game saved.
 | `WORDLE_FINISHED_NUDGE` | string | Replaces any line asking for a guess once today's game is won or lost: offers to close. |
 | `WORDLE_UI_ACTIONS` | frozenset | `open`, `refresh`, `close`, `confirm_reset`, `confirm_guess`. |
 | `publish_wordle` | `async (room, action: str, word: str \| None = None) -> None` | Publishes `{"action": action}`, or `{"action", "word"}`, as reliable data on topic `sarjy.wordle`. |
-| `WordleTools` | mixin class | Declares the host attributes it expects: `backend`, `current_turn`, `publish_wordle`, `wordle_spoken`, `wordle_calls`, `current_text`, `wordle_active`, `wordle_finished`. |
+| `WordleTools` | mixin class | Declares the host attributes it expects: `backend`, `current_turn`, `publish_wordle`, `wordle_spoken`, `wordle_calls`, `current_text`, `wordle_active`, `wordle_finished`, `wordle_recorded`, `wordle_reacted`. |
 | `WordleTools._wordle_direct` | `async (path: str, *, turn: str \| None = None, **arguments) -> str \| None` | Runs a tool without the model using a stub `RunContext` whose `call_id` is `direct-<path>`; pops and joins `wordle_spoken[turn]`; returns `None` when there is no spoken line. |
 | `WordleTools._wordle_tool` | `async (path: str, ctx: RunContext, *, turn: str \| None = None, **arguments) -> str` | Core implementation: turn resolution, guess guard, `wordle_calls` bookkeeping, idempotent POST, spoken-line capture, UI publish and failure honesty. |
 | `WordleTools.play_wordle` | `async (ctx: RunContext)` | Refuses when `wordle_active()`; otherwise posts `wordle-play`. |
@@ -113,6 +118,9 @@ the game saved.
 - `_wordle_tools` filters the offered tool list: while a turn has already called a Wordle tool it
   keeps the whole list; while the popup is open it keeps `WORDLE_GAME_TOOLS - {"play_wordle"}`;
   while the popup is closed it removes every `WORDLE_GAME_TOOLS` entry.
+- `_wordle_reply_text` (called by `_serve`) takes the fixed line from `_wordle_turn_speech`, or the
+  stored result of a board guess from `wordle_typed`; when the turn recorded a guess and the line is
+  exactly its `spoken`, `_worded_guess_reply` has the model word it (see `wordle_reply.py` below).
 - `_wordle_turn_speech` pops `wordle_spoken`, calls `_wordle_direct("wordle-close")` for a close
   request (`wordle_commands.is_close_request`), and calls `_wordle_direct("wordle-guess", word=..., confirm=not counts_at_once(text))` for
   an extracted guess.
@@ -149,6 +157,9 @@ the game saved.
   even when the call fails.
 - The prose guard buffers only while the popup is open, and replaces prose only when no tool ran in
   that reply: the model never reads a guess back, asks for a yes, or states marks or outcomes itself.
+- Read-backs, the yes/no answers, closes and the nudges stay fixed lines; only the line after a
+  recorded guess is worded by the model, from the stored result and with the stored line as the
+  fallback.
 
 ### Tests
 
@@ -157,6 +168,97 @@ synchronization, failure honesty, extraction/spelling/state-claim helpers, tool 
 fixed lines, the owner's 1 December call utterances and the prose guard (read-back, state claim,
 finished game). `tests/test_worker_early_reply.py` covers the fixed-line interaction, and
 `tests/test_wordle_voice_worker.py` covers the command side.
+
+## `wordle_reply.py`
+
+### Purpose
+
+Every recorded guess, spoken or typed on the board, gets a spoken reply worded by the model
+(DeepSeek, the call's one LLM) and becomes part of the conversation. `wordle_reply.py` is the pure
+core of that: it parses the server's facts, writes the trusted note the model words the reply
+from, writes the user-side application note for a board guess, and checks the worded reply before
+it is spoken. The module docstring states the rule: every fact "comes from the server's stored
+game", and a reply that contradicts it is replaced by the server's own line.
+
+### Where it sits
+
+`WordleTools._wordle_tool` calls `guess_result` on a `wordle-guess` body. `SarjyAgent` in `main.py`
+uses the rest:
+
+- `_wordle_reply_text` decides, in `_serve`, between a fixed line and a worded one;
+- `_worded_guess_reply` builds the request with `_reply_request`, appends `reply_note(result)` as
+  a trailing system message (`_with_memory_note`, so the cached start of the prompt is unchanged),
+  streams one reply through `_stream_reply` with `tool_choice="none"` and the turn's usage
+  recording, collects it whole (Wordle mode already buffers every reply), and speaks it only when
+  `reply_contradicts` is false and no tool call came back; any `GenerationFailure` or `ValueError`
+  (timeout, provider failure, size bound) speaks `result.spoken`;
+- `wordle_guessed` is the `wordle.guessed` notice handler (`apply_control`): ignored while the
+  popup is closed; otherwise one reaction task at a time (`wordle_reaction`), and a notice arriving
+  meanwhile only sets `wordle_notice_again`, so `_react_to_guesses` checks once more after the
+  reply is spoken;
+- `_react_once` returns when no call is live (`self.session` raises `RuntimeError`), reads
+  `/internal/agent/wordle/latest`, skips a result whose `key` equals `wordle_reacted` (a duplicate
+  notice, or a guess already answered by voice) or a popup closed meanwhile, waits through
+  `_user_quiet` (at most `WORDLE_QUIET_SECONDS`, 8 s, while `session.user_state` is `speaking`;
+  after that the reply is dropped), and then calls `session.generate_reply(user_input=...)` with a
+  `ChatMessage` whose text is `application_note(result, via)`. The message id maps to the result in
+  `wordle_typed`, and the reaction waits for the playout. The SDK queues the reply behind any
+  current speech and runs `llm_node` with that message, so the turn goes through `turn/start`
+  (usage limit, budget, `wordle_open`), `_serve`, persistence and metrics like any turn.
+
+The web client sends the notice (`sendGuessed` in `wordleActive.ts`) after a recorded guess:
+`via: "typed"` from `submitDraft`, `via: "voice"` from `guessWord` (a spoken guess the client
+recorded after a yes, or spelled letters). In a call the client then only shows that guess's line
+(`showOnly` in `wordleVoice.ts`) and the worker speaks.
+
+### Symbols
+
+| Symbol | Signature | Behavior |
+|---|---|---|
+| `MARKS`, `STATUSES` | frozensets | `green`/`yellow`/`gray`; `in_progress`/`won`/`lost`. |
+| `SOURCES` | dict | `via` → the note's wording: `typed` → "typed on the Wordle board", `voice` → "spoken Wordle guess". Anything else reads as `typed`. |
+| `NUMBERS` | dict | Number words (`no`, `zero` … `six`) the count checks read. |
+| `WIN_CLAIM`, `OUT_CLAIM` | compiled regexes | A claimed win ("you got it", "well done", "congrat…", "solved", "that's the word"); a claimed loss ("out of guesses", "no guesses left", "you lost"). |
+| `LEFT_CLAIM`, `USED_CLAIM` | compiled regexes | "N guesses left/remaining/to go"; "in N guesses/tries". |
+| `MARK_WORDS` | tuple | Mark phrases and the marks each may describe ("in the word" fits green or yellow). |
+| `LETTER_CLAIM` | compiled regex | Capital letters named with a mark: "S green", "S and E are green", "A is in the wrong spot". |
+| `COUNT_CLAIM` | compiled regex | Counted marks: "two greens", "one letter is yellow". |
+| `GuessResult` | frozen dataclass | `game_id`, `word`, `marks`, `status`, `guesses`, `attempts_remaining`, `spoken`, `answer`; `key` is `(game_id, guesses, word)`, one reply per key. |
+| `_word`, `_count` | `(value) -> str \| None`, `(value) -> int \| None` | Five capital letters; an int from 0 to 6 (not a bool). |
+| `guess_result` | `(body: object) -> GuessResult \| None` | Only a body with every fact: a recorded status, a five-letter word, five known marks, at least one guess, a count left, a spoken line, a game id, and an answer for a loss. A read-back, repeat, error or partial body gives `None`, so the fixed line stays. |
+| `marks_text` | `(result) -> str` | "S green, A yellow, …". |
+| `outcome_text` | `(result) -> str` | "N guesses left; the game goes on", "the user won … in N guesses", or "… lost; the answer was X". |
+| `application_note` | `(result, via) -> str` | The user side of a board-guess turn: "(typed on the Wordle board) SAUCE. Result: S green, …; 3 guesses left; the game goes on." Built by the worker from the stored game, never from the client, and persisted by `turn/start`, so later turns know the guess and its result. |
+| `reply_note` | `(result) -> str` | The trusted system note for the worded reply: the stored marks with their meaning, the outcome, "one or two short spoken sentences: a brief natural reaction, then the result", "Say the word", "Use only these facts", and per status: never mention the answer or hint (in progress), congratulate (won), say the answer (lost). |
+| `_number`, `_marks_for` | helpers | A number word or digit as an int; the marks a phrase may describe. |
+| `_wrong_letter_mark` | `(text, result) -> bool` | A letter claim no position of the guess supports (letters may repeat). |
+| `_wrong_mark_count` | `(text, result) -> bool` | A counted mark that differs from the stored marks. |
+| `_wrong_count` | `(text, result) -> bool` | A guesses-left or guesses-used count that differs from the stored game. |
+| `_wrong_outcome` | `(text, result) -> bool` | A win claim unless won, no win claim when won, a loss claim before the end, a loss reply without the answer, or any mention of "answer" mid-game. |
+| `names_word` | `(text, word) -> bool` | The guess appears as the word or spelled letter by letter. |
+| `reply_contradicts` | `(text, result) -> bool` | True for an empty reply, a reply without the guess, or any of the wrong outcome, count, letter or counted-mark checks. |
+
+### Invariants and failure handling
+
+- Marks, counts, the outcome and the answer reach the model only from the stored game: the tool
+  result for a spoken guess, `/internal/agent/wordle/latest` for a board guess. The client notice
+  carries no game state and cannot choose the note's content beyond the `SOURCES` wording.
+- Mid-game the model is never given the answer, and a reply that talks about it is not spoken.
+- A board guess is recorded once, by the client; the worker only reads and replies. One reply per
+  guess key, whichever of voice or the board recorded it.
+- The check is a floor, not proof: lowercase letter claims or loosely worded marks pass it. The
+  model is told to use only the given facts, and the fallback is always the server's line.
+
+### Tests
+
+`tests/test_wordle_guess_reply.py`: the check (faithful replies pass, each kind of contradiction
+is caught, a Hypothesis property that the server's own in-progress line never counts as a
+contradiction), `guess_result` rejecting read-backs, repeats, errors and partial bodies, the
+model-worded reply to a recorded spoken guess (and the fallback on a win claim, a dropped word or a
+failed call), the read-back staying fixed without a model call, a `wordle.guessed` notice giving
+one status read and one worded reply with duplicates ignored, no reply while the popup is closed or
+for a guess already answered by voice, and the next turn's compiled context holding the board
+guess, its result and the reply.
 
 ## `wordle_commands.py`
 

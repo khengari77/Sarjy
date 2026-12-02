@@ -78,6 +78,22 @@ def spoken_for(view, *, prefix: str = "", scope: str = "latest") -> str:
     return f"{prefix}{left}"
 
 
+def guess_facts(view) -> dict:
+    """The newest guess and the game's state as data, for the voice worker's worded reply and its checks.
+
+    ``answer`` stays ``None`` until the game is won or lost, exactly like the stored view.
+    """
+    latest = view.guesses[-1] if view.guesses else None
+    return {
+        "game_id": view.id,
+        "word": latest.word if latest else None,
+        "marks": list(latest.marks) if latest else [],
+        "guesses": len(view.guesses),
+        "attempts_remaining": view.attempts_remaining,
+        "answer": view.answer,
+    }
+
+
 def describe_game(view) -> str:
     lines = [_marks_text(guess.word, guess.marks) for guess in view.guesses]
     board = "No guesses yet." if not lines else "Guesses so far: " + "; ".join(lines) + "."
@@ -187,6 +203,8 @@ async def wordle_tool(
             "guess for submit_wordle_guess; do not call play_wordle again. "
         )
     return {
+        # A recorded guess also carries its facts, so the worker can check the reply the model words for it.
+        **(guess_facts(view) if action == "guess" else {}),
         "status": view.status,
         "ui": "open" if action != "status" else "refresh",
         "spoken": spoken_for(
@@ -196,3 +214,18 @@ async def wordle_tool(
         ),
         "message": prefix + describe_game(view),
     }
+
+
+async def wordle_latest(db: AsyncSession, *, owner_id: str, enabled: bool, source: WordleSource, timezone: str) -> dict:
+    """Today's game for the voice worker after a guess recorded outside the call (typed on the board).
+
+    Read-only and keyed to no turn: the worker reads it before it opens the turn that answers the guess. The marks,
+    counts and outcome come only from the stored game; the answer only once it is won or lost.
+    """
+    if not enabled:
+        return {"status": "disabled"}
+    try:
+        _, _, view = await _today(db, owner_id, source, timezone)
+    except WordleServiceError as exc:
+        return {"status": "error", "code": exc.code}
+    return {**guess_facts(view), "status": view.status, "spoken": spoken_for(view)}
