@@ -387,6 +387,31 @@ promotion text removed from snapshots, journal previous content blanked in a
 real snapshot shape), `tests/test_conversation_delete_postgres.py` (delete waits
 for a shared writer; no deadlock with a memory write holding the owner lock).
 
+## `services/account_reset.py` — a full account reset
+
+> `apps/api/app/services/account_reset.py`
+
+Owner, 2 Dec: "a full reset button with a confirmation. The button resets your
+account as if it's new." Unlike a conversation delete this is a real row
+deletion: every row the owner has goes, except the login (`identities`,
+`accounts`, `account_sessions`) and `usage_windows` (the spend and rate limit,
+which a reset must not refill).
+
+| Symbol | Behaviour |
+|---|---|
+| `_refuse_live_call` (`:42`) | Any of the owner's `VoiceSession` rows with a live call (`call_is_live`) → 409 `CALL_ACTIVE`, so the worker never writes into rows being deleted. |
+| `reset_account` (`:49`) | `reset_account(db, *, owner_id) -> None`: `lock_owner_memories`, `_refuse_live_call`, then deletes children before parents (foreign keys are NO ACTION): context exclusions, memory terms, memories (their `supersedes_id` chain is cleared first), context operations, capture decisions, write requests, setting write requests and revisions, user settings, Wordle guesses and games, the tool calls, context snapshots and turn metrics of the owner's turns, context revisions, turns, voice sessions, conversations; commits. Any `BaseException` rolls back and re-raises. |
+
+Missing settings fall back to defaults on read, and the next settings write
+recreates the row, so the account behaves exactly like a new one.
+
+Tests: `tests/test_account_reset.py` (every owned table emptied for the owner
+only while another owner keeps everything; still signed in with an empty chat
+list; 409 during a live call; 422 without the exact `{"confirm": "RESET"}`; 401
+without a session) and `tests/test_account_reset_postgres.py` (a row in every
+owned table, linked as in production including a correction chain, deleted on
+PostgreSQL where foreign keys are enforced).
+
 ## Invariants and deliberate omissions
 
 - **Delete is a tombstone, not a row deletion.** The id survives so foreign keys
