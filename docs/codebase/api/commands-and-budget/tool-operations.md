@@ -67,7 +67,7 @@ sequenceDiagram
 | `ToolOperationClaim` | Frozen dataclass: `kind` (`claimed`/`completed`/`pending`/`failed`/`unknown`), `result` and `error_code`. | — |
 | `claim_tool_operation` | Inserts the claim or compares the existing turn, name and arguments hash and maps the stored state. | db, turn id, key, name, arguments → `ToolOperationClaim` |
 | `complete_tool_operation` | Conditional `pending → completed` with the result; not pending is a 409. | db, key, result → `None` |
-| `fail_tool_operation` | Conditional `pending → failed`, storing `{"error": code}` and the code. | db, key, code → `None` |
+| `fail_tool_operation` | Conditional `pending → failed`, storing the given `result` (default `{"error": code}`) and the code. The weather route passes its `{"error", "message"}` body so a replay returns the same message. | db, key, code, result → `None` |
 | `unknown_tool_operation` | Conditional `pending → unknown`, clearing the result. | db, key, code → `None` |
 
 ## `domain/tool_operations.py`
@@ -83,7 +83,7 @@ sequenceDiagram
 
 Tables: `UNKNOWN_TOOL_ERRORS` = `WEATHER_UNAVAILABLE`, `TOOL_DELIVERY_UNKNOWN`;
 `FAILED_TOOL_ERRORS` = `LOCATION_NOT_FOUND`, `AMBIGUOUS_LOCATION`, `LOCATION_EXCLUDED`,
-`CITY_REQUIRED`; `MAX_OPERATION_KEY = 100`.
+`LOCATION_CONTEXT_REQUIRED`, `CITY_REQUIRED`; `MAX_OPERATION_KEY = 100`.
 
 ## Invariants and gotchas
 
@@ -96,7 +96,7 @@ Tables: `UNKNOWN_TOOL_ERRORS` = `WEATHER_UNAVAILABLE`, `TOOL_DELIVERY_UNKNOWN`;
 - `unknown` is never replayed as success. It is reported as an unknown outcome so the
   caller does not repeat a possibly delivered effect.
 - `pending` blocks duplicates with `TOOL_OPERATION_IN_PROGRESS`.
-- `fail_tool_operation` stores both a `{"error": code}` result and the `error_code`
+- `fail_tool_operation` stores both a result (by default `{"error": code}`) and the `error_code`
   column; `unknown_tool_operation` stores no result.
 - The service never calls an external tool itself; it only records the claim and outcome.
 

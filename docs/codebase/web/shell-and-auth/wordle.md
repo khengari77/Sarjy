@@ -155,7 +155,13 @@ scope/day/word, so a replay is idempotent and a changed word is a new guess.
 Private helpers: `collapseSpelledLetters`, `guessTail`, `parseGuess`;
 constants `INVALID_GUESS_SPOKEN`, `CONVERSATIONAL`, `GUESS_PATTERNS`, `SPELLED`,
 `PLAY`, `REMAINING`, `GUESSES`, `QUIT`, `REVEAL`, `RESET`, `RESET_ACTIVE`,
-`CONFIRM`, `CANCEL`, `AMBIGUOUS_PLAY`, `AMBIGUOUS_ACTION`.
+`QUIT_ACTIVE`, `CONFIRM`, `CANCEL`, `AMBIGUOUS_PLAY`, `AMBIGUOUS_ACTION`.
+`QUIT_ACTIVE` (contract `quit_active`) adds the looser closes that count only
+while the game is open: "close word" / "close word on" / "close world"
+(speech-to-text for "close Wordle"), polite lead-ins, "stop playing", "I'm done",
+"end the game" and a bare "quit". Spelled letters that come with other words
+("Source, s a u c e.") are left to the worker, which records them itself
+(fixture field `workerGuess`), so exactly one side acts on each utterance.
 
 ## Shared state and the port
 
@@ -296,16 +302,20 @@ Private helpers: `guessesLeft`, `statusLine`, `unavailableText`,
 
 File: [`wordleActive.ts`](../../../../apps/web/src/lib/wordle/wordleActive.ts).
 
-`createActiveSync(send, isOpen, pending?)` publishes
-`{type:'wordle.active', value}` and `{type:'wordle.pending', value}`, swallowing
-a synchronous throw and a rejected send. The room may not exist when the game
+`createActiveSync(send, isOpen, pending?, finished?)` publishes
+`{type:'wordle.active', value}`, `{type:'wordle.pending', value}` and
+`{type:'wordle.finished', value}` (today's game won or lost, so the worker offers
+to close instead of asking for a guess), swallowing
+a synchronous throw and a rejected send. The launcher's effect reads the game
+view through `finished`, so a win or loss re-publishes the flags. The room may not exist when the game
 opens, so `handleEvent` re-publishes on every `status` event except
 `disconnected` and `reconnecting`.
 
 `applyWordleToolEvent(game, event, voice?)` reacts to model tool events:
 `confirm_guess` arms the yes/no for `event.word` without speaking;
-`confirm_reset` arms reset; `close` closes the game; `open` opens a closed popup
-and then refreshes; any other action refreshes in place.
+`confirm_reset` arms reset; `close` closes the game; `open` (the worker recorded
+a guess or started the game) clears any pending yes/no, whose read-back is stale
+now, opens a closed popup and then refreshes; any other action refreshes in place.
 
 ### wordleOpen.svelte.ts
 

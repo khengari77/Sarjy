@@ -155,7 +155,7 @@ Branch by branch:
    `release_wait_ms`, yield the deterministic line, and schedule persistence. Nothing the model
    says is heard on a command turn; TTS remains budgeted and the deterministic spoken line is the
    whole assistant turn.
-2. **Fixed reply.** `_fixed_reply` can return a forced question once, or the Wordle-mode nudge.
+2. **Fixed reply.** `_fixed_reply` can return a forced question once, or the Wordle-mode answer to a stray yes/no.
    Record `release_wait_ms`, yield it, persist.
 3. **Memory question.** When a proposal exists and `_question_due()` is true, the exact question is
    `proposal["question"]` or `Should I remember this: <text>?`. Set `memory_question_key`

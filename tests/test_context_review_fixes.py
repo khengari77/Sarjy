@@ -35,7 +35,13 @@ def test_qualified_city_and_unknown_legacy_evidence_fail_closed():
     for city in ["Tripoli", "Tripoli, Libya"]:
         decision = decide_weather_request(city=city, country="LY", user_text="What is the weather?", excluded=blocked)
         assert not decision.allowed and decision.reason == "LOCATION_EXCLUDED"
-    assert not decide_weather_request(city="Tripoli", country="LY", user_text="What is the weather?").allowed
+    # A model-chosen city with no exclusion is allowed; only unknown (legacy) evidence still fails closed.
+    chosen = decide_weather_request(city="Tripoli", country="LY", user_text="What is the weather?")
+    assert chosen.allowed and chosen.source == "model"
+    legacy = decide_weather_request(
+        city="Tripoli", country="LY", user_text="What is the weather?", evidence_known=False
+    )
+    assert not legacy.allowed and legacy.reason == "LOCATION_CONTEXT_REQUIRED"
     assert decide_weather_request(city="Tripoli, Libya", country="LY", user_text="Weather in Tripoli?").allowed
 
 
