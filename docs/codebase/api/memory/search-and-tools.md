@@ -237,10 +237,10 @@ its budgets and its failure behaviour are documented in
 | Constant | Value | Line |
 |---|---|---|
 | `_ANY_LANGUAGE` | a sentence stating the criteria apply in any language | `:20` |
-| `FACT_QUESTION` | a `choice` question with `yes`/`no` criteria for a lasting personal fact | `:22-39` |
-| `TIER_QUESTION` | a `choice` question over `normal`/`third_party`/`health`/`finance`/`credential`, asking for the most cautious tier | `:41-69` |
-| `NEGATION_QUESTION` | a `choice` question with `yes`/`no` for a retraction, correction or negation | `:71-86` |
-| `OBSERVER_QUESTIONS` | `{"fact": FACT_QUESTION, "tier": TIER_QUESTION, "negation": NEGATION_QUESTION}` | `:88-92` |
+| `FACT_QUESTION` | a `choice` question with `yes`/`no` criteria for a lasting personal fact about the speaker or someone in their life (family, partner, friend, colleague); moods, passing remarks and one-off events such as a visit or a call are `no` | `:22-41` |
+| `TIER_QUESTION` | a `choice` question over `normal`/`third_party`/`health`/`finance`/`credential`, asking for the most cautious tier | `:43-71` |
+| `NEGATION_QUESTION` | a `choice` question with `yes`/`no` for a retraction, correction or negation | `:73-88` |
+| `OBSERVER_QUESTIONS` | `{"fact": FACT_QUESTION, "tier": TIER_QUESTION, "negation": NEGATION_QUESTION}` | `:90-94` |
 | `MAX_OBSERVER_CHARS` | `2000` | `:94` |
 | `_YES_NO` | `{"yes": True, "no": False}` | `:95` |
 | `_TIERS` | `{sensitivity.value: sensitivity}` for every `Sensitivity` | `:96` |

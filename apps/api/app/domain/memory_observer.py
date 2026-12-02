@@ -22,18 +22,20 @@ _ANY_LANGUAGE = " The criteria apply in any language; the instruction may be in 
 FACT_QUESTION: Final[dict[str, Any]] = {
     "type": "choice",
     "instructions": (
-        "Does the current instruction state a lasting personal fact about the speaker that would still be true "
-        "later and useful to remember? Judge only the instruction itself." + _ANY_LANGUAGE
+        "Does the current instruction state a lasting personal fact about the speaker or someone in their life that "
+        "would still be true later and useful to remember? Judge only the instruction itself." + _ANY_LANGUAGE
     ),
     "criteria": {
         "yes": (
             "A stable fact about the speaker: their name, where they live or work, a preference, a relationship, "
-            "an allergy, a possession or a plan that remains relevant. A polite request to remember such a fact "
-            "also counts."
+            "an allergy, a possession or a plan that remains relevant. A stable fact about someone in the "
+            "speaker's life, such as a family member, partner, friend or colleague, also counts: where they live, "
+            "their health, their job or their birthday. A polite request to remember such a fact also counts."
         ),
         "no": (
             "No lasting personal fact: a task or reminder, a question, a quotation, a hypothetical or conditional, "
-            "chit-chat, small talk, the weather, an instruction to the assistant, or a fact about someone else."
+            "chit-chat, small talk, a mood or passing remark, a one-off event such as a visit or a call, the "
+            "weather, an instruction to the assistant, or news about public figures or strangers."
         ),
     },
 }

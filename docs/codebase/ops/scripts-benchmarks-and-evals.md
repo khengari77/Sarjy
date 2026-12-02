@@ -92,6 +92,26 @@ None is part of CI.
 |---|---|
 | `main` | Key guard, loop over the fixture, accuracy and latency summary. |
 
+## `scripts/jev_observer_eval.py`
+
+- **Purpose**: live evaluation of the background memory observer's Jev questions over
+  `tests/fixtures/jev_observer_live_cases.json` (19 turns labelled `save` or `skip`: lasting
+  facts about the speaker or someone in their life, against chit-chat, moods, one-off events,
+  tasks and questions). Manual, never run in CI, makes quota calls. Jev alone decides; no
+  regex or extraction runs.
+- **Usage**: `PYTHONPATH=apps/api JEV_API_KEY=... uv run python scripts/jev_observer_eval.py`.
+- **What it does**: posts `build_observer_request(case["text"])` to `JEV_ENDPOINT`, parses it
+  with `parse_observer_response` and compares the Automatic-mode `observer_plan` (with the
+  keyword floor) with `expected`. Output is the same `MISS ...` lines and
+  `correct N/M latency ms: ...` summary as `jev_memory_eval.py`.
+- **Results**: 2 Dec, 13/19 with the old fact question (every fact about another person
+  missed), 19/19 after it was widened to people in the speaker's life; median 189 ms.
+- **Env vars**: `JEV_API_KEY`. **Money**: metered/quota Jev calls.
+
+| Symbol | What it does |
+|---|---|
+| `main` | Key guard, loop over the fixture, accuracy and latency summary. |
+
 ## `scripts/jev_ui_eval.py`
 
 - **Purpose**: live evaluation of Jev UI-command classification over
