@@ -27,10 +27,17 @@ function toApi(req, res) {
     if (!res.headersSent) res.writeHead(502, { 'content-type': 'application/json' });
     res.end('{"detail":{"code":"API_UNAVAILABLE"}}');
   });
+  // The worker gave up (its own timeout): drop the API connection now rather than leave it half open.
+  res.on('close', () => {
+    if (!res.writableFinished) upstream.destroy();
+  });
   req.pipe(upstream);
 }
 
-createServer((req, res) => (req.url?.startsWith('/internal/') ? toApi(req, res) : handler(req, res))).listen(
-  Number(process.env.PORT || 3000),
-  process.env.HOST || '0.0.0.0',
-);
+const server = createServer((req, res) => (req.url?.startsWith('/internal/') ? toApi(req, res) : handler(req, res)));
+// The worker keeps connections open for 50 s between turns (stream_completion.KEEPALIVE_LIMITS) and the API waits 65 s
+// to match (#224). Node's default 5 s would close them in every pause, so the next turn pays a new TLS handshake or
+// lands on a dead socket. Same timeouts as the API.
+server.keepAliveTimeout = 65_000;
+server.headersTimeout = 66_000;
+server.listen(Number(process.env.PORT || 3000), process.env.HOST || '0.0.0.0');

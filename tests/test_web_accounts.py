@@ -408,11 +408,22 @@ def test_worker_calls_reach_the_local_api_and_none_works_without_the_worker_secr
         }
     )
     assert len(paths) > 10
+    traced: list[str] = []
     for path, method in paths:
         response = httpx.request(method, site.origin + path, json={}, timeout=10)
         # The API answered (a JSON error from FastAPI, not the web's sign-in page) and refused.
         assert response.status_code in {401, 403, 422}, (path, response.status_code, response.text[:200])
         assert response.headers["content-type"].startswith("application/json"), path
+
+    # One connection survives a pause between turns (Node's default would close it after 5 s).
+    with httpx.Client(timeout=10, limits=httpx.Limits(keepalive_expiry=50)) as worker:  # as the worker
+        worker.post(site.origin + "/internal/agent/warm")
+        time.sleep(10)  # past Node's 5 s default and its close grace
+        traced.clear()
+        again = worker.post(
+            site.origin + "/internal/agent/warm", extensions={"trace": lambda name, info: traced.append(name)}
+        )
+    assert again.status_code == 401 and not any(name.startswith("connection.connect_tcp") for name in traced)
 
     warmed = httpx.post(site.origin + "/internal/agent/warm", timeout=10)
     assert warmed.status_code == 401 and warmed.json()["detail"]["code"] == "WORKER_AUTH_REQUIRED"

@@ -113,7 +113,10 @@ combined container) and streams the answer back; an unreachable API is a 502
 (turn start/finalize, commands, tools, the memory observer), so the combined app
 can replace the separate API app (owner, 2 Dec). Every `/internal` route checks
 the worker's `x-agent-secret` in the API itself, and the old API app exposed the
-same paths publicly, so the forward adds no exposure. Everything else, including
+same paths publicly, so the forward adds no exposure. The server keeps idle connections for 65 s
+(`keepAliveTimeout = 65_000`, `headersTimeout = 66_000`), like the API (#224):
+the worker reuses its connection for 50 s between turns, and Node's 5 s default
+would force a new handshake after every pause. Everything else, including
 the request gate in the SvelteKit `handle` hook, stays with the web handler. It
 expects a prior `pnpm build`; `playwright.proxy.config.ts` runs
 `node build/index.js` (the adapter's own entry) instead.
