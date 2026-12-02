@@ -15,7 +15,8 @@ from sqlalchemy import cast, inspect, literal, null, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only
 
-from app.domain.context import ContextCandidate, canonical_json
+from app.domain.app_state import APP_STATE_ID
+from app.domain.context import ContextCandidate, canonical_json, interrupted_reply
 from app.domain.restatement import restating_turn_ids
 from app.domain.weather_permissions import LocationEvidence
 from app.infrastructure.database import Memory, ToolCall, Turn
@@ -33,6 +34,12 @@ DEPENDENCY_CLOSURE_LIMIT = 200
 # set; exclusions and correction lineage remain authoritative by exact id.
 MEMORY_CANDIDATE_LIMIT = 200
 TOOL_RESULT_LIMIT = 50
+# Turns the model sees as history: user turns and completed replies, plus the spoken part of an interrupted reply
+# (marked, see ``interrupted_reply``). A failed reply and a user turn the worker superseded (an early transcript
+# fragment such as "What about", whose full utterance is its own turn) are never history.
+HISTORY_STATUSES = ("completed", "interrupted")
+# Turns a stored snapshot can name as provenance: history, and a superseded fragment named before it was superseded.
+PROVENANCE_STATUSES = ("completed", "interrupted", "superseded")
 _ID_CHUNK = 400
 # Explicit column lists for the one-statement turn-start read.  The union parts
 # share this order; ``snapshot`` and the deferred ``embedding`` are deliberately
@@ -278,9 +285,11 @@ def _dependency_ids(turn: Turn, snapshots: Mapping[str, dict] | None = None) -> 
     derivation = snapshot.get("derivation")
     values = derivation.get("record_ids") if isinstance(derivation, dict) else snapshot.get("included_record_ids")
     if isinstance(values, list):
-        # Synthetic retraction ids are not stored records; they never propagate.
+        # Synthetic retraction ids and the app-state block are not stored records; they never propagate.
         references.update(
-            value for value in values if isinstance(value, str) and not value.startswith(RETRACTION_PREFIX)
+            value
+            for value in values
+            if isinstance(value, str) and not value.startswith(RETRACTION_PREFIX) and value != APP_STATE_ID
         )
     return references
 
@@ -356,7 +365,7 @@ async def _discover_closure_candidates(
                 select(Turn.id)
                 .where(
                     Turn.conversation_id == conversation_id,
-                    Turn.status == "completed",
+                    Turn.status.in_(PROVENANCE_STATUSES),
                     Turn.id.in_(chunk),
                 )
                 .order_by(Turn.created_at, Turn.id)
@@ -373,7 +382,7 @@ async def _discover_closure_candidates(
                 .where(
                     ToolCall.id.in_(chunk),
                     Turn.conversation_id == conversation_id,
-                    Turn.status == "completed",
+                    Turn.status.in_(PROVENANCE_STATUSES),
                 )
                 .order_by(ToolCall.id)
                 .limit(remaining)
@@ -439,7 +448,7 @@ async def _admitted_turns(
     A caller that keeps provenance in ``snapshots`` gets the turn columns plus the two provenance keys (recorded
     there), never the stored prompt; without it the whole row is loaded as before.
     """
-    scope = (Turn.conversation_id == conversation_id, Turn.status == "completed", Turn.id.in_(load_ids))
+    scope = (Turn.conversation_id == conversation_id, Turn.status.in_(PROVENANCE_STATUSES), Turn.id.in_(load_ids))
     order = (Turn.created_at, Turn.id)
     if snapshots is None:
         return list((await db.scalars(select(Turn).where(*scope).order_by(*order))).all())
@@ -596,7 +605,7 @@ async def _recent_turns(db: AsyncSession, conversation_id: str, *, limit: int) -
                     Turn.created_at,
                 )
             )
-            .where(Turn.conversation_id == conversation_id, Turn.status == "completed")
+            .where(Turn.conversation_id == conversation_id, Turn.status.in_(HISTORY_STATUSES))
             .order_by(Turn.created_at.desc(), Turn.id.desc())
             .limit(limit)
         )
@@ -701,7 +710,7 @@ def _combined_read_statement(owner_id: str, conversation_id: str, *, history_lim
             *_null_columns(_MEMORY_READ_COLUMNS, _MEMORY_LABELS),
             *_null_columns(_TOOL_READ_COLUMNS, _TOOL_LABELS),
         )
-        .where(Turn.conversation_id == conversation_id, Turn.status == "completed")
+        .where(Turn.conversation_id == conversation_id, Turn.status.in_(HISTORY_STATUSES))
         .order_by(Turn.created_at.desc(), Turn.id.desc())
         .limit(history_limit * HISTORY_WINDOW_MULTIPLIER)
     )
@@ -944,7 +953,7 @@ async def read_context_inputs(
         blocked.update(more)
         blocked_tools.update(more_tools)
     history = tuple(
-        ContextCandidate(id=turn.id, role=turn.role, text=turn.text, origin="history")
+        ContextCandidate(id=turn.id, role=turn.role, text=_history_text(turn), origin="history")
         for turn in window[-history_limit:]
         if turn.id not in blocked
     )
@@ -957,8 +966,9 @@ async def read_context_inputs(
             source=call.name,
             dependencies=tool_dependencies[call.id],
             # Tool calls carry no timestamp of their own; their parent turn places
-            # them chronologically.
+            # them chronologically, and in the history right after that turn.
             created_at=turn.created_at,
+            anchor=turn.id,
         )
         for call, turn in tool_rows
         if call.id not in blocked_tools
@@ -980,6 +990,12 @@ async def read_context_inputs(
     )
 
 
+def _history_text(turn: Turn) -> str:
+    """A turn's text as the model sees it; an interrupted reply is what was spoken before the cut, marked so."""
+    text = turn.text or ""
+    return interrupted_reply(text) if turn.role == "assistant" and turn.status == "interrupted" else text
+
+
 class _OrmMemoryReader:
     async def candidates(self, db: AsyncSession, *, owner_id: str, conversation_id: str) -> MemoryCandidates:
         return await orm_memory_candidates(db, owner_id=owner_id, conversation_id=conversation_id)
@@ -997,11 +1013,13 @@ def location_evidence(entries: Sequence[dict]) -> tuple[LocationEvidence, ...]:
 __all__ = [
     "ContextInputs",
     "DEPENDENCY_CLOSURE_LIMIT",
+    "HISTORY_STATUSES",
     "HISTORY_LIMIT",
     "HISTORY_WINDOW_MULTIPLIER",
     "MEMORY_CANDIDATE_LIMIT",
     "MemoryCandidates",
     "MemoryReader",
+    "PROVENANCE_STATUSES",
     "RETRACTION_PREFIX",
     "TOOL_RESULT_LIMIT",
     "location_evidence",

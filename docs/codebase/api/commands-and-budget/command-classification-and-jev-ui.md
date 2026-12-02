@@ -96,12 +96,14 @@ owns request construction and response validation.
 `parse_ui_response` requires the exact model, an `answers` mapping and one valid answer
 per question. `evaluate_ui_classification` then walks the answers:
 
+- first, a `memory_panel`, `memory_mode` or `memory_undo` family (`_MEMORY_FAMILIES`) while
+  `_memory_tool_wanted(memory_op)` holds → `None`, so "what do you know about me?" still
+  reaches recall and "stop remembering my job" still reaches forget. This comes before the
+  compound check: the one-change-at-a-time question would also take the turn and drop the
+  forced memory tool;
 - a confident `multiple_commands` route → `UiClarificationDecision`;
 - a confident `conversation` route → `None`;
 - an unconfident family → `None`;
-- a `memory_panel`, `memory_mode` or `memory_undo` family (`_MEMORY_FAMILIES`) while
-  `_memory_tool_wanted(memory_op)` holds → `None`, so "what do you know about me?" still
-  reaches recall and "stop remembering my job" still reaches forget;
 - a confident `wordle` family → `UiWordleOpenDecision` (there is no detail question);
 - a confident `end_call`, `new_conversation` or `mute` family (`CALL_CONTROL_FAMILIES`) →
   `UiConfirmDecision` with `EndCall`, `NewConversation` or `MuteMicrophone`. It is never

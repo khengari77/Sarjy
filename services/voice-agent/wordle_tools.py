@@ -17,6 +17,7 @@ from typing import Any, Final
 import httpx
 from app.domain.tool_operations import operation_key
 from livekit.agents import RunContext, function_tool
+from wordle_reply import GuessResult, guess_result
 
 # Common five-letter words that are ordinary speech, not guesses.
 NOT_GUESSES = frozenset(
@@ -102,6 +103,10 @@ class WordleTools:
     current_text: str
     wordle_active: Any
     wordle_finished: Any
+    # A guess recorded this turn (by the turn, keyed like ``wordle_spoken``): the reply is worded from it.
+    wordle_recorded: dict[str, GuessResult]
+    # The last guess the call answered (``GuessResult.key``); a board notice for the same guess is not answered again.
+    wordle_reacted: tuple[str, int, str] | None
 
     async def _wordle_direct(self, path: str, *, turn: str | None = None, **arguments: Any) -> str | None:
         """Run a Wordle tool without the model; returns the exact line to speak (None on failure).
@@ -147,6 +152,10 @@ class WordleTools:
             return WORDLE_FAILED
         if not isinstance(body, dict):
             return WORDLE_FAILED
+        recorded = guess_result(body) if path == "wordle-guess" else None
+        if recorded is not None:
+            self.wordle_recorded[turn] = recorded
+            self.wordle_reacted = recorded.key
         spoken = body.get("spoken")
         spoken_lines = self.wordle_spoken.setdefault(turn, []) if isinstance(spoken, str) and spoken else None
         if spoken_lines is not None:

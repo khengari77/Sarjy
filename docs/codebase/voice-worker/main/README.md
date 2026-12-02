@@ -120,7 +120,7 @@ Grouped by where the symbol lives; each row points at the file that explains it.
 | `resolve_say_request` | function | Authenticate the `sarjy.say` caller and validate its payload. | [`tools-memory-and-commands.md`](tools-memory-and-commands.md) |
 | `perform_say` | function | Speak validated client-owned text without adding it to chat history. | [`tools-memory-and-commands.md`](tools-memory-and-commands.md) |
 | `register_voice_controls` | function | Register the `sarjy.say` RPC and the control data callback. | [`tools-memory-and-commands.md`](tools-memory-and-commands.md) |
-| `apply_control` | function | Accept supported Wordle flags only from non-agent participants. | [`tools-memory-and-commands.md`](tools-memory-and-commands.md) |
+| `apply_control` | function | Accept supported Wordle flags, and the `wordle.guessed` notice, only from non-agent participants. | [`tools-memory-and-commands.md`](tools-memory-and-commands.md) |
 | `_record_call_stage` | function | Add one call-start timing relative to the accepted job. | [`call-lifecycle.md`](call-lifecycle.md) |
 | `_log_call_start_stages` | function | Emit the one structured call-start stage line. | [`call-lifecycle.md`](call-lifecycle.md) |
 | `play_greeting` | function | Wait for a participant, speak the intro, mark a full intro only if it played out. | [`call-lifecycle.md`](call-lifecycle.md) |

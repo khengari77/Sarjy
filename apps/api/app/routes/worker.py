@@ -3,7 +3,7 @@
 import asyncio
 import logging
 from datetime import UTC, datetime, timedelta
-from typing import Literal
+from typing import Any, Literal
 from uuid import uuid4
 
 from fastapi import BackgroundTasks, Depends, HTTPException, Request
@@ -13,6 +13,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings
+from app.domain.app_state import client_state, render_app_state, state_json
 from app.domain.budget import budget_day, deepseek_cost_micro_usd
 from app.domain.commands import CommandResult, parse_exact_command, unsupported_command
 from app.domain.context import ContextCandidate, compile_turn_context, validate_assembly
@@ -49,7 +50,8 @@ from app.infrastructure.database import (
     VoiceSession,
 )
 from app.infrastructure.upsert import insert_ignore
-from app.routes.wordle_tools import register_wordle_tool_routes
+from app.routes.wordle_tools import register_wordle_latest_route, register_wordle_tool_routes
+from app.services.app_state import server_app_state
 from app.services.budget import record_spend, spent_out
 from app.services.budget import reserve as reserve_development_budget
 from app.services.command_classification import StoredClassifier, classification_key
@@ -107,6 +109,9 @@ class AgentInput(BaseModel):
     # Whether the Wordle popup is open, reported by the worker; None (an older worker) keeps the full Wordle rules.
     # A retried turn/start replays the first attempt's snapshot, so its rules keep that attempt's popup state.
     wordle_open: bool | None = None
+    # The browser's part of the app-state block (theme, microphone, open panel, Wordle popup), relayed by the worker.
+    # Validated field by field (app_state.client_state): an unknown key or invalid value is dropped, never an error.
+    ui_state: dict[str, Any] | None = Field(default=None, max_length=16)
 
 
 class MemoryConfirm(BaseModel):
@@ -126,6 +131,9 @@ class AgentOutput(BaseModel):
     turn_id: str
     text: str = Field(max_length=20000)
     status: Literal["completed", "interrupted", "failed"]
+    # The worker closed an early turn it did not adopt (a transcript fragment such as "What about"); the full utterance
+    # is its own turn. With ``failed`` the user turn is marked ``superseded`` and leaves the model's history.
+    superseded: bool = False
 
 
 class WeatherInput(BaseModel):
@@ -354,6 +362,13 @@ def register_worker_routes(
             return await _run_memory_tool(guard, config, db, request, body, name, arguments, effect)
 
         register_wordle_tool_routes(app, config=config, database=database, run_tool=run_tool, source=wordle_source)
+
+        async def owner_of(request, db):
+            # The live session's conversation owner; a deleted conversation 404s like every worker write.
+            voice = await guard(request, db)
+            return (await _live_conversation(db, voice.conversation_id)).owner_id
+
+        register_wordle_latest_route(app, config=config, database=database, owner_of=owner_of, source=wordle_source)
 
 
 def _memory_secret(config: Settings) -> str:
@@ -763,7 +778,7 @@ async def _record_turn_metrics(db: AsyncSession, voice: VoiceSession, body: Turn
 
 
 def _compile_turn_context(
-    *, revision, instructions, history, memories, tool_results, current_turn, excluded_ids, pipeline
+    *, revision, instructions, history, memories, tool_results, current_turn, excluded_ids, pipeline, app_state=""
 ):
     try:
         return compile_turn_context(
@@ -775,6 +790,7 @@ def _compile_turn_context(
             current_turn=current_turn,
             excluded_ids=excluded_ids,
             pipeline=pipeline,
+            app_state=app_state,
         )
     except ValueError as exc:
         if str(exc) == "CONTEXT_BUDGET_EXCEEDED":
@@ -882,6 +898,25 @@ async def _turn_start_context(db: AsyncSession, request: Request, request_id: st
     return conversation, existing, settings_row, voice, usage_window, spent
 
 
+def _user_settings(settings_row: UserSetting | None) -> UserSettings:
+    if settings_row is None:
+        return UserSettings()
+    return UserSettings(
+        speaking_speed=settings_row.speaking_speed,
+        captions_visible=settings_row.captions_visible,
+        approved_voice_id=settings_row.approved_voice_id,
+        response_preference=settings_row.response_preference,
+        memory_mode=settings_row.memory_mode,
+        revision=settings_row.revision,
+    )
+
+
+def _supersede_fragment(body: AgentOutput, user_turn: Turn) -> None:
+    """A retired early turn's fragment leaves the history, in the same transaction as its failed reply."""
+    if body.superseded and body.status == "failed" and user_turn.role == "user":
+        user_turn.status = "superseded"
+
+
 def _start_early_classification(app, conversation_id: str, body: AgentInput) -> None:
     """Authorized and not a replay: Jev needs only the text, so it runs while the rest of turn/start compiles.
 
@@ -939,6 +974,18 @@ def _register_turn_routes(app, *, config: Settings, database, guard, sessions, e
         inputs = await read_context_inputs(
             db, owner_id=conversation.owner_id, conversation_id=voice.conversation_id, combined_read=True
         )
+        settings_value = _user_settings(settings_row)
+        # The worker's popup flag is the one the rules follow; the rest of its report is checked field by field.
+        client = client_state({**(body.ui_state or {}), "wordle_open": body.wordle_open})
+        server = await server_app_state(
+            db,
+            owner_id=conversation.owner_id,
+            settings=settings_value,
+            pipeline=pipeline,
+            conversation_mode=conversation.memory_mode,
+            account_mode=settings_row.memory_mode if settings_row is not None else None,
+            wordle_open=client.wordle_open is True,
+        )
         compiled = _compile_turn_context(
             revision=conversation.revision,
             instructions=instructions,
@@ -948,6 +995,7 @@ def _register_turn_routes(app, *, config: Settings, database, guard, sessions, e
             current_turn=ContextCandidate(id=turn.id, role="user", text=turn.text, origin="history"),
             excluded_ids=inputs.excluded_ids,
             pipeline=pipeline,
+            app_state=render_app_state(server, client),
         )
         # The weather decision is frozen with the snapshot: the tool call later
         # authorizes against this revision, never against live or stale state.
@@ -956,6 +1004,9 @@ def _register_turn_routes(app, *, config: Settings, database, guard, sessions, e
             "weather_policy": inputs.weather_policy(),
             # The background memory observer skips Wordle turns; memory is off while the popup is open.
             "wordle_open": body.wordle_open is True,
+            # The app-state block's two validated parts: the worker renders the next turn's block from this server
+            # part and its own newest client report, to predict that request exactly.
+            "app_state": {"server": state_json(server), "client": state_json(client)},
             # Lookup key only. The proposal row is the authoritative state.
             "memory_proposal": (
                 {
@@ -969,18 +1020,6 @@ def _register_turn_routes(app, *, config: Settings, database, guard, sessions, e
             # Absent unless the rule was sent, so every other snapshot stays as it was.
             **({AUTOMATIC_MEMORY_SNAPSHOT_KEY: True} if left_to_observer else {}),
         }
-        settings_value = (
-            UserSettings()
-            if settings_row is None
-            else UserSettings(
-                speaking_speed=settings_row.speaking_speed,
-                captions_visible=settings_row.captions_visible,
-                approved_voice_id=settings_row.approved_voice_id,
-                response_preference=settings_row.response_preference,
-                memory_mode=settings_row.memory_mode,
-                revision=settings_row.revision,
-            )
-        )
         memory_rows = await _model_request_memories(
             db, conversation.owner_id, voice.conversation_id, compiled.included_ids, inputs.memories
         )
@@ -1066,6 +1105,7 @@ def _register_turn_routes(app, *, config: Settings, database, guard, sessions, e
         record_ids = (user_turn.snapshot or {}).get("included_record_ids")
         if isinstance(record_ids, list) and all(isinstance(value, str) for value in record_ids):
             turn.snapshot = {"derivation": {"turn_id": user_turn.id, "record_ids": record_ids}}
+        _supersede_fragment(body, user_turn)
         conversation_id = voice.conversation_id
         db.add(turn)
         try:

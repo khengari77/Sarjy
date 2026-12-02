@@ -355,6 +355,28 @@ def test_results_are_immutable():
         classification().route.probability = 0.1  # type: ignore[misc]
 
 
+def test_a_confident_memory_request_keeps_the_turn_even_when_the_route_says_multiple_commands():
+    # Hypothesis counterexample (2 Dec): "remember …" with memory mode as the family and a confident compound route.
+    # The one-change-at-a-time question would take the turn and drop the forced memory tool, so it falls through.
+    def answer(choice, probability=0.0):
+        return UiAnswer(choice=choice, probability=probability)
+
+    result = UiClassification(
+        route=answer("multiple_commands", 0.85),
+        family=answer("memory_mode", 0.85),
+        theme=answer("light"),
+        captions=answer("show"),
+        speed=answer("faster"),
+        voice=answer("male"),
+        memory_op=answer("remember", 0.85),
+        memory_mode=answer("off"),
+    )
+    assert evaluate_ui_classification(result) is None
+    # Without a confident memory request the compound question still applies.
+    weak = result.model_copy(update={"memory_op": answer("remember", 0.84)})
+    assert isinstance(evaluate_ui_classification(weak), UiClarificationDecision)
+
+
 answers_strategy = st.builds(
     lambda route, family, theme, captions, speed, voice, memory_op, memory_mode, ps: UiClassification(
         route=UiAnswer(choice=route, probability=ps[0]),

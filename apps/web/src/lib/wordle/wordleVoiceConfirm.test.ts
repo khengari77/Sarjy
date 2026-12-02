@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { applyWordleToolEvent } from './wordleActive';
-import { confirmGuessPrompt } from './wordleVoice';
-import { setup, transcript } from './wordleVoiceSupport';
+import { confirmGuessPrompt, createWordleVoice } from './wordleVoice';
+import { fakeGame, setup, transcript } from './wordleVoiceSupport';
 
 describe('Wordle voice adapter: spoken guesses are confirmed', () => {
   it('reads a spoken word back and records it only after yes', async () => {
@@ -101,5 +101,25 @@ describe('Wordle voice adapter: spoken guesses are confirmed', () => {
     expect(voice.pending()).toBe('guess');
     await voice.handleEvent(transcript('yes', 's1'));
     expect(fake.calls.guesses.map((guess) => guess.word)).toEqual(['SLATE']);
+  });
+});
+
+describe('Wordle voice adapter in a call: the worker speaks the reply to a recorded guess', () => {
+  it('shows the recorded line without speaking it; read-backs are still spoken', async () => {
+    const fake = fakeGame({ open: true });
+    const shown: string[] = [];
+    const voice = createWordleVoice({
+      game: fake.port,
+      speak: (text) => fake.spoken.push(text),
+      scope: () => 'scope1',
+      showOnly: (text) => shown.push(text),
+    });
+    await voice.handleEvent(transcript('guess crane', 's1'));
+    expect(fake.spoken).toEqual(['C, R, A, N, E. Is that your guess?']);
+    await voice.handleEvent(transcript('yes', 's2'));
+    expect(fake.calls.guesses.map((guess) => guess.word)).toEqual(['CRANE']);
+    expect(fake.spoken).toHaveLength(1);
+    expect(shown).toHaveLength(1);
+    expect(shown[0]).toContain('CRANE');
   });
 });

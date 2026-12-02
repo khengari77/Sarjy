@@ -443,6 +443,11 @@ def evaluate_ui_classification(result: UiClassification) -> UiDecision | None:
     compound clarification still requires a confident route.
     """
     route = result.route
+    if result.family.choice in _MEMORY_FAMILIES and _memory_tool_wanted(result.memory_op):
+        # "What do you know about me?" must reach recall and "stop remembering my job" forget: a command result, or
+        # the one-change-at-a-time question, drops memory_op at the worker, so taking the turn here (even for a
+        # compound request) would leave the request unanswered.
+        return None
     if route.choice == "multiple_commands":
         return UiClarificationDecision() if _confident(route) else None
     if route.choice == "conversation" and _confident(route):
@@ -450,10 +455,6 @@ def evaluate_ui_classification(result: UiClassification) -> UiDecision | None:
     if not _confident(result.family):
         return None
     family = result.family.choice
-    if family in _MEMORY_FAMILIES and _memory_tool_wanted(result.memory_op):
-        # "What do you know about me?" must reach recall and "stop remembering my job" forget: a command result
-        # drops memory_op at the worker, so taking the turn here would leave the request unanswered.
-        return None
     if family == "wordle":
         # No detail question: a confident family answer is the whole decision.
         return UiWordleOpenDecision()

@@ -5,9 +5,14 @@ import { applyResult, applyToday, remainingFor, statusLineFor } from './wordleGa
 import { refreshGame, resetGame } from './wordleGameReset';
 import { friendlyError, requestId as newRequestId } from './wordleState';
 
+/** How a recorded guess was made: typed on the board, or a spoken guess the client recorded after a yes. */
+export type GuessSource = 'typed' | 'voice';
+
 export interface WordleGameOptions {
   client?: WordleClient;
   newRequestId?: () => string;
+  /** A guess was recorded: the voice worker reads the stored game and words the spoken reply. */
+  onGuessed?: (via: GuessSource) => void;
 }
 
 export interface WordleGame extends WordleGamePort {
@@ -49,6 +54,7 @@ function createGuessActions(
   client: WordleClient,
   newId: () => string,
   onTerminal: () => void,
+  onGuessed: (via: GuessSource) => void = () => {},
 ): GuessActions {
   let pendingId: string | null = null;
   let pendingWord: string | null = null;
@@ -75,6 +81,7 @@ function createGuessActions(
     try {
       applyResult(state, word, await client.guess(word, requestId));
       if (state.view !== 'playing') onTerminal();
+      onGuessed('typed');
     } catch (error) {
       // Keep the draft so the player can fix or resend it; the id is only
       // reused while the word is unchanged.
@@ -94,6 +101,7 @@ function createGuessActions(
       applyResult(state, word, await client.guess(word, requestId));
       if (state.view !== 'playing') onTerminal();
       const guess = state.guesses.at(-1);
+      if (guess) onGuessed('voice');
       return guess ? { status: 'ok', guess } : { status: 'error', code: 'WORDLE_RESPONSE_INVALID' };
     } catch (error) {
       const code = errorCode(error);
@@ -206,7 +214,7 @@ export function createWordleGame(options: WordleGameOptions = {}): WordleGame {
     }
   }
 
-  const actions = createGuessActions(state, client, newId, () => void loadStats(loadToken));
+  const actions = createGuessActions(state, client, newId, () => void loadStats(loadToken), options.onGuessed);
 
   return {
     state,
