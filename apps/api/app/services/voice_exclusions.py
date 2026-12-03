@@ -10,7 +10,7 @@ replayed or cross-conversation token never changes context state.
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Literal
 from uuid import uuid4
@@ -1176,16 +1176,25 @@ async def resolve_confirmation(
     *,
     owner_id: str,
     conversation_id: str,
-    confirmed: bool,
+    confirmed: bool | None,
     request_id: str,
     secret: str,
+    decide: Callable[[], Awaitable[bool | None]] | None = None,
 ) -> CommandResult | None:
-    """Apply or discard the pending proposal; ``None`` means "not a command"."""
+    """Apply or discard the pending proposal; ``None`` means "not a command".
+
+    ``confirmed`` is the exact yes/no words' answer. When it is ``None``, ``decide`` (Jev's answer) is asked only once a
+    proposal is actually pending, so a turn with nothing pending never waits for it.
+    """
     replay = await _resolved_replay(db, owner_id=owner_id, conversation_id=conversation_id, request_id=request_id)
     if replay is not None:
         return replay
     pending = await _pending(db, owner_id=owner_id, conversation_id=conversation_id)
     if pending is None:
+        return None
+    if confirmed is None and decide is not None:
+        confirmed = await decide()
+    if confirmed is None:
         return None
     if not confirmed:
         response = _unchanged(request_id, "MEMORY_CHANGE_DECLINED", "Okay, I won't change anything.")

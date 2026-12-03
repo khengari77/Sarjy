@@ -121,14 +121,16 @@ per-turn state to that turn. It is called twice on a normal turn (hook and `_ser
    it.
 5. Set `current_text`, await `_publish_resync()` (at most one UI resync per turn boundary), and
    apply the snapshot's speaking speed with `_apply_speaking_speed`.
-6. Memory consent, once per message id (`message.id != self.memory_message`):
+6. Memory consent, once per message id (`message.id != self.memory_message`), in `_decide_memory`:
    - Set `memory_message` and clear `memory_outcome`.
    - If a proposal is armed and its `_proposal_key` differs from `memory_prompted_key`, the exact
      question was never heard: disarm the proposal and set `memory_outcome = "not_saved"`.
    - Otherwise read the decision with `_clarify_decision` (when `memory_clarify`) or
-     `_memory_decision`. A decision calls `_resolve_memory`, sets `decided = True`,
+     `_memory_decision`; on a miss, Jev's answer through `_jev_memory_answer` (an abandoned early compile returns
+     `None` and leaves the decision to the live compile). A decision calls `_resolve_memory`, sets `decided = True`,
      `command_blocked_turn = message.id` and `decision_turn = turn_id`.
-   - No decision means the one-shot proposal is disarmed with `memory_outcome = "not_saved"`.
+   - No decision means the one-shot proposal is disarmed with `memory_outcome = "not_saved"`
+     (`_drop_memory_question`).
 7. Arm a new proposal from `result["memory_proposal"]` only when the turn was not a decision, the
    utterance is not itself a decision phrase, the turn was not armed by a typed memory tool, a
    proposal exists, and its text is not referential. A changed proposal identity clears the

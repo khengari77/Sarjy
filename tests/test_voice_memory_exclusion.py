@@ -11,10 +11,8 @@ import app.services.commands as commands_module
 import pytest
 from app.config import Settings
 from app.domain.commands import (
-    memory_request_is_global,
     memory_restore_requested,
     parse_exclusion_confirmation,
-    parse_memory_exclusion_target,
 )
 from app.domain.context_operations import verify_proposal
 from app.infrastructure.database import Conversation
@@ -30,6 +28,16 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 SECRET = "test-proposal-secret"
 
 
+def _legacy_target(text: str) -> str | None:
+    """Test-only: the target of "Forget/Exclude <target>." (the voice forget grammar is gone; the model's tool forgets)."""
+    head, _, rest = text.strip().rstrip(".!?").partition(" ")
+    if head.casefold() not in ("forget", "exclude") or not rest or rest.casefold() in ("it", "that"):
+        return None
+    if any(word in f" {rest.casefold()} " for word in (" but ", " keep ", " except ")):
+        return None
+    return rest
+
+
 @pytest.fixture
 def legacy_forget(monkeypatch):
     """The production forget grammar is gone; these tests cover the retained propose/confirm
@@ -38,8 +46,8 @@ def legacy_forget(monkeypatch):
 
     real = commands_module._handle_memory_mutation
 
-    async def handle(db, *, owner_id, conversation_id, request_id, text, secret):
-        target = parse_memory_exclusion_target(text)
+    async def handle(db, *, owner_id, conversation_id, request_id, text, secret, **turn):
+        target = _legacy_target(text)
         if target is not None and text.lstrip().casefold().startswith(("forget", "exclude")):
             return await propose_exclusion(
                 db,
@@ -57,6 +65,7 @@ def legacy_forget(monkeypatch):
             request_id=request_id,
             text=text,
             secret=secret,
+            **turn,
         )
 
     monkeypatch.setattr(commands_module, "_handle_memory_mutation", handle)
@@ -217,14 +226,7 @@ def latest_proposal(file, command_type="exclude_proposal"):
     return json.loads(row[0]), row[1]
 
 
-def test_parsing_claims_only_the_newly_supported_phrasings():
-    assert parse_memory_exclusion_target("Forget my name.") == "my name"
-    assert parse_memory_exclusion_target("Exclude the Paris trip.") == "the Paris trip"
-    assert parse_memory_exclusion_target("Forget the Paris trip but keep the budget.") is None
-    assert parse_memory_exclusion_target("Delete the memory of the Paris trip.") is None
-    assert parse_memory_exclusion_target("Forget it.") is None
-    assert memory_request_is_global("Forget my name everywhere.") is True
-    assert memory_request_is_global("Forget my name.") is False
+def test_restore_and_confirmation_phrasings():
     assert memory_restore_requested("Restore excluded memories.") is True
     assert memory_restore_requested("Bring back the memories I excluded.") is True
     assert parse_exclusion_confirmation("Yes, please!") is True

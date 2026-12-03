@@ -292,6 +292,8 @@ def test_the_answer_to_a_call_question_is_owned_and_never_speculated(monkeypatch
 
 
 def test_any_other_reply_closes_the_call_question_and_speculates_as_usual(monkeypatch):
+    # Jev may still hear "yeah sure" as a yes at /command (R2); an early reply started for it is dropped then, so a
+    # reply that misses the exact words keeps its early start (review of #437: no added wait before the first audio).
     harness = Harness(monkeypatch, next_messages=matching_messages())
 
     async def scenario(agent):
@@ -304,3 +306,17 @@ def test_any_other_reply_closes_the_call_question_and_speculates_as_usual(monkey
         return spec is not None, agent.call_question_open, agent.call_answer
 
     assert harness.run(scenario) == (True, False, None)
+
+
+def test_the_reply_after_a_closed_call_question_speculates_as_usual(monkeypatch):
+    harness = Harness(monkeypatch, next_messages=matching_messages())
+
+    async def scenario(agent):
+        message, _ = user_message("Thanks!")
+        await agent.compile(message)
+        spec = agent.speculation
+        if spec is not None:
+            await spec.early.discard()
+        return spec is not None, agent.call_answer
+
+    assert harness.run(scenario) == (True, None)

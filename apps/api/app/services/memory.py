@@ -775,8 +775,13 @@ class MemoryService:
                     statement.options(undefer(Memory.embedding)).order_by(Memory.id).limit(SEARCH_CANDIDATE_LIMIT)
                 )
             ).all()
+            # SQLite stores a missing vector as JSON null, which ``is_not(None)`` does not filter out.
             ranked = sorted(
-                ((cosine_distance(vector, validate_embedding(row.embedding)), row) for row in rows),
+                (
+                    (cosine_distance(vector, validate_embedding(row.embedding)), row)
+                    for row in rows
+                    if row.embedding is not None
+                ),
                 key=lambda pair: (pair[0], pair[1].id),
             )
             return tuple(memory_result(row, float(score)) for score, row in ranked[:limit])

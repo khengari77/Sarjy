@@ -733,6 +733,9 @@ export interface paths {
          *     the authority on ``memory_op`` (it drops it when the turn is a command); the worker uses this answer only to
          *     start a held model call early, and keeps it only when ``/command`` later names the same tool. A turn with no
          *     early classification, or one that takes longer than ``PEEK_WAIT_SECONDS``, answers no choice.
+         *
+         *     ``answer`` is Jev's yes/no/other from the same classification, for the worker's own memory question (consent,
+         *     clarify) when its exact words miss ("yeah sure"). It answers nothing when Jev also heard a specific request.
          */
         post: operations["peek_command_internal_agent_command_peek_post"];
         delete?: never;
@@ -1359,6 +1362,7 @@ export interface components {
         /** CommandPeekResponse */
         CommandPeekResponse: {
             memory_op?: components["schemas"]["MemoryOpAnswer"] | null;
+            answer?: components["schemas"]["MemoryOpAnswer"] | null;
         };
         /** CommandResponse */
         CommandResponse: {

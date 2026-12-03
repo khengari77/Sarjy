@@ -32,7 +32,7 @@ def test_the_peek_returns_the_classification_turn_start_started_and_reuses_it(tm
     try:
         turn_id = turn(client, headers, "Forget what I told you about tea", "a").json()["turn_id"]
         body = client.post(PEEK, headers=headers, json={"turn_id": turn_id}).json()
-        assert body == {"memory_op": {"choice": "forget", "probability": 0.9}}
+        assert body["memory_op"] == {"choice": "forget", "probability": 0.9}
         # /command reuses the same single classification and stays the authority.
         command = client.post("/internal/agent/command", headers=headers, json={"turn_id": turn_id}).json()
         assert command["memory_op"] == {"choice": "forget", "probability": 0.9}
@@ -48,7 +48,10 @@ def test_the_peek_applies_nothing_even_for_a_command(tmp_path):
     try:
         turn_id = turn(client, headers, "switch to dark mode", "a").json()["turn_id"]
         before = client.get("/v1/settings").json()
-        assert client.post(PEEK, headers=headers, json={"turn_id": turn_id}).json() == {"memory_op": None}
+        assert client.post(PEEK, headers=headers, json={"turn_id": turn_id}).json() == {
+            "memory_op": None,
+            "answer": None,
+        }
         assert client.get("/v1/settings").json() == before
     finally:
         cm.__exit__(None, None, None)
@@ -58,7 +61,10 @@ def test_without_a_classifier_or_a_known_turn(tmp_path):
     cm, client, _file, headers = started(tmp_path, None)
     try:
         turn_id = turn(client, headers, "Forget what I told you about tea", "a").json()["turn_id"]
-        assert client.post(PEEK, headers=headers, json={"turn_id": turn_id}).json() == {"memory_op": None}
+        assert client.post(PEEK, headers=headers, json={"turn_id": turn_id}).json() == {
+            "memory_op": None,
+            "answer": None,
+        }
         assert client.post(PEEK, headers=headers, json={"turn_id": "nope"}).status_code == 404
         assert (
             client.post(PEEK, headers={**headers, "x-agent-secret": "wrong"}, json={"turn_id": turn_id}).status_code
@@ -95,8 +101,27 @@ def test_the_peek_holds_no_database_connection_while_it_waits(tmp_path):
             body = client.post(PEEK, headers=headers, json={"turn_id": turn_id}).json()
         finally:
             event.remove(Pool, "checkin", on_checkin)
-        assert body == {"memory_op": {"choice": "forget", "probability": 0.9}}
+        assert body["memory_op"] == {"choice": "forget", "probability": 0.9}
         # The request's connection went back to the pool while Jev was still answering, not after.
         assert returned_while_waiting and returned_while_waiting[0] is True
     finally:
         cm.__exit__(None, None, None)
+
+
+def test_peek_answers_jevs_plain_yes_or_no_and_nothing_when_jev_heard_a_request(tmp_path):
+    from test_jev_answers import heard
+
+    cases = (
+        (heard("yes"), {"choice": "yes", "probability": 0.97}),
+        (heard("no"), {"choice": "no", "probability": 0.97}),
+        (heard("yes", family="theme"), None),  # "yes, dark mode" is not a plain answer
+    )
+    for index, (result, expected) in enumerate(cases):
+        folder = tmp_path / str(index)
+        folder.mkdir()
+        cm, client, _file, headers = started(folder, FakeClassifier(result))
+        try:
+            turn_id = turn(client, headers, "yeah sure", "a").json()["turn_id"]
+            assert client.post(PEEK, headers=headers, json={"turn_id": turn_id}).json()["answer"] == expected
+        finally:
+            cm.__exit__(None, None, None)

@@ -109,7 +109,7 @@ session join.
 | `TurnStageMetrics` | ~35 named `StrictInt` stages (0–120000 ms; cache/byte fields have their own caps), `extra="forbid"` | metrics |
 | `CommandInput` | `turn_id` 1–100 | command |
 | `CommandResponse` | `command: CommandResult|null`, `memory_op: {choice, probability}|null` | command |
-| `CommandPeekResponse` | `memory_op: {choice, probability}|null` | command/peek |
+| `CommandPeekResponse` | `memory_op: {choice, probability}|null`, `answer: {choice, probability}|null` | command/peek |
 | `WeatherInput` | `turn_id`, `request_id`, `city` 1–120, `country` ≤120 | weather |
 | `MemoryToolBase` | `turn_id`, `request_id`, both 1–100 | memory tools |
 | `MemoryProposeInput` | base + `fact` 1–1000, `background_save` (default `false`) | memory-propose |
@@ -511,7 +511,9 @@ classification `turn/start` already started for this turn (`classification_store
 uses). It waits at most `PEEK_WAIT_SECONDS` (2 s, shielded, so the task `/command` will reuse is never cancelled)
 and answers `{"memory_op": {"choice", "probability"} | null}`. It applies nothing and starts no classification:
 `/internal/agent/command` stays the one place a command is applied and the authority on `memory_op`. The worker
-uses the answer only to start a held forced model call early (`EARLY_MEMORY_TOOL`).
+uses the answer only to start a held forced model call early (`EARLY_MEMORY_TOOL`). `answer` is Jev's yes / no /
+other from the same classification, `null` when Jev also heard a specific request (`answered_family`); the worker
+reads it for its own memory question when the exact consent words miss (`_jev_memory_answer`).
 
 - Tables: read only (`voice_sessions`, `conversations`, `turns`).
 - Registered by `_register_command_peek_route`.

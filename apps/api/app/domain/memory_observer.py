@@ -73,16 +73,18 @@ TIER_QUESTION: Final[dict[str, Any]] = {
 NEGATION_QUESTION: Final[dict[str, Any]] = {
     "type": "choice",
     "instructions": (
-        "Does the current instruction retract, correct or end something that was true before, or negate a fact "
-        "about the speaker?" + _ANY_LANGUAGE
+        "Does the current instruction only retract or deny something about the speaker, without stating what is "
+        "true now?" + _ANY_LANGUAGE
     ),
     "criteria": {
         "yes": (
-            "Retracts or corrects an earlier fact ('I no longer live in X', 'actually my name is Y') or negates a fact about the speaker ('I am not allergic to nuts')."
+            "Only takes something back or denies it: 'I no longer live in X', 'I am not allergic to nuts', "
+            "'forget that I like jazz', 'I don't work there any more'."
         ),
         "no": (
-            "States a new fact, asks a question, gives a task or makes an ordinary statement without retracting "
-            "or negating anything."
+            "States what is true now, including a correction or a change that gives the new value ('actually my "
+            "name is Sam', 'I moved to Dubai', 'I quit and now work at a bakery'), or asks a question, gives a task "
+            "or makes an ordinary statement."
         ),
     },
 }
@@ -94,6 +96,9 @@ OBSERVER_QUESTIONS: Final[dict[str, dict[str, Any]]] = {
 }
 
 MAX_OBSERVER_CHARS: Final = 2000
+# The background save compares a new fact with at most this many of the owner's closest saved facts.
+MAX_REPLACEMENT_CANDIDATES: Final = 3
+REPLACEMENT_KEY: Final = "replaces_{index}"
 _YES_NO: Final[dict[str, bool]] = {"yes": True, "no": False}
 _TIERS: Final[dict[str, Sensitivity]] = {sensitivity.value: sensitivity for sensitivity in Sensitivity}
 
@@ -122,6 +127,94 @@ def build_observer_request(instruction: str) -> dict[str, Any]:
         "state": {"current_instruction": instruction, "recent_context": [], "context_truncated": False},
         "questions": questions,
     }
+
+
+def build_tier_request(fact: str) -> dict[str, Any]:
+    """Only the tier question, for a fact the reply's memory tool proposed (Jev judges a credential, not keywords)."""
+    if len(fact) > MAX_OBSERVER_CHARS:
+        raise ValueError("fact too long for the observer")
+    return {
+        "model": JEV_MODEL,
+        "state": {"current_instruction": fact, "recent_context": [], "context_truncated": False},
+        "questions": {"tier": json.loads(json.dumps(TIER_QUESTION))},
+    }
+
+
+def parse_tier_response(body: object) -> Sensitivity | None:
+    """Jev's tier for one fact; any deviation returns ``None``."""
+    if not isinstance(body, Mapping) or body.get("model") != JEV_MODEL:
+        return None
+    answers = body.get("answers")
+    if not isinstance(answers, Mapping):
+        return None
+    tier = _parse_choice(answers.get("tier"), _TIERS)
+    return None if tier is None else _TIERS[tier[0]]
+
+
+def replacement_question(saved: str) -> dict[str, Any]:
+    """Whether the new fact (the current instruction) makes one saved fact out of date. Owner, 2 Dec: Jev decides
+    contradictions, not regex subject slots."""
+    return {
+        "type": "choice",
+        "instructions": (
+            "The current instruction is a new fact about the speaker or someone in their life. Saved earlier: "
+            f"{json.dumps(saved, ensure_ascii=False)}. Does the new fact replace the saved one, so that the saved "
+            "one should no longer be kept?" + _ANY_LANGUAGE
+        ),
+        "criteria": {
+            "yes": (
+                "The same detail about the same person changed or was corrected (a new city, name, job, age, "
+                "partner or favourite), the saved one is no longer true because of the new one, or both say the "
+                "same thing in different words."
+            ),
+            "no": (
+                "Both can be true at once: a different detail or a different person, an extra preference next to "
+                "an old one (liking espresso and preferring tea), or an addition that does not contradict it."
+            ),
+        },
+    }
+
+
+def build_replacement_request(fact: str, saved: list[str]) -> dict[str, Any]:
+    """One Jev request with a yes/no question per saved candidate (at most ``MAX_REPLACEMENT_CANDIDATES``)."""
+    if not saved or len(saved) > MAX_REPLACEMENT_CANDIDATES:
+        raise ValueError("one to MAX_REPLACEMENT_CANDIDATES saved facts")
+    if len(fact) > MAX_OBSERVER_CHARS:
+        raise ValueError("fact too long for the observer")
+    return {
+        "model": JEV_MODEL,
+        "state": {"current_instruction": fact, "recent_context": [], "context_truncated": False},
+        "questions": {
+            REPLACEMENT_KEY.format(index=index): replacement_question(text) for index, text in enumerate(saved)
+        },
+    }
+
+
+@dataclass(frozen=True)
+class ReplacementAnswer:
+    """Jev's verdict on the saved candidates: ``index`` of the one the new fact replaces, or ``None`` for none."""
+
+    index: int | None
+
+
+def parse_replacement_response(body: object, count: int) -> ReplacementAnswer | None:
+    """Validate a replacement payload; any deviation returns ``None`` (undecided, so nothing is saved).
+
+    Several "yes" answers pick the most probable one; the others stay saved.
+    """
+    if not isinstance(body, Mapping) or body.get("model") != JEV_MODEL:
+        return None
+    answers = body.get("answers")
+    if not isinstance(answers, Mapping):
+        return None
+    best: tuple[float, int] | None = None
+    for index in range(count):
+        parsed = _parse_choice(answers.get(REPLACEMENT_KEY.format(index=index)), _YES_NO)
+        if parsed is None:
+            return None
+        if _YES_NO[parsed[0]] and (best is None or parsed[1] > best[0]):
+            best = (parsed[1], index)
+    return ReplacementAnswer(None if best is None else best[1])
 
 
 def parse_observer_response(body: object) -> ObserverAnswers | None:

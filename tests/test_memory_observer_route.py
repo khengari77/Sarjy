@@ -13,7 +13,7 @@ from app.domain.routing import JEV_MODEL
 from app.infrastructure.database import Base, ContextOperation, Conversation, Identity, Memory, Turn
 from app.main import create_app
 from app.services import memory_observer, memory_producer, titles
-from app.services.memory_observer import regex_fact, run_memory_observer, turn_in_wordle
+from app.services.memory_observer import run_memory_observer, turn_in_wordle
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -35,17 +35,48 @@ def answers(*, fact="yes", tier="normal", negation="no", confidence=0.99):
     }
 
 
+def replacement_answers(body, replaces):
+    """Jev's answer to a replacement request: "yes" only for the saved facts named in ``replaces``."""
+    asked = body["questions"]
+    saved = {key: question["instructions"] for key, question in asked.items()}
+    return {
+        "model": JEV_MODEL,
+        "answers": {
+            key: {
+                "type": "choice",
+                "choice": "yes" if any(f'"{fact}"' in text for fact in replaces) else "no",
+                "confidence": 0.99,
+            }
+            for key, text in saved.items()
+        },
+    }
+
+
 class FakeJev:
-    def __init__(self, response=None, error=None):
+    """The observer's questions get ``response``; a replacement question says "yes" only to ``replaces``."""
+
+    def __init__(self, response=None, error=None, *, replaces=(), replacement=None):
         self.response = response
         self.error = error
+        self.replaces = replaces
+        self.replacement = replacement
         self.calls = []
 
     async def ask(self, request_id, body):
         self.calls.append((request_id, body))
         if self.error is not None:
             raise self.error
+        if any(key.startswith("replaces_") for key in body["questions"]):
+            if self.replacement is not None:
+                return self.replacement
+            return replacement_answers(body, self.replaces)
         return self.response
+
+    def observer_calls(self):
+        return [call for call in self.calls if "fact" in call[1]["questions"]]
+
+    def replacement_calls(self):
+        return [call for call in self.calls if "replaces_0" in call[1]["questions"]]
 
 
 class FakeFact:
@@ -182,15 +213,15 @@ def test_a_saved_fact_returns_the_change_the_app_shows_and_undo_removes_it(tmp_p
     assert _rows(file, "context_operations", "outcome") == [("undone",)]
 
 
-def test_the_regex_wording_is_used_without_a_deepseek_call(tmp_path, monkeypatch):
-    fake = _fake_fact(monkeypatch, "The speaker lives in Benghazi.")
+def test_deepseek_words_every_fact_even_one_the_regex_would_capture(tmp_path, monkeypatch):
+    fake = _fake_fact(monkeypatch, "I live in Benghazi.")
     file, base = configured(tmp_path)
     jev = FakeJev(answers())
     with TestClient(app_for(enabled(base), jev)) as client:
         headers = chat_with(client, file)
         _, change = exchange(client, headers, "I live in Benghazi.")
 
-    assert fake.calls == 0
+    assert fake.calls == 1
     assert change is not None
     assert [row[0] for row in memory_rows(file)] == ["I live in Benghazi"]
 
@@ -208,7 +239,7 @@ def test_auto_mode_never_arms_a_spoken_question_at_turn_start(tmp_path, monkeypa
         change = observe(client, headers, started["turn_id"])
 
     assert change is not None and change["kind"] == "memory_saved"
-    assert [row[0] for row in memory_rows(file)] == ["my name is Sam"]
+    assert [row[0] for row in memory_rows(file)] == ["My name is Sam"]
 
 
 def test_ask_mode_still_arms_the_spoken_question_and_the_observer_stays_out(tmp_path, monkeypatch):
@@ -395,12 +426,6 @@ def test_a_non_latin_fact_is_not_saved(tmp_path, monkeypatch):
 
     assert change is None
     assert memory_rows(file) == []
-
-
-def test_the_regex_fact_skips_negations():
-    assert regex_fact("I live in Benghazi.") == "I live in Benghazi"
-    assert regex_fact("I don't live in Cairo anymore.") is None
-    assert regex_fact("What is the weather?") is None
 
 
 async def _seed(tmp_path, *, deleted=False, snapshot=None):
