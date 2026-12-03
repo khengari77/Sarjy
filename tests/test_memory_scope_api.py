@@ -176,16 +176,21 @@ def test_list_reports_scope_and_filters_global_temporary_and_conversation(tmp_pa
         seed_temporary(file, chat, "temp-chat", "Only this chat's note")
         seed_temporary(file, sibling, "temp-sibling", "Another chat's note")
 
+        # Owner, 3 Dec: a temporary fact shows only in its own chat. A new chat (no conversation yet) lists only
+        # permanent facts; a chat lists the permanent facts plus its own temporary ones, never a sibling's.
         listed = client.get("/v1/memories").json()
-        assert {item["id"]: item["scope"] for item in listed["items"]} == {
+        assert {item["id"]: item["scope"] for item in listed["items"]} == {created.json()["id"]: "global"}
+        assert listed["total"] == 1
+        in_chat = client.get("/v1/memories", params={"conversation_id": chat}).json()
+        assert {item["id"]: item["scope"] for item in in_chat["items"]} == {
             created.json()["id"]: "global",
             "temp-chat": "conversation",
-            "temp-sibling": "conversation",
         }
+        assert in_chat["total"] == 2
         global_only = client.get("/v1/memories", params={"scope": "global"}).json()
         assert {item["id"] for item in global_only["items"]} == {created.json()["id"]}
         temporary = client.get("/v1/memories", params={"scope": "conversation"}).json()
-        assert {item["id"] for item in temporary["items"]} == {"temp-chat", "temp-sibling"}
+        assert temporary["items"] == []
 
         this_chat = client.get("/v1/memories", params={"scope": "conversation", "conversation_id": chat}).json()
         assert {item["id"] for item in this_chat["items"]} == {"temp-chat"}

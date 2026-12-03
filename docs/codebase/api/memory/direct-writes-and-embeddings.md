@@ -256,9 +256,10 @@ claim older than 30 s is reported as `unknown` and is never taken over.
 - With a `conversation_id`, `owned_conversation` (404 when not owned or
   deleted).
 - Visibility: owner, `status != "deleted"`, optional exact `status`, optional
-  exact `scope`; when `scope == conversation` **and** a conversation is given,
-  also `source_conversation_id == conversation` (the panel may list every chat's
-  temporary facts, but a scoped request must not reveal another chat's).
+  exact `scope`, and always `visible_in(conversation)`: a temporary fact shows
+  only in its own chat (owner, 3 Dec). With a conversation the panel lists the
+  permanent facts plus that chat's temporary ones; with none (a new chat before
+  its first message) only permanent facts.
 - `total` via a count; rows ordered `updated_at DESC, id DESC`, then `offset`
   and `limit + 1`; `has_more` trims the extra row.
 - With a conversation, the compiler's own reader `orm_memory_candidates` supplies
