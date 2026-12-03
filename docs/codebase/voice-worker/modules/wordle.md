@@ -40,8 +40,9 @@ database access; the API route applies the game state transactionally.
 `_wordle_tool` is the single core. It resolves the turn from the explicit argument or
 `current_turn`, raises `ValueError("TOOL_TURN_REQUIRED")` when neither exists, and applies the
 guess guard: a `wordle-guess` call that carries a word is refused with `NOT_SAID` when the latest
-utterance has no guess candidate, does not literally contain the word, or the word is an everyday
-`NOT_GUESSES` word. It adds the turn to `wordle_calls` before posting, so a tool already called
+utterance has no guess candidate or does not literally contain the word. There is no list of everyday
+words that are never guesses (owner, 3 Dec): a spoken word is always read back for a yes, so "Great."
+that was not a guess is simply answered "no". It adds the turn to `wordle_calls` before posting, so a tool already called
 this turn stays offered for a continuation. It then posts `/internal/agent/tool/{path}` with the arguments plus
 `turn_id` and `request_id=operation_key(turn, call_id)`, calls `raise_for_status`, and parses the
 JSON body. Any `httpx.HTTPError` or `ValueError`, or a non-dict body, returns `WORDLE_FAILED`.
@@ -73,7 +74,6 @@ the game saved.
 
 | Symbol | Signature | Behavior |
 |---|---|---|
-| `NOT_GUESSES` | frozenset of five-letter words | Ordinary speech words (`about`, `close`, `board`, `start`, `hello`, `wordle`, `guess`, and others) that are never treated as guesses. |
 | `NOT_SAID` | string | Instruction returned when the model guessed a word the user did not say: ignore the tool, answer normally, and do not mention guesses, marks or counts. |
 | `WORDLE_FAILED` | string | Spoken line on tool failure: tell the user the action could not be done and do not guess the outcome. |
 | `WORDLE_GAME_TOOLS` | frozenset | `play_wordle`, `submit_wordle_guess`, `wordle_status`, `reset_wordle`, `close_wordle`. |
@@ -103,13 +103,15 @@ the game saved.
 | `SPOKEN_LETTERS` / `SPOKEN_PAIRS` | lookup tables | How speech-to-text writes a letter said alone (smart_format off): "see" C, "are" R, "why" Y, "you" U, "eye" I, "oh" O, "tea" T, "queue" Q, "ex" X, "zed"/"zee" Z, "double you" W, … A lookup, not a pattern. |
 | `spoken_tokens` | `(text: str) -> list[str]` | Lower-case word tokens with a two-word spoken letter ("double you") joined into one letter. |
 | `_letter` | `(token: str) -> str \| None` | The letter a token stands for: itself when one character, else its `SPOKEN_LETTERS` entry. |
-| `_spelled_run` | `(raw: list[str]) -> tuple[str, int, int] \| None` | The one run of exactly five letter tokens (single letters or spoken letters) as (letters, start, end). A longer run drops a leading pronoun `i`, then spoken-letter words at its edges ("oh c r a n e"), which are judged as ordinary words. A spoken-letter word outside a run is just a word ("are you there"). `None` for no run, two runs, or a non-filler stray letter. |
+| `_without_stutter` | `(letters: str) -> str \| None` | Six spelled letters with one doubled letter ("G G R E A T", the first letter heard twice) as the five, only when exactly one five-letter result exists ("s s p e e d" stays ambiguous). |
+| `_spelled_run` | `(raw: list[str]) -> tuple[str, int, int, bool] \| None` | The one run of exactly five letter tokens (single letters or spoken letters) as (letters, start, end, repaired); a run of six with one doubled letter is accepted as the five with `repaired` true, which makes `_spelled_guess` read it back for a yes. A longer run drops a leading pronoun `i`, then spoken-letter words at its edges ("oh c r a n e"), which are judged as ordinary words. A spoken-letter word outside a run is just a word ("are you there"). `None` for no run, two runs, or a non-filler stray letter. |
 | `_could_be_spoken_as` | `(word: str, letters: str) -> bool` | A possible spoken form of the spelled guess: same first letter, 3-8 letters ("source" for SAUCE). |
 | `_spelled_guess` | `(text: str) -> tuple[str, bool] \| None` | Spelled letters plainly offered as a guess, with whether they need a read-back. Besides fillers, at most two other words, each a possible spoken form of the letters or a negation of an earlier different word ("No, not crane, c r a n e"). A `?`, a negation right before or anywhere after the letters ("not s a u c e", "s a u c e is wrong") or any other word ("my initials are j r r t k") gives `None`. A negation or a question opening ("is it s a u c e") needs a read-back. |
 | `extract_guess` | `(text: str) -> str \| None` | A plain guess: the letters of `_spelled_guess`, or one five-letter word (possibly repeated) after removing fillers; returns uppercase. |
 | `counts_at_once` | `(text: str) -> bool` | True only for a clean spelling (`_spelled_guess` without a read-back); every other guess is submitted with `confirm=True`. |
 | `spelled_out` | `(text: str) -> bool` | True when five single-letter tokens occur in a row. |
-| `has_guess_candidate` | `(text: str) -> bool` | True when the utterance holds five single-letter tokens or any five-letter non-`NOT_GUESSES` word. |
+| `has_guess_candidate` | `(text: str) -> bool` | True when the utterance holds five single-letter tokens or any five-letter word. |
+| `spelling_miscount` | `(text: str) -> list[str] \| None` | The spelled letters when the utterance spells a run of four or more single letters that is not five and no guess was found; `_wordle_turn_speech` then says "I heard N letters: …. Please spell five letters." instead of nothing (owner, 3 Dec: "G g r e a t." got no answer). Words that sound like letters never count here. |
 | `said_word` | `(utterance: str, word: str) -> bool` | True when the word's letters occur literally in the utterance after removing non-letters, or the utterance spells exactly that word (spoken letters included). |
 | `WORDLE_GAME_ACTIONS` | `dict[str, str]` | Jev's in-game command details mapped to the direct action that does them (`"reveal"` runs `wordle-hint`: a hint mid-game, the answer once over). |
 | `claims_game_state` | `(text: str) -> bool` | `bool(STATE_CLAIM.search(text))`. |
