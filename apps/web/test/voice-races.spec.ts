@@ -7,6 +7,7 @@ import {
   mockSessions,
   ready,
 } from './support/raceHarness';
+import { openStoredChat } from './support/openStoredChat';
 
 test('switching conversations while connecting cancels the attempt instead of binding text to it', async ({ page }) => {
   await mockConversations(page);
@@ -16,7 +17,7 @@ test('switching conversations while connecting cancels the attempt instead of bi
 
   await page.goto('/');
   await ready(page);
-  await expect(page.getByRole('button', { name: 'Chat A', exact: true })).toHaveAttribute('aria-current', 'page');
+  await openStoredChat(page, 'Chat A');
 
   await page.locator('.orb-button').click();
   await expect(page.getByRole('button', { name: 'Cancel connecting', exact: true })).toBeVisible();

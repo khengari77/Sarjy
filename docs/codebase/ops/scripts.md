@@ -11,8 +11,8 @@ money or touches a hosted service.
 
 | Path | What it does in one line | Money / hosted | Documented in |
 |---|---|---|---|
-| `scripts/check_quality.sh` | Ruff check, Ruff format check, then the mypy wrapper. | No | [scripts-quality.md](scripts-quality.md) |
-| `scripts/check_types.sh` | Strict mypy, no cache, warnings are errors. | No | [scripts-quality.md](scripts-quality.md) |
+| `scripts/check_quality.sh` | Ruff check, Ruff format check, then the ty wrapper. | No | [scripts-quality.md](scripts-quality.md) |
+| `scripts/check_types.sh` | ty type check, warnings are errors. | No | [scripts-quality.md](scripts-quality.md) |
 | `scripts/install_hooks.sh` | Points `core.hooksPath` at `.githooks` without clobbering existing hooks. | No | [scripts-quality.md](scripts-quality.md) |
 | `scripts/run_push_tests.sh` | Pre-push safety checks, change-set computation, selected pytest and one web command. | No | [scripts-quality.md](scripts-quality.md) |
 | `scripts/select_tests.py` | Pure changed-path -> pytest files / web sources / full-unit flag selector. | No | [scripts-quality.md](scripts-quality.md) |

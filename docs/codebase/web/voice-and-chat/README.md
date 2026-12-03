@@ -21,7 +21,9 @@ voice catalog through `createCatalogStore`, the connection through
 `createVoiceConnection`, the conversation store through
 `createConversationStore`, and binds the runtime event stream with
 `bindVoicePage`. Bootstrap then POSTs `demo-session`, loads server settings,
-loads the conversation list and selects the first chat. The page keeps one
+loads the conversation list for the sidebar and selects nothing: opening Sarjy
+always starts a new conversation, created by the first call or message
+(`ensureConversation`; owner, 2 Dec). The page keeps one
 reactive `VoiceState` object and derives the whole stage from it with
 `deriveStage`.
 
