@@ -36,6 +36,9 @@ def test_rename_phrases_give_the_title_the_user_said(text, title):
         "what should I rename this chat to",
         "I renamed my dog to Max",
         "rename my file to notes",
+        "let's call this chat done",
+        "call this conversation off",
+        "let's call this chat a wrap",
     ],
 )
 def test_ordinary_speech_that_mentions_names_is_not_a_rename(text):
@@ -117,3 +120,21 @@ def test_the_sidebar_refuses_an_empty_title_and_another_users_chat(tmp_path):
         foreign = stranger.put(f"/v1/conversations/{conversation}/title", json={"title": "Mine now"})
         assert foreign.status_code == 404
         assert titles(owner)[conversation] == "New conversation"
+
+
+def test_a_rename_is_an_app_command_so_automatic_memory_skips_it():
+    """The observer and the temporary-fact pass skip every app command; a rename must be one (#42)."""
+    from app.domain.commands import is_app_command
+
+    assert is_app_command("rename this chat to my sister's wedding")
+    assert is_app_command("rename this chat")
+    assert is_app_command("dark mode")
+    assert not is_app_command("my sister's wedding is in June")
+
+
+def test_a_rename_spends_no_early_jev_request():
+    """``/command`` answers a rename by its phrase, so turn/start must not start a Jev classification for it."""
+    from app.services.command_classification import should_classify_early
+
+    assert not should_classify_early("rename this chat to Paris trip")
+    assert should_classify_early("could you make it a bit darker in here")

@@ -173,6 +173,7 @@ otherwise different speech is never parsed here.
 | `_clamp_speed` | Rounds to the 0.1 step and clamps into `SPEAKING_SPEED_MIN..SPEAKING_SPEED_MAX` (0.8-1.2). | `float` → `float` |
 | `parse_voice_gender` | Matches whole-utterance gender patterns and returns `"male"` or `"female"`. | `text` → `Literal["male","female"] \| None` |
 | `parse_chat_rename` | Whole-utterance rename phrases (`rename <the chat> [to X]`, `[let's] call/name/title <the chat> X`, `change <the chat's> name to X`) after the usual filler and courtesy words; keeps the user's capitalisation. Only courtesy words leave a title's end, so 'Groceries for me' keeps 'for me'. | `text` → the title, an empty string when no name was given, `None` when not a rename |
+| `is_app_command` | True for a turn the application answers itself: `parse_exact_command`, `unsupported_command` or `parse_chat_rename`. The memory observer and the temporary-fact pass skip these turns. | `text` → `bool` |
 | `clean_chat_title` | One line of printable text, whitespace collapsed, at most `CHAT_TITLE_MAX_CHARS` (120). Shared by the command and `PUT /v1/conversations/{id}/title`. | `str` → `str` |
 | `parse_voice_selection` | Matches `(use\|switch to\|...) the <name> voice` and returns the user's capitalisation of `<name>`. | `text` → `str \| None` |
 | `memory_forget_everything_requested` | True only when the whole normalized utterance asks to erase every memory, with no topic or scope (`_FORGET_EVERYTHING`). | `text` → `bool` |

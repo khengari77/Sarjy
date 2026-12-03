@@ -536,6 +536,8 @@ _RENAME_CHAT = re.compile(
     r"(?:\s+to\s+(?P<changed>.+))?$",
     re.IGNORECASE,
 )
+# After a bare "call this chat ..." these words end a conversation, they do not name it: "let's call this chat done".
+_NOT_A_TITLE = frozenset({"over", "done", "off", "quits", "a wrap", "finished", "complete", "a day", "a night"})
 # Only courtesy words come off the end of a title: "now" or "for me" may be part of the name the user wants.
 _TITLE_TAIL = re.compile(r"[\s,]+(?:please|thanks|thank you)$", re.IGNORECASE)
 _TITLE_QUOTES = "\"'\u201c\u201d\u2018\u2019"
@@ -562,7 +564,10 @@ def parse_chat_rename(text: str) -> str | None:
     match = _RENAME_CHAT.match(value)
     if match is None:
         return None
-    title = match.group("to") or match.group("named") or match.group("changed") or ""
+    named = match.group("named")
+    if named is not None and named.casefold().rstrip(" .!?,") in _NOT_A_TITLE:
+        return None
+    title = match.group("to") or named or match.group("changed") or ""
     return clean_chat_title(title.strip(_TITLE_QUOTES + " ").rstrip(" .!?,").strip(_TITLE_QUOTES + " "))
 
 
@@ -672,6 +677,19 @@ def unsupported_command(text: str) -> tuple[str, str] | None:
         if pattern.match(normalized):
             return detail, spoken
     return None
+
+
+def is_app_command(text: str) -> bool:
+    """A turn the application answers itself, so automatic memory must never read a fact from it.
+
+    The observer and the temporary-fact pass both skip these: "rename this chat to my sister's wedding" is a command,
+    not news about the user's sister.
+    """
+    return (
+        parse_exact_command(text) is not None
+        or unsupported_command(text) is not None
+        or parse_chat_rename(text) is not None
+    )
 
 
 def command_result(
@@ -832,6 +850,7 @@ def spoken_outcome(
 
 
 __all__ = [
+    "is_app_command",
     "CHAT_TITLE_MAX_CHARS",
     "RENAME_CHAT_ACTION",
     "clean_chat_title",

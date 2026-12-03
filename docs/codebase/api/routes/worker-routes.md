@@ -630,7 +630,7 @@ failure as a log line and never blocks speech, and the route runs after finalize
 | `_register_memory_tool_routes` | memory tools | app, config, db, guard, embedder → registers the three tool handlers |
 | `_register_memory_routes` | confirm route | app, config, db, guard, embedder → registers `confirm_memory_route` |
 | `_register_auto_memory_route` | auto route | app, config, db, guard, embedder → registers `auto_memory_route` |
-| `_schedule_temporary_memory_producer` | post-finalize producer | config, background, factory, voice, user turn, reply turn, body → None |
+| `_schedule_temporary_memory_producer` | post-finalize producer; skips a Wordle turn and any `is_app_command` turn (commands and chat renames) | config, background, factory, voice, user turn, reply turn, body → None |
 | `_register_observe_route` | observe route | app, config, db, guard, factory, embedder → registers `observe_memory_route` |
 | `_claim_replay` | claim → response/error mapping | claim → result dict, 409 or 503 |
 | `_finish_tool_operation` | terminal-state writer | db, operation key, effect → result dict, 200 error dict or 503 |
