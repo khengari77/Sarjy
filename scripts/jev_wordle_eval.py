@@ -69,7 +69,7 @@ def load_cases(limit: int | None) -> list[dict[str, str]]:
 
 def grammar_label(text: str) -> str:
     """What the grammar and the worker's parsers decide alone, with the game open and nothing pending."""
-    kind = command_kind(text, reveal_pending=False, wordle_active=True)
+    kind = command_kind(text, answer_pending=False, wordle_active=True)
     if kind in GRAMMAR_LABELS:
         return GRAMMAR_LABELS[kind]
     if extract_guess(text) is not None:

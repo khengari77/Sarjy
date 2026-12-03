@@ -46,7 +46,7 @@ def run(monkeypatch, backend, *, enabled=True, adopt=True):
     closed: list[object] = []
     heard: list[str] = []
 
-    async def attempt(provider, kind, request, tools, tool_choice):
+    async def attempt(provider, request, tools, tool_choice):
         choices.append(tool_choice)
         try:
             yield SimpleNamespace(kind="text", text="forced" if tool_choice else "plain")

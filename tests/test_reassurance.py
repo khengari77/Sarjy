@@ -45,7 +45,7 @@ async def spoken(agent, chat_ctx):
 
 
 def slow_attempt(delay=0.2):
-    async def attempt(_provider, _kind, _request, _tools, _tool_choice):
+    async def attempt(_provider, _request, _tools, _tool_choice):
         await asyncio.sleep(delay)
         yield text_event("hello")
         yield text_event("world")
@@ -54,7 +54,7 @@ def slow_attempt(delay=0.2):
 
 
 def tool_attempt(name):
-    async def attempt(_provider, _kind, _request, _tools, _tool_choice):
+    async def attempt(_provider, _request, _tools, _tool_choice):
         yield tool_event(name)
 
     return attempt
@@ -68,7 +68,7 @@ def test_a_fast_reply_gets_no_filler(monkeypatch):
             await start_turn(agent, chat_ctx)
             worker.gate.set()
 
-            async def attempt(_provider, _kind, _request, _tools, _tool_choice):
+            async def attempt(_provider, _request, _tools, _tool_choice):
                 yield text_event("hello")
                 yield text_event("world")
 
@@ -264,7 +264,7 @@ def test_barge_in_after_the_filler_leaks_no_tasks(monkeypatch):
             await start_turn(agent, chat_ctx)
             worker.gate.set()
 
-            async def never(_provider, _kind, _request, _tools, _tool_choice):
+            async def never(_provider, _request, _tools, _tool_choice):
                 await asyncio.Event().wait()
                 yield text_event("never")
 

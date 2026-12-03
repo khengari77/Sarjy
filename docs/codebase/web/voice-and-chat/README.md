@@ -59,8 +59,11 @@ browser-greeting call, an `intro` of kind `full` or `short`.
 connected room and that deadline; before the server response, a deadline can
 only replay the last intro remembered in `window.localStorage` under
 `sarjy-last-intro`. The server response calls `hold.responded(intro)`, and the
-connected room calls `hold.connected()`. A late intro of a different kind
-replaces a clip that started from the remembered one.
+connected room calls `hold.connected()`. A late intro of a different kind or a
+different clip (another voice) replaces a clip that started from the remembered
+one, so a changed voice never greets in the old voice. A remembered clip that
+already finished is not replayed for a same-kind answer in another voice (no
+double greeting).
 
 **6. Room connect and agent startup.** `startSessionAttempt` registers the
 session with the connection before it awaits `runtime.connect`, so Cancel and

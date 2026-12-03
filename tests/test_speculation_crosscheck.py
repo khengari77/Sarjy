@@ -18,7 +18,7 @@ from app.main import create_app
 from fastapi.testclient import TestClient
 from livekit import rtc
 from livekit.agents import llm
-from main import RevealState, SarjyAgent, apply_control
+from main import SarjyAgent, WordleClientState, apply_control
 from speculation import same_provider_request
 from test_context_assembly import configured
 from ui_state import ClientUi
@@ -76,7 +76,7 @@ class Conversation:
                 ),
             )
         self.headers = {"x-agent-secret": "test-service-secret", "x-session-id": "session", "x-room-name": "room"}
-        self.reveal = RevealState()
+        self.reveal = WordleClientState()
         self.ui = ClientUi()
         self.ui.update({"theme": "dark", "microphone_muted": False, "panel": "none"})
         monkeypatch.setattr(SarjyAgent, "session", property(lambda _: SimpleNamespace(current_speech=None, llm=None)))
@@ -95,7 +95,7 @@ class Conversation:
         monkeypatch.setattr("main._playout_result", self._playout)
         self.count = 0
 
-    async def _attempt(self, provider, kind, request, tools, tool_choice):
+    async def _attempt(self, provider, request, tools, tool_choice):
         yield SimpleNamespace(kind="text", text="(speculative)")
 
     async def _quiet(self, *_args):

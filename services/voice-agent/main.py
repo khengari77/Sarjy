@@ -36,7 +36,7 @@ from config import (
 )
 from dotenv import load_dotenv
 from endpointing import endpointing_kwargs
-from generation import GenerationCancelled, GenerationEvent, GenerationFailure, adapter_for, livekit_chunk
+from generation import DeepSeekAdapter, GenerationCancelled, GenerationEvent, GenerationFailure, livekit_chunk
 from held_stream import EarlyReply
 from livekit import rtc
 from livekit.agents import (
@@ -293,7 +293,6 @@ def _memory_decision(text: str) -> str | None:
         "don't save that",
         "do not save that",
         "no thank you",
-        "no, wait",
         "no wait",
         "cancel",
         "discard",
@@ -696,7 +695,6 @@ class SarjyAgent(WordleTools, Agent):
         text = message.text_content or ""
         if (
             not self.speculative_start
-            or self.pipeline["llm"]["provider"] != "deepseek_direct"
             or self.predicted_request is None
             or self.predicted_base is None
             or self.memory_saves
@@ -739,7 +737,7 @@ class SarjyAgent(WordleTools, Agent):
     async def _stream_speculation(self, request, tools):
         """The speculative call: size-checked in ``_start_speculation``; no tool choice. Its spend is counted by the API
         from the usage of the turn that uses it."""
-        attempt = self._stream_attempt(self.session.llm, "deepseek_direct", request, tools, None)
+        attempt = self._stream_attempt(self.session.llm, request, tools, None)
         async with aclosing(attempt):
             async for event in attempt:
                 chunk = livekit_chunk(event)
@@ -2232,9 +2230,9 @@ class SarjyAgent(WordleTools, Agent):
         if not deepseek_request_within_bounds(serialized):
             raise ValueError("DEEPSEEK_REQUEST_EXCEEDS_DEVELOPMENT_BOUNDS")
 
-    async def _stream_attempt(self, provider, provider_kind, request, tools, tool_choice):
+    async def _stream_attempt(self, provider, request, tools, tool_choice):
         """Stream one attempt; buffer usage so a failed attempt cannot leak it."""
-        adapter = adapter_for(provider, provider_kind)
+        adapter = DeepSeekAdapter(provider)
         buffered_usage = None
         emitted = False
         overall_deadline = asyncio.get_running_loop().time() + GENERATION_ATTEMPT_SECONDS
@@ -2341,13 +2339,9 @@ class SarjyAgent(WordleTools, Agent):
         There is no second provider: a failed attempt raises ``GenerationFailure`` and the reply path speaks the
         honest failure line (``GENERATION_FAILED_LINE``).
         """
-        primary_kind = self.pipeline["llm"]["provider"]
-        if primary_kind == "deepseek_direct":
-            self._require_deepseek_bounds(request)
-        else:
-            raise ValueError("UNSUPPORTED_GENERATION_PROVIDER")
+        self._require_deepseek_bounds(request)
         # Close the attempt in this task, the one that set its context (#236).
-        attempt = self._stream_attempt(self.session.llm, primary_kind, request, tools, tool_choice)
+        attempt = self._stream_attempt(self.session.llm, request, tools, tool_choice)
         async with aclosing(attempt):
             async for event in attempt:
                 chunk = livekit_chunk(event)
@@ -2545,8 +2539,8 @@ async def publish_command(room, command: Mapping[str, Any]) -> None:
 PENDING_GRACE_SECONDS = 1.5
 
 
-class RevealState:
-    """Whether the client is waiting for a spoken yes/no (reveal, reset or a guess) and the popup is open.
+class WordleClientState:
+    """The open Wordle popup as the client reports it: open or not, finished, and any spoken yes/no it awaits (reset or guess).
 
     ``finished`` mirrors whether the open popup shows today's game won or lost.
     """
@@ -2582,7 +2576,7 @@ class RevealState:
     @property
     def pending(self) -> bool:
         if self._pending:
-            # A spoken-guess confirmation only exists inside the open game; reveal/reset may be asked without it.
+            # A spoken-guess confirmation only exists inside the open game; a reset may be asked without it.
             return self._active or self._kind != "guess"
         return (
             self._active
@@ -2639,7 +2633,7 @@ async def perform_say(session, data, participants) -> str:
 
 
 def register_voice_controls(
-    ctx, session, reveal: RevealState, ui: ClientUi | None = None, on_change=None, on_guessed=None
+    ctx, session, wordle_state: WordleClientState, ui: ClientUi | None = None, on_change=None, on_guessed=None
 ) -> None:
     """Expose the client-owned speech RPC, the control flags (Wordle and the ``ui.state`` report) and the board-guess
     notice."""
@@ -2652,22 +2646,27 @@ def register_voice_controls(
 
     @ctx.room.on("data_received")
     def on_data(packet: rtc.DataPacket):
-        apply_control(packet, reveal, ui, on_change, on_guessed)
+        apply_control(packet, wordle_state, ui, on_change, on_guessed)
 
 
-def apply_control(packet, reveal: RevealState, ui: ClientUi | None = None, on_change=None, on_guessed=None) -> None:
+def apply_control(
+    packet, wordle_state: WordleClientState, ui: ClientUi | None = None, on_change=None, on_guessed=None
+) -> None:
     """Accept only human control messages, and only the supported flags and the ``wordle.guessed`` notice.
 
     ``on_change`` runs when something the app-state block shows changed (the popup, a pending guess, the ``ui.state``
     report), so the worker predicts nothing from a context compiled with the old state.
     """
-    before = (reveal.active, reveal.pending_guess)
-    changed = _apply_control(packet, reveal, ui, on_guessed) or (reveal.active, reveal.pending_guess) != before
+    before = (wordle_state.active, wordle_state.pending_guess)
+    changed = (
+        _apply_control(packet, wordle_state, ui, on_guessed)
+        or (wordle_state.active, wordle_state.pending_guess) != before
+    )
     if changed and on_change is not None:
         on_change()
 
 
-def _apply_control(packet, reveal: RevealState, ui: ClientUi | None, on_guessed=None) -> bool:
+def _apply_control(packet, wordle_state: WordleClientState, ui: ClientUi | None, on_guessed=None) -> bool:
     """Apply one message; whether a ``ui.state`` report changed."""
     if packet.topic != "sarjy.control" or packet.participant is None:
         return False
@@ -2681,16 +2680,14 @@ def _apply_control(packet, reveal: RevealState, ui: ClientUi | None, on_guessed=
         return False
     if value.get("type") == "ui.state":
         return ui is not None and ui.update(value)
-    if value.get("type") == "wordle.reveal_pending":
-        reveal.pending_kind("reveal" if value.get("value") is True else None)
-    elif value.get("type") == "wordle.pending":
-        # A spoken yes/no is awaited for a pending action ("reveal" or "reset"); null clears it.
+    if value.get("type") == "wordle.pending":
+        # A spoken yes/no is awaited for a pending reset or guess; null (or anything else) clears it.
         kind = value.get("value")
-        reveal.pending_kind(kind if kind in {"reveal", "reset", "guess"} else None)
+        wordle_state.pending_kind(kind if kind in {"reset", "guess"} else None)
     elif value.get("type") == "wordle.active":
-        reveal.active = value.get("value") is True
+        wordle_state.active = value.get("value") is True
     elif value.get("type") == "wordle.finished":
-        reveal.finished = value.get("value") is True
+        wordle_state.finished = value.get("value") is True
     elif value.get("type") == "wordle.guessed" and on_guessed is not None:
         # A guess was recorded on the board; the worker reads the stored game itself and words the reply.
         on_guessed(value.get("via"))
@@ -2798,7 +2795,7 @@ async def entrypoint(ctx: JobContext):
         "x-session-id": session_id,
         "x-room-name": ctx.job.room.name,
     }
-    reveal = RevealState()
+    wordle_state = WordleClientState()
     ui = ClientUi()
     async with backend_client(values["API_INTERNAL_URL"], headers) as backend:
         response = await bootstrap_with_connection(ctx, backend, stages, call_started)
@@ -2810,7 +2807,7 @@ async def entrypoint(ctx: JobContext):
                 json.dumps({"code": code}).encode(), reliable=True, topic="sarjy.error"
             )
 
-        providers = build_providers(config, provider_credentials(values, config["llm"]["provider"]))
+        providers = build_providers(config, provider_credentials(values))
         warmup = ConnectionWarmup(backend, providers.get("llm"))
         # Warm before the first turn rather than racing it; shutdown cancels it with the rest.
         ctx.add_shutdown_callback(warmup.aclose)
@@ -2822,16 +2819,18 @@ async def entrypoint(ctx: JobContext):
             notify=notify,
             publish=partial(publish_command, ctx.room),
             publish_wordle=partial(publish_wordle, ctx.room),
-            wordle_active=lambda: reveal.active,
-            wordle_finished=lambda: reveal.finished,
-            is_command=lambda text: is_wordle_command(text, reveal_pending=reveal.pending, wordle_active=reveal.active),
+            wordle_active=lambda: wordle_state.active,
+            wordle_finished=lambda: wordle_state.finished,
+            is_command=lambda text: is_wordle_command(
+                text, answer_pending=wordle_state.pending, wordle_active=wordle_state.active
+            ),
             reassurance_seconds=reassurance_seconds(values),
             global_limits=global_limits_enabled(values),
             preemptive=preemptive_generation(values),
             background_save=background_memory_save(values),
             early_memory_tool=early_memory_tool(values),
             speculative_start=speculative_start(values),
-            client_state=lambda: {**ui.values, "wordle_guess_pending": reveal.pending_guess},
+            client_state=lambda: {**ui.values, "wordle_guess_pending": wordle_state.pending_guess},
         )
         agent.loop_lag.start()
         # Pay for the greeting's speech now, so its first words do not wait for a reserve round trip.
@@ -2854,7 +2853,7 @@ async def entrypoint(ctx: JobContext):
             return "ok"
 
         register_voice_controls(
-            ctx, session, reveal, ui, on_change=agent.note_context_changed, on_guessed=agent.wordle_guessed
+            ctx, session, wordle_state, ui, on_change=agent.note_context_changed, on_guessed=agent.wordle_guessed
         )
         ctx.room.on("data_received", agent.apply_context_notice)
 

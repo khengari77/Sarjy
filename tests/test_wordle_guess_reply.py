@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 from hypothesis import given
 from hypothesis import strategies as st
 from livekit.agents import llm
-from main import RevealState, SarjyAgent, apply_control
+from main import SarjyAgent, WordleClientState, apply_control
 from test_generation import request as model_request
 from test_wordle_tool_routes import begin, build
 from wordle_reply import application_note, guess_result, reply_contradicts, reply_note
@@ -310,7 +310,7 @@ def test_a_board_guess_notice_reads_the_game_once_and_gets_one_worded_reply(monk
         client, agent = agent_with(monkeypatch, backend, provider, session=session)
         session.agent = agent
         async with client:
-            apply_control(notice(), RevealState(), on_guessed=agent.wordle_guessed)
+            apply_control(notice(), WordleClientState(), on_guessed=agent.wordle_guessed)
             await agent.wordle_reaction
             assert backend.paths().count("/internal/agent/wordle/latest") == 1
             # Duplicates (a repeated notice, or one for the same stored guess) are not answered again.

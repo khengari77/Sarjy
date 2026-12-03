@@ -39,7 +39,6 @@ values every value is handled as a string, and an unset key is returned as `""`.
 | `API_INTERNAL_URL` | none (required) | Base URL of the worker's `httpx.AsyncClient`. `require_values` raises `ValueError` at `entrypoint` when it is empty, so the job fails before a call. |
 | `AGENT_SERVICE_SECRET` | none (required) | Sent as `x-agent-secret` on every backend request. `require_values` raises when it is empty. |
 | `DEEPGRAM_API_KEY` | none (required) | Passed to `deepgram.STT` and `deepgram.TTS`; `provider_credentials` requires it. |
-| `OPENAI_API_KEY` | none | Read into `WORKER_KEYS` but never handed to a provider: DeepSeek is the only generation model, and OpenAI serves memory embeddings in the API only. |
 | `DEEPSEEK_API_KEY` | none | Required by `provider_credentials`; DeepSeek is the only generation provider. |
 | `ENDPOINTING_MIN_DELAY_SECONDS` | unset (SDK default) | With the max value, becomes `turn_handling.endpointing.min_delay`. The pair is both-or-neither; each value must parse as a number in 0.05–6.0 seconds and must not exceed the max. |
 | `ENDPOINTING_MAX_DELAY_SECONDS` | unset (SDK default) | With the min value, becomes `turn_handling.endpointing.max_delay`; same both-or-neither, range and ordering rules. |
@@ -69,7 +68,7 @@ Implementation notes:
 
 | Symbol | Signature | Behavior |
 |---|---|---|
-| `WORKER_KEYS` | tuple of 16 names | The only keys `read_worker_environment` returns: `API_INTERNAL_URL`, `AGENT_SERVICE_SECRET`, `DEEPGRAM_API_KEY`, `OPENAI_API_KEY`, `DEEPSEEK_API_KEY`, `ENDPOINTING_MIN_DELAY_SECONDS`, `ENDPOINTING_MAX_DELAY_SECONDS`, `GENERATION_FIRST_EVENT_SECONDS`, `PREEMPTIVE_GENERATION`, `VAD_MIN_SILENCE_SECONDS`, `REASSURANCE_AFTER_SECONDS`, `GLOBAL_LIMITS_ENABLED`, `MEMORY_BACKGROUND_SAVE`, `DEEPGRAM_API_HOST`, `EARLY_MEMORY_TOOL`, `SPECULATIVE_START`. |
+| `WORKER_KEYS` | tuple of 15 names | The only keys `read_worker_environment` returns: `API_INTERNAL_URL`, `AGENT_SERVICE_SECRET`, `DEEPGRAM_API_KEY`, `DEEPSEEK_API_KEY`, `ENDPOINTING_MIN_DELAY_SECONDS`, `ENDPOINTING_MAX_DELAY_SECONDS`, `GENERATION_FIRST_EVENT_SECONDS`, `PREEMPTIVE_GENERATION`, `VAD_MIN_SILENCE_SECONDS`, `REASSURANCE_AFTER_SECONDS`, `GLOBAL_LIMITS_ENABLED`, `MEMORY_BACKGROUND_SAVE`, `DEEPGRAM_API_HOST`, `EARLY_MEMORY_TOOL`, `SPECULATIVE_START`. |
 | `FIRST_EVENT_SECONDS_DEFAULT` | `2.5` | Default first-event deadline. |
 | `FIRST_EVENT_SECONDS_MIN` / `FIRST_EVENT_SECONDS_MAX` | `0.5` / `30.0` | Accepted deadline range. |
 | `VAD_MIN_SILENCE_MIN` / `VAD_MIN_SILENCE_MAX` | `0.15` / `1.0` | Accepted Silero silence range. |
@@ -82,7 +81,7 @@ Implementation notes:
 | `first_event_seconds` | `(values: Mapping[str, str]) -> float` | Blank -> `2.5`; non-numeric -> `ValueError` mentioning `GENERATION_FIRST_EVENT_SECONDS`; outside 0.5–30 -> `ValueError` with the same name. |
 | `read_worker_environment` | `(env_file: Path \| None = None, environ: Mapping[str, str] \| None = None) -> dict[str, str]` | Reads the optional `.env`, overlays `os.environ` (or the injected mapping), and returns exactly the `WORKER_KEYS`. Never raises for a missing file and does not mutate the process. |
 | `require_values` | `(values: Mapping[str, str], *names: str) -> dict[str, str]` | Collects every falsey requested name and raises `ValueError("Missing worker configuration: ...")` with the list; returns the requested names otherwise. |
-| `provider_credentials` | `(values: Mapping[str, str], primary_provider: str) -> dict[str, str]` | Requires `DEEPGRAM_API_KEY` and `DEEPSEEK_API_KEY`; `primary_provider` is not consulted and no other model key is added. |
+| `provider_credentials` | `(values: Mapping[str, str]) -> dict[str, str]` | Requires `DEEPGRAM_API_KEY` and `DEEPSEEK_API_KEY`; no other model key is added. |
 
 ### Callers in `main.py`
 
