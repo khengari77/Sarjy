@@ -91,13 +91,8 @@ result that resolves after a conversation switch is dropped, including the
 
 ### Parse, format and error helpers
 
-`loadMemories`, `searchMemories`, `previewExclusion`, `confirmExclusion` and
-`undoExclusion` are thin typed wrappers over `request`. `previewExclusion`
-sends only exact memory ids and returns the signed proposal; the confirmation
-sends the signed token, the expected revision and an idempotency key, never the
-client's id list. `newIdempotencyKey` returns `kind-uuid` when
-`crypto.randomUUID` exists, otherwise a time and random suffix, capped at 100
-characters. `changeVisibility` uses the action name verbatim, so a restore posts
+`loadMemories` and `searchMemories` are thin typed wrappers over `request`.
+`changeVisibility` uses the action name verbatim, so a restore posts
 to `.../unhide`, and delete uses the `DELETE` method.
 
 `labelsFor` returns every state dimension separately and picks the strongest
@@ -113,10 +108,7 @@ version (corrected)", `hidden` to "Hidden", `inactive` to "Inactive" and
 still stands; it never says "Nothing was changed". `friendlyMemoryError` has
 specific copy for unavailable embeddings, revision conflict, already-restored
 operations, a missing memory, unconfigured proposals and an exhausted daily
-budget, with a generic "did not confirm" line otherwise. `mutationFailure`
-classifies an `HTTP_4xx` code or one of the known confirmation-rejection codes as
-`rejected`; a timeout, dropped connection, 5xx or unparsable body is `unknown`
-and explicitly claims nothing either way.
+budget, with a generic "did not confirm" line otherwise.
 
 `matchesOutsideLoaded` counts search hits whose id is absent from every supplied
 list; it takes the results first, then any number of loaded lists. `retrievedIds`
@@ -135,16 +127,11 @@ present.
 | `MemoryList` | Generated contract type for the paginated memory list. |
 | `MemoryListItem` | Generated contract type for one saved fact. |
 | `MemorySearchResult` | Generated contract type for a search result. |
-| `ContextProposal` | Generated contract type for the signed exclusion preview. |
-| `ContextConfirmation` | Generated contract type for a confirmed exclusion. |
-| `ContextUndoResult` | Generated contract type for an undone exclusion. |
 | `MemorySearchHit` | A search result extended with an optional cosine `distance`. |
 | `MemoryLabels` | Booleans `stored`, `retrieved`, `candidate`, `eligible`, `excluded` plus a `summary`. |
 | `MemoryRow` | A list item paired with its `MemoryLabels`. |
 | `MemoryVisibility` | Generated contract type for a hide, restore or delete response. |
 | `VisibilityAction` | `'hide'`, `'unhide'` or `'delete'`. |
-| `MutationFailureKind` | `'rejected'` or `'unknown'`. |
-| `MutationFailure` | `{kind, code, message}` for a failed mutation. |
 
 ### Display and copy
 
@@ -158,7 +145,6 @@ present.
 | `provenance(item)` | "Saved from conversation …", plus optional source turn and "corrects …". |
 | `friendlyListError(code)` | Read-side copy; auth gets a sign-in line and both variants say a confirmed change still stands. |
 | `friendlyMemoryError(code)` | Maps known memory and context errors to calm copy. |
-| `mutationFailure(error)` | Classifies a confirmed rejection versus an unknown outcome and supplies the matching message. |
 
 ### Scope
 
@@ -176,10 +162,6 @@ present.
 | `SEARCH_MAX_DISTANCE` | Cosine distance at or below which a hit counts even with no shared word (`0.5`). |
 | `relevantHits(query, hits)` | Keeps a hit whose numeric distance is at most the threshold or which shares a word prefix of length at least three. |
 | `searchMemories(conversationId, query, limit = 10)` | POSTs a semantic search for the conversation. |
-| `previewExclusion(conversationId, memoryIds)` | POSTs exact memory ids and returns a signed proposal. |
-| `confirmExclusion(conversationId, proposal, expectedRevision, idempotencyKey)` | POSTs the signed token, expected revision and key. |
-| `undoExclusion(conversationId, operationId, expectedRevision, idempotencyKey)` | POSTs an exclusion undo. |
-| `newIdempotencyKey(kind)` | Returns `kind-uuid` or a time/random fallback, capped at 100 characters. |
 | `changeVisibility(memoryId, action)` | DELETE for delete, otherwise POST to `hide` or `unhide`; the id is URL-encoded. |
 | `visibilityFailureText` | Session-expiry line, or "Couldn't hide/restore/delete this memory. Nothing changed; try again." Takes the action and the error. |
 | `matchesOutsideLoaded` | Counts search hits absent from every supplied list; accepts the results and then one or more loaded lists. |
@@ -214,12 +196,10 @@ present.
 | `ChatMemoryMode.svelte` | `conversationId`, `revision`, `arabic` | See [`memory-modes-and-proposals.md`](memory-modes-and-proposals.md). |
 | `ProposalCard.svelte` | `conversationId`, `revision`, `arabic` | See [`memory-modes-and-proposals.md`](memory-modes-and-proposals.md). |
 | `ScopeBadge.svelte` | `scope`, `arabic` | Renders `scopeBadge` as a label with the description as tooltip and accessible name; `data-scope` drives styling. |
-| `memory.css` | none | Shared styles for the panel, rows, chips, dialogs and proposal card; imported by `MemoryDialog`, `MemoryPanel`, `ContextStrip`, `ContextReceiptPanel` and `TurnContextReceipt`. |
+| `memory.css` | none | Shared styles for the panel, rows, chips, dialogs and proposal card; imported by `MemoryDialog`, `MemoryPanel`, `ContextStrip` and `TurnContextReceipt`. |
 
-The exclusion preview/confirm/undo path is still exported by `memory.ts` through
-`previewExclusion`, `confirmExclusion`, `undoExclusion` and
-`newIdempotencyKey`, but no component calls it (its unmounted views were removed).
-The panel's mounted actions are search, hide, restore and delete.
+The panel's actions are search, hide, restore and delete. The old exclusion
+preview/confirm/undo client was removed in dead-code round 3 (3 Dec).
 
 ## Source files
 
@@ -254,8 +234,7 @@ The panel's mounted actions are search, hide, restore and delete.
   no exclusion and `included_in_conversation === true` for a candidate;
   `candidate_eligible` alone yields eligibility, not candidacy.
 - **Read failures are not mutation failures.** `friendlyListError` never claims
-  nothing changed; `mutationFailure` says nothing either way when the outcome
-  is unknown.
+  nothing changed.
 - **Deletion is not a voice action.** `DeleteMemoryDialog` and `MemoryIntro`
   both state that deletion happens only in the dialog.
 

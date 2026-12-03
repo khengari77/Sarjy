@@ -315,7 +315,6 @@ in the viewer's locale and time zone, and "You're close to your limit." at 80% o
 | `nearLimit(usage)` | `percent_used >= USAGE_WARN_PERCENT`. |
 | `resetTime(resetsAt, locale?)` | Local `toLocaleTimeString` with hour and minute. |
 | `usageText(usage, arabic, locale?)` | "N% used" or "N% used, resets at TIME" (Arabic variant). |
-| `limitReachedText(resetsAt, arabic, locale?)` | The full "You can talk again at TIME." sentence; not wired yet (the call-error text is chosen synchronously). |
 
 The worker's `USAGE_LIMIT_REACHED` code on `sarjy.error` is accepted by `audio/controlPayload.ts` with the budget
 codes and shown as "You've reached your limit for now." (`FRIENDLY` in `audio/livekitAdapter.ts`); the call stays

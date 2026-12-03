@@ -5,9 +5,6 @@ import { errorCode } from '../voice/errors';
 export type MemoryList = components['schemas']['MemoryList'];
 export type MemoryListItem = components['schemas']['MemoryListItem'];
 export type MemorySearchResult = components['schemas']['MemoryResult'];
-export type ContextProposal = components['schemas']['ContextProposal'];
-export type ContextConfirmation = components['schemas']['ContextConfirmation'];
-export type ContextUndoResult = components['schemas']['ContextUndoResult'];
 
 export interface MemorySearchHit extends MemorySearchResult {
   distance: number | null;
@@ -130,52 +127,6 @@ export function friendlyMemoryError(code: string): string {
   }
 }
 
-/**
- * A mutation may fail in two very different ways. A confirmed rejection (the
- * server answered with a known 4xx code) means nothing changed. An unknown
- * outcome (timeout, dropped connection, 5xx, unparseable body) means the
- * request may have committed before the response was lost, so claiming
- * "nothing changed" would be a lie.
- */
-export type MutationFailureKind = 'rejected' | 'unknown';
-
-export interface MutationFailure {
-  kind: MutationFailureKind;
-  code: string;
-  message: string;
-}
-
-const CONFIRMED_REJECTION_CODES = new Set([
-  'REVISION_CONFLICT',
-  'OPERATION_ALREADY_RESTORED',
-  'OPERATION_NOT_FOUND',
-  'MEMORY_NOT_FOUND',
-  'IDEMPOTENCY_KEY_REUSED',
-  'CONTEXT_PROPOSALS_NOT_CONFIGURED',
-  'CONTEXT_REVISION_INVALID',
-  'DAILY_BUDGET_EXHAUSTED',
-  'INVALID_MEMORY_QUERY',
-  'INVALID_CONTEXT_PROPOSAL',
-  'PROPOSAL_INVALID',
-  'PROPOSAL_EXPIRED',
-  'EXCLUSION_NOT_AUTHORIZED',
-]);
-
-export function mutationFailure(error: unknown): MutationFailure {
-  const code = errorCode(error);
-  const confirmed = /^HTTP_4\d\d$/.test(code) || CONFIRMED_REJECTION_CODES.has(code);
-  if (confirmed) {
-    return { kind: 'rejected', code, message: friendlyMemoryError(code) };
-  }
-  return {
-    kind: 'unknown',
-    code,
-    message:
-      'The memory service did not confirm whether the change was applied. Nothing is claimed either way. ' +
-      'Check the conversation, then retry or reload before excluding again.',
-  };
-}
-
 export async function loadMemories(conversationId: string | null, offset = 0, limit = 50): Promise<MemoryList> {
   const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
   if (conversationId) params.set('conversation_id', conversationId);
@@ -213,46 +164,6 @@ export async function searchMemories(conversationId: string, query: string, limi
     query,
     limit,
   });
-}
-
-export async function previewExclusion(conversationId: string, memoryIds: readonly string[]): Promise<ContextProposal> {
-  return request<ContextProposal>(`conversations/${conversationId}/context/exclusions`, {
-    memory_ids: [...memoryIds],
-  });
-}
-
-export async function confirmExclusion(
-  conversationId: string,
-  proposal: string,
-  expectedRevision: number,
-  idempotencyKey: string,
-): Promise<ContextConfirmation> {
-  return request<ContextConfirmation>(`conversations/${conversationId}/context/confirm`, {
-    proposal,
-    expected_revision: expectedRevision,
-    idempotency_key: idempotencyKey,
-  });
-}
-
-export async function undoExclusion(
-  conversationId: string,
-  operationId: string,
-  expectedRevision: number,
-  idempotencyKey: string,
-): Promise<ContextUndoResult> {
-  return request<ContextUndoResult>(`conversations/${conversationId}/context/undo`, {
-    operation_id: operationId,
-    expected_revision: expectedRevision,
-    idempotency_key: idempotencyKey,
-  });
-}
-
-export function newIdempotencyKey(kind: string): string {
-  const suffix =
-    typeof crypto !== 'undefined' && 'randomUUID' in crypto
-      ? crypto.randomUUID()
-      : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
-  return `${kind}-${suffix}`.slice(0, 100);
 }
 
 export type MemoryVisibility = components['schemas']['MemoryVisibility'];

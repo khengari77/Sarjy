@@ -21,7 +21,7 @@ export function startBrowserGreeting(
   warn: () => void,
   onOutcome: (outcome: 'ended' | 'failed') => void,
 ): StartedGreeting {
-  const greeting: ActiveGreeting = { text: intro.text, kind: intro.kind, attempt };
+  const greeting: ActiveGreeting = { text: intro.text, kind: intro.kind, attempt, asset: intro.asset };
   state.greeting = greeting;
   timer?.mark('greeting_started');
   // Runs while room.connect() and agent startup proceed; never awaited here.
@@ -151,10 +151,12 @@ export function createGreetingHold(deps: GreetingHoldDeps): GreetingHold {
       if (cancelled) return;
       serverIntro = intro ?? null;
       if (resolved) {
-        // A remembered clip may already play. Keep it when the kind matches;
-        // otherwise swap to the server's clip once the old playback settles.
+        // A remembered clip may already play. Keep it when it is the same clip (same kind and voice); otherwise
+        // swap to the server's clip once the old playback settles, so the greeting never uses an old voice.
         if (!greeting) return;
-        if (serverIntro && serverIntro.kind === greeting.kind) return;
+        if (serverIntro && serverIntro.kind === greeting.kind && serverIntro.asset === greeting.asset) return;
+        // The same greeting already finished in another voice: never say it twice.
+        if (outcome === 'ended' && serverIntro && serverIntro.kind === greeting.kind) return;
         const previous = promise;
         const owned = deps.state.greeting?.attempt === deps.attempt;
         if (owned) {

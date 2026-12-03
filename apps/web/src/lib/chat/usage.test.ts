@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { limitReachedText, loadUsage, nearLimit, parseUsage, usageText } from './usage';
+import { loadUsage, nearLimit, parseUsage, usageText } from './usage';
 
 const at = '2026-11-30T18:40:00Z';
 
@@ -42,13 +42,6 @@ describe('usage text', () => {
 
   it('omits the reset when there is none', () => {
     expect(usageText({ enabled: true, percent_used: 0, resets_at: null }, false)).toBe('0% used');
-  });
-
-  it('builds the limit message with and without a time', () => {
-    expect(limitReachedText(at, false, 'en-US')).toBe(
-      `You've reached your limit for now. You can talk again at ${time}.`,
-    );
-    expect(limitReachedText(null, false)).toBe("You've reached your limit for now.");
   });
 });
 

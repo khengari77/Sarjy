@@ -261,8 +261,7 @@ lavender and white-pink. `orbPalette(theme)` returns the phase palette.
 `PHASE_PALETTE_WEIGHTS` maps each theme and living phase to palette slots and
 weights (each phase sums to 1), `orbPhaseWeights` looks one pair up.
 `ORB_STATE_COLORS` holds the non-phase colours (memory, confirmation, error,
-muted, disconnected) per theme, `orbStateColors` looks them up, and
-`THEME_BACKGROUND` holds the page background per theme.
+muted, disconnected) per theme, and `orbStateColors` looks them up.
 
 ### Invariants and gotchas
 
@@ -273,8 +272,6 @@ muted, disconnected) per theme, `orbStateColors` looks them up, and
 - `palette.test.ts` parses `ui/tokens.css` and fails if the two drift.
 - The dark cloud has its own hues because "a cloud built only from it reads
   near-monochrome" (comment on `ORB_CLOUD_HUES`).
-- The light background is deliberately deeper than the design kit's value
-  because the orb washed out against it (comment on `THEME_BACKGROUND`).
 
 ### Symbol table
 
@@ -291,7 +288,6 @@ muted, disconnected) per theme, `orbStateColors` looks them up, and
 | `OrbStateColors` | Non-phase colours. | — | Memory, confirmation, error, muted, disconnected. |
 | `ORB_STATE_COLORS` | Non-phase table. | — | Literal hex, mirroring shell tokens. |
 | `orbStateColors(theme)` | Non-phase lookup. | theme -> `OrbStateColors` | — |
-| `THEME_BACKGROUND` | Page background per theme. | — | Literal hex. |
 
 ## orb/rendererTier.ts
 

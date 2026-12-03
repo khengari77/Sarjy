@@ -337,7 +337,7 @@ A header "?" button opens a modal list of things to say. Files:
 - [`helpOpen.svelte.ts`](../../../../apps/web/src/lib/help/helpOpen.svelte.ts) — shared open state: `helpOpen()` reads it and `setHelpOpen(open)` writes it, so the shell can make the page inert.
 - [`HelpButton.svelte`](../../../../apps/web/src/lib/help/HelpButton.svelte) — the "?" button (`aria-haspopup="dialog"`, `aria-expanded` follows `helpOpen()`). It portals `HelpDialog` to `document.body`, because the header is inert while help is open.
 - [`HelpDialog.svelte`](../../../../apps/web/src/lib/help/HelpDialog.svelte) — `role="dialog"` with `aria-modal="true"` and a labelled title. Focus moves to the close button on open, Tab is trapped with `wrapTab` from `drawerFocus.ts`, Escape and a click on the scrim close it, and focus returns to the element that held it when the dialog opened. It reuses the memory pop-up's scrim and body classes.
-- [`help.css`](../../../../apps/web/src/lib/help/help.css) — the section and list styling; [`index.ts`](../../../../apps/web/src/lib/help/index.ts) exports `HelpButton` and `helpOpen`.
+- [`help.css`](../../../../apps/web/src/lib/help/help.css) — the section and list styling.
 
 Wiring: `AppShell.svelte` renders `HelpButton` in the header and adds `helpOpen()` to the inert conditions (background, left rail, stage body, right rail) and to the guard that stops the shell's own Escape handling. `onboarding/GetStarted.svelte` has a "Show me what to say" button that calls `setHelpOpen(true)`.
 

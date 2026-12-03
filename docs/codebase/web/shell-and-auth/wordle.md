@@ -260,13 +260,13 @@ File: [`wordleVoice.ts`](../../../../apps/web/src/lib/wordle/wordleVoice.ts).
 
 `createWordleVoice({game, speak, scope, onPending?})` is deterministic and never
 touches conversational generation or history. It keeps `pending` (one of
-`reveal`, `reset`, `guess`), the `pendingWord` awaiting a yes, and a set of seen
+`reset`, `guess`), the `pendingWord` awaiting a yes, and a set of seen
 `epoch:segmentId` keys capped at 200.
 
 `handleEvent` accepts only `type === 'transcript'`, `speaker === 'user'` and
 `final === true`; anything else is ignored as `unrecognized`, `assistant` or
 `partial`. `handleFinalized` dedupes by segment key, then parses. When the text
-is not a command, a pending reset/reveal is dropped but a spoken guess awaiting
+is not a command, a pending reset is dropped but a spoken guess awaiting
 its yes survives noise. A new instruction supersedes a pending confirmation
 unless it restates the same kind.
 
@@ -280,9 +280,11 @@ unless it restates the same kind.
   anything else refreshes and reveals only a terminal answer.
 - `cancel` speaks the matching decline; a stale guess (game closed or no longer
   playing) is dropped first.
-- `reveal` and `reset` only ask a yes/no question. `reveal` refreshes first so a
-  terminal result reached elsewhere is honoured. `quit` clears pending and
-  closes the game; the call stays live.
+- `reset` only asks a yes/no question. `reveal` (or giving up) refreshes first so
+  a terminal result reached elsewhere is honoured, then says the answer once the
+  game is over, or otherwise a hint (`game.hint()`) and never the answer; it
+  clears any pending yes/no and asks none. `quit` clears pending and closes the
+  game; the call stays live.
 - A duplicate guess is refused locally, a busy game is reported rather than
   raced, and the reply is `describeGuess` plus the status line. With `showOnly`
   (the launcher always passes it) that line is only shown, not spoken: in a call
@@ -294,14 +296,13 @@ unless it restates the same kind.
 
 | symbol | what it does | inputs -> outputs | notes |
 | --- | --- | --- | --- |
-| `TranscriptEvent` (type) | Transcript member of `VoiceEvent`. | — | — |
 | `WordleVoiceDeps` (interface) | Adapter dependencies. | — | `{game, speak, scope, onPending?, showOnly?}`. |
 | `speakWordleReply` | Announces, then speaks. | `(text, {announce, say?})` -> `Promise<void>` | Swallows a `say` failure. |
-| `PendingKind` (type) | Confirmation kinds. | — | `'reveal' \| 'reset' \| 'guess'`. |
+| `PendingKind` (type) | Confirmation kinds. | — | `'reset' \| 'guess'` (mid-game reveal gets a hint, so nothing to confirm). |
 | `VoiceResult` (interface) | Handler result. | — | `{handled, command?, spoken?, ignored?}`. |
 | `releasedAnswer` | Terminal-only answer accessor. | `WordleGameState` -> `string \| undefined` | Only `won`/`lost`. |
 | `confirmGuessPrompt` | Read-back line. | `string` -> `string` | "C, R, A, N, E. Is that your guess?". |
-| `createWordleVoice` | Builds the adapter. | `WordleVoiceDeps` -> adapter | Returns `handleEvent`, `handleFinalized`, `pending`, `pendingWord`, `expectReset`, `clearPending`, `expectGuess`. |
+| `createWordleVoice` | Builds the adapter. | `WordleVoiceDeps` -> adapter | Returns `handleEvent`, `pending`, `pendingWord`, `expectReset`, `clearPending`, `expectGuess`. |
 | `WordleVoice` (type) | Adapter type. | — | `ReturnType<typeof createWordleVoice>`. |
 
 Private helpers: `guessesLeft`, `statusLine`, `unavailableText`,

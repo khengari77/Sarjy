@@ -14,6 +14,8 @@ export interface VoiceGreeting {
 /** Internal greeting record; the attempt id survives Svelte's state proxying. */
 export interface ActiveGreeting extends VoiceGreeting {
   attempt: number;
+  /** The clip being played (`<voice>/<kind>.mp3`), so a late server answer in another voice can replace it. */
+  asset?: string;
 }
 
 export interface GreetingPlayer {
@@ -50,6 +52,18 @@ export function rememberLastIntro(intro: GreetingIntro | null | undefined): void
   } catch {
     /* remembering the clip is best effort */
   }
+}
+
+/**
+ * Point the remembered clip at the owner's current voice. The remembered clip plays when a call is slow to start,
+ * so without this a changed voice greets in the old one while the call answers in the new (owner, 3 Dec).
+ */
+export function retargetLastIntro(voiceId: string | null | undefined): void {
+  const intro = readLastIntro();
+  if (!intro) return;
+  const voice = voiceId || DEFAULT_GREETING_VOICE;
+  const asset = `${voice}/${intro.kind}.mp3`;
+  if (asset !== intro.asset) rememberLastIntro({ ...intro, asset });
 }
 
 export function readLastIntro(): GreetingIntro | null {
