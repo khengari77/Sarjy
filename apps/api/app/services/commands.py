@@ -48,6 +48,8 @@ from app.domain.contracts import (
     UserSettings,
 )
 from app.domain.ui_routing import (
+    WORDLE_GAME_DETAILS,
+    WORDLE_GAME_SPOKEN,
     WORDLE_OPEN_DETAIL,
     WORDLE_OPEN_SPOKEN,
     UiActionDecision,
@@ -60,6 +62,7 @@ from app.domain.ui_routing import (
     answer_decision,
     answered_family,
     evaluate_ui_classification,
+    evaluate_wordle_game,
     memory_op_is_none,
     memory_tool_wanted,
     memory_undo_heard,
@@ -115,10 +118,14 @@ class _TurnClassification:
     open question never adds a Jev request: it awaits the classification ``turn/start`` already started.
     """
 
-    def __init__(self, classifier: UiClassifier | None, text: str, request_id: str) -> None:
+    def __init__(
+        self, classifier: UiClassifier | None, text: str, request_id: str, *, wordle_open: bool = False
+    ) -> None:
         self._classifier = classifier
         self._text = text
         self._request_id = request_id
+        # The game question is added only while the Wordle popup is open, so classifiers without it keep working.
+        self._extra = {"wordle_open": True} if wordle_open else {}
         self._asked = False
         self._result: UiClassification | None = None
 
@@ -131,7 +138,9 @@ class _TurnClassification:
             self._asked = True
             if self._classifier is not None and should_classify_early(self._text):
                 try:
-                    self._result = await self._classifier.classify(request_id=self._request_id, instruction=self._text)
+                    self._result = await self._classifier.classify(
+                        request_id=self._request_id, instruction=self._text, **self._extra
+                    )
                 except Exception:
                     self._result = None
         return self._result
@@ -168,6 +177,7 @@ async def handle_finalized_utterance(
     search: MemorySearcher | None = None,
     ui_classifier: UiClassifier | None = None,
     wordle_enabled: bool = False,
+    wordle_open: bool = False,
     temporary_memory_producer: bool = False,
     asked_at: str | None = None,
 ) -> CommandResult | None:
@@ -182,7 +192,7 @@ async def handle_finalized_utterance(
     the action grammar. Only one question can be open at a time (see ``services/call_confirmations.py``).
     ``asked_at`` is the source turn's stored time: a call question counts its "next turn" from it.
     """
-    classification = _TurnClassification(ui_classifier, text, request_id)
+    classification = _TurnClassification(ui_classifier, text, request_id, wordle_open=wordle_enabled and wordle_open)
     answered = await _answer_pending(
         db,
         owner_id=owner_id,
@@ -199,7 +209,9 @@ async def handle_finalized_utterance(
     if answered is not None:
         return answered
 
-    resolved = await _resolve_action(text, request_id, catalog, approved_voice_ids, classification, wordle_enabled)
+    resolved = await _resolve_action(
+        text, request_id, catalog, approved_voice_ids, classification, wordle_enabled, wordle_open
+    )
     if isinstance(resolved, CommandResult):
         return resolved
     if isinstance(resolved, _AskFirst):
@@ -400,6 +412,7 @@ async def _resolve_action(
     approved: frozenset[str] | None,
     classification: _TurnClassification,
     wordle_enabled: bool = False,
+    wordle_open: bool = False,
 ) -> tuple[Action | None, str | None] | CommandResult | _AskFirst | _MemoryUndo:
     """Exact grammar first, then voice names, then Jev (only on a full miss)."""
     action = parse_exact_command(text)
@@ -407,7 +420,7 @@ async def _resolve_action(
         return action, None
     voice = await _voice_selection(text, request_id, catalog, approved)
     if voice is None and classification.available:
-        voice = await _jev_ui_action(classification, text, request_id, catalog, approved, wordle_enabled)
+        voice = await _jev_ui_action(classification, text, request_id, catalog, approved, wordle_enabled, wordle_open)
     if voice is None:
         return None, None
     return voice
@@ -420,14 +433,26 @@ async def _jev_ui_action(
     catalog,
     approved: frozenset[str] | None,
     wordle_enabled: bool = False,
+    wordle_open: bool = False,
 ) -> tuple[Action, str | None] | CommandResult | _AskFirst | _MemoryUndo | None:
-    """Ask Jev only after every deterministic path missed; any failure is a miss."""
+    """Ask Jev only after every deterministic path missed; any failure is a miss.
+
+    With the Wordle popup open the same request also asks what the user wants from the game; a confident game action
+    ("I give up", "new game", "how many do I have left") decides the turn before the ordinary command tree.
+    """
     if not ui_text_is_eligible(text) or parse_exclusion_confirmation(text) is not None:
         return None
     result = await classification.get()
     if result is None:
         _log_ui_decision({"request_id": request_id, "decision": "unavailable"})
         return None
+    game = evaluate_wordle_game(result) if wordle_enabled and wordle_open else None
+    if game is not None:
+        _log_ui_decision({"request_id": request_id, **ui_decision_record(result, game)})
+        # The worker runs the game action for this detail; an older worker speaks the exact phrase instead.
+        return unsupported_result(
+            request_id=request_id, detail=WORDLE_GAME_DETAILS[game.action], spoken=WORDLE_GAME_SPOKEN[game.action]
+        )
     decision = evaluate_ui_classification(result)
     _log_ui_decision({"request_id": request_id, **ui_decision_record(result, decision)})
     if isinstance(decision, UiClarificationDecision):

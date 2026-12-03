@@ -105,7 +105,7 @@ adapter drives the same `createWordleGame` store the stage renders.
 | "How many guesses left?" | Reads the shared server state. |
 | "What did I guess?" | Reads the stored guesses; never the answer. |
 | "Quit Wordle" / "Back to chat" | Closes the stage; the voice session, mic and transcript are untouched. |
-| "Reveal the answer" | Asks for explicit confirmation. The answer is spoken only if the server has released it at terminal; while the game is live the request is refused. |
+| "Reveal the answer" (or "I give up", heard by Jev) | No question is asked. Once the game is over the stored answer is spoken. While the game is live the player gets a hint instead (owner, 3 Dec): a letter of the answer they have not tried and an everyday word that fits their past marks but is not the answer, e.g. "Don't give up yet. You haven't tried C. How about Brace?" (`GET /v1/wordle/hint`; the worker's `wordle-hint` tool). The answer never reaches the client mid-game. |
 
 Design notes:
 
@@ -136,8 +136,9 @@ Design notes:
   `packages/contracts/wordle_command_fixtures.json`. A recognized finalized
   transcript is neither compiled (`/internal/agent/turn/start`) nor streamed to
   the LLM. Contextual confirmation ("yes"/"no") is suppressed only while the
-  client has published `{type: "wordle.reveal_pending"}` on the existing
-  `sarjy.control` data channel; ordinary "yes" stays conversational.
+  client has published a pending question (`wordle.pending`: a reset or a spoken
+  guess) on the existing `sarjy.control` data channel; ordinary "yes" stays
+  conversational.
 
 The command path is covered by `apps/web/src/lib/wordle/wordleCommands.test.ts`,
 `wordleVoice.test.ts`, `apps/web/src/lib/audio/voice-runtime.test.ts`,
@@ -192,7 +193,8 @@ The popup header has a reset button (confirmation dialog first). By voice, "rese
 and "start Wordle over" always work; "reset the game", "start over" and "start the game over" count only
 while a game is open (`wordle.active`). The worker suppresses these turns (no model call); the client asks
 "Reset today's game? Say yes to confirm." and publishes `{type: "wordle.pending", value: "reset"}`
-(`"reveal"` for the spoiler confirmation, `null` to clear; `wordle.reveal_pending` is still accepted).
+(`"guess"` for a spoken guess's read-back, `null` to clear; the worker still accepts `"reveal"` and
+`wordle.reveal_pending` from an older client, though revealing no longer asks).
 "yes" confirms, "no"/"cancel" declines, anything else cancels and is processed normally. The model tool
 `reset_wordle` (`POST /internal/agent/tool/wordle-reset`, same tool-operation ledger) never resets: it
 returns `confirm_required` and the worker signals `sarjy.wordle` `confirm_reset` so the client arms the same

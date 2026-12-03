@@ -133,7 +133,12 @@ class StoredClassifier:
         self._store = store
         self._key = key
 
-    async def classify(self, *, request_id: str, instruction: str) -> UiClassification | None:
+    async def classify(
+        self, *, request_id: str, instruction: str, wordle_open: bool = False
+    ) -> UiClassification | None:
+        if wordle_open:
+            # turn/start starts no early classification in Wordle mode, and an early one would lack the game question.
+            return await self._inner.classify(request_id=request_id, instruction=instruction, wordle_open=True)
         task = self._store.take(self._key, instruction)
         if task is None:
             return await self._inner.classify(request_id=request_id, instruction=instruction)

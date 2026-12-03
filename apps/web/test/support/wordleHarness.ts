@@ -72,6 +72,15 @@ export async function mockWordle(page: Page, options: Options = {}) {
     await route.fulfill({ json: { ...game(), marks: result.marks } });
   });
 
+  // The server's give-up line: a hint mid-game (never the answer), the answer once the game is over.
+  await page.route('**/api/v1/wordle/hint', async (route) => {
+    const spoken =
+      state.status === 'in_progress'
+        ? "Don't give up yet. You haven't tried A. How about Aster?"
+        : `The answer was ${state.answer}.`;
+    await route.fulfill({ json: { spoken } });
+  });
+
   await page.route('**/api/v1/wordle/reset', async (route) => {
     state.resets += 1;
     state.guesses = [];

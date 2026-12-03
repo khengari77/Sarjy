@@ -14,6 +14,7 @@ from wordle_tools import (
     WORDLE_ALREADY_OPEN,
     WORDLE_FAILED,
     WORDLE_FINISHED_NUDGE,
+    WORDLE_GAME_ACTIONS,
     WORDLE_GAME_TOOLS,
     WORDLE_MODE_NUDGE,
     WORDLE_OPEN_DETAIL,
@@ -24,6 +25,7 @@ from wordle_tools import (
     publish_wordle,
     read_back_letters,
     reads_back_guess,
+    said_word,
     spelled_out,
 )
 
@@ -657,3 +659,89 @@ def test_a_spelled_rejection_or_question_is_never_recorded_without_a_yes():
 
     asyncio.run(run())
     assert [(body["word"], body["confirm"]) for body in bodies] == [("SAUCE", True), ("saute", True)]
+
+
+def test_jev_game_details_run_the_matching_direct_action_only_while_the_popup_is_open():
+    seen: list[str] = []
+
+    def handler(request):
+        seen.append(request.url.path.rsplit("/", 1)[-1])
+        return httpx.Response(200, json={"status": "in_progress", "spoken": "Two guesses so far, four left."})
+
+    async def run(detail, active):
+        published: list = []
+        client, agent = build(handler, published, active=active)
+        async with client:
+            command = {"detail": detail, "kind": "unsupported", "spoken": "exact-phrase hint"}
+            return await agent._command_speech(command, "turn-1"), published
+
+    for detail, path in (
+        ("WORDLE_STATUS", "wordle-status"),
+        ("WORDLE_HISTORY", "wordle-status"),
+        ("WORDLE_RESET", "wordle-reset"),
+        ("WORDLE_CLOSE", "wordle-close"),
+    ):
+        seen.clear()
+        assert asyncio.run(run(detail, True))[0] == "Two guesses so far, four left."
+        assert seen == [path] and WORDLE_GAME_ACTIONS[detail] == path
+        # The popup closed before the answer came back: nothing runs, the hint is spoken.
+        seen.clear()
+        assert asyncio.run(run(detail, False))[0] == "exact-phrase hint"
+        assert seen == []
+
+
+def test_jev_give_up_speaks_the_servers_hint_and_never_the_answer():
+    # Owner, 3 Dec: "I give up" mid-game gets a hint ("You haven't tried A. How about Aster?"), not a reveal.
+    seen: list[str] = []
+    hint = "Don't give up yet. You haven't tried A. How about Aster?"
+
+    def handler(request):
+        seen.append(request.url.path.rsplit("/", 1)[-1])
+        return httpx.Response(200, json={"status": "hint", "ui": "open", "spoken": hint})
+
+    async def run():
+        published: list = []
+        client, agent = build(handler, published, active=True)
+        async with client:
+            command = {"detail": "WORDLE_REVEAL", "kind": "unsupported", "spoken": "exact-phrase hint"}
+            return await agent._command_speech(command, "turn-1"), published
+
+    spoken, published = asyncio.run(run())
+    assert spoken == hint
+    assert seen == ["wordle-hint"]
+    assert "confirm_reveal" not in published
+
+
+def test_jev_reveal_falls_back_to_the_hint_when_the_question_cannot_be_armed():
+    async def failing(_action, word=None):
+        raise RuntimeError("data channel closed")
+
+    async def run():
+        client, agent = build(lambda request: httpx.Response(200, json={}), [], active=True)
+        agent.publish_wordle = failing
+        async with client:
+            return await agent._command_speech(
+                {"detail": "WORDLE_REVEAL", "kind": "unsupported", "spoken": "hint"}, "t"
+            )
+
+    assert asyncio.run(run()) == "hint"
+
+
+def test_spoken_letters_spell_a_guess():
+    # Deepgram, smart_format off: letters said one by one arrive as words.
+    assert extract_guess("see are a en ee") == "CRANE" and counts_at_once("see are a en ee")
+    assert extract_guess("double you a tea ee are") == "WATER"
+    assert extract_guess("ess ay you see ee") == "SAUCE"
+    assert extract_guess("pee el a en tea") == "PLANT"
+    assert extract_guess("i see are a en ee") == "CRANE"  # the leading pronoun still drops
+    assert extract_guess("Crane, see are a en ee") == "CRANE"
+    # A question still asks for a read-back first.
+    assert extract_guess("is it see are a en ee") == "CRANE" and not counts_at_once("is it see are a en ee")
+    assert has_guess_candidate("see are a en ee") and said_word("see are a en ee", "CRANE")
+
+
+def test_spoken_letter_words_outside_a_run_stay_words():
+    for text in ("are you there", "why are you here", "oh I see", "you are why I play", "not see are a en ee"):
+        assert extract_guess(text) is None, text
+    assert not has_guess_candidate("are you there")
+    assert not said_word("are you there", "CRANE")

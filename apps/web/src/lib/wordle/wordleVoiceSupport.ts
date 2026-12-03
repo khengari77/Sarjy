@@ -20,6 +20,8 @@ export interface FakeWordle {
   guessResult: (word: string, requestId: string) => GuessOutcome;
   /** Word-list answer for checkWord; every word is allowed unless a test says otherwise. */
   allowed: (word: string) => boolean | null;
+  /** The server's give-up line; a hint mid-game unless a test says otherwise. */
+  hint: () => string | null;
   pendingFlags: (string | null)[];
 }
 
@@ -78,12 +80,14 @@ export function fakeGame(overrides: Partial<WordleGameState> = {}, guess?: FakeW
         return outcome;
       },
       checkWord: async (word: string) => fake.allowed(word),
+      hint: async () => fake.hint(),
     },
     spoken,
     calls,
     state,
     guessResult: guess ?? ((word) => ({ status: 'ok', guess: { word, marks: ZERO_MARKS } })),
     allowed: () => true,
+    hint: () => "Don't give up yet. You haven't tried A. How about Aster?",
     pendingFlags: [],
   };
   return fake;
