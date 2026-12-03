@@ -89,7 +89,7 @@
 }
 
 .memory-error {
-  color: var(--status-error);
+  color: var(--status-error-text);
   font-size: 12px;
 }
 
@@ -204,12 +204,6 @@
   overflow-wrap: anywhere;
 }
 
-.memory-kind {
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-
-.memory-row-actions,
 .memory-actions {
   display: flex;
   align-items: center;
@@ -295,4 +289,298 @@
   .memory-search-row {
     flex-direction: column;
   }
+}
+
+/* Per-memory icon actions: round 44px targets, icons only. */
+.memory-row-main {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.memory-row-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.memory-icon-actions {
+  display: flex;
+  flex-shrink: 0;
+  gap: 4px;
+}
+
+.memory-icon-button {
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--border-subtle);
+  background: transparent;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.memory-icon-button:hover:enabled {
+  background: var(--surface-hover);
+}
+
+.memory-icon-button[data-kind='delete']:hover:enabled {
+  color: var(--status-error-text);
+  border-color: color-mix(in srgb, var(--status-error) 55%, var(--border-subtle));
+}
+
+.memory-icon-button:focus-visible,
+.memory-dialog button:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.memory-icon-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.memory-row-error {
+  font-size: 12px;
+  color: var(--text-muted);
+  padding-inline-start: 8px;
+  border-inline-start: 2px solid var(--status-error);
+}
+
+.memory-row[data-hidden='true'] {
+  opacity: 0.7;
+  border-style: dashed;
+}
+
+.memory-row[data-hidden='true'] .memory-content {
+  text-decoration: line-through;
+}
+
+.memory-row[data-hidden='true'] .memory-icon-button {
+  opacity: 1;
+}
+
+.chip-hidden {
+  border-color: var(--text-muted);
+  color: var(--text-primary);
+}
+
+/* Memory manager popup. Layer 45: above the drawers (30), their scrim (25) and
+   the change toast (29); below the end-call confirmation (50) and the
+   portalled delete confirmation (80). See the z-order table in shell.css. */
+.memory-popup-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgb(2 5 10 / 62%);
+  color: var(--text-primary);
+  animation: memory-popup-scrim-in 160ms ease-out;
+}
+
+.memory-popup {
+  display: flex;
+  flex-direction: column;
+  width: min(960px, 100vw - 32px);
+  max-height: 85vh;
+  border-radius: var(--radius-panel);
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-raised);
+  box-shadow: 0 24px 60px rgb(0 0 0 / 45%);
+  overflow: hidden;
+  animation: memory-popup-in 160ms ease-out;
+}
+
+.memory-popup-head {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px 10px 20px;
+  padding-top: max(10px, env(safe-area-inset-top));
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.memory-popup-head h2 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.memory-popup-close {
+  flex: 0 0 auto;
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--border-subtle);
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.memory-popup-close:hover {
+  background: var(--surface-hover);
+}
+
+.memory-popup-close:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/* The content area scrolls; the title row and the close control stay put. */
+.memory-popup-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 16px 20px max(16px, env(safe-area-inset-bottom));
+  /* The app hides scrollbars everywhere; a long list here needs a visible one. */
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--text-muted) 60%, transparent) transparent;
+}
+
+.memory-popup-body::-webkit-scrollbar {
+  display: block;
+  width: 8px;
+}
+
+.memory-popup-body::-webkit-scrollbar-thumb {
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--text-muted) 60%, transparent);
+}
+
+.memory-popup-body:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+@keyframes memory-popup-scrim-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes memory-popup-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
+}
+
+/* Phone: a full-screen sheet with no radius and safe-area padding. */
+@media (max-width: 640px) {
+  .memory-popup-scrim {
+    place-items: stretch;
+    padding: 0;
+  }
+
+  .memory-popup {
+    width: 100%;
+    height: 100%;
+    max-height: none;
+    border: 0;
+    border-radius: 0;
+  }
+
+  .memory-popup-head {
+    padding-inline: 16px;
+  }
+
+  .memory-popup-body {
+    padding-inline: 16px;
+    padding-bottom: max(16px, env(safe-area-inset-bottom));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .memory-popup-scrim,
+  .memory-popup {
+    animation: none;
+  }
+}
+
+.memory-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgb(0 0 0 / 0.55);
+  color: var(--text-primary);
+}
+
+.memory-dialog {
+  width: min(420px, 100%);
+  max-height: 100%;
+  overflow: auto;
+  padding: 20px;
+  border-radius: var(--radius-panel);
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-raised);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.memory-dialog h2 {
+  margin: 0;
+  font-size: 17px;
+}
+
+.memory-dialog p {
+  margin: 0;
+}
+
+.memory-dialog-quote {
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.memory-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.memory-dialog .ghost-button,
+.memory-dialog .danger-button {
+  font: inherit;
+  min-height: 44px;
+  padding: 7px 18px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+  background: transparent;
+  cursor: pointer;
+}
+
+.memory-dialog .danger-button {
+  font-weight: 600;
+  border-color: var(--status-error);
+  background: color-mix(in srgb, var(--status-error) 22%, transparent);
+}
+
+.memory-dialog button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }

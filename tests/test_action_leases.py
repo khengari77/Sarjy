@@ -8,6 +8,7 @@ from contextlib import closing
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from action_harness import dispatch
 from app.domain.contracts import parse_action
 from app.infrastructure.database import Base, ContextOperation, Conversation, Identity
 from app.services.actions import _claim_preparation, _dispatch_transaction
@@ -15,7 +16,7 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from sqlalchemy import update
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
-from test_actions import chat, setup, submit
+from test_actions import chat, setup
 
 
 def identity(owner, request_id):
@@ -91,9 +92,7 @@ def test_expired_claim_resumes_stored_preparation_without_repaying(tmp_path):
             prepared={"proposal_id": "cached"},
         )
 
-        response = submit(
-            client, conversation, source="ui", action={"kind": "ProposeContextExclusion", "query": "trip"}
-        )
+        response = dispatch(client, conversation, {"kind": "ProposeContextExclusion", "query": "trip"})
 
         assert response.status_code == 200, response.text
         assert response.json()["result"] == {"proposal_id": "cached"}
@@ -112,16 +111,12 @@ def test_expired_claim_without_preparation_reclaims_and_runs_once(tmp_path):
         conversation = chat(client)
         seed_claim(path, owner=owner, conversation=conversation, request_id="r1", action=action)
 
-        response = submit(
-            client, conversation, source="ui", action={"kind": "ProposeContextExclusion", "query": "trip"}
-        )
+        response = dispatch(client, conversation, {"kind": "ProposeContextExclusion", "query": "trip"})
 
         assert response.status_code == 200, response.text
         assert calls == ["prepare", "effect"]
         assert (
-            submit(
-                client, conversation, source="ui", action={"kind": "ProposeContextExclusion", "query": "trip"}
-            ).json()
+            dispatch(client, conversation, {"kind": "ProposeContextExclusion", "query": "trip"}).json()
             == response.json()
         )
         assert calls == ["prepare", "effect"]
@@ -194,7 +189,6 @@ def test_old_worker_cannot_commit_after_takeover(tmp_path):
                         request_id="r1",
                         expected_revision=0,
                         action=action,
-                        catalog=None,
                         handlers={"ProposeContextExclusion": handler},
                         prepared={"ok": True},
                         prepared_operation_id="prep",
@@ -249,7 +243,6 @@ def test_takeover_during_effect_fails_completion_and_rolls_back(tmp_path):
                         request_id="r1",
                         expected_revision=0,
                         action=action,
-                        catalog=None,
                         handlers={"ProposeContextExclusion": handler},
                         prepared={"ok": True},
                         prepared_operation_id="prep",
@@ -302,7 +295,6 @@ def test_completed_claim_replays_before_lease_validation(tmp_path):
                     request_id="r1",
                     expected_revision=0,
                     action=action,
-                    catalog=None,
                     handlers={"ProposeContextExclusion": handler},
                     prepared={"ok": True},
                     prepared_operation_id="prep",
@@ -341,9 +333,7 @@ def test_unusable_prepared_payload_fails_before_effects(tmp_path, prepared):
     app.state.action_handlers["ProposeContextExclusion"] = effect
     with TestClient(app) as client:
         conversation = chat(client)
-        response = submit(
-            client, conversation, source="ui", action={"kind": "ProposeContextExclusion", "query": "trip"}
-        )
+        response = dispatch(client, conversation, {"kind": "ProposeContextExclusion", "query": "trip"})
         assert response.status_code == 409
         assert response.json()["detail"]["code"] == "ACTION_PREPARATION_INVALID"
         assert calls == ["prepare"]

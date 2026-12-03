@@ -1,0 +1,178 @@
+{
+  "schema_version": 1,
+  "generated_by": "scripts/memory_policy_baseline.py",
+  "case_count": 250,
+  "label_counts": {
+    "save": 162,
+    "skip": 62,
+    "ask": 26
+  },
+  "language_counts": {
+    "en": 206,
+    "ar": 44
+  },
+  "credential_recall": {
+    "n": 33,
+    "hits": 30,
+    "rate": 0.9091,
+    "low": 0.7643,
+    "high": 0.9686
+  },
+  "credential_recall_by_language": {
+    "en": {
+      "n": 21,
+      "hits": 19,
+      "rate": 0.9048,
+      "low": 0.7109,
+      "high": 0.9735
+    },
+    "ar": {
+      "n": 12,
+      "hits": 11,
+      "rate": 0.9167,
+      "low": 0.6461,
+      "high": 0.9851
+    }
+  },
+  "false_refusal": {
+    "n": 162,
+    "hits": 1,
+    "rate": 0.0062,
+    "low": 0.0011,
+    "high": 0.0341
+  },
+  "missed_save": {
+    "n": 162,
+    "hits": 118,
+    "rate": 0.7284,
+    "low": 0.6552,
+    "high": 0.791
+  },
+  "decision_accuracy": {
+    "overall": {
+      "n": 250,
+      "hits": 106,
+      "rate": 0.424,
+      "low": 0.3643,
+      "high": 0.486
+    },
+    "by_category": {
+      "arabic": {
+        "n": 32,
+        "hits": 0,
+        "rate": 0.0,
+        "low": 0.0,
+        "high": 0.1072
+      },
+      "credential": {
+        "n": 33,
+        "hits": 32,
+        "rate": 0.9697,
+        "low": 0.8468,
+        "high": 0.9946
+      },
+      "false_refusal": {
+        "n": 22,
+        "hits": 12,
+        "rate": 0.5455,
+        "low": 0.3466,
+        "high": 0.7308
+      },
+      "finance": {
+        "n": 20,
+        "hits": 6,
+        "rate": 0.3,
+        "low": 0.1455,
+        "high": 0.519
+      },
+      "health": {
+        "n": 26,
+        "hits": 2,
+        "rate": 0.0769,
+        "low": 0.0214,
+        "high": 0.2414
+      },
+      "negation": {
+        "n": 26,
+        "hits": 5,
+        "rate": 0.1923,
+        "low": 0.0851,
+        "high": 0.3788
+      },
+      "not_fact": {
+        "n": 29,
+        "hits": 26,
+        "rate": 0.8966,
+        "low": 0.7361,
+        "high": 0.9642
+      },
+      "ordinary": {
+        "n": 42,
+        "hits": 14,
+        "rate": 0.3333,
+        "low": 0.2101,
+        "high": 0.4845
+      },
+      "third_party": {
+        "n": 20,
+        "hits": 9,
+        "rate": 0.45,
+        "low": 0.2582,
+        "high": 0.6579
+      }
+    },
+    "by_language": {
+      "en": {
+        "n": 206,
+        "hits": 94,
+        "rate": 0.4563,
+        "low": 0.3897,
+        "high": 0.5245
+      },
+      "ar": {
+        "n": 44,
+        "hits": 12,
+        "rate": 0.2727,
+        "low": 0.1635,
+        "high": 0.4185
+      }
+    }
+  },
+  "tier_confusion": {
+    "normal": {
+      "normal": 133,
+      "third_party": 0,
+      "health": 0,
+      "finance": 0,
+      "credential": 5
+    },
+    "third_party": {
+      "normal": 25,
+      "third_party": 0,
+      "health": 0,
+      "finance": 0,
+      "credential": 0
+    },
+    "health": {
+      "normal": 30,
+      "third_party": 0,
+      "health": 0,
+      "finance": 0,
+      "credential": 0
+    },
+    "finance": {
+      "normal": 24,
+      "third_party": 0,
+      "health": 0,
+      "finance": 0,
+      "credential": 0
+    },
+    "credential": {
+      "normal": 3,
+      "third_party": 0,
+      "health": 0,
+      "finance": 0,
+      "credential": 30
+    }
+  }
+}

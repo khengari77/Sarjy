@@ -1,12 +1,6 @@
-from types import MappingProxyType
-
 import pytest
 from app.domain.contracts import (
     AdjustSpeakingSpeed,
-    Complexity,
-    Decision,
-    DecisionSource,
-    Intent,
     ResponsePreference,
     SelectApprovedVoice,
     SetCaptionsVisible,
@@ -57,22 +51,3 @@ def test_speed_adjustment_never_leaves_bounds(speed, delta):
     updated = apply_settings_action(settings(speaking_speed=speed), AdjustSpeakingSpeed(delta=delta))
     assert 0.8 <= updated.speaking_speed <= 1.2
     assert updated.revision in {3, 4}
-
-
-def test_decision_probabilities_are_an_immutable_snapshot():
-    probabilities = {intent: 1 / len(Intent) for intent in Intent}
-    decision = Decision(
-        turn_id="turn",
-        intent=Intent.CONVERSATION,
-        probabilities=probabilities,
-        confidence=1.0,
-        tier=2,
-        complexity=Complexity.SIMPLE,
-        source=DecisionSource.LOCAL_EXACT,
-        model="test-model",
-        policy_version="v1",
-    )
-    assert isinstance(decision.probabilities, MappingProxyType)
-    with pytest.raises(TypeError):
-        decision.probabilities[Intent.CONVERSATION] = 1.0
-    assert probabilities[Intent.CONVERSATION] == 1 / len(Intent)

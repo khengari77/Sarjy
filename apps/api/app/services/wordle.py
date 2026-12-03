@@ -9,18 +9,20 @@ Everyone else waits briefly for the stored answer instead of calling out.
 from __future__ import annotations
 
 import asyncio
+import functools
 import hashlib
 import json
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
 from typing import Protocol
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 import httpx
-from sqlalchemy import or_, select, update
+from sqlalchemy import delete, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -28,6 +30,7 @@ from app.domain.wordle import (
     MAX_ATTEMPTS,
     WordleStatus,
     WordleValidationError,
+    guess_allowed,
     normalize_guess,
     resolve_puzzle_date,
     score_guess,
@@ -60,6 +63,24 @@ def validate_claim_lease(lease: timedelta, retry_budget: timedelta) -> None:
 CLAIM_LEASE = timedelta(seconds=CLAIM_LEASE_SECONDS)
 validate_claim_lease(CLAIM_LEASE, timedelta(seconds=RETRY_BUDGET_SECONDS))
 RETRY_COOLDOWN = timedelta(seconds=60)
+WORDLE_ALLOWED_WORDS_PATH = Path(__file__).resolve().parent.parent / "data" / "wordle_allowed_words.txt"
+WORDLE_HINT_WORDS_PATH = Path(__file__).resolve().parent.parent / "data" / "wordle_hint_words.txt"
+
+
+@functools.cache
+def allowed_words() -> frozenset[str]:
+    """The Wordle allowed-guess list, canonicalised to uppercase."""
+    return frozenset(
+        line.strip().upper() for line in WORDLE_ALLOWED_WORDS_PATH.read_text().splitlines() if line.strip()
+    )
+
+
+@functools.cache
+def hint_words() -> frozenset[str]:
+    """Everyday words of the allowed list, for give-up hints (built by scripts/build_wordle_hint_words.py)."""
+    return frozenset(line.strip().upper() for line in WORDLE_HINT_WORDS_PATH.read_text().splitlines() if line.strip())
+
+
 # A loser must wait out the full lease: returning 503 while the winner is still
 # inside its bounded fetch makes every concurrent tab fail during network lag.
 CLAIM_WAIT_SECONDS = CLAIM_LEASE_SECONDS + 5.0
@@ -217,7 +238,7 @@ def _servable_date(latest_date: date | None, wall_date: date) -> date:
     return latest_date
 
 
-async def scheduled_puzzle_date(db: AsyncSession, instant: datetime, timezone: str) -> date:
+async def scheduled_puzzle_date(instant: datetime, timezone: str) -> date:
     """The date to fetch/advance to, bounded by the publisher-schedule clock.
 
     The clock decides when to attempt the next publication; an ingested row can
@@ -260,7 +281,7 @@ async def ensure_today(
     """
     instant = now or datetime.now(UTC)
     try:
-        day = await scheduled_puzzle_date(db, instant, timezone)
+        day = await scheduled_puzzle_date(instant, timezone)
     except WordleValidationError as exc:
         raise WordleServiceError(exc.code, 503) from exc
     try:
@@ -573,6 +594,25 @@ async def ensure_game(
     return game
 
 
+async def reset_game(db: AsyncSession, *, owner_id: str, day: date) -> bool:
+    """Delete the owner's game and guesses for ``day``; the puzzle and answer are untouched.
+
+    Idempotent: with no game this is a no-op returning ``False``.  Deleting the game also removes it
+    from the player's stats, so a finished daily result can be replayed.  Nothing else is touched.
+    """
+    game = await db.scalar(
+        select(WordleGame)
+        .where(WordleGame.owner_id == owner_id, WordleGame.puzzle_date == day.isoformat())
+        .execution_options(populate_existing=True)
+    )
+    if game is None:
+        return False
+    await db.execute(delete(WordleGuess).where(WordleGuess.game_id == game.id))
+    await db.execute(delete(WordleGame).where(WordleGame.id == game.id))
+    await db.commit()
+    return True
+
+
 async def game_view(db: AsyncSession, game: WordleGame, *, answer: str) -> GameView:
     rows = (
         await db.scalars(select(WordleGuess).where(WordleGuess.game_id == game.id).order_by(WordleGuess.attempt))
@@ -671,6 +711,11 @@ async def submit_guess(
         if game.status != WordleStatus.IN_PROGRESS.value:
             await db.rollback()
             raise WordleServiceError("WORDLE_GAME_OVER", 409)
+        # After the replay and game-over checks, so a committed request still replays and a finished game
+        # still says so; the rollback discards everything this attempt touched, so no attempt is used.
+        if not guess_allowed(word, answer, allowed_words()):
+            await db.rollback()
+            raise WordleServiceError("WORDLE_NOT_IN_LIST", 422)
         if _race_hook is not None:
             await _race_hook()
 
@@ -814,6 +859,8 @@ __all__ = [
     "WordleSource",
     "WordleSourceError",
     "WordleStats",
+    "allowed_words",
+    "hint_words",
     "ensure_game",
     "ensure_puzzle",
     "ensure_today",

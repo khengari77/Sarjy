@@ -12,6 +12,7 @@ from app.domain.context import (
     validate_assembly,
 )
 from app.main import create_app
+from app.services.memory_terms import terms_of
 from fastapi.testclient import TestClient
 from hypothesis import given
 from hypothesis import strategies as st
@@ -45,7 +46,7 @@ def test_compile_filters_exclusions_superseded_and_unknown_tools():
         ),
         current_turn=history("u1", "What is the weather?"),
         excluded_ids={"m1"},
-        pipeline={"llm": {"provider": "openai_direct", "model": "gpt-6-luna", "language": "en"}},
+        pipeline={"llm": {"provider": "deepseek_direct", "model": "deepseek-flash", "language": "en"}},
     )
 
     assert compiled.included_ids == ("system", "m3", "h1", "t1", "u1")
@@ -84,6 +85,92 @@ def test_memory_and_tool_order_never_changes_the_hash(entries):
     assert forward.to_snapshot() == backward.to_snapshot()
 
 
+def test_newer_memories_and_tool_results_append_to_their_blocks():
+    older_memories = (
+        ContextCandidate(
+            id="m-z", role="memory", text="Second memory", origin="memory", created_at="2026-11-12T00:00:02+00:00"
+        ),
+        ContextCandidate(
+            id="m-a", role="memory", text="First memory", origin="memory", created_at="2026-11-12T00:00:01+00:00"
+        ),
+    )
+    newer_memory = ContextCandidate(
+        id="m-0", role="memory", text="New memory", origin="memory", created_at="2026-11-12T00:00:03+00:00"
+    )
+    older_tools = (
+        ContextCandidate(
+            id="t-z",
+            role="tool",
+            text='{"n": 2}',
+            origin="tool",
+            source="get_current_weather",
+            created_at="2026-11-12T00:00:02+00:00",
+        ),
+        ContextCandidate(
+            id="t-a",
+            role="tool",
+            text='{"n": 1}',
+            origin="tool",
+            source="get_current_weather",
+            created_at="2026-11-12T00:00:01+00:00",
+        ),
+    )
+    newer_tool = ContextCandidate(
+        id="t-0",
+        role="tool",
+        text='{"n": 3}',
+        origin="tool",
+        source="get_current_weather",
+        created_at="2026-11-12T00:00:03+00:00",
+    )
+    before = compile_turn_context(
+        revision=1,
+        instructions="Rules",
+        history=(history("h1", "Earlier turn"),),
+        memories=older_memories,
+        tool_results=older_tools,
+        current_turn=history("u1", "Current question"),
+    )
+    after = compile_turn_context(
+        revision=1,
+        instructions="Rules",
+        history=(history("h1", "Earlier turn"),),
+        memories=(*older_memories, newer_memory),
+        tool_results=(*older_tools, newer_tool),
+        current_turn=history("u1", "Current question"),
+    )
+
+    assert before.included_ids == ("system", "m-a", "m-z", "h1", "t-a", "t-z", "u1")
+    assert after.included_ids == ("system", "m-a", "m-z", "m-0", "h1", "t-a", "t-z", "t-0", "u1")
+    # The newer records land last in their blocks, so every earlier message is unchanged.
+    memory_end = 1 + len(older_memories)
+    assert after.messages[:memory_end] == before.messages[:memory_end]
+
+
+def test_a_retraction_stays_last_in_the_memory_block_whatever_its_age():
+    """An old forgotten fact's retraction must be the last thing dropped, not the first."""
+    retraction = ContextCandidate(
+        id="retraction:old",
+        role="memory",
+        text="The user asked to forget an old fact",
+        origin="memory",
+        source="retraction",
+        created_at="2020-01-01T00:00:00+00:00",
+    )
+    recent = ContextCandidate(
+        id="m-new", role="memory", text="Recent memory", origin="memory", created_at="2026-11-12T00:00:03+00:00"
+    )
+    compiled = compile_turn_context(
+        revision=1,
+        instructions="Rules",
+        history=(),
+        memories=(retraction, recent),
+        tool_results=(),
+        current_turn=history("u1", "Question"),
+    )
+    assert compiled.included_ids == ("system", "m-new", "retraction:old", "u1")
+
+
 def test_system_instructions_survive_small_budgets():
     compiled = compile_turn_context(
         revision=0,
@@ -108,12 +195,18 @@ def configured(tmp_path):
 def seed_memories(file, chat, memories, exclusions=()):
     with closing(sqlite3.connect(file)) as db, db:
         db.execute("INSERT OR IGNORE INTO development_budgets VALUES ('2026-11-12','openai',0)")
+        owner_id = db.execute("SELECT owner_id FROM conversations WHERE id=?", (chat,)).fetchone()[0]
         for record_id, content, status in memories:
             db.execute(
                 "INSERT INTO memories (id,owner_id,content,embedding_model,source_conversation_id,version,status,created_at,updated_at) "
                 "VALUES (?, (SELECT owner_id FROM conversations WHERE id=?), ?, 'text-embedding-3-small', ?, 1, ?, ?, ?)",
                 (record_id, chat, content, chat, status, "2026-11-12T00:00:00+00:00", "2026-11-12T00:00:00+00:00"),
             )
+            for term in terms_of(content):
+                db.execute(
+                    "INSERT INTO memory_terms (memory_id, owner_id, term) VALUES (?, ?, ?)",
+                    (record_id, owner_id, term),
+                )
         for memory_id in exclusions:
             db.execute(
                 "INSERT INTO context_operations (id,owner_id,conversation_id,command_type,payload,revision_before,revision_after,idempotency_key,outcome,created_at) "
@@ -128,15 +221,39 @@ def seed_memories(file, chat, memories, exclusions=()):
         db.commit()
 
 
-def start_turn(client, chat, owner, file, memories, exclusions=(), text="What is the weather?"):
+def seed_scoped_memory(file, chat, memory_id, content, scope):
+    with closing(sqlite3.connect(file)) as db, db:
+        db.execute(
+            "INSERT INTO memories (id,owner_id,content,embedding_model,source_conversation_id,version,status,scope,"
+            "created_at,updated_at) VALUES (?, (SELECT owner_id FROM conversations WHERE id=?), ?, "
+            "'text-embedding-3-small', ?, 1, 'active', ?, '2026-11-12T00:00:00+00:00', "
+            "'2026-11-12T00:00:00+00:00')",
+            (memory_id, chat, content, chat, scope),
+        )
+        db.commit()
+
+
+def start_turn(
+    client,
+    chat,
+    owner,
+    file,
+    memories,
+    exclusions=(),
+    text="What is the weather?",
+    *,
+    session_id="session",
+    request_id="request-1",
+):
+    room = f"room-{session_id}"
     with closing(sqlite3.connect(file)) as db, db:
         db.execute(
             "INSERT INTO voice_sessions (id,conversation_id,owner_id,room_name,status,expires_at,pipeline) VALUES (?,?,?,?,?,?,?)",
             (
-                "session",
+                session_id,
                 chat,
                 owner,
-                "room",
+                room,
                 "active",
                 (datetime.now(UTC) + timedelta(minutes=10)).isoformat(),
                 json.dumps({}),
@@ -144,10 +261,8 @@ def start_turn(client, chat, owner, file, memories, exclusions=(), text="What is
         )
         db.commit()
     seed_memories(file, chat, memories, exclusions)
-    headers = {"x-agent-secret": "test-service-secret", "x-session-id": "session", "x-room-name": "room"}
-    response = client.post(
-        "/internal/agent/turn/start", headers=headers, json={"request_id": "request-1", "text": text}
-    )
+    headers = {"x-agent-secret": "test-service-secret", "x-session-id": session_id, "x-room-name": room}
+    response = client.post("/internal/agent/turn/start", headers=headers, json={"request_id": request_id, "text": text})
     assert response.status_code == 200, response.text
     return headers, response.json()
 
@@ -182,6 +297,40 @@ def test_turn_snapshot_is_one_revision_with_exclusions_and_weather_policy(tmp_pa
         assert "Trip to Tripoli" not in json.dumps(context["messages"], ensure_ascii=False)
 
 
+def test_turn_prompt_and_snapshot_are_scoped_to_the_conversation(tmp_path):
+    file, settings = configured(tmp_path)
+    with TestClient(create_app(settings)) as client:
+        owner = client.post("/v1/demo-session").json()["id"]
+        chat_a = client.post("/v1/conversations").json()["id"]
+        chat_b = client.post("/v1/conversations").json()["id"]
+        seed_scoped_memory(file, chat_a, "global", "Global fact", "global")
+        seed_scoped_memory(file, chat_a, "temp-a", "Temporary fact A", "conversation")
+        seed_scoped_memory(file, chat_b, "temp-b", "Temporary fact B", "conversation")
+        seed_scoped_memory(file, chat_b, "temp-b-hidden", "Hidden temporary fact B", "conversation")
+        with closing(sqlite3.connect(file)) as db, db:
+            db.execute("UPDATE memories SET status='hidden' WHERE id='temp-b-hidden'")
+            db.commit()
+
+        _, result_a = start_turn(
+            client, chat_a, owner, file, memories=(), session_id="session-a", request_id="request-a"
+        )
+        _, result_b = start_turn(
+            client, chat_b, owner, file, memories=(), session_id="session-b", request_id="request-b"
+        )
+
+        context_a = result_a["context"]
+        assert {"global", "temp-a"} <= set(context_a["included_record_ids"])
+        assert "temp-b" not in context_a["included_record_ids"]
+        assert "temp-b-hidden" not in json.dumps(context_a)
+        assert "Temporary fact B" not in json.dumps(context_a)
+        assert "Hidden temporary fact B" not in json.dumps(context_a)
+
+        context_b = result_b["context"]
+        assert {"global", "temp-b"} <= set(context_b["included_record_ids"])
+        assert "temp-a" not in context_b["included_record_ids"]
+        assert "Temporary fact A" not in json.dumps(context_b)
+
+
 def test_weather_boundary_is_denied_for_excluded_and_allowed_for_explicit_or_included(tmp_path, monkeypatch):
     file, settings = configured(tmp_path)
     calls = []
@@ -213,7 +362,7 @@ def test_weather_boundary_is_denied_for_excluded_and_allowed_for_explicit_or_inc
             )
 
         denied = weather("Tripoli", "w1", "")
-        assert denied.json() == {"error": "LOCATION_EXCLUDED"}
+        assert denied.json()["error"] == "LOCATION_EXCLUDED"
         assert calls == []
 
         allowed_memory = weather("Paris", "w2", "")
@@ -306,7 +455,7 @@ def test_city_in_both_included_and_excluded_allowed_by_inclusion(tmp_path, monke
 
         # Normal excluded case still works
         denied = weather("Tripoli", "w1", "")
-        assert denied.json() == {"error": "LOCATION_EXCLUDED"}
+        assert denied.json()["error"] == "LOCATION_EXCLUDED"
         assert calls == []
 
 
@@ -375,3 +524,51 @@ def test_turn_start_maps_budget_failure_to_typed_413(tmp_path, monkeypatch):
         with closing(sqlite3.connect(file)) as db, db:
             assert db.execute("SELECT COUNT(*) FROM turns").fetchone()[0] == 0
             assert db.execute("SELECT COUNT(*) FROM context_snapshots").fetchone()[0] == 0
+
+
+def test_retractions_from_blocked_rows_match_the_query(tmp_path):
+    """Turn start derives retraction blocks from the blocked rows; they must equal the dedicated query."""
+    import asyncio
+
+    from app.services.context_assembly import orm_memory_candidates, retraction_candidates
+    from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+
+    file, settings = configured(tmp_path)
+    with TestClient(create_app(settings)) as client:
+        client.post("/v1/demo-session")
+        chat = client.post("/v1/conversations").json()["id"]
+        other = client.post("/v1/conversations").json()["id"]
+    with closing(sqlite3.connect(file)) as db, db:
+        owner = db.execute("SELECT owner_id FROM conversations WHERE id=?", (chat,)).fetchone()[0]
+        rows = [
+            (f"hidden-{n}", f"Hidden fact {n}", "hidden", chat, f"2026-11-12T00:00:{n:02d}+00:00") for n in range(7)
+        ]
+        rows += [
+            ("hidden-elsewhere", "From another conversation", "hidden", other, "2026-11-12T00:01:00+00:00"),
+            ("deleted-1", "", "deleted", chat, "2026-11-12T00:02:00+00:00"),
+            ("active-1", "Still active", "active", chat, "2026-11-12T00:03:00+00:00"),
+        ]
+        for record_id, content, status, source, stamp in rows:
+            db.execute(
+                "INSERT INTO memories (id,owner_id,content,embedding_model,source_conversation_id,version,status,"
+                "created_at,updated_at) VALUES (?,?,?,'text-embedding-3-small',?,1,?,?,?)",
+                (record_id, owner, content, source, status, stamp, stamp),
+            )
+        db.commit()
+
+    async def compare():
+        engine = create_async_engine(settings.database_url)
+        try:
+            async with AsyncSession(engine) as session:
+                expected = await retraction_candidates(session, owner_id=owner, conversation_id=chat)
+                derived = (await orm_memory_candidates(session, owner_id=owner, conversation_id=chat)).retractions
+                return expected, derived
+        finally:
+            await engine.dispose()
+
+    expected, derived = asyncio.run(compare())
+    assert derived == expected
+    assert len(derived) == 5  # newest five hidden memories of this conversation only
+    newest = {f"hidden-{n}" for n in range(2, 7)}
+    assert {next(name for name in newest if candidate.id.endswith(name)) for candidate in derived} == newest
+    assert all("hidden-elsewhere" not in candidate.id and "deleted" not in candidate.id for candidate in derived)

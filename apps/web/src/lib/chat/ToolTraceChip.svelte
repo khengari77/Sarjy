@@ -2,16 +2,15 @@
   interface Props {
     name: string;
     result?: unknown;
-    arabic: boolean;
   }
 
-  let { name, result, arabic }: Props = $props();
+  let { name, result }: Props = $props();
 
-  const FRIENDLY: Record<string, { en: string; ar: string }> = {
-    get_weather: { en: 'Checked weather', ar: 'تحقّق من الطقس' },
-    weather: { en: 'Checked weather', ar: 'تحقّق من الطقس' },
-    search_memory: { en: 'Searched memory', ar: 'بحث في الذاكرة' },
-    propose_context_exclusion: { en: 'Prepared a context change', ar: 'جهّز تغييرًا في السياق' },
+  const FRIENDLY: Record<string, string> = {
+    get_weather: 'Checked weather',
+    weather: 'Checked weather',
+    search_memory: 'Searched memory',
+    propose_context_exclusion: 'Prepared a context change',
   };
 
   function location(value: unknown): string | null {
@@ -22,23 +21,20 @@
   }
 
   const city = $derived(location(result));
-  const base = $derived(FRIENDLY[name]?.[arabic ? 'ar' : 'en'] ?? (arabic ? 'أداة' : `Used ${name}`));
+  const base = $derived(Object.hasOwn(FRIENDLY, name) ? FRIENDLY[name] : `Used ${name}`);
   const label = $derived(city ? `${base} · ${city}` : base);
 </script>
 
 <span class="chip">{label}</span>
 
 <style>
+  /* Audit detail, not conversation: quiet italic text in the full transcript
+     drawer only. Never a pill under the live answer. */
   .chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 4px 10px;
-    border-radius: 999px;
-    border: 1px solid var(--border-subtle);
-    background: var(--surface-elevated);
+    display: inline;
     color: var(--text-muted);
     font-size: 12px;
+    font-style: italic;
     white-space: nowrap;
   }
 </style>

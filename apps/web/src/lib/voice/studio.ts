@@ -10,6 +10,7 @@ import type { ConversationState } from './conversations';
 import { createConversationStore } from './conversations';
 import { bindVoicePage } from './pageLifecycle';
 import { createMeterController } from './meters';
+import { prefetchGreetings } from './greeting';
 import { browserStorage } from '../storage';
 
 export type DevOverlay = 'none' | 'memory_work' | 'confirming' | 'muted' | 'error';
@@ -18,10 +19,10 @@ export interface StudioBoot {
   voice: VoiceState;
   catalog: CatalogState;
   conversation: ConversationState;
-  restoreLanguage: boolean;
-  setArabic(value: boolean): void;
   hydrateSettings(settings: Partial<SettingsSnapshot>): void;
-  applyCommand(result: CommandResult): void;
+  applyCommand(result: CommandResult): boolean | void;
+  /** The sidebar's New conversation flow; false means creation failed. */
+  newConversation(): Promise<boolean>;
   setDevOverlay(value: DevOverlay): void;
   run(work: () => Promise<void>, onError?: (error: unknown) => void): Promise<void>;
   getLanguage(): 'ar' | 'en';
@@ -42,7 +43,6 @@ export function bootStudio(options: StudioBoot) {
   // Blocked storage must not abort mount: these are presentation preferences
   // and every default below matches the missing-storage behaviour.
   const storage = browserStorage();
-  if (options.restoreLanguage) options.setArabic(storage?.getItem('sarjy-language') === 'ar');
   // Voice selection is server-owned; the retired local-only key is ignored.
   storage?.removeItem('sarjy-voice-id');
 
@@ -54,7 +54,11 @@ export function bootStudio(options: StudioBoot) {
     () => voice.muted,
   );
   const catalogStore = createCatalogStore(catalog, {
-    onSettings: (settings) => options.hydrateSettings(settings),
+    onSettings: (settings) => {
+      options.hydrateSettings(settings);
+      // The saved voice (or the server default) is the one this call will hear.
+      prefetchGreetings(settings.approved_voice_id);
+    },
     onVoiceSaved: (result) => options.applyCommand(result),
   });
   const connection = createVoiceConnection(voice, {
@@ -64,6 +68,7 @@ export function bootStudio(options: StudioBoot) {
     getRuntime: () => runtime,
     getLanguage: () => options.getLanguage(),
     applyCommand: (result) => options.applyCommand(result),
+    newConversation: () => options.newConversation(),
     resyncSettings: () => void catalogStore.loadSettings(),
     // The server fell back from a dead or unreachable saved voice: adopt its settings.
     onVoiceFallback: () => void catalogStore.loadSettings(),
@@ -84,12 +89,14 @@ export function bootStudio(options: StudioBoot) {
       options.run(async () => {
         await request('demo-session', {});
         await catalogStore.loadSettings();
+        // The list fills the history sidebar, but opening Sarjy always starts a new conversation (owner, 2 Dec):
+        // nothing is selected, and the first call or message creates the chat (ensureConversation).
         await conversations.reload();
-        if (conversation.conversations.length) await conversations.select(conversation.conversations[0].id);
       }),
     getLive: () => voice.live,
     endExpired: () => void options.run(() => connection.end(), options.onVoiceError),
     refresh: () => conversations.refresh(),
+    stopGreeting: () => connection.stopGreeting(),
   });
 
   return {
@@ -98,10 +105,10 @@ export function bootStudio(options: StudioBoot) {
     conversations,
     catalogStore,
     cleanup: () => {
+      conversations.dispose();
+      connection.dispose();
       meters.teardownMeters();
       dispose();
     },
   };
 }
-
-export type StudioBootResult = ReturnType<typeof bootStudio>;

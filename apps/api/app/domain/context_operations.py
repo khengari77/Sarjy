@@ -113,26 +113,6 @@ def budget_removal_authorized(candidate_id: str, content: str, authority: tuple[
     return any(_normalized_authority(term) == normalized_content for term in terms)
 
 
-def keep_authorized(candidate_id: str, content: str, *, is_budget: bool, authority: tuple[str, ...]) -> bool:
-    """Whether signed keep authority protects this exact record.
-
-    Mirrors preview semantics: an exact id always protects; a budget record is
-    protected by a money-naming term; any other record by a literal content
-    term. Confirmation must not evaluate keep with the stricter removal
-    predicate, or preview-valid keeps on UUID records are silently lost.
-    """
-    terms = normalize_authority(authority)
-    if candidate_id in terms:
-        return True
-    lowered = content.casefold()
-    for term in terms:
-        if is_budget and not _term_authorizes_budget(term):
-            continue
-        if term.casefold() in lowered:
-            return True
-    return False
-
-
 def _keep_reason(candidate: MemoryCandidate, keep_terms: tuple[str, ...]) -> str | None:
     if candidate.id in keep_terms:
         return KEEP_REASON_EXPLICIT_ID
@@ -199,18 +179,6 @@ def select_candidates(
         kept_ids=kept_ids,
         ambiguous=tuple(ambiguous[key] for key in sorted(ambiguous)),
     )
-
-
-def exclusion_diff(
-    excluded_ids: frozenset[str], kept_ids: frozenset[str], revision_before: int, revision_after: int
-) -> dict[str, Any]:
-    return {
-        "added": [],
-        "removed": sorted(excluded_ids),
-        "kept": sorted(kept_ids),
-        "revision_before": revision_before,
-        "revision_after": revision_after,
-    }
 
 
 def restore_diff(

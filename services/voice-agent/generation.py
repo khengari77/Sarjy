@@ -1,7 +1,8 @@
 """Immutable request boundary around native provider streaming plugins."""
 
 import asyncio
-from collections.abc import AsyncIterator, Iterator, Sequence
+import logging
+from collections.abc import AsyncIterator, Callable, Iterator, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal, TypedDict, cast
 
@@ -43,11 +44,16 @@ class GenerationCancelled(asyncio.CancelledError):
         self.event = event
 
 
-class ProviderAdapter:
-    cap_field = "max_output_tokens"
+class DeepSeekAdapter:
+    """Streams one attempt from the DeepSeek chat model, the only generation provider."""
 
     def __init__(self, provider: Any) -> None:
         self.provider = provider
+        self.prompt_cache_hit_tokens: int | None = None
+        self.prompt_cache_miss_tokens: int | None = None
+        self.provider_connect_ms: int | None = None
+        self.provider_headers_ms: int | None = None
+        self.on_first_chunk: Callable[[], None] | None = None
 
     async def stream(
         self, request: ModelRequest, tools: Sequence[Any] = (), tool_choice: Any = None
@@ -59,22 +65,35 @@ class ProviderAdapter:
         received = False
         kwargs = {} if tool_choice is None else {"tool_choice": tool_choice}
         state = CompletionState()
-        token = completion_state.set(state) if self.cap_field == "max_tokens" else None
+        token = completion_state.set(state)
         buffered_tools: list[GenerationEvent] = []
         try:
             async with self.provider.chat(
                 chat_ctx=context,
                 tools=list(tools),
                 conn_options=APIConnectOptions(max_retry=0),
-                extra_kwargs={self.cap_field: request.response_policy.max_output_tokens},
+                extra_kwargs={"max_tokens": request.response_policy.max_output_tokens},
                 **kwargs,
             ) as stream:
                 async for chunk in stream:
+                    if not received and self.on_first_chunk is not None:
+                        # Any chunk proves the provider is answering, including a tool call it streams
+                        # before this adapter releases it at the end.
+                        self.on_first_chunk()
                     received = True
                     for event in _chunk_events(chunk, identity, buffered_tools):
                         partial = partial or event.kind == "text"
                         yield event
+            self.prompt_cache_hit_tokens = state.prompt_cache_hit_tokens
+            self.prompt_cache_miss_tokens = state.prompt_cache_miss_tokens
             if _incomplete_response(token, state):
+                logging.warning(
+                    "Incomplete model response: done=%s reason=%s received=%s partial=%s",
+                    state.done,
+                    state.reason,
+                    received,
+                    partial,
+                )
                 raise GenerationFailure(
                     GenerationEvent("error", **identity, partial=partial, error_code="incomplete_response")
                 )
@@ -94,6 +113,8 @@ class ProviderAdapter:
                 GenerationEvent("error", **identity, partial=partial, error_code=code, status_code=status)
             ) from exc
         finally:
+            self.provider_connect_ms = state.provider_connect_ms
+            self.provider_headers_ms = state.provider_headers_ms
             if token is not None:
                 completion_state.reset(token)
 
@@ -173,19 +194,3 @@ def livekit_chunk(event: GenerationEvent) -> llm.ChatChunk | None:
     if event.kind == "usage":
         return llm.ChatChunk(id=event.attempt_id, usage=llm.CompletionUsage(**cast(dict[str, Any], dict(event.usage))))
     return None
-
-
-class OpenAIResponsesAdapter(ProviderAdapter):
-    cap_field = "max_output_tokens"
-
-
-class DeepSeekAdapter(ProviderAdapter):
-    cap_field = "max_tokens"
-
-
-def adapter_for(provider: Any, kind: str) -> ProviderAdapter:
-    if kind == "openai_direct":
-        return OpenAIResponsesAdapter(provider)
-    if kind == "deepseek_direct":
-        return DeepSeekAdapter(provider)
-    raise ValueError("UNSUPPORTED_GENERATION_PROVIDER")

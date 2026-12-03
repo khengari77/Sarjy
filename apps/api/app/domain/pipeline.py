@@ -34,16 +34,17 @@ class PipelineConfig(BaseModel):
         return TIER_CAPS[self.response_tier - 1]
 
 
+DEEPGRAM_TTS = ("deepgram_direct", "aura-2")
+DEEPSEEK_LLM = ("deepseek_direct", "deepseek-flash")
 PRESET = {
     "stt": ("deepgram_direct", "nova-3"),
-    "llm": ("openai_direct", "gpt-6-luna"),
-    "tts": ("elevenlabs_direct", "eleven_flash_v2_5"),
+    "llm": DEEPSEEK_LLM,
+    "tts": DEEPGRAM_TTS,
 }
-LLM_CHOICES = {
-    ("openai_direct", "gpt-6-luna"): "OPENAI_API_KEY",
-    ("deepseek_direct", "deepseek-flash"): "DEEPSEEK_API_KEY",
-}
-KEYS = {"stt": "DEEPGRAM_API_KEY", "llm": "OPENAI_API_KEY", "tts": "ELEVEN_API_KEY"}
+TTS_CHOICES = {DEEPGRAM_TTS}
+TTS_KEYS = {"deepgram_direct": "DEEPGRAM_API_KEY"}
+LLM_CHOICES = {DEEPSEEK_LLM: "DEEPSEEK_API_KEY"}
+KEYS = {"stt": "DEEPGRAM_API_KEY", "llm": "DEEPSEEK_API_KEY", "tts": "DEEPGRAM_API_KEY"}
 
 
 def validate_pipeline(config: PipelineConfig, configured: set[str]) -> list[dict[str, Any]]:
@@ -53,10 +54,18 @@ def validate_pipeline(config: PipelineConfig, configured: set[str]) -> list[dict
         if choice.language not in {"ar", "en"}:
             errors.append({"role": role, "code": "UNSUPPORTED_LANGUAGE"})
         if role == "tts" and choice.language == "ar" and choice.provider == "deepgram_direct":
-            errors.append({"role": role, "code": "UNSUPPORTED_LANGUAGE"})
-        elif (choice.provider, choice.model) not in (LLM_CHOICES if role == "llm" else {PRESET[role]}):
+            errors.append({"role": role, "code": "TTS_LANGUAGE_UNSUPPORTED"})
+        elif (choice.provider, choice.model) not in (
+            LLM_CHOICES if role == "llm" else TTS_CHOICES if role == "tts" else {PRESET[role]}
+        ):
             errors.append({"role": role, "code": "UNSUPPORTED_MODEL"})
-        key = LLM_CHOICES.get((choice.provider, choice.model)) if role == "llm" else KEYS[role]
+        key = (
+            LLM_CHOICES.get((choice.provider, choice.model))
+            if role == "llm"
+            else TTS_KEYS.get(choice.provider, KEYS[role])
+            if role == "tts"
+            else KEYS[role]
+        )
         if key and key not in configured:
             errors.append({"role": role, "code": "MISSING_CREDENTIAL"})
         if role == "tts" and not choice.voice_id:

@@ -21,19 +21,24 @@ export const ORB_PALETTES: Record<ThemeName, readonly string[]> = {
   dark: ['#548fff', '#3b6fff', '#9a74f7', '#baa7ff', '#57d7d2', '#f67c9f'],
 };
 
+/**
+ * Hues the cloud renderers blend, in shader slot order:
+ * 0 base/cyan, 1 mint, 2 gold, 3 coral, 4 lavender, 5 white-pink core.
+ *
+ * Light reuses the kit's Sky Prism palette, whose slots already have that
+ * shape. The kit's dark palette is five blues/violets plus one pink, so a
+ * cloud built only from it reads near-monochrome; the dark cloud therefore
+ * carries its own cyan, mint, gold, coral and lavender with a bright
+ * white-pink core. Phase colours and tokens still come from `ORB_PALETTES`.
+ * Literal hex only (regression B01).
+ */
+export const ORB_CLOUD_HUES: Record<ThemeName, readonly string[]> = {
+  light: ORB_PALETTES.light,
+  dark: ['#3f8cff', '#57e0b8', '#ffc978', '#f67c9f', '#a98cff', '#ffe6f3'],
+};
+
 export function orbPalette(theme: ThemeName): readonly string[] {
   return ORB_PALETTES[theme];
-}
-
-/** Dominant pair used for the cloud body; the remainder are accents. */
-export function orbDominant(theme: ThemeName): readonly [string, string] {
-  const palette = ORB_PALETTES[theme];
-  return [palette[0], palette[1]];
-}
-
-/** Accent colours, in stable order, for wisps and highlights. */
-export function orbAccents(theme: ThemeName): readonly string[] {
-  return ORB_PALETTES[theme].slice(2);
 }
 
 /** Voice phases that carry a Living Cloud palette weighting. */
@@ -144,8 +149,8 @@ export const ORB_STATE_COLORS: Record<ThemeName, OrbStateColors> = {
     memory: '#ffd37e',
     confirmation: '#ffd37e',
     error: '#c94767',
-    muted: '#516b8f',
-    disconnected: '#516b8f',
+    muted: '#4d678a',
+    disconnected: '#4d678a',
   },
   dark: {
     memory: '#ffd37e',
@@ -159,9 +164,3 @@ export const ORB_STATE_COLORS: Record<ThemeName, OrbStateColors> = {
 export function orbStateColors(theme: ThemeName): OrbStateColors {
   return ORB_STATE_COLORS[theme];
 }
-
-/** Page background per theme (`--bg-app`), for contrast/fallback decisions. */
-export const THEME_BACKGROUND: Record<ThemeName, string> = {
-  light: '#eaf6ff',
-  dark: '#080f29',
-};

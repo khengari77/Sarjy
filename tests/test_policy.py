@@ -14,6 +14,10 @@ from app.domain.policy import (
     BASE_INSTRUCTIONS,
     LEGACY_OUTPUT_TOKENS,
     VOICE_RULES,
+    WORDLE_CLOSED_RULE,
+    WORDLE_MODE_INSTRUCTIONS,
+    WORDLE_MODE_NUDGE,
+    WORDLE_OPEN_RULES,
     compose_system_message,
     length_guidance,
     normalize_language,
@@ -52,8 +56,8 @@ def test_policy_module_stays_a_pure_functional_core():
 def config(**overrides):
     values = {
         "stt": {"provider": "deepgram_direct", "model": "nova-3", "language": "en"},
-        "llm": {"provider": "openai_direct", "model": "gpt-6-luna", "language": "en"},
-        "tts": {"provider": "elevenlabs_direct", "model": "eleven_flash_v2_5", "voice_id": "voice", "language": "en"},
+        "llm": {"provider": "deepseek_direct", "model": "deepseek-flash", "language": "en"},
+        "tts": {"provider": "deepgram_direct", "model": "aura-2", "voice_id": "voice", "language": "en"},
     }
     values.update(overrides)
     return PipelineConfig(**values)
@@ -190,3 +194,136 @@ def test_instructions_deny_unperformed_capabilities():
     arabic = compose_system_message("ar", policy)
     assert "Never claim to have changed a setting" in english
     assert "لا تدّعِ تغيير إعداد" in arabic
+
+
+def test_instructions_tell_the_model_the_app_performs_settings_commands():
+    # A refusal like "I can't change the theme" was spoken to users although the application can;
+    # the model must redirect to a short phrase instead of calling the action impossible.
+    for language, phrase in (("en", "dark mode"), ("ar", "الوضع الداكن")):
+        text = BASE_INSTRUCTIONS[language]
+        assert phrase in text
+        assert "did not catch" in text if language == "en" else "لم تفهمه" in text
+    english = BASE_INSTRUCTIONS["en"]
+    assert "do not say it is impossible" in english and "do not claim it is done" in english
+    assert "Never claim to have changed a setting" in english, "the truthfulness rule must remain"
+
+
+def test_instructions_name_the_panels_the_application_opens():
+    # On a real call (1 Dec) the model answered "I can't open panels or menus myself" to "show the help menu".
+    english = BASE_INSTRUCTIONS["en"]
+    assert "opens the help panel, the Memories panel and the conversation history" in english
+    for phrase in ('"show my memories"', '"show my conversations"', '"help"'):
+        assert phrase in english, phrase
+    assert "did not catch it as a command" in english
+
+
+def test_instructions_never_deny_memories_that_are_in_context():
+    # The model said "I don't have anything saved" while memory records were in its context.
+    from app.domain.context import untrusted_data_prefix
+
+    english = BASE_INSTRUCTIONS["en"]
+    marker = untrusted_data_prefix("memory", "x").split(",")[0]
+    assert f'"{marker}"' in english
+    assert "never say you have nothing saved" in english
+
+
+def test_a_forget_notice_is_not_counted_as_a_saved_memory():
+    # Retraction notices share the memory prefix (context_assembly); the rule above must not make the model
+    # hint that a forgotten memory still exists.
+    english = BASE_INSTRUCTIONS["en"]
+    assert "asked you to forget something is not a saved memory" in english
+    assert "never hint at what was forgotten" in english
+
+
+def test_english_instructions_are_english_only():
+    english = BASE_INSTRUCTIONS["en"]
+    assert "Reply in English." in english
+    assert "Arabic" not in english and "bilingual" not in english
+
+
+CAPABILITY_KEYWORDS = {
+    "en": (
+        "weather",
+        "propose_memory",
+        "propose_forget",
+        "recall",
+        "undo",
+        "never done by voice",
+        "trash icon",
+        "play_wordle",
+        "submit_wordle_guess",
+        "wordle_status",
+        "close_wordle",
+        "letter by letter",
+        "dark or light",
+        "speaking speed",
+        "captions",
+        "man's or woman's voice",
+        "what you can do",
+        "warm, concise",
+    ),
+    "ar": (
+        "الطقس",
+        "propose_memory",
+        "propose_forget",
+        "recall",
+        "undo",
+        "بالصوت أبدًا",
+        "سلة المهملات",
+        "play_wordle",
+        "submit_wordle_guess",
+        "wordle_status",
+        "close_wordle",
+        "حرفًا حرفًا",
+        "الوضع الداكن",
+        "سرعة الكلام",
+        "الترجمة النصية",
+        "صوت رجل أو امرأة",
+        "عمّا تستطيع",
+        "ودود",
+    ),
+}
+
+
+@pytest.mark.parametrize("language", ["en", "ar"])
+def test_instructions_cover_every_capability(language):
+    # A capability added or removed in code must change this list and the persona together.
+    # The Wordle rules are part of the prompt while the popup is open.
+    text = BASE_INSTRUCTIONS[language] + WORDLE_OPEN_RULES[language]
+    for keyword in CAPABILITY_KEYWORDS[language]:
+        assert keyword in text, keyword
+
+
+@pytest.mark.parametrize("language", ["en", "ar"])
+def test_instructions_name_the_forget_topic_and_scope_arguments(language):
+    # This prompt is also the fallback when Jev is unavailable and nothing is forced.
+    text = BASE_INSTRUCTIONS[language]
+    assert "propose_forget(topic, scope)" in text
+    assert "propose_forget(query)" not in text
+    assert "this_chat" in text and "everything" in text
+
+
+@pytest.mark.parametrize("language", ["en", "ar"])
+def test_wordle_rules_follow_the_popup_state(language):
+    policy = resolve_response_policy(ResponsePreference.AUTOMATIC, 3)
+    opened = compose_system_message(language, policy, wordle_open=True)
+    closed = compose_system_message(language, policy, wordle_open=False)
+    legacy = compose_system_message(language, policy)
+    # Wordle mode: the game prompt replaces the assistant persona and replies use the shortest length.
+    assert opened.startswith(WORDLE_MODE_INSTRUCTIONS[language])
+    assert BASE_INSTRUCTIONS[language] not in opened and WORDLE_MODE_NUDGE[language] in opened
+    assert length_guidance(1, language) in opened
+    assert len(opened) < len(closed)
+    assert WORDLE_CLOSED_RULE[language] in closed and WORDLE_OPEN_RULES[language] not in closed
+    for tool in ("play_wordle", "submit_wordle_guess", "wordle_status", "close_wordle"):
+        assert tool not in closed
+    # An older worker sends no popup state: it keeps the full rules it was built for.
+    assert legacy.startswith(BASE_INSTRUCTIONS[language]) and WORDLE_OPEN_RULES[language] in legacy
+    assert pipeline_instructions({"llm": {"language": language}}, wordle_open=True) == compose_system_message(
+        language, pipeline_policy({}), wordle_open=True
+    )
+
+
+def test_instructions_stay_compact_because_they_are_sent_every_turn():
+    assert len(BASE_INSTRUCTIONS["en"]) < 2600 and len(BASE_INSTRUCTIONS["ar"]) < 2600
+    assert "markdown" in VOICE_RULES["en"]

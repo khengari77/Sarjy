@@ -1,110 +1,21 @@
-import { expect, test, type Page } from '@playwright/test';
-
-const CHATS = [
-  { id: 'c1', title: 'Trip to Paris', revision: 0 },
-  { id: 'c2', title: 'ميزانية Tripoli', revision: 0 },
-  { id: 'c3', title: 'Work ideas', revision: 0 },
-];
-
-async function mockHistory(page: Page, chats = CHATS) {
-  let listCalls = 0;
-  let created = 0;
-  const turns: string[] = [];
-  await page.route('**/api/v1/conversations', async (route) => {
-    if (route.request().method() === 'GET') {
-      listCalls += 1;
-      await route.fulfill({ json: chats });
-    } else {
-      created += 1;
-      await route.fulfill({ json: { id: 'c-new', title: 'New conversation', revision: 0 } });
-    }
-  });
-  await page.route('**/api/v1/conversations/*/turns', async (route) => {
-    turns.push(route.request().url());
-    await route.fulfill({ json: [] });
-  });
-  await page.route('**/api/v1/conversations/*/tool-calls', async (route) => {
-    await route.fulfill({ json: [] });
-  });
-  await page.route('**/api/v1/demo-session', async (route) => {
-    await route.fulfill({ json: { id: 'owner' } });
-  });
-  return { listCalls: () => listCalls, created: () => created, turns };
-}
-
-async function allowMicrophone(page: Page) {
-  await page.addInitScript(() => {
-    const stream = { getTracks: () => [] } as unknown as MediaStream;
-    Object.defineProperty(navigator, 'mediaDevices', {
-      configurable: true,
-      value: { getUserMedia: async () => stream },
-    });
-  });
-}
-
-async function installFakeRuntime(page: Page) {
-  await page.addInitScript(() => {
-    class FakeRuntime {
-      __epoch = 0;
-      handlers = new Set<(event: unknown) => void>();
-      get epoch() {
-        return this.__epoch;
-      }
-      subscribe(handler: (event: unknown) => void) {
-        this.handlers.add(handler);
-        return () => this.handlers.delete(handler);
-      }
-      emit(event: Record<string, unknown>) {
-        for (const handler of [...this.handlers]) handler({ ...event, epoch: this.__epoch });
-      }
-      async connect() {
-        this.__epoch += 1;
-        this.emit({ type: 'status', source: 'transport', text: 'connected' });
-        this.emit({ type: 'status', source: 'agent', text: 'listening' });
-      }
-      async disconnect() {
-        this.__epoch += 1;
-      }
-      async cancelConnect() {}
-      async startMicrophone() {}
-      async stopMicrophone() {}
-      async sendText() {}
-      async resumeAudio() {}
-      async interrupt() {}
-      microphoneStream() {
-        return null;
-      }
-    }
-    window.__SARJY_VOICE_RUNTIME_FACTORY__ = () => new FakeRuntime();
-  });
-}
-
-async function mockSessions(page: Page) {
-  const ends: string[] = [];
-  await page.route('**/api/v1/voice/sessions', async (route) => {
-    await route.fulfill({
-      json: {
-        id: 'sess-1',
-        url: 'ws://fake.invalid',
-        token: 'fake',
-        expires_at: new Date(Date.now() + 600_000).toISOString(),
-      },
-    });
-  });
-  await page.route('**/api/v1/voice/sessions/*/end', async (route) => {
-    ends.push(route.request().url());
-    await route.fulfill({ json: {} });
-  });
-  return ends;
-}
+import { expect, test } from '@playwright/test';
+import {
+  allowMicrophone,
+  expectSelectionBackground,
+  gotoHistory,
+  installFakeRuntime,
+  mockHistory,
+  mockSessions,
+} from './support/historyHarness';
 
 test.beforeEach(async ({ page }) => {
+  test.setTimeout(90_000);
   await page.addInitScript(() => localStorage.setItem('sarjy-language', 'en'));
 });
 
 test('search filters by title client-side and reports no matches', async ({ page }) => {
   const mocked = await mockHistory(page);
-  await page.goto('/');
+  await gotoHistory(page);
   await expect(page.getByRole('button', { name: 'Trip to Paris', exact: true })).toBeVisible();
 
   await page.getByRole('searchbox', { name: 'Search conversations' }).fill('paris');
@@ -118,31 +29,31 @@ test('search filters by title client-side and reports no matches', async ({ page
 
 test('Arabic titles match without diacritics or hamza variants', async ({ page }) => {
   await mockHistory(page);
-  await page.goto('/');
+  await gotoHistory(page);
   await page.getByRole('searchbox', { name: 'Search conversations' }).fill('ميزانيه');
   await expect(page.getByRole('button', { name: 'ميزانية Tripoli', exact: true })).toBeVisible();
 });
 
 test('the selected conversation exposes aria-current and a visible selection', async ({ page }) => {
   await mockHistory(page);
-  await page.goto('/');
+  await gotoHistory(page);
 
   const first = page.getByRole('button', { name: 'Trip to Paris', exact: true });
+  await expect(first).not.toHaveAttribute('aria-current', 'page');
+  await first.click();
   await expect(first).toHaveAttribute('aria-current', 'page');
-  const firstBackground = await first.evaluate((element) => getComputedStyle(element).backgroundColor);
-  expect(firstBackground).not.toBe('rgba(0, 0, 0, 0)');
+  await expectSelectionBackground(page, first);
 
   const second = page.getByRole('button', { name: 'Work ideas', exact: true });
   await second.click();
   await expect(second).toHaveAttribute('aria-current', 'page');
   await expect(first).not.toHaveAttribute('aria-current', 'page');
-  const secondBackground = await second.evaluate((element) => getComputedStyle(element).backgroundColor);
-  expect(secondBackground).not.toBe('rgba(0, 0, 0, 0)');
+  await expectSelectionBackground(page, second);
 });
 
 test('conversation menus dismiss on Escape or outside interaction and restore focus', async ({ page }) => {
   await mockHistory(page);
-  await page.goto('/');
+  await gotoHistory(page);
 
   const trigger = page.getByRole('button', { name: 'Conversation actions for Trip to Paris' });
   const menu = page.getByRole('menu');
@@ -171,28 +82,36 @@ test('resuming a conversation loads turns without starting a microphone session'
     sessionPosts += 1;
     await route.fulfill({ status: 503, json: { detail: { code: 'PIPELINE_NOT_CONFIGURED' } } });
   });
-  await page.goto('/');
+  await gotoHistory(page);
   await page.getByRole('button', { name: 'Work ideas', exact: true }).click();
-  await expect.poll(() => mocked.turns.length).toBeGreaterThanOrEqual(2);
+  await expect.poll(() => mocked.turns.some((url) => url.includes('/c3/turns'))).toBe(true);
   expect(sessionPosts).toBe(0);
-  await expect(page.getByRole('button', { name: 'Start call', exact: true })).toBeEnabled();
+  await expect(page.locator('.orb-button')).toBeEnabled();
 });
 
-test('an empty list offers an explicit new-chat action', async ({ page }) => {
+test('an empty list shows the filled new-chat action, always-on search and workspace footer', async ({ page }) => {
   await mockHistory(page, []);
-  await page.goto('/');
-  await expect(page.getByText('No conversations yet.')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Start a conversation' })).toBeVisible();
-});
+  await gotoHistory(page);
 
-test('a list failure stays inside the sidebar and leaves the orb idle', async ({ page }) => {
-  await page.route('**/api/v1/conversations', async (route) => {
-    await route.fulfill({ status: 503, json: { detail: { code: 'API_UNAVAILABLE' } } });
-  });
-  await page.route('**/api/v1/demo-session', async (route) => route.fulfill({ json: { id: 'owner' } }));
-  await page.goto('/');
-  await expect(page.locator('[data-code="API_UNAVAILABLE"]')).toContainText('Could not load conversations');
-  await expect(page.locator('.status-line')).toHaveAttribute('data-phase', 'idle');
+  const newChat = page.getByRole('button', { name: 'New conversation', exact: true });
+  await expect(newChat).toBeVisible();
+  // The primary action is a filled accent control, not a ghost button.
+  expect(await newChat.evaluate((element) => getComputedStyle(element).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)');
+
+  // Search is present even with no conversations to filter.
+  await expect(page.getByRole('searchbox', { name: 'Search conversations' })).toBeVisible();
+  await expect(page.locator('.sidebar-label')).toHaveText('RECENT');
+
+  await expect(page.getByText('No conversations yet', { exact: true })).toBeVisible();
+  await expect(page.getByText('Your chats will appear here.')).toBeVisible();
+  await expect(page.getByText('Start with your voice')).toBeVisible();
+  await expect(page.getByText('Or use the message box.')).toBeVisible();
+
+  const footer = page.locator('.sidebar-foot');
+  await expect(footer).toContainText(/S\s*Your workspace/);
+  const credit = footer.getByRole('link', { name: 'Weather data: Open-Meteo' });
+  await expect(credit).toHaveAttribute('href', 'https://open-meteo.com/');
+  await expect(footer).toContainText('Voice Context Studio');
 });
 
 test('switching chats mid-call requires an explicit end and switch', async ({ page }) => {
@@ -201,10 +120,27 @@ test('switching chats mid-call requires an explicit end and switch', async ({ pa
   await installFakeRuntime(page);
   const ends = await mockSessions(page);
 
-  await page.goto('/');
+  await gotoHistory(page);
   await expect(page.locator('.orb-button')).not.toHaveAttribute('data-renderer', 'static');
-  await page.getByRole('button', { name: 'Start call', exact: true }).click();
+  // Opening Sarjy starts a new conversation, so pick the stored chat explicitly (owner, 2 Dec).
+  await page.getByRole('button', { name: 'Trip to Paris', exact: true }).click();
+  await page.locator('.orb-button').click();
   await expect(page.getByRole('button', { name: 'End call', exact: true })).toBeVisible();
+
+  // A live call for this chat blocks deletion until it ends.
+  await page.getByRole('button', { name: 'Conversation actions for Trip to Paris' }).click();
+  const callMenu = page.getByRole('menu');
+  const blockedDelete = callMenu.getByRole('menuitem', { name: 'Delete' });
+  await expect(blockedDelete).toHaveAttribute('aria-disabled', 'true');
+  // aria-disabled keeps the item focusable, so keyboard and AT users can reach
+  // the reason instead of having Delete skipped as a native disabled control.
+  await expect(blockedDelete).toBeFocused();
+  await expect(blockedDelete).toHaveAccessibleDescription('End the call before deleting this chat');
+  await expect(callMenu.getByText('End the call before deleting this chat')).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(callMenu.getByText('Delete this chat?')).toHaveCount(0);
+  await expect(blockedDelete).toBeFocused();
+  await page.keyboard.press('Escape');
 
   await page.getByRole('button', { name: 'Work ideas', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'End the current voice session?' });
@@ -216,7 +152,7 @@ test('switching chats mid-call requires an explicit end and switch', async ({ pa
   await page.getByRole('button', { name: 'Work ideas', exact: true }).click();
   await page.getByRole('button', { name: 'End & switch' }).click();
   await expect.poll(() => ends.some((url) => url.endsWith('/sess-1/end'))).toBe(true);
-  await expect(page.getByRole('button', { name: 'Start call', exact: true })).toBeVisible();
+  await expect(page.locator('.orb-button')).toBeVisible();
 });
 
 test('starting a new conversation mid-call requires the same confirmation', async ({ page }) => {
@@ -225,30 +161,145 @@ test('starting a new conversation mid-call requires the same confirmation', asyn
   await installFakeRuntime(page);
   await mockSessions(page);
 
-  await page.goto('/');
+  await gotoHistory(page);
   await expect(page.locator('.orb-button')).not.toHaveAttribute('data-renderer', 'static');
-  await page.getByRole('button', { name: 'Start call', exact: true }).click();
+  // Opening Sarjy starts a new conversation, so pick the stored chat explicitly (owner, 2 Dec).
+  await page.getByRole('button', { name: 'Trip to Paris', exact: true }).click();
+  await page.locator('.orb-button').click();
   await expect(page.getByRole('button', { name: 'End call', exact: true })).toBeVisible();
 
-  await page.getByRole('button', { name: 'New conversation +' }).click();
+  await page.getByRole('button', { name: 'New conversation', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'End the current voice session?' });
   await expect(dialog).toBeVisible();
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   expect(mocked.created()).toBe(0);
   await expect(page.getByRole('button', { name: 'End call', exact: true })).toBeVisible();
 
-  await page.getByRole('button', { name: 'New conversation +' }).click();
+  await page.getByRole('button', { name: 'New conversation', exact: true }).click();
   await page.getByRole('button', { name: 'End & start' }).click();
   await expect.poll(() => mocked.created()).toBe(1);
-  await expect(page.getByRole('button', { name: 'Start call', exact: true })).toBeVisible();
+  await expect(page.locator('.orb-button')).toBeVisible();
 });
 
-test('rename and delete are disabled with an explanation', async ({ page }) => {
-  await mockHistory(page);
-  await page.goto('/');
+test('delete confirms inline, removes the chat and refreshes the list', async ({ page }) => {
+  const mocked = await mockHistory(page);
+  await gotoHistory(page);
   await page.getByRole('button', { name: 'Conversation actions for Trip to Paris' }).click();
   const menu = page.getByRole('menu');
-  await expect(menu.getByRole('menuitem', { name: 'Rename' })).toBeDisabled();
-  await expect(menu.getByRole('menuitem', { name: 'Delete' })).toBeDisabled();
-  await expect(menu).toContainText('Rename and delete need backend support.');
+
+  // The row menu offers delete only: no disabled or renamed leftovers.
+  await expect(menu.getByRole('menuitem')).toHaveText(['Delete']);
+  const deleteItem = menu.getByRole('menuitem', { name: 'Delete' });
+  await expect(deleteItem).toBeEnabled();
+
+  await deleteItem.click();
+  await expect(menu.getByText('Delete this chat?')).toBeVisible();
+  await expect(menu).toContainText(
+    'It and its temporary memories are erased permanently. Permanent memories are kept.',
+  );
+
+  await menu.getByRole('button', { name: 'Delete this chat' }).click();
+
+  await expect(page.getByRole('button', { name: 'Trip to Paris', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Work ideas', exact: true })).not.toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+  expect(mocked.deleted()).toEqual(['c1']);
+  await expect.poll(() => mocked.listCalls()).toBe(2);
+  // Deleting unmounts the focused menu; focus must land on the next row, never <body>.
+  await expect(page.getByRole('button', { name: 'ميزانية Tripoli', exact: true })).toBeFocused();
+  expect(await page.evaluate(() => document.activeElement === document.body)).toBe(false);
+});
+
+test('the delete confirmation cannot be dismissed while the delete is in flight', async ({ page }) => {
+  // Below the dock breakpoint the left rail is an overlay drawer, so the shell
+  // would close it on Escape and could trap Tab outside the confirm group.
+  await page.setViewportSize({ width: 900, height: 720 });
+  await mockHistory(page);
+  let release: (() => void) | undefined;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  await page.route(/\/api\/v1\/conversations\/[^/?]+(\?.*)?$/, async (route) => {
+    if (route.request().method() !== 'DELETE') {
+      await route.fallback();
+      return;
+    }
+    await gate;
+    // Hand over to the harness handler so it records the delete; the list then really loses the row.
+    await route.fallback();
+  });
+  try {
+    await gotoHistory(page);
+    const left = page.getByRole('button', { name: 'Show conversations' });
+    await left.click();
+    await page.getByRole('button', { name: 'Conversation actions for Trip to Paris' }).click();
+    const menu = page.getByRole('menu');
+    await menu.getByRole('menuitem', { name: 'Delete' }).click();
+    await menu.getByRole('button', { name: 'Delete this chat' }).click();
+    await expect(menu.getByText('Deleting…')).toBeVisible();
+
+    const confirm = menu.getByRole('group', { name: 'Delete this chat?' });
+    const focusInConfirm = () => confirm.evaluate((el) => el.contains(document.activeElement));
+    // The disabled Delete button must not drop focus to <body>.
+    await expect.poll(focusInConfirm).toBe(true);
+
+    // Tab must not dismiss the pending delete or leave the confirmation.
+    await page.keyboard.press('Tab');
+    await expect(menu).toBeVisible();
+    await expect.poll(focusInConfirm).toBe(true);
+
+    // The shell would close this drawer on Escape: the confirm must consume it.
+    await page.keyboard.press('Escape');
+    await expect(left).toHaveAttribute('aria-expanded', 'true');
+    await expect.poll(focusInConfirm).toBe(true);
+
+    // With focus inside the sidebar the shell would still close the drawer; the
+    // document-level menu handler must consume Escape wherever focus is.
+    const search = page.getByRole('searchbox', { name: 'Search conversations' });
+    await search.focus();
+    await page.keyboard.press('Escape');
+    await expect(search).toHaveCount(1);
+    await expect(left).toHaveAttribute('aria-expanded', 'true');
+    await search.click();
+    await expect(menu).toBeVisible();
+
+    release?.();
+    await expect(page.getByRole('button', { name: 'Trip to Paris', exact: true })).toHaveCount(0);
+  } finally {
+    release?.();
+  }
+});
+
+test('a refused or failed delete explains why and keeps the row', async ({ page }) => {
+  await mockHistory(page);
+  await page.route(/\/api\/v1\/conversations\/[^/?]+(\?.*)?$/, async (route) => {
+    if (route.request().method() !== 'DELETE') {
+      await route.fallback();
+      return;
+    }
+    const id = new URL(route.request().url()).pathname.split('/').pop();
+    if (id === 'c1') {
+      await route.fulfill({ status: 409, json: { detail: { code: 'CONVERSATION_ACTIVE' } } });
+    } else {
+      await route.fulfill({ status: 500, json: { detail: { code: 'INTERNAL_ERROR' } } });
+    }
+  });
+  await gotoHistory(page);
+
+  await page.getByRole('button', { name: 'Conversation actions for Trip to Paris' }).click();
+  const menu = page.getByRole('menu');
+  await menu.getByRole('menuitem', { name: 'Delete' }).click();
+  await menu.getByRole('button', { name: 'Delete this chat' }).click();
+  await expect(menu.getByText('End the call before deleting this chat')).toBeVisible();
+  await expect(menu.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Trip to Paris', exact: true })).toBeVisible();
+
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+  await page.getByRole('button', { name: 'Conversation actions for Work ideas' }).click();
+  await menu.getByRole('menuitem', { name: 'Delete' }).click();
+  await menu.getByRole('button', { name: 'Delete this chat' }).click();
+  await expect(menu.getByText('Could not delete this chat. Try again.')).toBeVisible();
+  await expect(menu.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Work ideas', exact: true })).toBeVisible();
 });

@@ -62,7 +62,7 @@ def test_a_transient_command_lookup_is_retried_once(monkeypatch):
 
     agent = SarjyAgent(
         None,
-        {"llm": {"provider": "openai_direct"}, "max_output_tokens": 128},
+        {"llm": {"provider": "deepseek_direct"}, "max_output_tokens": 128},
         "Rules",
         publish=publish,
     )
@@ -91,7 +91,7 @@ def test_a_persistent_command_lookup_failure_falls_through_to_conversation(monke
             return httpx.Response(200, json={})
         raise AssertionError(request.url.path)
 
-    agent = SarjyAgent(None, {"llm": {"provider": "openai_direct"}, "max_output_tokens": 128}, "Rules")
+    agent = SarjyAgent(None, {"llm": {"provider": "deepseek_direct"}, "max_output_tokens": 128}, "Rules")
     chunks = _runner(agent, backend, "Hide captions.")
 
     assert attempts == 2
@@ -119,7 +119,7 @@ def test_lost_publication_sets_resync_and_the_next_turn_publishes_it_once(monkey
 
     agent = SarjyAgent(
         None,
-        {"llm": {"provider": "openai_direct"}, "max_output_tokens": 128},
+        {"llm": {"provider": "deepseek_direct"}, "max_output_tokens": 128},
         "Rules",
         publish=failing_publish,
     )
@@ -174,7 +174,7 @@ def test_a_pending_consent_decision_owns_the_utterance(monkeypatch):
             return httpx.Response(200, json={})
         raise AssertionError(request.url.path)
 
-    agent = SarjyAgent(None, {"llm": {"provider": "openai_direct"}, "max_output_tokens": 128}, "Rules")
+    agent = SarjyAgent(None, {"llm": {"provider": "deepseek_direct"}, "max_output_tokens": 128}, "Rules")
     agent.memory_proposal = {
         "token": "already-delivered-question-token",
         "confirmation_id": "old",
@@ -207,7 +207,7 @@ def test_a_pending_consent_decision_never_calls_the_command_endpoint(monkeypatch
             return httpx.Response(200, json={})
         raise AssertionError(request.url.path)
 
-    agent = SarjyAgent(None, {"llm": {"provider": "openai_direct"}, "max_output_tokens": 128}, "Rules")
+    agent = SarjyAgent(None, {"llm": {"provider": "deepseek_direct"}, "max_output_tokens": 128}, "Rules")
     agent.memory_proposal = {"token": "t", "confirmation_id": "old", "confirmation_revision": 1}
     agent.memory_prompted_key = agent._proposal_key(agent.memory_proposal)
 

@@ -32,7 +32,6 @@ button:disabled {
   opacity: 0.55;
   cursor: not-allowed;
 }
-
 .sidebar-inner {
   display: flex;
   flex-direction: column;
@@ -42,56 +41,317 @@ button:disabled {
 }
 
 .voice-stage {
+  position: relative;
+  isolation: isolate;
   flex: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
-  /* Keep the orb centred when it fits, but top-align and scroll on short
-     viewports (e.g. 1280x720) so the composer never sits below the fold. */
+  /* Centred while the content fits; `safe` keeps the top reachable when a
+     short viewport (or a wrapped notice) makes the stage scroll. The plain
+     centre line is the fallback for browsers that do not parse `safe`. */
+  justify-content: center;
   justify-content: safe center;
-  gap: 18px;
   width: 100%;
   max-width: var(--stage-max-width);
   margin: 0 auto;
-  padding: 32px 20px 12px;
+  /* Kit rhythm: the orb sits a little below the geometric centre. */
+  padding: 46px 20px 0;
   min-height: 0;
+  overflow-x: hidden;
   overflow-y: auto;
   text-align: center;
+  /* Size container: --orb-size is derived from the stage's own height. */
+  container-type: size;
+  /* Orb + status gap + caption reserve. The orb never grows into this band. */
+  --below-height: 142px;
+  --orb-max: var(--orb-desktop);
+  /* Breathing margin between the orb block and the stage edge. */
+  --orb-clearance: 24px;
+  /* Extra room an error notice needs under the orb: one wrapped 13px notice
+     line (~39px), the 34px retry button and ~6px gaps, rounded up. */
+  --notice-height: 104px;
+}
+
+.stage-waves {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.stage-waves .wave {
+  fill: none;
+  stroke-width: 1;
+}
+
+.stage-waves .wave-primary {
+  stroke: var(--border-subtle);
+  opacity: 0.32;
+}
+
+.stage-waves .wave-accent {
+  stroke: var(--accent);
+  opacity: 0.14;
+}
+
+.orb-wrap {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  /* Kit orbDesktop (290) / orbMobile (220), shrunk when the stage is too short
+     to also fit the block under the orb and a margin (cqh is the content box,
+     so the stage's top padding is already excluded). */
+  --orb-size: clamp(96px, calc(100cqh - var(--below-height) - var(--orb-clearance)), var(--orb-max));
+  width: var(--orb-size);
+  height: var(--orb-size);
+}
+
+/* An error notice needs its own room under the orb. Reserve it in the orb's
+   height so the notice and status stay inside the stage rather than spilling
+   over the controls on short phones. Tall viewports still clamp at --orb-max,
+   so the normal idle/live look is unchanged. At the default rhythm the reserve
+   is the below block (148px) plus the clearance (24px) plus the notice block
+   (104px), i.e. the old 276px constant. */
+.voice-stage:has(.stage-notices) .orb-wrap {
+  --orb-size: clamp(
+    96px,
+    calc(100cqh - var(--below-height) - var(--orb-clearance) - var(--notice-height)),
+    var(--orb-max)
+  );
+}
+
+/* One soft, filled halo disc behind the orb: no outline rings. */
+.orb-glow {
+  position: absolute;
+  width: 117%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  pointer-events: none;
+  background: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--surface-elevated) 46%, transparent) 0%,
+    color-mix(in srgb, var(--surface-elevated) 34%, transparent) 60%,
+    color-mix(in srgb, var(--orb-glow-color) 6%, transparent) 84%,
+    transparent 100%
+  );
+}
+
+/* Sarjy just saved a memory: the halo swells once in the accent colour and fades. A filled disc like the halo, not
+   an outline ring. Decorative; the change toast carries the words. Remounted per saved change (VoiceStage {#key}). */
+.orb-learned {
+  position: absolute;
+  width: 117%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--accent) 30%, transparent) 0%,
+    color-mix(in srgb, var(--accent) 18%, transparent) 55%,
+    transparent 72%
+  );
+  animation: orb-learned 1.6s ease-out 1 both;
+}
+
+@keyframes orb-learned {
+  0% {
+    opacity: 0;
+    transform: scale(0.85);
+  }
+  25% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.3);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .orb-learned {
+    display: none;
+  }
+}
+
+.orb-wrap > .orb-button {
+  position: relative;
+  z-index: 1;
 }
 
 .status-line {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0;
+  display: block;
+  margin: var(--space-xl) 0 0;
   font-size: 13px;
+  line-height: 20px;
   color: var(--text-muted);
   letter-spacing: 0.02em;
 }
 
-.status-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  box-shadow: 0 0 10px currentColor;
-  transition: background-color var(--transition-state);
+.status-line[data-phase='disconnected'],
+.status-line[data-phase='error'] {
+  color: var(--status-error-text);
 }
 
-.alert {
-  margin: 0;
-  padding: 10px 14px;
+/* Compact icon-only call controls: 44px targets and a hover/focus label. */
+.icon-action {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: var(--min-tap-target);
+  height: var(--min-tap-target);
+  min-width: var(--min-tap-target);
+  min-height: var(--min-tap-target);
+  padding: 0;
+  border: 1px solid var(--border-subtle);
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-primary);
+  cursor: pointer;
+  transition:
+    background var(--transition-quick),
+    border-color var(--transition-quick),
+    opacity var(--transition-quick);
+}
+
+.icon-action svg {
+  display: block;
+  width: 20px;
+  height: 20px;
+}
+
+.icon-action:hover:enabled {
+  background: var(--surface-hover);
+}
+
+.icon-action.danger {
+  background: color-mix(in srgb, var(--status-error) 16%, transparent);
+  color: var(--status-error-text);
+  border-color: color-mix(in srgb, var(--status-error) 65%, var(--border-subtle));
+}
+
+.icon-action.danger:hover:enabled {
+  background: color-mix(in srgb, var(--status-error) 26%, transparent);
+}
+
+.icon-action[aria-pressed='true'] {
+  background: var(--surface-raised);
+  color: var(--accent-text);
+}
+
+.icon-action::after {
+  content: attr(aria-label);
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  z-index: 2;
+  padding: 4px 8px;
+  border: 1px solid var(--border-subtle);
   border-radius: var(--radius-control);
-  border: 1px solid color-mix(in srgb, var(--orb-error) 45%, transparent);
-  background: color-mix(in srgb, var(--orb-error) 12%, transparent);
-  color: #ffd9dd;
-  max-width: 46ch;
+  background: var(--surface-elevated);
+  color: var(--text-primary);
+  font-size: 12px;
+  line-height: 1.3;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(-50%);
+  transition: opacity var(--transition-quick);
+}
+
+.icon-action:hover::after,
+.icon-action:focus-visible::after {
+  opacity: 1;
+}
+
+.stage-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px 14px;
+  margin: 0;
+  max-width: 58ch;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.stage-notice .ghost-button {
+  min-height: 34px;
+  padding: 4px 12px;
+  font-size: 13px;
+}
+
+/* Coarse pointers need the full 44px target at every width, not only in the
+   phone-width layout. */
+@media (pointer: coarse) {
+  .stage-notice .ghost-button,
+  .stage-notice .primary-button {
+    min-height: var(--min-tap-target);
+  }
 }
 
 .orb-zone {
   display: flex;
+  flex: 1;
   flex-direction: column;
   align-items: center;
-  gap: 18px;
+  width: 100%;
+  min-height: 0;
+}
+
+/* Title (idle only), orb and the single quiet status line. */
+.orb-block {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  margin-top: auto;
+}
+
+.voice-stage[data-idle='true'] .orb-zone {
+  justify-content: center;
+}
+
+.voice-stage[data-idle='true'] .orb-block {
+  margin-top: 0;
+}
+
+.hero-title {
+  margin: 0 0 var(--space-xl);
+}
+
+/* Notices sit above the caption inside the same bottom slot. Both stay
+   rendered: an error must never take away the route into the transcript. */
+.caption-slot {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--space-sm);
+  width: 100%;
+  min-height: 98px;
+  margin-top: auto;
+  padding-top: var(--space-2xl);
+}
+
+.stage-notices {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
 }
 
 h1 {
@@ -103,17 +363,18 @@ h1 {
   line-height: 1.2;
 }
 
+.hero-title {
+  font-size: 28px;
+  line-height: 36px;
+  font-weight: 600;
+}
+
+/* Conversation title: available to assistive technology only. */
+
 .intro {
   margin: 0;
   color: var(--text-muted);
   max-width: 46ch;
-}
-
-.trace-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  justify-content: center;
 }
 
 .toggle-row {
@@ -131,12 +392,109 @@ h1 {
   accent-color: var(--orb-idle);
 }
 
+.segmented-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+  background: transparent;
+}
+
+.segmented-button {
+  font: inherit;
+  font-size: 13px;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition:
+    background var(--transition-quick),
+    color var(--transition-quick);
+}
+
+.segmented-button:hover {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+.segmented-button[data-active='true'] {
+  background: var(--surface-raised);
+  color: var(--accent-text);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.16);
+}
+
 .controls {
   display: flex;
-  gap: 10px;
+  flex-wrap: nowrap;
+  gap: var(--space-sm);
   justify-content: center;
-  padding: 8px 20px;
-  flex-wrap: wrap;
+  padding: 0;
+}
+
+/* The caption is plain quiet text that opens the transcript. It caps at
+   three lines and scrolls; there is no bubble, border or background. */
+.caption-bubble {
+  display: block;
+  width: 100%;
+  max-width: 556px;
+  /* Three 22px lines. */
+  max-height: 66px;
+  padding: 0 24px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 15px;
+  line-height: 22px;
+  text-align: center;
+  overflow-y: auto;
+  cursor: pointer;
+  transition: color var(--transition-quick);
+}
+
+.caption-bubble:hover {
+  color: var(--text-primary);
+}
+
+.caption-bubble .caption-text {
+  display: block;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* The user's live partial: same quiet line, marked with a short prefix only. */
+.caption-speaker {
+  margin-inline-end: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.caption-bubble.quiet {
+  width: auto;
+  min-width: 0;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.caption-bubble.provisional .caption-text {
+  font-style: italic;
+}
+
+@media (max-width: 767px) {
+  .voice-stage {
+    --orb-max: var(--orb-mobile);
+  }
+
+  .stage-notice .ghost-button {
+    min-height: var(--min-tap-target);
+  }
 }
 
 .composer {
@@ -160,14 +518,6 @@ textarea {
   background: var(--surface-elevated);
   color: var(--text-primary);
   font: inherit;
-}
-
-.attribution {
-  display: block;
-  text-align: center;
-  padding-bottom: calc(12px + env(safe-area-inset-bottom));
-  color: var(--text-muted);
-  font-size: 11px;
 }
 
 a {
@@ -231,17 +581,99 @@ select {
 
 .voice-error {
   margin: 0;
-  color: #ffb3bb;
+  color: var(--status-error-text);
   font-size: 13px;
+}
+
+/* The composer and its call controls are one dock. On phones the composer
+   comes first and the icon row sits under it; wider screens put the icons
+   beside the composer. */
+.composer-dock {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: var(--space-sm) 0 calc(12px + env(safe-area-inset-bottom));
+}
+
+.composer-dock .composer {
+  max-width: 700px;
+  margin: 8px auto 0;
+}
+
+@media (min-width: 768px) {
+  .composer-dock {
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-sm);
+    max-width: var(--stage-max-width);
+    margin: 0 auto;
+    padding: 8px 20px calc(10px + env(safe-area-inset-bottom));
+  }
+
+  .composer-dock .composer {
+    flex: 1 1 auto;
+    min-width: 0;
+    margin: 0;
+  }
+
+  .composer-dock .controls {
+    flex: 0 0 auto;
+  }
 }
 
 @media (max-width: 767px) {
   .voice-stage {
-    padding: 20px 14px 8px;
+    padding: 28px 14px 0;
   }
 
-  .composer {
+  .composer-dock {
     padding-inline: 14px;
+  }
+
+  .composer-dock .composer {
+    width: 100%;
+    margin: 0;
+  }
+}
+
+/* Short viewports (landscape handsets, split windows) leave the stage very
+   little height once the dock is measured. Compact the tall-screen rhythm
+   instead of pushing the status and caption below the fold: the orb keeps its
+   96px floor, the redundant "Connected" chip yields to the live phase line, and
+   the block under the orb only reserves what it renders. */
+@media (max-height: 480px) {
+  .voice-stage {
+    /* The shell's main column scrolls here; keep a positive stage height so
+       the orb, status and caption cannot collapse to 0px. */
+    flex: 0 0 auto;
+    min-height: 240px;
+    justify-content: flex-start;
+    --below-height: 120px;
+    padding-top: 8px;
+  }
+
+  .voice-stage[data-idle='true'] .orb-zone {
+    justify-content: flex-start;
+  }
+
+  .hero-title {
+    margin-bottom: var(--space-sm);
+  }
+
+  .caption-slot {
+    min-height: 90px;
+    padding-top: var(--space-xl);
+  }
+}
+
+/* At 200% zoom on a short phone the viewport is ~160x128. Keeping the orb at
+   its 96px floor leaves its centre inside the first screenful. */
+@media (max-height: 200px) {
+  .voice-stage {
+    --orb-max: 96px;
   }
 }
 

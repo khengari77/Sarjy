@@ -108,7 +108,7 @@ async function waitForShell(page: Page) {
 async function startCall(page: Page) {
   await page.goto('/');
   await waitForShell(page);
-  await page.getByRole('button', { name: 'Start call', exact: true }).click();
+  await page.locator('.orb-button').click();
   await expect(page.getByRole('button', { name: 'End call', exact: true })).toBeVisible();
 }
 
@@ -199,14 +199,14 @@ test.describe('mobile overlay drawer during a live call', () => {
     await mute.focus();
     await expect(mute).toBeFocused();
     await mute.click();
-    await expect(page.getByRole('button', { name: 'Enable microphone', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Unmute microphone', exact: true })).toBeVisible();
 
     // Same flow through the confirm path; focus still returns to the trigger.
     await openLeftDrawer(page);
     await page.locator('#shell-left').getByRole('button', { name: 'Work ideas', exact: true }).click();
     await dialog.getByRole('button', { name: 'End & switch' }).click();
     await expect.poll(() => api.ends.some((url) => url.endsWith('/sess-1/end'))).toBe(true);
-    await expect(page.getByRole('button', { name: 'Start call', exact: true })).toBeVisible();
+    await expect(page.locator('.orb-button')).toBeVisible();
     await expect(page.locator('#shell-left')).toBeHidden();
     await expect(trigger).toBeFocused();
     await expect(page.locator('.stage-dialog [role="dialog"]')).toHaveCount(0);
@@ -215,9 +215,11 @@ test.describe('mobile overlay drawer during a live call', () => {
   test('creating a conversation from the drawer keeps the confirmation reachable', async ({ page }) => {
     const api = await mockApi(page);
     await startCall(page);
+    // Sarjy opens on a new conversation, so the first call already created one; count only what the button adds.
+    const createdBefore = api.created();
     await openLeftDrawer(page);
 
-    await page.locator('#shell-left').getByRole('button', { name: 'New conversation +' }).click();
+    await page.locator('#shell-left .new-chat').click();
     const dialog = confirmDialog(page);
     await expect(dialog).toBeVisible();
     expect(await dialog.evaluate((el) => el.closest('[inert]') === null)).toBe(true);
@@ -226,8 +228,8 @@ test.describe('mobile overlay drawer during a live call', () => {
     await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
 
     await dialog.getByRole('button', { name: 'End & start' }).click();
-    await expect.poll(() => api.created()).toBe(1);
-    await expect(page.getByRole('button', { name: 'Start call', exact: true })).toBeVisible();
+    await expect.poll(() => api.created()).toBe(createdBefore + 1);
+    await expect(page.locator('.orb-button')).toBeVisible();
   });
 
   test('Mute/End stay reachable and operable while the drawer is modal', async ({ page }) => {
@@ -246,7 +248,7 @@ test.describe('mobile overlay drawer during a live call', () => {
     await mute.focus();
     await expect(mute).toBeFocused();
     await mute.click();
-    await expect(page.getByRole('button', { name: 'Enable microphone', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Unmute microphone', exact: true })).toBeVisible();
 
     const end = page.getByRole('button', { name: 'End call', exact: true });
     await end.focus();
@@ -266,33 +268,21 @@ test.describe('mobile overlay drawer during a live call', () => {
   });
 });
 
-test('Escape closes the open dock that holds focus, not the most recently opened one', async ({ page }) => {
+test('Escape leaves both docked rails open and focus in place', async ({ page }) => {
   await mockApi(page);
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.goto('/');
   await waitForShell(page);
 
-  const left = page.getByRole('button', { name: 'Show conversations' });
-  const right = page.getByRole('button', { name: 'Show memory and settings' });
-  await expect(left).toHaveAttribute('aria-expanded', 'true');
+  const right = page.getByRole('button', { name: 'Show settings and transcript' });
+  await expect(page.locator('#shell-left')).toHaveAttribute('data-open', 'true');
 
-  // Open the right dock last, then move focus into the left dock.
   await right.click();
   await expect(right).toHaveAttribute('aria-expanded', 'true');
-  await page.locator('#shell-left').getByRole('button', { name: 'Trip to Paris', exact: true }).focus();
-  await expect(page.locator('#shell-left').getByRole('button', { name: 'Trip to Paris', exact: true })).toBeFocused();
-
+  const settingsTab = page.locator('#shell-right').getByRole('tab', { name: 'Settings' });
+  await settingsTab.focus();
   await page.keyboard.press('Escape');
-  await expect(left).toHaveAttribute('aria-expanded', 'false');
   await expect(right).toHaveAttribute('aria-expanded', 'true');
-  await expect(left).toBeFocused();
-
-  // Mirror: reopen the left dock, focus the right dock, Escape closes right.
-  await left.click();
-  await expect(left).toHaveAttribute('aria-expanded', 'true');
-  await page.locator('#shell-right').getByRole('tab', { name: 'Voice' }).focus();
-  await page.keyboard.press('Escape');
-  await expect(right).toHaveAttribute('aria-expanded', 'false');
-  await expect(left).toHaveAttribute('aria-expanded', 'true');
-  await expect(right).toBeFocused();
+  await expect(page.locator('#shell-left')).toHaveAttribute('data-open', 'true');
+  await expect(settingsTab).toBeFocused();
 });

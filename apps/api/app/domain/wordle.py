@@ -7,6 +7,8 @@ helpers; callers decide when a terminal state permits revealing it.
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
 from datetime import date, datetime
 from enum import StrEnum
 from typing import Final
@@ -70,6 +72,16 @@ def normalize_guess(value: object) -> str:
     return normalized
 
 
+def guess_allowed(word: str, answer: str, allowed: frozenset[str]) -> bool:
+    """Return whether ``word`` may be submitted: a listed guess or today's answer."""
+    try:
+        normalized = normalize_guess(word)
+        validated_answer = validate_answer(answer)
+    except WordleValidationError:
+        return False
+    return normalized in allowed or normalized == validated_answer
+
+
 def score_guess(answer: str, guess: str) -> tuple[WordleMark, ...]:
     """Score one guess with the two-pass duplicate-letter rule.
 
@@ -107,3 +119,58 @@ def status_after_guess(answer: str, guess: str, attempt: int) -> WordleStatus:
     if attempt == MAX_ATTEMPTS:
         return WordleStatus.LOST
     return WordleStatus.IN_PROGRESS
+
+
+# A hint word may share at most this many positions with the answer, so it helps without nearly giving it away.
+HINT_MAX_SHARED: Final = 3
+
+
+@dataclass(frozen=True)
+class WordleHint:
+    """A letter of the answer the player has not tried, and a word to try next (either may be missing)."""
+
+    letter: str | None
+    word: str | None
+
+
+def hint(answer: str, guesses: Sequence[str], allowed: Iterable[str]) -> WordleHint | None:
+    """A nudge for a player who wants to give up mid-game, never the answer itself (owner, 3 Dec).
+
+    The letter is the first letter of the answer that no guess has used. The word is a listed word that is not the
+    answer and not already guessed, contains that letter, would have given every past guess exactly the marks it got
+    (so it fits everything the player knows), and shares the most positions with the answer up to ``HINT_MAX_SHARED``.
+    When no such word has the letter, the letter is not named (it could single out the answer) and any fitting word
+    is offered instead. Ties go to the alphabetically first word, so the same game always gets the same hint.
+    """
+    solution = validate_answer(answer)
+    tried = [normalize_guess(guess) for guess in guesses]
+    used = {letter for guess in tried for letter in guess}
+    letter = next((letter for letter in solution if letter not in used), None)
+    seen = [(guess, score_guess(solution, guess)) for guess in tried]
+
+    def shared(word: str) -> int:
+        return sum(a == b for a, b in zip(word, solution, strict=True))
+
+    words = sorted(allowed)
+
+    def pick(required: str | None) -> str | None:
+        best: tuple[int, str] | None = None
+        for word in words:
+            if word == solution or word in tried or (required is not None and required not in word):
+                continue
+            overlap = shared(word)
+            if overlap > HINT_MAX_SHARED or (best is not None and overlap <= best[0]):
+                continue
+            if all(score_guess(word, guess) == marks for guess, marks in seen):
+                best = (overlap, word)
+        return best[1] if best is not None else None
+
+    # The letter is named only together with a fitting word that also holds it, so it never singles out the answer:
+    # with four greens the one untried letter would spell it (SLANT guessed, PLANT the answer: "You haven't tried P").
+    word = pick(letter) if letter is not None else None
+    if word is None:
+        letter = None
+        word = pick(None)
+    if letter is None and word is None:
+        return None
+    return WordleHint(letter=letter, word=word)

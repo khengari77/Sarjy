@@ -12,51 +12,53 @@ export type OrbAction = 'start' | 'cancel' | 'mute' | 'unmute' | 'interrupt' | '
 
 export interface LocalizedText {
   en: string;
-  ar: string;
 }
 
 export const PHASE_LABELS: Record<VoicePhase, LocalizedText> = {
-  idle: { en: 'Ready', ar: 'جاهز' },
-  connecting: { en: 'Connecting…', ar: 'جارٍ الاتصال…' },
-  listening: { en: 'Listening…', ar: 'أستمع…' },
-  thinking: { en: 'Thinking…', ar: 'أفكر…' },
-  speaking: { en: 'Speaking…', ar: 'أتحدث…' },
-  disconnected: { en: 'Connection lost', ar: 'انقطع الاتصال' },
+  idle: { en: 'Ready' },
+  connecting: { en: 'Connecting…' },
+  listening: { en: 'Listening…' },
+  thinking: { en: 'Thinking…' },
+  speaking: { en: 'Speaking…' },
+  disconnected: { en: 'Offline' },
 };
 
+/** Spoken/announced while the transport is reconnecting during a live call. */
+export const RECONNECTING_LABEL: LocalizedText = { en: 'Reconnecting…' };
+
 export const OVERLAY_LABELS: Partial<Record<OrbOverlay, LocalizedText>> = {
-  memory_work: { en: 'Checking memory…', ar: 'أراجع الذاكرة…' },
-  confirming: { en: 'Confirmation needed', ar: 'مطلوب تأكيد' },
-  muted: { en: 'Microphone muted', ar: 'الميكروفون مكتوم' },
-  error: { en: 'Something went wrong', ar: 'حدث خطأ ما' },
+  memory_work: { en: 'Checking memory…' },
+  confirming: { en: 'Confirmation needed' },
+  muted: { en: 'Microphone muted' },
+  error: { en: 'Something went wrong' },
 };
 
 export const OVERLAY_ARIA: Partial<Record<OrbOverlay, LocalizedText>> = {
-  memory_work: { en: 'Checking memory.', ar: 'أراجع الذاكرة.' },
-  confirming: { en: 'Confirmation needed before continuing.', ar: 'يلزم تأكيد قبل المتابعة.' },
-  muted: { en: 'Microphone muted.', ar: 'الميكروفون مكتوم.' },
+  memory_work: { en: 'Checking memory.' },
+  confirming: { en: 'Confirmation needed before continuing.' },
+  muted: { en: 'Microphone muted.' },
 };
 
 /** Phase description only; the offered action is appended from the resolved set. */
 export const PHASE_ARIA: Record<VoicePhase | 'error', LocalizedText> = {
-  idle: { en: '', ar: '' },
-  connecting: { en: 'Connecting.', ar: 'جارٍ الاتصال.' },
-  listening: { en: 'Listening.', ar: 'أستمع.' },
-  thinking: { en: 'Thinking.', ar: 'أفكر.' },
-  speaking: { en: 'Speaking.', ar: 'أتحدث.' },
-  disconnected: { en: 'Disconnected.', ar: 'انقطع الاتصال.' },
-  error: { en: 'Something went wrong.', ar: 'حدث خطأ ما.' },
+  idle: { en: '' },
+  connecting: { en: 'Connecting.' },
+  listening: { en: 'Listening.' },
+  thinking: { en: 'Thinking.' },
+  speaking: { en: 'Speaking.' },
+  disconnected: { en: 'Offline.' },
+  error: { en: 'Something went wrong.' },
 };
 
 export const ACTION_ARIA: Record<OrbAction, LocalizedText> = {
-  start: { en: 'Start voice conversation', ar: 'ابدأ محادثة صوتية' },
-  cancel: { en: 'Cancel connection', ar: 'إلغاء الاتصال' },
-  mute: { en: 'Mute microphone', ar: 'اكتم الميكروفون' },
-  unmute: { en: 'Unmute microphone', ar: 'ألغِ كتم الميكروفون' },
-  interrupt: { en: 'Interrupt Sarjy', ar: 'قاطع سَرْجي' },
-  end: { en: 'End conversation', ar: 'إنهاء المحادثة' },
-  retry: { en: 'Retry connection', ar: 'أعد المحاولة' },
-  reconnect: { en: 'Reconnect', ar: 'أعد الاتصال' },
+  start: { en: 'Start voice conversation' },
+  cancel: { en: 'Cancel connection' },
+  mute: { en: 'Mute microphone' },
+  unmute: { en: 'Unmute microphone' },
+  interrupt: { en: 'Interrupt Sarjy' },
+  end: { en: 'End conversation' },
+  retry: { en: 'Retry connection' },
+  reconnect: { en: 'Reconnect' },
 };
 
 export const ACTIONS_BY_PHASE: Record<VoicePhase | 'error', OrbAction[]> = {
@@ -82,6 +84,5 @@ export function advertisedAction(actions: readonly OrbAction[]): OrbAction | nul
 export function joinAria(parts: LocalizedText[]): LocalizedText {
   return {
     en: parts.map((part) => part.en).join(' '),
-    ar: parts.map((part) => part.ar).join(' '),
   };
 }

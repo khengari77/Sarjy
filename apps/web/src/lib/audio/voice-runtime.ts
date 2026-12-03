@@ -1,11 +1,14 @@
 import { Room, RoomEvent, Track } from 'livekit-client';
 import type { SessionConfig } from '../api';
 import type { CommandResult } from '../commands/commandStore';
+import { interruptAgent, publishControlFlag, sendChatText, speakExact } from './agentRpc';
 import { controlEvent } from './controlPayload';
 import { waitForAgent, type StartupSignal } from './agentStartup';
 import { disposeAudioResources } from './disposeAudio';
+import { createOutputAnalyser } from './outputAnalyser';
 import { bindRoomEvents, disconnectRoomInBackground } from './roomLifecycle';
 import { transcriptMetadata } from './transcriptSpeaker';
+import type { CallTimer } from '../voice/callTiming';
 
 export type VoiceEventBody =
   | { type: 'status'; source: 'transport' | 'agent'; text: string }
@@ -13,17 +16,22 @@ export type VoiceEventBody =
   | { type: 'audio-blocked'; code: string }
   | { type: 'command'; command: CommandResult }
   | { type: 'resync' }
+  | { type: 'wordle'; action: 'open' | 'refresh' | 'close' | 'confirm_reset' | 'confirm_guess'; word?: string }
   | { type: 'transcript'; text: string; final: boolean; segmentId: string; speaker: 'user' | 'assistant' };
 
 export type VoiceEvent = VoiceEventBody & { epoch: number };
 
 export interface VoiceRuntime {
   readonly epoch: number;
-  connect(config: SessionConfig): Promise<void>;
+  connect(config: SessionConfig, timing?: CallTimer): Promise<void>;
   startMicrophone(): Promise<void>;
   stopMicrophone(): Promise<void>;
   interrupt(): Promise<void>;
   sendText(text: string): Promise<void>;
+  /** Ask the worker to speak exact text without invoking the conversational LLM. */
+  say(text: string): Promise<void>;
+  /** Publish a validated control flag to the worker (no conversation turn). */
+  sendControl(event: Record<string, unknown>): Promise<void>;
   disconnect(): Promise<void>;
   cancelConnect(): Promise<void>;
   subscribe(handler: (event: VoiceEvent) => void): () => void;
@@ -35,11 +43,7 @@ export interface VoiceRuntime {
 export class LiveKitVoiceRuntime implements VoiceRuntime {
   private room: Room | null = null;
   private audio = new Set<HTMLMediaElement>();
-  private audioContext: AudioContext | null = null;
-  private analysers = new Map<
-    HTMLMediaElement,
-    { source: MediaElementAudioSourceNode; analyser: AnalyserNode; data: Float32Array }
-  >();
+  private output = createOutputAnalyser();
   private handlers = new Set<(event: VoiceEvent) => void>();
   private sessionEpoch = 0;
   private sawTranscriptionSegments = false;
@@ -52,9 +56,7 @@ export class LiveKitVoiceRuntime implements VoiceRuntime {
 
   subscribe(handler: (event: VoiceEvent) => void) {
     this.handlers.add(handler);
-    return () => {
-      this.handlers.delete(handler);
-    };
+    return () => this.handlers.delete(handler);
   }
 
   private active(room: Room, epoch: number) {
@@ -62,11 +64,10 @@ export class LiveKitVoiceRuntime implements VoiceRuntime {
   }
 
   private emit(event: VoiceEventBody) {
-    const tagged = { ...event, epoch: this.sessionEpoch } as VoiceEvent;
-    for (const handler of this.handlers) handler(tagged);
+    for (const handler of this.handlers) handler({ ...event, epoch: this.sessionEpoch } as VoiceEvent);
   }
 
-  async connect(config: SessionConfig) {
+  async connect(config: SessionConfig, timing?: CallTimer) {
     // A failed previous-call teardown must never fail the call replacing it.
     await this.disconnect().catch((error: unknown) =>
       console.warn('[Sarjy] Previous voice call teardown failed', error instanceof Error ? error.name : 'unknown'),
@@ -83,15 +84,21 @@ export class LiveKitVoiceRuntime implements VoiceRuntime {
 
     bindings.on(RoomEvent.TrackSubscribed, (track) => {
       if (!this.active(room, epoch) || track.kind !== Track.Kind.Audio) return;
+      timing?.mark('first_agent_audio');
       const element = track.attach();
       this.audio.add(element);
       document.body.appendChild(element);
-      this.attachAnalyser(element);
+      this.output.attach(element);
+    });
+    bindings.on(RoomEvent.ActiveSpeakersChanged, (speakers) => {
+      if (this.active(room, epoch) && speakers.some((participant) => participant.isAgent)) {
+        timing?.mark('agent_speaking');
+      }
     });
     bindings.on(RoomEvent.TrackUnsubscribed, (track) => {
       if (!this.active(room, epoch)) return;
       for (const element of track.detach()) {
-        this.detachAnalyser(element);
+        this.output.detach(element);
         element.remove();
         this.audio.delete(element);
       }
@@ -156,7 +163,7 @@ export class LiveKitVoiceRuntime implements VoiceRuntime {
 
     try {
       this.emit({ type: 'status', source: 'transport', text: 'connecting' });
-      await room.connect(config.url, config.token);
+      await room.connect(config.url, config.token).then(() => timing?.mark('room_joined'));
       if (!this.active(room, epoch)) return;
       if (startup.error) throw startup.error;
       await room.startAudio();
@@ -169,6 +176,7 @@ export class LiveKitVoiceRuntime implements VoiceRuntime {
         startup,
         isActive: (candidate, tag) => this.active(candidate, tag),
         emit: (state) => this.emit({ type: 'status', source: 'agent', text: state }),
+        onReady: () => timing?.mark('agent_state_first'),
       });
     } finally {
       if (this.startup === startup) this.startup = null;
@@ -181,44 +189,7 @@ export class LiveKitVoiceRuntime implements VoiceRuntime {
 
   /** Smoothed agent-output level for the orb; 0 when audio analysis is unavailable. */
   remoteAudioLevel(): number {
-    if (!this.analysers.size) return 0;
-    let total = 0;
-    for (const { analyser, data } of this.analysers.values()) {
-      analyser.getFloatTimeDomainData(data as Float32Array<ArrayBuffer>);
-      let sum = 0;
-      for (const sample of data) sum += sample * sample;
-      total += Math.sqrt(sum / data.length);
-    }
-    return Math.min(1, (total / this.analysers.size) * 4);
-  }
-
-  private attachAnalyser(element: HTMLMediaElement) {
-    try {
-      const AudioCtor =
-        window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-      if (!AudioCtor) return;
-      this.audioContext ??= new AudioCtor();
-      const source = this.audioContext.createMediaElementSource(element);
-      const analyser = this.audioContext.createAnalyser();
-      analyser.fftSize = 256;
-      source.connect(analyser);
-      analyser.connect(this.audioContext.destination);
-      this.analysers.set(element, { source, analyser, data: new Float32Array(analyser.fftSize) });
-    } catch {
-      // Analysis is cosmetic: never let it stop remote audio playback.
-    }
-  }
-
-  private detachAnalyser(element: HTMLMediaElement) {
-    const entry = this.analysers.get(element);
-    if (!entry) return;
-    try {
-      entry.source.disconnect();
-      entry.analyser.disconnect();
-    } catch {
-      /* already disconnected */
-    }
-    this.analysers.delete(element);
+    return this.output.level();
   }
 
   microphoneStream(): MediaStream | null {
@@ -235,25 +206,24 @@ export class LiveKitVoiceRuntime implements VoiceRuntime {
   }
 
   async sendText(text: string) {
-    if (!this.room) throw new Error('CALL_REQUIRED');
-    await this.room.localParticipant.sendText(text, { topic: 'lk.chat' });
+    await sendChatText(this.room, text);
+  }
+
+  say(text: string) {
+    return speakExact(this.room, text);
+  }
+
+  sendControl(event: Record<string, unknown>) {
+    return publishControlFlag(this.room, event);
   }
 
   async interrupt() {
-    const agent = [...(this.room?.remoteParticipants.values() || [])].find((participant) => participant.isAgent);
-    if (agent && this.room) {
-      await this.room.localParticipant.performRpc({
-        destinationIdentity: agent.identity,
-        method: 'sarjy.interrupt',
-        payload: '',
-      });
-    }
+    await interruptAgent(this.room);
   }
 
   /** Abort an in-flight connection attempt and ignore anything it still emits. */
   async cancelConnect() {
-    this.sessionEpoch += 1;
-    await this.disconnectRoom();
+    await this.disconnect();
   }
 
   async disconnect() {
@@ -270,12 +240,9 @@ export class LiveKitVoiceRuntime implements VoiceRuntime {
     // connection may start while disconnect is pending or rejecting, so the
     // outgoing microphone and playback stop synchronously here first.
     const audio = this.audio;
-    const analysers = this.analysers;
-    const audioContext = this.audioContext;
+    const { analysers, context } = this.output.take();
     this.audio = new Set();
-    this.analysers = new Map();
-    this.audioContext = null;
-    disposeAudioResources(audio, analysers, audioContext);
+    disposeAudioResources(audio, analysers, context);
     this.releaseBindings?.();
     this.releaseBindings = null;
     disconnectRoomInBackground(room);

@@ -85,27 +85,32 @@ test('a saved Arabic preference cannot start an Arabic session or reveal the swi
 
   await page.goto('/');
 
-  await expect(page.getByRole('heading', { name: 'Speak. Remember. Shape the context.' })).toBeVisible();
-  await expect(page.locator('.shell')).toHaveAttribute('dir', 'ltr');
+  await expect(page.getByRole('heading', { name: 'Meet Sarjy' })).toBeVisible();
+  await expect(page.locator('.status-line')).toContainText('Ready');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+  await expect(page.locator('[dir="rtl"]')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'العربية' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'English' })).toHaveCount(0);
   // The page shell is server-rendered; wait for hydration before clicking.
   await expect(page.locator('.orb-button')).not.toHaveAttribute('data-renderer', 'static');
 
-  await page.getByRole('button', { name: 'Start call', exact: true }).click();
+  await page.locator('.orb-button').click();
   await expect(page.getByRole('button', { name: 'End call', exact: true })).toBeVisible();
   await expect(page.locator('.status-line')).toContainText('Listening');
 
   expect(mocked.sessionBodies).toHaveLength(1);
   expect(mocked.sessionBodies[0].language).toBe('en');
-  expect(mocked.sessionBodies[0].conversation_id).toBe('c1');
+  // Sarjy opens on a new conversation, so the call starts in the one it creates, not the stored c1.
+  expect(mocked.sessionBodies[0].conversation_id).toBe('c-new');
 });
 
 test('a fresh browser defaults to the English interface', async ({ page }) => {
   await mockApp(page);
   await page.goto('/');
 
-  await expect(page.getByRole('heading', { name: 'Speak. Remember. Shape the context.' })).toBeVisible();
-  await expect(page.locator('.shell')).toHaveAttribute('dir', 'ltr');
-  await expect(page.getByRole('button', { name: 'Start call', exact: true })).toBeEnabled();
+  await expect(page.getByRole('heading', { name: 'Meet Sarjy' })).toBeVisible();
+  await expect(page.locator('.status-line')).toContainText('Ready');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+  await expect(page.locator('[dir="rtl"]')).toHaveCount(0);
+  await expect(page.locator('.orb-button')).toBeEnabled();
 });

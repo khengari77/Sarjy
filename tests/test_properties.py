@@ -35,11 +35,25 @@ def test_budget_preserves_protected_rules_and_newest_fitting_input(texts, budget
     assert sum(len(message["content"]) for message in result.messages) <= max(budget, len("Protected"))
 
 
-@given(st.tuples(st.text(), st.text()), st.text())
-def test_full_call_capacity_always_rejects(active, owner):
-    assert admission_error(active, owner, 0, 0) == "CALL_LIMIT_REACHED"
+@given(st.lists(st.text(), max_size=40), st.text())
+def test_no_system_wide_cap_always_admits_a_new_owner(active, owner):
+    """MAX_CONCURRENT_CALLS=0: any number of other calls never blocks a new owner."""
+    others = tuple(value for value in active if value != owner)
+    assert admission_error(others, owner, max_calls=0) is None
 
 
-@given(st.integers(min_value=80), st.integers(min_value=0))
-def test_exhausted_month_budget_cannot_start_a_call(month_calls, identity_calls):
-    assert admission_error((), "owner", month_calls, identity_calls) == "DEMO_BUDGET_REACHED"
+@given(st.integers(min_value=1, max_value=20), st.text())
+def test_a_configured_cap_refuses_exactly_the_call_past_it(cap, owner):
+    others = tuple(f"other-{index}" for index in range(cap))
+    assert admission_error(others[: cap - 1], owner + "!", max_calls=cap) is None
+    assert admission_error(others, owner + "!", max_calls=cap) == "CALL_LIMIT_REACHED"
+
+
+def test_admission_allows_a_new_owner_when_capacity_is_free():
+    assert admission_error((), "owner") is None
+    assert admission_error(("other",), "owner") is None
+
+
+def test_admission_rejects_an_owner_who_already_has_a_call():
+    assert admission_error(("owner",), "owner") == "CALL_LIMIT_REACHED"
+    assert admission_error(("owner", "other"), "owner") == "CALL_LIMIT_REACHED"

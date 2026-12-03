@@ -19,11 +19,7 @@ SPEAKING_SPEED_MIN = 0.8
 SPEAKING_SPEED_MAX = 1.2
 SPEAKING_SPEED_STEP = 0.1
 TIER_CAPS: tuple[int, ...] = (64, 128, 256, 512, 1024)
-CONFIDENCE_THRESHOLD = 0.90
-CONFIDENCE_LEAD = 0.20
 DEFAULT_TIER = 2
-PROBABILITY_TOLERANCE = 1e-6
-PROBABILITY_MAX_TOLERANCE = 1e-9
 
 
 def _freeze_json(value: Any) -> Any:
@@ -55,33 +51,11 @@ class Contract(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
 
-class Intent(StrEnum):
-    CONVERSATION = "conversation"
-    UI_CONTROL = "ui_control"
-    VOICE_SETTING = "voice_setting"
-    MEMORY_SEARCH = "memory_search"
-    MEMORY_MODIFICATION = "memory_modification"
-    CONVERSATION_NAVIGATION = "conversation_navigation"
-    TOOL_REQUEST = "tool_request"
-    AMBIGUOUS = "ambiguous"
-
-
-class Complexity(StrEnum):
-    SIMPLE = "simple"
-    COMPLEX = "complex"
-
-
 class ResponsePreference(StrEnum):
     AUTOMATIC = "automatic"
     BRIEF = "brief"
     BALANCED = "balanced"
     DETAILED = "detailed"
-
-
-class DecisionSource(StrEnum):
-    LOCAL_EXACT = "local_exact"
-    JEV = "jev"
-    BYPASS = "bypass"
 
 
 PREFERENCE_MAX_TIER: dict[ResponsePreference, int] = {
@@ -140,66 +114,10 @@ def resolve_response_policy(
     return ResponsePolicy.for_tier(tier, preference)
 
 
-class Decision(Contract):
-    """Validated routing output. Vendor confidence is informational, not evidence."""
-
-    turn_id: str = Field(min_length=1, max_length=100)
-    intent: Intent
-    probabilities: Mapping[Intent, float]
-    confidence: float = Field(ge=0, le=1, description="Vendor distribution confidence, not the selected probability.")
-    tier: int = Field(ge=1, le=5)
-    complexity: Complexity
-    source: DecisionSource
-    model: str = Field(min_length=1, max_length=100)
-    policy_version: str = Field(min_length=1, max_length=40)
-
-    @field_validator("confidence")
-    @classmethod
-    def confidence_is_finite(cls, value: float) -> float:
-        if not math.isfinite(value):
-            raise ValueError("CONFIDENCE_NOT_FINITE")
-        return value
-
-    @field_validator("probabilities", mode="after")
-    @classmethod
-    def probabilities_are_immutable(cls, value: Mapping[Intent, float]) -> Mapping[Intent, float]:
-        return MappingProxyType(dict(value))
-
-    @model_validator(mode="after")
-    def probabilities_are_consistent(self) -> "Decision":
-        if set(self.probabilities) != set(Intent):
-            raise ValueError("PROBABILITY_OUTCOMES_MISMATCH")
-        for probability in self.probabilities.values():
-            if not math.isfinite(probability) or not 0 <= probability <= 1:
-                raise ValueError("PROBABILITY_RANGE")
-        total = math.fsum(self.probabilities.values())
-        if abs(total - 1) > PROBABILITY_TOLERANCE:
-            raise ValueError("PROBABILITY_SUM")
-        selected = self.probabilities[self.intent]
-        if selected < max(self.probabilities.values()) - PROBABILITY_MAX_TOLERANCE:
-            raise ValueError("SELECTED_INTENT_NOT_MAXIMUM")
-        return self
-
-    @field_serializer("probabilities")
-    def serialize_probabilities(self, value: Mapping[Intent, float]) -> dict[str, float]:
-        return {intent.value: value[intent] for intent in Intent}
-
-    @property
-    def selected_probability(self) -> float:
-        return self.probabilities[self.intent]
-
-    @property
-    def runner_up(self) -> float:
-        return max((value for intent, value in self.probabilities.items() if intent != self.intent), default=0.0)
-
-    @property
-    def lead(self) -> float:
-        return self.selected_probability - self.runner_up
-
-    def permits_automatic_action(
-        self, *, threshold: float = CONFIDENCE_THRESHOLD, lead: float = CONFIDENCE_LEAD
-    ) -> bool:
-        return self.intent is not Intent.AMBIGUOUS and self.selected_probability >= threshold and self.lead >= lead
+MemoryMode = Literal["off", "ask", "auto"]
+# ``global`` facts outlive their source chat; ``conversation`` facts die with it.
+SCOPE_GLOBAL = "global"
+SCOPE_CONVERSATION = "conversation"
 
 
 class UserSettings(Contract):
@@ -207,6 +125,8 @@ class UserSettings(Contract):
     captions_visible: bool = True
     approved_voice_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{1,100}$")
     response_preference: ResponsePreference = ResponsePreference.AUTOMATIC
+    # off: never save. ask: one spoken question per fact. auto: save without asking (P2); until then it behaves like ask.
+    memory_mode: MemoryMode = "auto"
     revision: int = Field(default=0, ge=0)
 
     _speed_step = field_validator("speaking_speed")(_on_speed_step)
@@ -363,9 +283,54 @@ class OpenMemoryExplorer(Contract):
     kind: Literal["OpenMemoryExplorer"] = "OpenMemoryExplorer"
 
 
+class EndCall(Contract):
+    kind: Literal["EndCall"] = "EndCall"
+
+
+class MuteMicrophone(Contract):
+    kind: Literal["MuteMicrophone"] = "MuteMicrophone"
+
+
+class NewConversation(Contract):
+    kind: Literal["NewConversation"] = "NewConversation"
+
+
+class ShowHelp(Contract):
+    kind: Literal["ShowHelp"] = "ShowHelp"
+    topic: Literal["general", "memory"] = "general"
+
+
 class SetCaptionsVisible(Contract):
     kind: Literal["SetCaptionsVisible"] = "SetCaptionsVisible"
     visible: bool
+
+
+class SetMemoryMode(Contract):
+    kind: Literal["SetMemoryMode"] = "SetMemoryMode"
+    # ``None`` clears a per-chat override and follows the account default again.
+    mode: MemoryMode | None = None
+    scope: Literal["chat", "account"] = "account"
+
+    @model_validator(mode="after")
+    def clearing_is_chat_only(self) -> "SetMemoryMode":
+        if self.mode is None and self.scope != "chat":
+            raise ValueError("MEMORY_MODE_CLEAR_REQUIRES_CHAT")
+        return self
+
+
+ThemeName = Literal["light", "dark", "system"]
+
+
+class SetTheme(Contract):
+    """A browser-local theme choice.
+
+    Deliberately absent from :class:`UserSettings`: a theme belongs to one
+    browser's presentation, so the server records no preference and the result
+    only carries the hint the client applies.
+    """
+
+    kind: Literal["SetTheme"] = "SetTheme"
+    theme: Literal["light", "dark", "system"]
 
 
 class SearchMemory(Contract):
@@ -392,7 +357,13 @@ ActionType = (
     | SelectApprovedVoice
     | ShowConversationHistory
     | OpenMemoryExplorer
+    | EndCall
+    | MuteMicrophone
+    | NewConversation
+    | ShowHelp
     | SetCaptionsVisible
+    | SetMemoryMode
+    | SetTheme
     | SearchMemory
     | ProposeContextExclusion
     | RestoreContextOperation
@@ -423,12 +394,17 @@ def apply_settings_action(settings: UserSettings, action: Action) -> UserSetting
         if action.visible == settings.captions_visible:
             return settings
         return settings.model_copy(update={"captions_visible": action.visible, "revision": settings.revision + 1})
+    if isinstance(action, SetMemoryMode):
+        if action.scope != "account" or action.mode is None:
+            return settings
+        if action.mode == settings.memory_mode:
+            return settings
+        return settings.model_copy(update={"memory_mode": action.mode, "revision": settings.revision + 1})
     return settings
 
 
 CONTRACT_MODELS = (
     ResponsePolicy,
-    Decision,
     UserSettings,
     MemorySource,
     MemoryRecord,
@@ -456,20 +432,18 @@ __all__ = [
     "ACTION_TYPES",
     "Action",
     "AdjustSpeakingSpeed",
-    "Complexity",
-    "CONFIDENCE_LEAD",
-    "CONFIDENCE_THRESHOLD",
     "CONTRACT_MODELS",
     "ContextEntry",
     "ContextSelection",
     "Contract",
-    "Decision",
-    "DecisionSource",
     "EMBEDDING_DIMENSIONS",
-    "Intent",
+    "EndCall",
+    "MemoryMode",
     "MemoryRecord",
     "MemorySource",
     "ModelRequest",
+    "MuteMicrophone",
+    "NewConversation",
     "OpenMemoryExplorer",
     "PREFERENCE_MAX_TIER",
     "ProposeContextExclusion",
@@ -482,9 +456,13 @@ __all__ = [
     "SearchMemory",
     "SelectApprovedVoice",
     "SetCaptionsVisible",
+    "SetMemoryMode",
     "SetSpeakingSpeed",
+    "SetTheme",
     "ShowConversationHistory",
+    "ShowHelp",
     "TIER_CAPS",
+    "ThemeName",
     "ToolSpec",
     "UserSettings",
     "apply_settings_action",

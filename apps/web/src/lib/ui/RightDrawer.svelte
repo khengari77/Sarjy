@@ -1,7 +1,18 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import DrawerCloseButton from './DrawerCloseButton.svelte';
 
-  export type TabId = 'memories' | 'voice' | 'appearance' | 'context';
+  /**
+   * Two panels, one concern each:
+   *  - Settings: every interactive setting (voice, speed, captions).
+   *  - Transcript: the full conversation, opened from the caption bubble.
+   * Memory management moved to its own header-launched popup (MemoryDialog);
+   * Appearance was removed because its theme control lives in the header and
+   * captions moved into Settings, so the panel would have been empty. The
+   * Context inspector was removed by owner decision (2026-11-15): the
+   * compiled-context blocks belong to the memory store, not to a fourth tab.
+   */
+  export type TabId = 'controls' | 'transcript';
 
   interface Tab {
     id: TabId;
@@ -9,23 +20,19 @@
   }
 
   interface Props {
-    arabic?: boolean;
-    /** Existing voice controls stay reachable in the Voice tab (#41 owns their contents). */
+    /** Functional settings stay reachable in the Settings tab. */
     voicePanel?: Snippet;
-    /** Transparent memory/context explorer (#43). Rendered in its own tab;
-     *  the argument is true while that tab is visible. */
-    memoryPanel?: Snippet<[boolean]>;
+    /** Full conversation transcript. */
+    transcriptPanel?: Snippet;
     /** Selected tab, bindable so command navigation can choose it. */
     activeTab?: TabId;
   }
 
-  let { arabic = false, voicePanel, memoryPanel, activeTab = $bindable<TabId>('voice') }: Props = $props();
+  let { voicePanel, transcriptPanel, activeTab = $bindable<TabId>('controls') }: Props = $props();
 
   const tabs: Tab[] = [
-    { id: 'memories', label: 'Memories' },
-    { id: 'voice', label: 'Voice' },
-    { id: 'appearance', label: 'Appearance' },
-    { id: 'context', label: 'Context' },
+    { id: 'controls', label: 'Settings' },
+    { id: 'transcript', label: 'Transcript' },
   ];
 
   let tablist = $state<HTMLDivElement | null>(null);
@@ -55,33 +62,31 @@
   }
 </script>
 
-<div class="drawer" dir={arabic ? 'rtl' : 'ltr'}>
-  <div
-    class="tabs"
-    role="tablist"
-    aria-label={arabic ? 'ألواح الذاكرة والإعدادات' : 'Memory and settings panels'}
-    bind:this={tablist}
-  >
-    {#each tabs as tab, index (tab.id)}
-      <button
-        type="button"
-        role="tab"
-        id={`drawer-tab-${tab.id}`}
-        aria-selected={activeTab === tab.id}
-        aria-controls={`drawer-panel-${tab.id}`}
-        tabindex={activeTab === tab.id ? 0 : -1}
-        class="tab"
-        onclick={() => (activeTab = tab.id)}
-        onkeydown={(event) => onTabKeydown(event, index)}
-      >
-        {tab.label}
-      </button>
-    {/each}
+<div class="drawer">
+  <div class="drawer-top">
+    <DrawerCloseButton panel="right" />
+    <div class="tabs" role="tablist" aria-label="Settings and transcript panels" bind:this={tablist}>
+      {#each tabs as tab, index (tab.id)}
+        <button
+          type="button"
+          role="tab"
+          id={`drawer-tab-${tab.id}`}
+          aria-selected={activeTab === tab.id}
+          aria-controls={`drawer-panel-${tab.id}`}
+          tabindex={activeTab === tab.id ? 0 : -1}
+          class="tab"
+          onclick={() => (activeTab = tab.id)}
+          onkeydown={(event) => onTabKeydown(event, index)}
+        >
+          {tab.label}
+        </button>
+      {/each}
+    </div>
   </div>
 
   {#each tabs as tab (tab.id)}
-    <!-- Every tab owns a real panel: all four ids exist in the DOM so each
-         tab's aria-controls resolves. Only the selected panel is shown. -->
+    <!-- Every tab owns a real panel: both ids exist in the DOM so each tab's
+         aria-controls resolves. Only the selected panel is shown. -->
     <div
       class="panel"
       role="tabpanel"
@@ -90,74 +95,67 @@
       tabindex={activeTab === tab.id ? 0 : -1}
       hidden={activeTab !== tab.id}
     >
-      {#if tab.id === 'voice'}
+      {#if tab.id === 'controls'}
         {#if voicePanel}
           {@render voicePanel()}
         {:else}
-          <p class="placeholder">Voice settings arrive in #46.</p>
+          <p class="placeholder">Voice controls are unavailable.</p>
         {/if}
-      {:else if tab.id === 'appearance'}
-        <section class="placeholder-block">
-          <h2>Appearance</h2>
-          <p>Theme is available from the header control. Further appearance options arrive in #46.</p>
-        </section>
-        <section class="placeholder-block">
-          <h2>Workspace mode</h2>
-          <p>
-            Simple and Developer modes move here once the switch ships in #46. The header keeps only controls that do
-            something.
-          </p>
-          <p class="mode-preview" aria-hidden="true"><span>Simple</span><span>Developer</span></p>
-        </section>
-      {:else if tab.id === 'memories'}
-        {#if memoryPanel}
-          {@render memoryPanel(activeTab === 'memories')}
+      {:else if tab.id === 'transcript'}
+        {#if transcriptPanel}
+          {@render transcriptPanel()}
         {:else}
-          <section class="placeholder-block">
-            <h2>Memories</h2>
-            <p>No remembered items are shown yet.</p>
-          </section>
+          <p class="placeholder">No messages yet.</p>
         {/if}
-      {:else}
-        <section class="placeholder-block">
-          <h2>Context</h2>
-          <p>
-            The general context inspector arrives in #46. Saved facts and whether each one is included in or excluded
-            from the next compiled context are shown in the Memories tab.
-          </p>
-        </section>
       {/if}
     </div>
   {/each}
 </div>
 
 <style>
+  /* The aside is a scrolling flex column. An explicit min-height replaces the
+     content-based minimum, so without flex-shrink: 0 the drawer and its panel
+     shrink to the viewport and the settings overflow their boxes: the panel's
+     focus ring then cuts across the content when scrolled, and the sticky tab
+     bar scrolls away with the shrunken drawer on short screens. */
   .drawer {
     display: flex;
     flex-direction: column;
+    flex-shrink: 0;
     min-height: 100%;
   }
 
-  .tabs {
+  /* Close first in the DOM and at the inline end visually: row-reverse keeps
+     the tab order and the reading order identical to the focus order. */
+  .drawer-top {
     position: sticky;
     top: 0;
     z-index: 1;
     display: flex;
+    flex-direction: row-reverse;
+    align-items: center;
     gap: 4px;
-    padding: 10px 12px;
+    padding: max(6px, env(safe-area-inset-top)) 8px 6px;
     background: var(--bg-sidebar);
     border-bottom: 1px solid var(--border-subtle);
-    overflow-x: auto;
+  }
+
+  .tabs {
+    display: flex;
+    flex: 1;
+    gap: 2px;
+    min-width: 0;
   }
 
   .tab {
     font: inherit;
+    flex: 1 1 auto;
     font-size: 12px;
-    letter-spacing: 0.04em;
+    letter-spacing: 0.02em;
     min-height: 36px;
-    padding: 6px 10px;
+    padding: 6px 8px;
     border: 1px solid transparent;
-    border-radius: var(--radius-control);
+    border-radius: var(--radius-pill);
     background: transparent;
     color: var(--text-muted);
     cursor: pointer;
@@ -166,6 +164,12 @@
       background var(--transition-quick),
       color var(--transition-quick),
       border-color var(--transition-quick);
+  }
+
+  @media (pointer: coarse) {
+    .tab {
+      min-height: var(--min-tap-target);
+    }
   }
 
   .tab:hover {
@@ -185,40 +189,10 @@
     padding: 16px;
   }
 
-  .placeholder-block + .placeholder-block {
-    margin-top: 20px;
-  }
-
-  .placeholder-block h2 {
-    margin: 0 0 6px;
-    font-size: 14px;
-    letter-spacing: 0.02em;
-  }
-
-  .placeholder-block p,
   .placeholder {
     margin: 0 0 8px;
     color: var(--text-muted);
     font-size: 13px;
     line-height: 1.5;
-  }
-
-  .mode-preview {
-    display: inline-flex;
-    gap: 4px;
-    padding: 4px;
-    border: 1px dashed var(--border-subtle);
-    border-radius: 999px;
-    font-size: 11px;
-  }
-
-  .mode-preview span {
-    padding: 3px 10px;
-    border-radius: 999px;
-  }
-
-  .mode-preview span:first-child {
-    background: var(--surface-hover);
-    color: var(--text-primary);
   }
 </style>

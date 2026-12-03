@@ -52,8 +52,10 @@ def _agent(command, provider, published, paths, monkeypatch):
         SarjyAgent, "session", property(lambda self: SimpleNamespace(current_speech=None, llm=provider))
     )
 
-    def backend(http_request):
+    async def backend(http_request):
         paths.append(http_request.url.path)
+        # A real round trip lets other tasks run.
+        await asyncio.sleep(0.2 if http_request.url.path.endswith("/command") else 0.005)
         if http_request.url.path.endswith("/turn/start"):
             return httpx.Response(200, json=_snapshot())
         if http_request.url.path.endswith("/internal/agent/command"):
@@ -69,7 +71,7 @@ def _agent(command, provider, published, paths, monkeypatch):
         async with httpx.AsyncClient(base_url="http://test", transport=httpx.MockTransport(backend)) as client:
             agent = SarjyAgent(
                 client,
-                {"llm": {"provider": "openai_direct"}, "max_output_tokens": 128},
+                {"llm": {"provider": "deepseek_direct"}, "max_output_tokens": 128},
                 "Rules",
                 publish=publish,
             )
@@ -108,12 +110,15 @@ def _command(kind, action, spoken):
         ),
     ],
 )
-def test_exact_and_unsupported_commands_skip_generation_and_publish_once(command, spoken, monkeypatch):
+def test_commands_speak_only_their_own_line_and_publish_once(command, spoken, monkeypatch):
     published, paths = [], []
-    chunks = _agent(command, ExplodingProvider(), published, paths, monkeypatch)
+    chunks = _agent(command, ChattyProvider(), published, paths, monkeypatch)
     assert [chunk.delta.content for chunk in chunks] == [spoken]
     assert published == [command]
-    assert paths == ["/internal/agent/turn/start", "/internal/agent/command"]
+    assert paths[0] == "/internal/agent/turn/start"
+    assert paths.count("/internal/agent/command") == 1
+    # The reply started meanwhile was dropped; the model's spend is counted by the API from usage, never reserved.
+    assert "/internal/development/reserve" not in paths
 
 
 def test_ordinary_conversation_still_generates(monkeypatch):
@@ -122,7 +127,7 @@ def test_ordinary_conversation_still_generates(monkeypatch):
     chunks = _agent(None, provider, [], paths, monkeypatch)
     assert [chunk.delta.content for chunk in chunks] == ["conversational output"]
     assert provider.calls == 1
-    assert paths[0].endswith("/turn/start") and paths[1].endswith("/internal/agent/command")
+    assert paths[0].endswith("/turn/start") and paths[1:].count("/internal/agent/command") == 1
 
 
 def test_a_failed_command_lookup_degrades_to_conversation_without_claiming_success(monkeypatch):
@@ -146,7 +151,7 @@ def test_a_failed_command_lookup_degrades_to_conversation_without_claiming_succe
         async with httpx.AsyncClient(base_url="http://test", transport=httpx.MockTransport(backend)) as client:
             agent = SarjyAgent(
                 client,
-                {"llm": {"provider": "openai_direct"}, "max_output_tokens": 128},
+                {"llm": {"provider": "deepseek_direct"}, "max_output_tokens": 128},
                 "Rules",
             )
             context = llm.ChatContext()
@@ -156,3 +161,57 @@ def test_a_failed_command_lookup_degrades_to_conversation_without_claiming_succe
 
     asyncio.run(run())
     assert "/internal/agent/command" in paths
+
+
+def test_a_call_question_is_spoken_and_the_yes_runs_the_call_control_through_the_normal_path(monkeypatch):
+    # A Jev-routed "end the call" asks first: the question is published (no client effect: no action, not executed)
+    # and spoken; the next "yes" comes back from /command as the executed EndCall, published and spoken like the
+    # exact phrase. The model is never asked on either turn.
+    monkeypatch.setattr(
+        SarjyAgent,
+        "session",
+        property(lambda self: SimpleNamespace(current_speech=None, llm=ExplodingProvider())),
+    )
+    question = {
+        **_command("needs_confirmation", None, "End the call?"),
+        "changed": False,
+        "detail": "CONFIRM_END_CALL",
+    }
+    ending = {**_command("executed", "EndCall", "Ending the call."), "request_id": "command:yes"}
+    commands = iter([question, ending])
+    published, turns = [], iter(["turn-ask", "turn-yes"])
+
+    async def backend(http_request):
+        path = http_request.url.path
+        if path.endswith("/turn/start"):
+            snapshot, turn_id = _snapshot(), next(turns)
+            snapshot["turn_id"] = snapshot["context"]["model_request"]["turn_id"] = turn_id
+            return httpx.Response(200, json=snapshot)
+        if path.endswith("/internal/agent/command"):
+            return httpx.Response(200, json={"command": next(commands)})
+        return httpx.Response(200, json={})
+
+    async def publish(result):
+        published.append(result)
+
+    async def run():
+        async with httpx.AsyncClient(base_url="http://test", transport=httpx.MockTransport(backend)) as client:
+            agent = SarjyAgent(
+                client,
+                {"llm": {"provider": "deepseek_direct"}, "max_output_tokens": 128},
+                "Rules",
+                publish=publish,
+            )
+            spoken = []
+            for ident, text in (("m1", "I think we're done, you can hang up"), ("m2", "Yes.")):
+                context = llm.ChatContext()
+                context.items.append(llm.ChatMessage(id=ident, role="user", content=[text]))
+                spoken.append([chunk.delta.content async for chunk in agent.llm_node(context, [], None)])
+                if ident == "m1":
+                    assert agent.call_question_open is True
+            return spoken, agent.call_answer, agent.call_question_open
+
+    spoken, answer, still_open = asyncio.run(run())
+    assert spoken == [["End the call?"], ["Ending the call."]]
+    assert published == [question, ending]
+    assert answer == "m2" and still_open is False

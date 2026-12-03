@@ -12,7 +12,7 @@ dependencies = [
     "alembic>=1.14",
     "aiosqlite>=0.22.1",
     "livekit-api>=1",
-    "livekit-agents[deepgram,elevenlabs,openai,silero]~=1.8",
+    "livekit-agents[deepgram,openai,silero]~=1.8.13",
     "pgvector>=0.3",
     "tzdata>=2026.6",
 ]
@@ -20,10 +20,11 @@ dependencies = [
 dev = [
     "hypothesis>=6.170.15",
     "import-linter>=2.1",
-    "mypy>=1.13",
     "pyyaml>=6",
     "pytest>=8",
+    "pytest-xdist>=3.6",
     "ruff==0.17.5",
+    "ty==1.0.0",
     "vulture>=2.14",
 ]
 [tool.pytest.ini_options]
@@ -37,12 +38,16 @@ target-version = "py312"
 line-length = 120
 
 [tool.ruff.lint]
-select = ["E9", "F", "I", "UP", "SIM", "B", "C90"]
+select = ["E9", "F", "I", "UP", "SIM", "B", "C90", "ANN"]
+# Explicit Any and an unannotated __init__ return are allowed, as under strict mypy before ty replaced it.
+ignore = ["ANN204", "ANN401"]
 
 [tool.ruff.lint.mccabe]
 max-complexity = 12
 
 [tool.ruff.lint.per-file-ignores]
+# Every function is annotated where ty checks types; elsewhere annotations stay optional.
+"!{apps/api/app/domain/**,services/voice-agent/generation.py}" = ["ANN"]
 "apps/api/app/**" = ["B008"]
 
 [tool.importlinter]
@@ -74,14 +79,12 @@ name = "Layers"
 type = "layers"
 layers = ["app.routes", "app.services", "app.domain"]
 
-[tool.mypy]
-python_version = "3.12"
-mypy_path = "apps/api:services/voice-agent"
-files = ["apps/api/app/domain", "services/voice-agent/generation.py"]
-strict = true
-warn_unused_configs = true
-ignore_missing_imports = true
+[tool.ty.environment]
+python-version = "3.12"
+extra-paths = ["apps/api", "services/voice-agent"]
 
-[[tool.mypy.overrides]]
-module = ["app.domain.pipeline"]
-disable_error_code = ["prop-decorator"]
+[tool.ty.src]
+include = ["apps/api/app/domain", "services/voice-agent/generation.py"]
+
+[tool.ty.terminal]
+error-on-warning = true

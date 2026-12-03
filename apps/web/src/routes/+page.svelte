@@ -3,44 +3,49 @@
   import type { VoiceRuntime } from '../lib/audio/voice-runtime';
   import { activateOrb } from '../lib/orb/orbActions';
   import type { ResolvedTheme } from '../lib/ui/theme';
+  import type { ThemeControl } from '../lib/ui/themeSession.svelte';
   import AppShell from '../lib/ui/AppShell.svelte';
-  import ConversationList from '../lib/chat/ConversationList.svelte';
+  import { revealTranscript } from '../lib/ui/revealTranscript';
+  import HistoryPanel from '../lib/history/HistoryPanel.svelte';
   import VoiceStage from '../lib/chat/VoiceStage.svelte';
   import type { PendingIntent } from '../lib/chat/intent';
   import CallControls from '../lib/chat/CallControls.svelte';
   import Composer from '../lib/chat/Composer.svelte';
   import { selectedVoiceOption } from '../lib/chat/voice-state';
   import AppRightDrawer from '../lib/ui/AppRightDrawer.svelte';
+  import MemoryPanel from '../lib/memory/MemoryPanel.svelte';
   import { createAnnouncement } from '../lib/chat/announcement.svelte';
   import { wordsFor } from '../lib/chat/words';
   import { initialVoiceState, type VoiceConnection } from '../lib/voice/connection';
-  import { errorCode } from '../lib/voice/errors';
-  import { storeLanguage } from '../lib/preferences';
+  import { errorCode, setVoiceError } from '../lib/voice/errors';
   import { createCatalogStore, initialCatalogState } from '../lib/voice/catalog';
   import { initialConversationState, type ConversationStore } from '../lib/voice/conversations';
   import { deriveStage } from '../lib/voice/stageView';
   import { bootStudio } from '../lib/voice/studio';
   import { createSelectionController } from '../lib/voice/selection';
-  import { createCommandSession } from '../lib/commands/commandSession.svelte';
+  import { createCommandSession, memoryRevisionKey } from '../lib/commands/commandSession.svelte';
   import CommandStatus from '../lib/commands/CommandStatus.svelte';
+  import ChangeToast from '../lib/chat/ChangeToast.svelte';
+  import { learnedPulseKey } from '../lib/chat/learnedPulse';
+  import WordleLauncher from '../lib/wordle/WordleLauncher.svelte';
+  import GetStarted from '../lib/onboarding/GetStarted.svelte';
+  import { bindUiStateSync } from '../lib/audio/uiStateBinding.svelte';
   import '../lib/chat/chat.css';
 
-  // English-first release: Arabic copy and provider plumbing stay in place but
-  // the reviewer-facing interface is fixed to English.
-  const LANGUAGE_SWITCH_ENABLED = false;
-  let arabic = $state(false);
   let catalog = $state(initialCatalogState());
   let conversation = $state(initialConversationState());
-  let draft = $state('');
-  let pendingIntent = $state<PendingIntent>(null);
-  let devOverlay = $state<'none' | 'memory_work' | 'confirming' | 'muted' | 'error'>('none');
-  let busy = $state(false);
+  let draft = $state(''),
+    pendingIntent = $state<PendingIntent>(null);
+  let devOverlay = $state<'none' | 'memory_work' | 'confirming' | 'muted' | 'error'>('none'),
+    busy = $state(false);
   // The shell owns storage and OS-preference resolution and reports the answer
   // through onthemechange. `dark` matches the tokens.css SSR fallback, so the
   // server and the first client frame agree before the boot script resolves.
   let theme = $state<ResolvedTheme>('dark');
   let voice = $state(initialVoiceState());
-  let runtime: VoiceRuntime | undefined, connection: VoiceConnection | undefined;
+  // Reactive: children (the Wordle launcher) receive it as a prop and it is assigned after first render.
+  let runtime = $state.raw<VoiceRuntime | undefined>(undefined);
+  let connection: VoiceConnection | undefined;
   let conversations: ConversationStore | undefined, catalogStore: ReturnType<typeof createCatalogStore> | undefined;
   const selection = createSelectionController({
     voice,
@@ -51,23 +56,32 @@
     endVoice: () => connection!.end(),
     getConversations: () => conversations!,
   });
-  const words = $derived(wordsFor(arabic));
-  const selectedVoice = $derived(selectedVoiceOption(catalog.voices, catalog.voiceId));
-  const sessionVoice = $derived(voice.live?.voice ?? null);
+  const words = $derived(wordsFor());
   // Any finalised turn can save a memory server-side; the panel uses this to
   // invalidate a list it loaded before the save.
-  const memoryRevision = $derived(`${conversation.current ?? ''}:${conversation.turns.length}`);
   // Panel state is a top-level reactive object so the shell bindings and the
   // command store share one source of truth.
   const panels = $state({ history: false, memory_explorer: false });
-  const commands = createCommandSession(catalog, panels);
+  // The right drawer (Settings/Transcript) has its own open state: the command
+  // store's memory flag now opens the Memory popup, not this drawer.
+  const drawer = $state({ rightOpen: false });
+  // The control that opened the drawer on its Transcript tab; focus returns there.
+  let drawerOpener = $state<HTMLElement | null>(null);
+  const openTranscript = (opener: HTMLElement) =>
+    revealTranscript(opener, drawer, commands.state, (control) => (drawerOpener = control));
+
+  // The shell owns the theme session and hands back its setter; a voice theme
+  // command applies through it once and persists in this browser only.
+  let shellTheme: ThemeControl | null = null;
+  const commands = createCommandSession(catalog, panels, { setTheme: (preference) => shellTheme?.set(preference) });
+  const memoryRevision = $derived(memoryRevisionKey(conversation, commands.memoryRevision));
+
+  // What the model is told about the visible app (its app-state block): reported to the worker on change.
+  bindUiStateSync(() => ({ runtime, theme, microphone_muted: voice.muted, panels }));
 
   // One projection owns the phase, copy and orb presentation; the orb button
   // dispatches whatever action that presentation advertises.
-  const stage = $derived(deriveStage(voice, arabic, devOverlay, theme));
-  const canInterrupt = $derived(stage.canInterrupt);
-  const voiceErrorText = $derived(stage.errorText);
-  const presentation = $derived(stage.presentation);
+  const view = $derived(deriveStage(voice, devOverlay, theme));
 
   async function run(work: () => Promise<void>, onError?: (error: unknown) => void) {
     busy = true;
@@ -81,12 +95,10 @@
     }
   }
 
-  function onVoiceError(error: unknown) {
-    voice.voiceErrorCode = errorCode(error);
-  }
+  const onVoiceError = (error: unknown) => setVoiceError(voice, errorCode(error));
 
   function handleOrb() {
-    activateOrb(presentation, {
+    activateOrb(view.presentation, {
       start: startConnect,
       cancel: () => void run(() => connection!.cancelConnect(), onVoiceError),
       mute: () => void toggleMute(),
@@ -97,22 +109,16 @@
     });
   }
 
-  function reconnect() {
-    void run(() => connection!.reconnect(), onVoiceError);
-  }
+  /** The composer mic mirrors the orb: start the call, or mute/unmute a live one. */
+  const handleMic = () => (voice.live ? toggleMute() : voice.connecting ? undefined : startConnect());
 
-  function startConnect() {
-    void connection!.connect(true).catch(onVoiceError);
-  }
+  const reconnect = () => void run(() => connection!.reconnect(), onVoiceError);
+  const startConnect = () => void connection!.connect(true).catch(onVoiceError);
+  const retryMicrophone = () => run(() => connection!.retryMicrophone(), onVoiceError);
+  const toggleMute = () => run(() => connection!.toggleMute(), onVoiceError);
 
-  async function toggleMute() {
-    await run(() => connection!.toggleMute(), onVoiceError);
-  }
-
-  async function interrupt() {
-    if (!voice.live || !canInterrupt) return;
-    await run(() => connection!.interrupt(), onVoiceError);
-  }
+  const interrupt = () =>
+    voice.live && view.canInterrupt ? run(() => connection!.interrupt(), onVoiceError) : undefined;
 
   async function send() {
     if (!draft.trim()) return;
@@ -124,96 +130,76 @@
     }, onVoiceError);
   }
 
-  async function enableAudio() {
-    await run(async () => {
+  const enableAudio = () =>
+    run(async () => {
       await runtime?.resumeAudio?.();
       voice.audioBlocked = false;
     }, onVoiceError);
-  }
 
-  function toggleLanguage() {
-    arabic = !arabic;
-    storeLanguage(arabic);
-  }
-
-  const announcement = createAnnouncement(() => (arabic ? presentation.statusLabel.ar : presentation.statusLabel.en));
+  const announcement = createAnnouncement(() => view.presentation.statusLabel.en);
 
   onMount(() => {
     const boot = bootStudio({
       voice,
       catalog,
       conversation,
-      restoreLanguage: LANGUAGE_SWITCH_ENABLED,
-      setArabic: (value) => (arabic = value),
       hydrateSettings: (settings) => commands.hydrate(settings),
       applyCommand: commands.apply,
+      newConversation: () => selection.create(),
       setDevOverlay: (value) => (devOverlay = value),
-      getLanguage: () => (arabic ? 'ar' : 'en'),
+      getLanguage: () => 'en',
       run: (work, onError) => run(work, onError),
       onVoiceError,
     });
-    runtime = boot.runtime;
-    connection = boot.connection;
-    conversations = boot.conversations;
-    catalogStore = boot.catalogStore;
+    ({ runtime, connection, conversations, catalogStore } = boot);
     return boot.cleanup;
   });
 </script>
 
-<svelte:head>
-  <title>Sarjy — Voice Context Studio</title>
-  <meta name="description" content="An English-first voice assistant with transparent context." />
-</svelte:head>
+<svelte:head><title>Sarjy — Voice Context Studio</title></svelte:head>
 
 <AppShell
   bind:leftOpen={panels.history}
-  bind:rightOpen={panels.memory_explorer}
-  dir={arabic ? 'rtl' : 'ltr'}
+  bind:rightOpen={drawer.rightOpen}
+  bind:memoryOpen={panels.memory_explorer}
+  bind:rightOpener={drawerOpener}
   stageDialogOpen={pendingIntent !== null}
-  languageLabel={arabic ? 'English' : 'العربية'}
-  onLanguage={LANGUAGE_SWITCH_ENABLED ? toggleLanguage : undefined}
-  leftLabel={arabic ? 'المحادثات' : 'Conversations'}
-  rightLabel={arabic ? 'الذاكرة والإعدادات' : 'Memory and settings'}
+  leftLabel="Conversations"
+  rightLabel="Settings and transcript"
   onthemechange={(value) => (theme = value)}
+  onthemeready={(control) => (shellTheme = control)}
 >
   {#snippet left()}
-    <ConversationList
-      conversations={conversation.conversations}
-      current={conversation.current}
-      {arabic}
-      {busy}
-      loading={conversation.loading}
-      error={conversation.listError}
-      onselect={selection.requestSelect}
-      oncreate={selection.create}
-      onretry={() => run(() => conversations!.reload())}
-    />
+    <HistoryPanel {conversation} {voice} {busy} {selection} onreload={() => run(() => conversations!.retry())} />
   {/snippet}
 
   {#snippet stage()}
+    <WordleLauncher {runtime} />
+    <GetStarted />
     <VoiceStage
-      {presentation}
+      presentation={view.presentation}
       micLevel={voice.micLevel}
       outputLevel={voice.outputLevel}
-      {arabic}
       live={voice.live !== null}
       connecting={voice.connecting}
       connectionLost={voice.connectionLost}
       voiceErrorCode={voice.voiceErrorCode}
-      {voiceErrorText}
+      voiceErrorText={view.errorText}
       audioBlocked={voice.audioBlocked}
       {pendingIntent}
       turns={conversation.turns}
       provisional={voice.provisional}
-      tools={conversation.toolCalls}
+      greeting={voice.greeting}
       captionsVisible={commands.state.settings.captions_visible}
+      learnedKey={learnedPulseKey(commands.change)}
       {busy}
       {words}
-      onretrymic={startConnect}
+      onretrymic={retryMicrophone}
       onreconnect={() => run(() => connection!.reconnect(), onVoiceError)}
       onend={() => run(() => connection!.end(), onVoiceError)}
       onenableaudio={enableAudio}
       onorb={handleOrb}
+      ontranscript={openTranscript}
       oncancelintent={() => (pendingIntent = null)}
       onconfirmintent={() => selection.confirmSwitch()}
     />
@@ -222,44 +208,63 @@
   <!-- Reachable while an overlay drawer is modal: #37 requires Mute and End to
        stay available, and the composer is useful beside them. -->
   {#snippet controls()}
-    <CallControls
-      live={voice.live}
-      connecting={voice.connecting}
-      {busy}
-      muted={voice.muted}
-      connectionLost={voice.connectionLost}
-      {canInterrupt}
-      cleanupRequired={voice.pendingCleanup !== null}
-      {words}
-      onretrycleanup={() => run(() => connection!.retryCleanup(), onVoiceError)}
-      onend={() => run(() => connection!.end(), onVoiceError)}
-      oncancel={() => run(() => connection!.cancelConnect(), onVoiceError)}
-      ontoggle={toggleMute}
-      oninterrupt={interrupt}
-      onconnect={startConnect}
-    />
-    <Composer bind:draft placeholder={words.placeholder} sendLabel={words.send} disabled={busy} onsend={send} />
-    <small class="attribution"><a href="https://open-meteo.com/">Weather data: Open-Meteo</a></small>
+    <div class="composer-dock">
+      <Composer
+        bind:draft
+        placeholder={words.placeholder}
+        sendLabel={words.send}
+        disabled={busy}
+        onsend={send}
+        micLabel={voice.live ? (voice.muted ? words.micOff : words.micOn) : words.talk}
+        micPressed={voice.live ? !voice.muted : null}
+        onmic={handleMic}
+      />
+      <CallControls
+        live={voice.live}
+        connecting={voice.connecting}
+        {busy}
+        muted={voice.muted}
+        connectionLost={voice.connectionLost}
+        canInterrupt={view.canInterrupt}
+        cleanupRequired={voice.pendingCleanup !== null}
+        {words}
+        onretrycleanup={() => run(() => connection!.retryCleanup(), onVoiceError)}
+        onend={() => run(() => connection!.end(), onVoiceError)}
+        oncancel={() => run(() => connection!.cancelConnect(), onVoiceError)}
+        ontoggle={toggleMute}
+        oninterrupt={interrupt}
+      />
+    </div>
+  {/snippet}
+
+  {#snippet memory()}
+    <MemoryPanel conversationId={conversation.current} active={panels.memory_explorer} revision={memoryRevision} />
   {/snippet}
 
   {#snippet right()}
     <AppRightDrawer
-      {arabic}
       conversationId={conversation.current}
-      {memoryRevision}
       bind:activeTab={commands.state.panelTab}
+      turns={conversation.turns}
+      provisional={voice.provisional}
+      tools={conversation.toolCalls}
       {catalog}
-      {selectedVoice}
-      {sessionVoice}
+      selectedVoice={selectedVoiceOption(catalog.voices, catalog.voiceId)}
+      sessionVoice={voice.live?.voice ?? null}
       live={voice.live !== null}
+      speakingSpeed={commands.state.settings.speaking_speed}
       captionsVisible={commands.state.settings.captions_visible}
+      memory={commands.memory}
       onsearch={() => void catalogStore!.load()}
       onloadmore={() => void catalogStore!.load(true)}
       onremember={() => void catalogStore!.remember()}
+      onspeed={(speed) => commands.setSpeakingSpeed(speed)}
       ontoggleCaptions={() => void commands.setCaptions(!commands.state.settings.captions_visible)}
+      onmemorymode={(mode) => void commands.setMemoryMode(mode)}
     />
   {/snippet}
 </AppShell>
 
 <p class="sr-only" aria-live="polite" aria-atomic="true">{announcement.message}</p>
 <CommandStatus session={commands} />
+<ChangeToast session={commands} />

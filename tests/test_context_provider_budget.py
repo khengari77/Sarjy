@@ -12,6 +12,7 @@ from contextlib import closing
 from datetime import UTC, datetime
 
 import httpx
+from action_harness import dispatch
 from app.config import Settings
 from app.domain.budget import OPENAI_DAILY_MICRO_USD, budget_day
 from app.main import create_app
@@ -68,7 +69,7 @@ def embedding_transport(calls, *, on_request=None):
     return httpx.MockTransport(handler)
 
 
-def test_preview_reserves_before_delivery_and_confirmation_and_undo_add_nothing(tmp_path):
+def test_search_reserves_before_delivery_and_a_replay_adds_nothing(tmp_path):
     file, settings = configured(tmp_path)
     calls = []
     reserved_before_delivery = []
@@ -82,32 +83,17 @@ def test_preview_reserves_before_delivery_and_confirmation_and_undo_add_nothing(
         chat = client.post("/v1/conversations").json()["id"]
         seed(file, chat)
 
-        preview = client.post(f"/v1/conversations/{chat}/context/proposals", json={"query": "trip"})
+        preview = dispatch(client, chat, {"kind": "SearchMemory", "query": "trip"})
         assert preview.status_code == 200, preview.text
         assert len(calls) == 1
         assert reserved_before_delivery and reserved_before_delivery[0] > 0, "reserve before delivery"
         after_preview = ledger(file)
         assert after_preview > 0
 
-        body = preview.json()
-        applied = client.post(
-            f"/v1/conversations/{chat}/context/confirm",
-            json={"proposal": body["proposal"], "expected_revision": body["revision"], "idempotency_key": "confirm"},
-        )
-        assert applied.status_code == 200, applied.text
-        assert ledger(file) == after_preview, "confirmation must not spend"
-
-        undo = client.post(
-            f"/v1/conversations/{chat}/context/undo",
-            json={
-                "operation_id": applied.json()["operation_id"],
-                "expected_revision": applied.json()["revision_after"],
-                "idempotency_key": "undo",
-            },
-        )
-        assert undo.status_code == 200, undo.text
-        assert ledger(file) == after_preview, "Undo must not spend"
-        assert len(calls) == 1, "confirmation and Undo make no provider calls"
+        replay = dispatch(client, chat, {"kind": "SearchMemory", "query": "trip"})
+        assert replay.json() == preview.json()
+        assert ledger(file) == after_preview, "a replayed search must not spend"
+        assert len(calls) == 1, "a replayed search makes no provider call"
 
 
 def test_denied_embedding_reservation_sends_zero_requests(tmp_path):
@@ -120,7 +106,7 @@ def test_denied_embedding_reservation_sends_zero_requests(tmp_path):
         seed(file, chat)
         exhausted(file)
 
-        preview = client.post(f"/v1/conversations/{chat}/context/proposals", json={"query": "trip"})
+        preview = dispatch(client, chat, {"kind": "SearchMemory", "query": "trip"})
         assert preview.status_code == 429, preview.text
         assert preview.json()["detail"]["code"] == "DAILY_BUDGET_EXHAUSTED"
         assert calls == []

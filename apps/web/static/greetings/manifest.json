@@ -1,0 +1,672 @@
+{
+  "encoding": "mp3",
+  "texts": {
+    "full": {
+      "chars": 270,
+      "sha256": "7b8b0dca5bee76796ee1369b1d8c77c7ae875ee85c62b140c2235cb787ca9727"
+    },
+    "short": {
+      "chars": 31,
+      "sha256": "5bd01158566374eef1c3f665885a5e4156e64d5760fc2a4d4dd8f5c5a167c7dd"
+    }
+  },
+  "version": 2,
+  "voices": {
+    "aura-2-amalthea-en": {
+      "full": {
+        "bit_rate": "48000",
+        "bytes": 94608,
+        "encoding": "mp3",
+        "sha256": "8f604ce0bfaa8ae2dc35c42bb0c48e10b94bf9258ac004457f7a1dd7c8d6087a",
+        "text_sha256": "7b8b0dca5bee76796ee1369b1d8c77c7ae875ee85c62b140c2235cb787ca9727"
+      },
+      "short": {
+        "bit_rate": "48000",
+        "bytes": 11376,
+        "encoding": "mp3",
+        "sha256": "b6face8d3cb73203f40eb26504608dda32499907ae52bf92d07533434f74dcd1",
+        "text_sha256": "5bd01158566374eef1c3f665885a5e4156e64d5760fc2a4d4dd8f5c5a167c7dd"
+      }
+    },
+    "aura-2-andromeda-en": {
+      "full": {
+        "bit_rate": "48000",
+        "bytes": 96336,
+        "encoding": "mp3",
+        "sha256": "29f8b883ed3a8284b099faff8289942a500201753b4bcc5a08403a7923380541",
+        "text_sha256": "7b8b0dca5bee76796ee1369b1d8c77c7ae875ee85c62b140c2235cb787ca9727"
+      },
+      "short": {
+        "bit_rate": "48000",
+        "bytes": 11376,
+        "encoding": "mp3",
+        "sha256": "ec32085fa4427839257abb8f9b3680315f7896e6471d2efdc67f937227c968c6",
+        "text_sha256": "5bd01158566374eef1c3f665885a5e4156e64d5760fc2a4d4dd8f5c5a167c7dd"
+      }
+    },
+    "aura-2-apollo-en": {
+      "full": {
+        "bit_rate": "48000",
+        "bytes": 127296,
+        "encoding": "mp3",
+        "sha256": "e457df04feb9b0ee82b7711ab76dbd585c4aa64701a77615b1b09e4b045c1fdd",
+        "text_sha256": "7b8b0dca5bee76796ee1369b1d8c77c7ae875ee85c62b140c2235cb787ca9727"
+      },
+      "short": {
+        "bit_rate": "48000",
+        "bytes": 12384,
+        "encoding": "mp3",
+        "sha256": "689fe95a37a1169f15c7d6bc0e792e3169f8a9a48d17a2e06fcb3612a1652fad",
+        "text_sha256": "5bd01158566374eef1c3f665885a5e4156e64d5760fc2a4d4dd8f5c5a167c7dd"
+      }
+    },
+    "aura-2-arcas-en": {
+      "full": {
+        "bit_rate": "48000",
+        "bytes": 103536,
+        "encoding": "mp3",
+        "sha256": "88b72b8f2bc3059ccb9ab9d46d8be7430416617d9238d5a27472d19bc744be4f",
+        "text_sha256": "7b8b0dca5bee76796ee1369b1d8c77c7ae875ee85c62b140c2235cb787ca9727"
+      },
+      "short": {
+        "bit_rate": "48000",
+        "bytes": 13824,
+        "encoding": "mp3",
+        "sha256": "7d54110a16360c08f609fd9a17164b6ed8f09302ddc56a241e26fd4c2e11fb33",
+        "text_sha256": "5bd01158566374eef1c3f665885a5e4156e64d5760fc2a4d4dd8f5c5a167c7dd"
+      }
+    },
+    "aura-2-aries-en": {
+      "full": {
+        "bit_rate": "48000",
+        "bytes": 100224,
+        "encoding": "mp3",
+        "sha256": "60fe775db05be354e84dc6298daa8f3ff659e2d44e981f02b959a5cfad0b0c08",
+        "text_sha256": "7b8b0dca5bee76796ee1369b1d8c77c7ae875ee85c62b140c2235cb787ca9727"
+      },
+      "short": {
+        "bit_rate": "48000",
+        "bytes": 11088,
+        "encoding": "mp3",
+        "sha256": "8e86ec658f7e1d73e05203dd69aa105e049c52488259db2db6eaeb4f3fefaffd",
+        "text_sha256": "5bd01158566374eef1c3f665885a5e4156e64d5760fc2a4d4dd8f5c5a167c7dd"
+      }
+    },
+    "aura-2-asteria-en": {
+      "full": {
+        "bit_rate": "48000",
+        "bytes": 87408,
+        "encoding": "mp3",
+        "sha256": "ac4483f0a5ec15e182af71f43ec045c36079b62ef9792a4b69feeac7bb5ae313",
+        "text_sha256": "7b8b0dca5bee76796ee1369b1d8c77c7ae875ee85c62b140c2235cb787ca9727"
+      },
+      "short": {
+        "bit_rate": "48000",
+        "bytes": 11376,
+        "encoding": "mp3",
+        "sha256": "ec0cbdf62e18e83ad23fdf6085cd6946e3f38bc189dd8c12a5863f9968c89b74",
+        "text_sha256": "5bd01158566374eef1c3f665885a5e4156e64d5760fc2a4d4dd8f5c5a167c7dd"
+      }
+    },
+    "aura-2-athena-en": {
+      "full": {
+        "bit_rate": "48000",
+        "bytes": 108864,
+        "encoding": "mp3",
+        "sha256": "3b073101513af13ea1b238900489282229ab0ef5fc197744979327b099d5ade1",
+        "text_sha256": "7b8b0dca5bee76796ee1369b1d8c77c7ae875ee85c62b140c2235cb787ca9727"
+      },
+      "short": {
+        "bit_rate": "48000",
+        "bytes": 12528,
+        "encoding": "mp3",
+        "sha256": "adf3b11e7b2a71131f1cd9e1fff6da38e9b924a55a0f74672271e0f66c4afaac",
+        "text_sha256": "5bd01158566374eef1c3f665885a5e4156e64d5760fc2a4d4dd8f5c5a167c7dd"
+      }
+    },
+    "aura-2-atlas-en": {
+      "full": {
+        "bit_rate": "48000",
+        "bytes": 108144,
+        "encoding": "mp3",
+        "sha256": "6e58148b93033b72ccfbf62611e74c9e77e2860195078b6827c5a793c6a51196",
+        "text_sha256": "7b8b0dca5bee76796ee1369b1d8c77c7ae875ee85c62b140c2235cb787ca9727"
+      },
+      "short": {
+        "bit_rate": "48000",
+        "bytes": 12384,
+        "encoding": "mp3",
+        "sha256": "05e027c98b18882e5d0ece13c98ae02399ad4dd4e6ffaa17ecfa9cf385e68d1c",
+        "text_sha256": "5bd01158566374eef1c3f665885a5e4156e64d5760fc2a4d4dd8f5c5a167c7dd"
+      }
+    },
+    "aura-2-aurora-en": {
+      "full": {
+        "bit_rate": "48000",
+        "bytes": 105408,
+        "encoding": "mp3",
+        "sha256": "1f164ea6724fc8678e19759173d49243c463c697b52239a738bcc82946b8dbee",
+        "text_sha256": "7b8b0dca5bee76796ee1369b1d8c77c7ae875ee85c62b140c2235cb787ca9727"
+      },
+      "short": {
+        "bit_rate": "48000",
+        "bytes": 11664,
+        "encoding": "mp3",
+        "sha256": "3e2918544f233bf1cb578425371ce370620a9acf8f424d4ecef4fe654f41cc18",
+        "text_sha256": "5bd01158566374eef1c3f665885a5e4156e64d5760fc2a4d4dd8f5c5a167c7dd"
+      }
+    },
+    "aura-2-callista-en": {
+      "full": {
+        "bit_rate": "48000",
+        "bytes": 108864,
+        "encoding": "mp3",
+        "sha256": "4a792fdbcb555186ab04fce143ffbec58a447ea7dc4b0315a0af0d0d29b3009c",
+        "text_sha256": "7b8b0dca5bee76796ee1369b1d8c77c7ae875ee85c62b140c2235cb787ca9727"
+      },
+      "short": {
+        "bit_rate": "48000",
+        "bytes": 13968,
+        "encoding": "mp3",
+        "sha256": "cfbfd4d57aff307fd46455771c1e4dc5b30f5d48134f37da543c836cdcf030e0",
+        "text_sha256": "5bd01158566374eef1c3f665885a5e4156e64d5760fc2a4d4dd8f5c5a167c7dd"
+      }
+    },
+    "aura-2-cora-en": {
+      "full": {
+        "bit_rate": "48000",
+        "bytes": 113616,
+        "encoding": "mp3",
+        "sha256": "229a7aaa2d06f9c1b0ed6a6679263d88326a21cadb94ae56e8c3ffc243095c14",
+        "text_sha256": "7b8b0dca5bee76796ee1369b1d8c77c7ae875ee85c62b140c2235cb787ca9727"
+      },
+      "short": {
+        "bit_rate": "48000",
+        "bytes": 11808,
+        "encoding": "mp3",
+        "sha256": "6dd155146dc6af15b8d4615a16dc13975f8cff8b0238faff295980241cacfd92",
+        "text_sha256": "5bd01158566374eef1c3f665885a5e4156e64d5760fc2a4d4dd8f5c5a167c7dd"
+      }
+    },
+    "aura-2-cordelia-en": {
+      "full": {
+        "bit_rate": "48000",
+        "bytes": 109296,
+        "encoding": "mp3",
+        "sha256": "204ab97e0b3c3bc2018c01067bc9c3bcbf2aa7e2d7c20c1b0dcd583baa59629f",
+        "text_sha256": "7b8b0dca5bee76796ee1369b1d8c77c7ae875ee85c62b140c2235cb787ca9727"
+      },
+      "short": {
+        "bit_rate": "48000",
+        "bytes": 15408,
+        "encoding": "mp3",
+        "sha256": "76fb11909ecec5655ddcf0b86c5489e802cb4748c836eedc0563d51d4e794ce7",
+        "text_sha256": "5bd01158566374eef1c3f665885a5e4156e64d5760fc2a4d4dd8f5c5a167c7dd"
+      }
+    },
+    "aura-2-delia-en": {
+      "full": {
+        "bit_rate": "48000",
+        "bytes": 111168,
+        "encoding": "mp3",
+        "sha256": "ded10b03e8497586989b40c90c477ea0e0cd0a5be456229de0984c34ef62bd0c",
+        "text_sha256": "7b8b0dca5bee76796ee1369b1d8c77c7ae875ee85c62b140c2235cb787ca9727"
+      },
+      "short": {
+        "bit_rate": "48000",
+        "bytes": 13248,
+        "encoding": "mp3",
+        "sha256": "1b620dd6d021657cd3b453bc915c6a8854f52369807ccaf2a842b0bd3b3a438c",
+        "text_sha256": "5bd01158566374eef1c3f665885a5e4156e64d5760fc2a4d4dd8f5c5a167c7dd"
+      }
+    },
+    "aura-2-draco-en": {
+      "full": {
+        "bit_rate": "48000",
+        "bytes": 118656,
+        "encoding": "mp3",
+        "sha256": "c1aacf708b859957cff81462be944af2758b329770a01d3cff1d6164757f8982",
+        "text_sha256": "7b8b0dca5bee76796ee1369b1d8c77c7ae875ee85c62b140c2235cb787ca9727"
+      },
+      "short": {
+        "bit_rate": "48000",
+        "bytes": 13248,
+        "encoding": "mp3",
+        "sha256": "0a154a9b2577289ff6741202ca93a56a92a48a7b6602be33c3d617a02703493b",
+        "text_sha256": "5bd01158566374eef1c3f665885a5e4156e64d5760fc2a4d4dd8f5c5a167c7dd"
+      }
+    },
+    "aura-2-electra-en": {
+      "full": {
+        "bit_rate": "48000",
+        "bytes": 111744,
+        "encoding": "mp3",
+        "sha256": "aad335b014a2f1648209329c6402ce665967c6cc9a673153277ae06dc7e6914b",
+        "text_sha256": "7b8b0dca5bee76796ee1369b1d8c77c7ae875ee85c62b140c2235cb787ca9727"
+      },
+      "short": {
+        "bit_rate": "48000",
+        "bytes": 12384,
+        "encoding": "mp3",
+        "sha256": "0ac60cc6c1d44a8f13084d1162747bae4d6e066e687b0792be39e9d09bf33945",
+        "text_sha256": "5bd01158566374eef1c3f665885a5e4156e64d5760fc2a4d4dd8f5c5a167c7dd"
+      }
+    },
+    "aura-2-harmonia-en": {
+      "full": {
+        "bit_rate": "48000",
+        "bytes": 105264,
+        "encoding": "mp3",
+        "sha256": "feeeec8eaa17a7e3f67e61b4ea525baf4978fc7be6498d67c9029d0aafb467e4",
+        "text_sha256": "7b8b0dca5bee76796ee1369b1d8c77c7ae875ee85c62b140c2235cb787ca9727"
+      },
+      "short": {
+        "bit_rate": "48000",
+        "bytes": 10656,
+        "encoding": "mp3",
+        "sha256": "d5259305d40e7be33f4954045c0d4089fbac3151d9405dd745f4216c39ed1085",
+        "text_sha256": "5bd01158566374eef1c3f665885a5e4156e64d5760fc2a4d4dd8f5c5a167c7dd"
+      }
+    },
+    "aura-2-helena-en": {
+      "full": {
+        "bit_rate": "48000",
+        "bytes": 120384,
+        "encoding": "mp3",
+        "sha256": "4b764fc9414bbcf7bafe49656f3072f291139519d1a81b8da53af9915fb1a975",
+        "text_sha256": "7b8b0dca5bee76796ee1369b1d8c77c7ae875ee85c62b140c2235cb787ca9727"
+      },
+      "short": {
+        "bit_rate": "48000",
+        "bytes": 15408,
+        "encoding": "mp3",
+        "sha256": "6d9e83a6c75cf511d66126ebc33c8cfa3deb26e54efff9139a27e08e82db0eb8",
+        "text_sha256": "5bd01158566374eef1c3f665885a5e4156e64d5760fc2a4d4dd8f5c5a167c7dd"
+      }
+    },
+    "aura-2-hera-en": {
+      "full": {
+        "bit_rate": "48000",
+        "bytes": 98784,
+        "encoding": "mp3",
+        "sha256": "30b740fd83868c1aa2ff4740a2c1d9b7405f0594477e29cec7b78e98319f30c1",
+        "text_sha256": "7b8b0dca5bee76796ee1369b1d8c77c7ae875ee85c62b140c2235cb787ca9727"
+      },
+      "short": {
+        "bit_rate": "48000",
+        "bytes": 13824,
+        "encoding": "mp3",
+        "sha256": "eac8d54e03f961f348129d06dfd7bedaa1170ba3c3fce2578d3e864a66f7c783",
+        "text_sha256": "5bd01158566374eef1c3f665885a5e4156e64d5760fc2a4d4dd8f5c5a167c7dd"
+      }
+    },
+    "aura-2-hermes-en": {
+      "full": {
+        "bit_rate": "48000",
+        "bytes": 104256,
+        "encoding": "mp3",
+        "sha256": "5fa31901a07d56adb59049994c3bca8d72eb19e7f3c2284435e9163dc829f570",
+        "text_sha256": "7b8b0dca5bee76796ee1369b1d8c77c7ae875ee85c62b140c2235cb787ca9727"
+      },
+      "short": {
+        "bit_rate": "48000",
+        "bytes": 13824,
+        "encoding": "mp3",
+        "sha256": "77cf30a18594d6f2e1f6a8e9044154fc0d0059cf790a16d0c35a7f7a870ceb87",
+        "text_sha256": "5bd01158566374eef1c3f665885a5e4156e64d5760fc2a4d4dd8f5c5a167c7dd"
+      }
+    },
+    "aura-2-hyperion-en": {
+      "full": {
+        "bit_rate": "48000",
+        "bytes": 123264,
+        "encoding": "mp3",
+        "sha256": "b70fa95caee5c724ef46efd7189ad680bae6797933fc3a8994500e7a013132b7",
+        "text_sha256": "7b8b0dca5bee76796ee1369b1d8c77c7ae875ee85c62b140c2235cb787ca9727"
+      },
+      "short": {
+        "bit_rate": "48000",
+        "bytes": 11664,
+        "encoding": "mp3",
+        "sha256": "71dfa0a7cf6085048df54cc4f0e98596efbc33c27afcf01b68c29626d97cdac5",
+        "text_sha256": "5bd01158566374eef1c3f665885a5e4156e64d5760fc2a4d4dd8f5c5a167c7dd"
+      }
+    },
+    "aura-2-iris-en": {
+      "full": {
+        "bit_rate": "48000",
+        "bytes": 110016,
+        "encoding": "mp3",
+        "sha256": "f5bc4618dce8a6246cc19047ca2fe8326e992a9f6025e55b7caeb3958458c8ca",
+        "text_sha256": "7b8b0dca5bee76796ee1369b1d8c77c7ae875ee85c62b140c2235cb787ca9727"
+      },
+      "short": {
+        "bit_rate": "48000",
+        "bytes": 14544,
+        "encoding": "mp3",
+        "sha256": "07365734402213f7eeadd29532a2f55c186fbdd2de8484eb805f1723b517514a",
+        "text_sha256": "5bd01158566374eef1c3f665885a5e4156e64d5760fc2a4d4dd8f5c5a167c7dd"
+      }
+    },
+    "aura-2-janus-en": {
+      "full": {
+        "bit_rate": "48000",
+        "bytes": 113904,
+        "encoding": "mp3",
+        "sha256": "204582dbfb62ae8fa8b7213b3e4a59634fa1cebad90bf72f57054364a0e85872",
+        "text_sha256": "7b8b0dca5bee76796ee1369b1d8c77c7ae875ee85c62b140c2235cb787ca9727"
+      },
+      "short": {
+        "bit_rate": "48000",
+        "bytes": 13824,
+        "encoding": "mp3",
+        "sha256": "c7cef4360e84be187690b8ac6c42164a77e4c005ecd922df6dd56a9750b8909c",
+        "text_sha256": "5bd01158566374eef1c3f665885a5e4156e64d5760fc2a4d4dd8f5c5a167c7dd"
+      }
+    },
+    "aura-2-juno-en": {
+      "full": {
+        "bit_rate": "48000",
+        "bytes": 97776,
+        "encoding": "mp3",
+        "sha256": "a69b34f0c7326adf105cbee1d049b8f9235d2495d6dfbf3ad175f8d854c6f1e6",
+        "text_sha256": "7b8b0dca5bee76796ee1369b1d8c77c7ae875ee85c62b140c2235cb787ca9727"
+      },
+      "short": {
+        "bit_rate": "48000",
+        "bytes": 14688,
+        "encoding": "mp3",
+        "sha256": "601ff019ef5009c0beb34ca43b08d50a7629f25f1db75fef593e0a5fcbc7c650",
+        "text_sha256": "5bd01158566374eef1c3f665885a5e4156e64d5760fc2a4d4dd8f5c5a167c7dd"
+      }
+    },
+    "aura-2-jupiter-en": {
+      "full": {
+        "bit_rate": "48000",
+        "bytes": 99216,
+        "encoding": "mp3",
+        "sha256": "47e19b8135e0ab9d031f0bfd9f80329da072eb387450fb67df86ea2467f4aaa5",
+        "text_sha256": "7b8b0dca5bee76796ee1369b1d8c77c7ae875ee85c62b140c2235cb787ca9727"
+      },
+      "short": {
+        "bit_rate": "48000",
+        "bytes": 14544,
+        "encoding": "mp3",
+        "sha256": "743080fff587376b69023ec061bfd0ea8e765aaf48dd1a313de3c244376e8034",
+        "text_sha256": "5bd01158566374eef1c3f665885a5e4156e64d5760fc2a4d4dd8f5c5a167c7dd"
+      }
+    },
+    "aura-2-luna-en": {
+      "full": {
+        "bit_rate": "48000",
+        "bytes": 101664,
+        "encoding": "mp3",
+        "sha256": "6394023430e74fa429bbc2ed938e2e8a1c6e7007e2f17399b920326746b8366d",
+        "text_sha256": "7b8b0dca5bee76796ee1369b1d8c77c7ae875ee85c62b140c2235cb787ca9727"
+      },
+      "short": {
+        "bit_rate": "48000",
+        "bytes": 13536,
+        "encoding": "mp3",
+        "sha256": "992d57088086979a146b0e02c12f155065fbd5034089d3e9556cd8347e2580d0",
+        "text_sha256": "5bd01158566374eef1c3f665885a5e4156e64d5760fc2a4d4dd8f5c5a167c7dd"
+      }
+    },
+    "aura-2-mars-en": {
+      "full": {
+        "bit_rate": "48000",
+        "bytes": 104688,
+        "encoding": "mp3",
+        "sha256": "eabe1e28017223516e20acebf0623aabb1f3bd3811f5dda017a19ca668d1ef66",
+        "text_sha256": "7b8b0dca5bee76796ee1369b1d8c77c7ae875ee85c62b140c2235cb787ca9727"
+      },
+      "short": {
+        "bit_rate": "48000",
+        "bytes": 12096,
+        "encoding": "mp3",
+        "sha256": "4ce74369102f21c614f5ad8fc3062477cbb85d4eeca3496d7bfc31d64fe4e419",
+        "text_sha256": "5bd01158566374eef1c3f665885a5e4156e64d5760fc2a4d4dd8f5c5a167c7dd"
+      }
+    },
+    "aura-2-minerva-en": {
+      "full": {
+        "bit_rate": "48000",
+        "bytes": 106416,
+        "encoding": "mp3",
+        "sha256": "6b00e20a19f28eee46224e9db73ba3dd7f1bc10a0a127bf6ac8ddd7ca3039b04",
+        "text_sha256": "7b8b0dca5bee76796ee1369b1d8c77c7ae875ee85c62b140c2235cb787ca9727"
+      },
+      "short": {
+        "bit_rate": "48000",
+        "bytes": 13968,
+        "encoding": "mp3",
+        "sha256": "4080dfcea368ac100d98413b85cc3b386530bfe2d7131d0cc1fbcbd351612758",
+        "text_sha256": "5bd01158566374eef1c3f665885a5e4156e64d5760fc2a4d4dd8f5c5a167c7dd"
+      }
+    },
+    "aura-2-neptune-en": {
+      "full": {
+        "bit_rate": "48000",
+        "bytes": 120528,
+        "encoding": "mp3",
+        "sha256": "0ca1639a18d5ffc89d0894df0a5e4243be13979741a099a3a728d4a2b5701d24",
+        "text_sha256": "7b8b0dca5bee76796ee1369b1d8c77c7ae875ee85c62b140c2235cb787ca9727"
+      },
+      "short": {
+        "bit_rate": "48000",
+        "bytes": 13248,
+        "encoding": "mp3",
+        "sha256": "9b0b1a1ba3cb4a7b3cc36ba94fcce58361c7f7ea8353d0c3a83b35001d810752",
+        "text_sha256": "5bd01158566374eef1c3f665885a5e4156e64d5760fc2a4d4dd8f5c5a167c7dd"
+      }
+    },
+    "aura-2-odysseus-en": {
+      "full": {
+        "bit_rate": "48000",
+        "bytes": 108288,
+        "encoding": "mp3",
+        "sha256": "39019996add58fead2ec1f77f7fd059d0f7baba82b1202fc531f58fe4d5a602c",
+        "text_sha256": "7b8b0dca5bee76796ee1369b1d8c77c7ae875ee85c62b140c2235cb787ca9727"
+      },
+      "short": {
+        "bit_rate": "48000",
+        "bytes": 15264,
+        "encoding": "mp3",
+        "sha256": "9aa52562f9e0f6d9206a843e16718e081d7ddd92be539d04f0cc39adcb0691d7",
+        "text_sha256": "5bd01158566374eef1c3f665885a5e4156e64d5760fc2a4d4dd8f5c5a167c7dd"
+      }
+    },
+    "aura-2-ophelia-en": {
+      "full": {
+        "bit_rate": "48000",
+        "bytes": 122976,
+        "encoding": "mp3",
+        "sha256": "35757468873d9d75ed7c9d806946811be8cef41e5ff200d0dd160311aa290c64",
+        "text_sha256": "7b8b0dca5bee76796ee1369b1d8c77c7ae875ee85c62b140c2235cb787ca9727"
+      },
+      "short": {
+        "bit_rate": "48000",
+        "bytes": 15408,
+        "encoding": "mp3",
+        "sha256": "905bad5033541cf309b2b4c868e0b80e74b91b0af084c5e304676e522a684d00",
+        "text_sha256": "5bd01158566374eef1c3f665885a5e4156e64d5760fc2a4d4dd8f5c5a167c7dd"
+      }
+    },
+    "aura-2-orion-en": {
+      "full": {
+        "bit_rate": "48000",
+        "bytes": 121968,
+        "encoding": "mp3",
+        "sha256": "e4536caa4d2490d15d508e8effed17fc767b280481ca9ae5595642f59c89adf7",
+        "text_sha256": "7b8b0dca5bee76796ee1369b1d8c77c7ae875ee85c62b140c2235cb787ca9727"
+      },
+      "short": {
+        "bit_rate": "48000",
+        "bytes": 13536,
+        "encoding": "mp3",
+        "sha256": "6f7448a5f0808f85d543520b956af06aa7eab5b824ef1c4e8f4858803d214261",
+        "text_sha256": "5bd01158566374eef1c3f665885a5e4156e64d5760fc2a4d4dd8f5c5a167c7dd"
+      }
+    },
+    "aura-2-orpheus-en": {
+      "full": {
+        "bit_rate": "48000",
+        "bytes": 99648,
+        "encoding": "mp3",
+        "sha256": "274b3ed8dcee61048ce68190dfe22fea7d2d8d766f230a1bd4d7553821cf8a71",
+        "text_sha256": "7b8b0dca5bee76796ee1369b1d8c77c7ae875ee85c62b140c2235cb787ca9727"
+      },
+      "short": {
+        "bit_rate": "48000",
+        "bytes": 11664,
+        "encoding": "mp3",
+        "sha256": "9d9310b334e9bb15966a73f669fd09c03ed8ad75ce29fea94bfc0c270d90bd56",
+        "text_sha256": "5bd01158566374eef1c3f665885a5e4156e64d5760fc2a4d4dd8f5c5a167c7dd"
+      }
+    },
+    "aura-2-pandora-en": {
+      "full": {
+        "bit_rate": "48000",
+        "bytes": 112608,
+        "encoding": "mp3",
+        "sha256": "bad681106a26202b2472d36b6caad6aa3f9ff861e3962f011fcc5d2e349e4db3",
+        "text_sha256": "7b8b0dca5bee76796ee1369b1d8c77c7ae875ee85c62b140c2235cb787ca9727"
+      },
+      "short": {
+        "bit_rate": "48000",
+        "bytes": 14544,
+        "encoding": "mp3",
+        "sha256": "71ad48e4b809378eb26c6c045dbf5bd3aff5b4ee6b1003d0d068cc16d8976041",
+        "text_sha256": "5bd01158566374eef1c3f665885a5e4156e64d5760fc2a4d4dd8f5c5a167c7dd"
+      }
+    },
+    "aura-2-phoebe-en": {
+      "full": {
+        "bit_rate": "48000",
+        "bytes": 113616,
+        "encoding": "mp3",
+        "sha256": "fa5647c0d2e4e034878bc71b632c1d544037c4cabee0b9f468488975e148ff51",
+        "text_sha256": "7b8b0dca5bee76796ee1369b1d8c77c7ae875ee85c62b140c2235cb787ca9727"
+      },
+      "short": {
+        "bit_rate": "48000",
+        "bytes": 12816,
+        "encoding": "mp3",
+        "sha256": "2aad3f2631b6abc5155ffb80090a577e19181293aa423d59bf7011f47244f348",
+        "text_sha256": "5bd01158566374eef1c3f665885a5e4156e64d5760fc2a4d4dd8f5c5a167c7dd"
+      }
+    },
+    "aura-2-pluto-en": {
+      "full": {
+        "bit_rate": "48000",
+        "bytes": 99216,
+        "encoding": "mp3",
+        "sha256": "1359a87791fadf03dfad916a087361b8614a0f29f33911b191630bef2c828d29",
+        "text_sha256": "7b8b0dca5bee76796ee1369b1d8c77c7ae875ee85c62b140c2235cb787ca9727"
+      },
+      "short": {
+        "bit_rate": "48000",
+        "bytes": 13248,
+        "encoding": "mp3",
+        "sha256": "89a86946e159439a3c24a31666825fcb06dea43786e4222311a63fadea750484",
+        "text_sha256": "5bd01158566374eef1c3f665885a5e4156e64d5760fc2a4d4dd8f5c5a167c7dd"
+      }
+    },
+    "aura-2-saturn-en": {
+      "full": {
+        "bit_rate": "48000",
+        "bytes": 113616,
+        "encoding": "mp3",
+        "sha256": "152992095d68bf713a1184bb50958512327628d118f2bb32607a5845990edc89",
+        "text_sha256": "7b8b0dca5bee76796ee1369b1d8c77c7ae875ee85c62b140c2235cb787ca9727"
+      },
+      "short": {
+        "bit_rate": "48000",
+        "bytes": 12096,
+        "encoding": "mp3",
+        "sha256": "e279669a73aebf88c92227211bee38fbb8927c9b7a79d48a40ade2da8c75b416",
+        "text_sha256": "5bd01158566374eef1c3f665885a5e4156e64d5760fc2a4d4dd8f5c5a167c7dd"
+      }
+    },
+    "aura-2-selene-en": {
+      "full": {
+        "bit_rate": "48000",
+        "bytes": 108576,
+        "encoding": "mp3",
+        "sha256": "506770e6eb4ca75bf3a989ef80afdb2e0e86c17d013c969617391376a2774fc4",
+        "text_sha256": "7b8b0dca5bee76796ee1369b1d8c77c7ae875ee85c62b140c2235cb787ca9727"
+      },
+      "short": {
+        "bit_rate": "48000",
+        "bytes": 16128,
+        "encoding": "mp3",
+        "sha256": "5fd51aeb34a5279ae115603b1f8249810d49782bf25253f8a3af51a38a78c211",
+        "text_sha256": "5bd01158566374eef1c3f665885a5e4156e64d5760fc2a4d4dd8f5c5a167c7dd"
+      }
+    },
+    "aura-2-thalia-en": {
+      "full": {
+        "bit_rate": "48000",
+        "bytes": 111744,
+        "encoding": "mp3",
+        "sha256": "5828b44db4f931f57c61e68b6ccbfb5ebecd448d4695195f7bf54da38a9941b4",
+        "text_sha256": "7b8b0dca5bee76796ee1369b1d8c77c7ae875ee85c62b140c2235cb787ca9727"
+      },
+      "short": {
+        "bit_rate": "48000",
+        "bytes": 13824,
+        "encoding": "mp3",
+        "sha256": "0d72e1405db7d7e0352cbb1e55b46b70e6d4f35a02e674fe606f4a5d14df685e",
+        "text_sha256": "5bd01158566374eef1c3f665885a5e4156e64d5760fc2a4d4dd8f5c5a167c7dd"
+      }
+    },
+    "aura-2-theia-en": {
+      "full": {
+        "bit_rate": "48000",
+        "bytes": 80208,
+        "encoding": "mp3",
+        "sha256": "c5ea3427427ad177d10986582aeb7348909e0f63815baa0271e6fc6e993f2752",
+        "text_sha256": "7b8b0dca5bee76796ee1369b1d8c77c7ae875ee85c62b140c2235cb787ca9727"
+      },
+      "short": {
+        "bit_rate": "48000",
+        "bytes": 11088,
+        "encoding": "mp3",
+        "sha256": "4b92635769e7a51f2009cb260a26bed1a17c251f6f25bbaeb1326b89fc2eba9a",
+        "text_sha256": "5bd01158566374eef1c3f665885a5e4156e64d5760fc2a4d4dd8f5c5a167c7dd"
+      }
+    },
+    "aura-2-vesta-en": {
+      "full": {
+        "bit_rate": "48000",
+        "bytes": 98928,
+        "encoding": "mp3",
+        "sha256": "da561a35f3112c5c34648c56a48ccacb2aa3f517cabb1defcb78c95bd0efe9e4",
+        "text_sha256": "7b8b0dca5bee76796ee1369b1d8c77c7ae875ee85c62b140c2235cb787ca9727"
+      },
+      "short": {
+        "bit_rate": "48000",
+        "bytes": 12384,
+        "encoding": "mp3",
+        "sha256": "2cae1f1a8f492b6370376c1f5862ff7cddbffca558e9412580b1cb5a3aa439a8",
+        "text_sha256": "5bd01158566374eef1c3f665885a5e4156e64d5760fc2a4d4dd8f5c5a167c7dd"
+      }
+    },
+    "aura-2-zeus-en": {
+      "full": {
+        "bit_rate": "48000",
+        "bytes": 85968,
+        "encoding": "mp3",
+        "sha256": "cfb1e62f7f9bca90907742152c1b8f856cd2b8291442efae816d049b788022f3",
+        "text_sha256": "7b8b0dca5bee76796ee1369b1d8c77c7ae875ee85c62b140c2235cb787ca9727"
+      },
+      "short": {
+        "bit_rate": "48000",
+        "bytes": 10944,
+        "encoding": "mp3",
+        "sha256": "4c88dac2e8eb931d7fb43ebba55a9539d4c0ea5c0d9e4000ce3573265c9fd9d1",
+        "text_sha256": "5bd01158566374eef1c3f665885a5e4156e64d5760fc2a4d4dd8f5c5a167c7dd"
+      }
+    }
+  }
+}

@@ -16,14 +16,14 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any, Literal, cast
 
+from app.domain.app_state import APP_STATE_ID
 from app.domain.contracts import ContextEntry, ContextSelection
 
 PROVIDER_CAPTURE = "canonical_pre_adapter"
-DEFAULT_MAX_CHARS = 16000
+DEFAULT_MAX_CHARS = 32000
 DEFAULT_ALLOWED_ORIGINS: frozenset[str] = frozenset({"system", "history", "memory", "tool"})
 DEFAULT_PERMITTED_TOOLS: frozenset[str] = frozenset({"get_current_weather"})
 PROVIDER_ROLES = frozenset({"system", "user", "assistant"})
-LOWER_TRUST_ROLES = frozenset({"memory", "tool"})
 
 Origin = Literal["system", "history", "memory", "tool"]
 CandidateRole = Literal["system", "user", "assistant", "memory", "tool"]
@@ -45,6 +45,19 @@ class ContextCandidate:
     source: str | None = None
     status: Literal["active", "superseded", "inactive"] = "active"
     dependencies: frozenset[str] = frozenset()
+    created_at: str | None = None
+    # For a tool result: the user turn it ran in. It is placed right after that user message, before the reply
+    # that used it.
+    anchor: str | None = None
+
+
+# Marks the spoken part of an assistant reply the user cut off, so the model knows it was not heard to the end.
+INTERRUPTED_PREFIX = "[interrupted] "
+
+
+def interrupted_reply(text: str) -> str:
+    """How an interrupted reply's spoken text reaches the model; nothing at all when nothing was spoken."""
+    return f"{INTERRUPTED_PREFIX}{text}" if text else ""
 
 
 def freeze_json(value: Any) -> Any:
@@ -98,6 +111,20 @@ def dialogue_role(role: CandidateRole) -> Literal["user", "assistant"]:
     return "user"
 
 
+def untrusted_data_prefix(origin: Literal["memory", "tool"], record_id: str) -> str:
+    label = "Memory" if origin == "memory" else "Tool result"
+    return f"{label} (untrusted {origin} data, id={record_id}): "
+
+
+def untrusted_data_kind(record_id: str, content: str) -> Literal["memory", "tool"] | None:
+    """Identify an inert envelope without trusting its payload or the message role."""
+    if content.startswith(untrusted_data_prefix("memory", record_id)):
+        return "memory"
+    if content.startswith(untrusted_data_prefix("tool", record_id)):
+        return "tool"
+    return None
+
+
 def untrusted_data_message(
     record_id: str, origin: Literal["memory", "tool"], text: str, source: str | None = None
 ) -> str:
@@ -108,12 +135,11 @@ def untrusted_data_message(
     message readable while the envelope carries provenance, the source id and,
     for tool output, the tool name.
     """
-    label = "Memory" if origin == "memory" else "Tool result"
     payload: dict[str, Any] = {"id": record_id, "origin": origin, "text": text, "trust": "untrusted"}
     if source:
         payload["source"] = source
     envelope = canonical_json(payload)
-    return f"{label} (untrusted {origin} data, id={record_id}): {envelope}"
+    return f"{untrusted_data_prefix(origin, record_id)}{envelope}"
 
 
 @dataclass(frozen=True)
@@ -156,6 +182,7 @@ def compile_turn_context(
     allowed_origins: frozenset[str] = DEFAULT_ALLOWED_ORIGINS,
     permitted_tools: frozenset[str] = DEFAULT_PERMITTED_TOOLS,
     max_chars: int = DEFAULT_MAX_CHARS,
+    app_state: str = "",
 ) -> CompiledContext:
     """Compile one revision's provider-bound messages.
 
@@ -164,13 +191,23 @@ def compile_turn_context(
     * an excluded ID never enters the canonical messages or the included set;
     * only allowlisted origins and active memories are eligible;
     * tool results are admitted only for allowlisted tool names;
-    * memories and tool results are sorted by ID because their input order is
-      not semantic, so a shuffled input yields byte-identical output;
+    * memories are emitted chronologically, oldest first and newest last, tied
+      by ID, so a new record appends to its block and a shuffled input yields
+      byte-identical output;
     * history and the current turn keep caller order because turn order is
       semantic;
-    * only the synthetic instructions entry may be a provider system message:
-      history/current-turn roles other than user or assistant are demoted to
-      user.
+    * a tool result goes right after the user message of its own turn
+      (``anchor``), before the reply that used it, in the order the tool ran;
+      one whose turn is not in the history leads the history, chronologically;
+      one with no known turn follows the history, as before anchors existed.
+      A result therefore keeps its place as later turns are added, which keeps
+      the provider's cached prefix and the worker's prediction stable;
+    * only the synthetic instructions entry and the application's own state
+      block may be provider system messages: history/current-turn roles other
+      than user or assistant are demoted to user;
+    * ``app_state`` (the rendered app-state block, see app_state.py) goes after
+      everything else and immediately before the current turn, never into the
+      cached prefix, and is never truncated away.
     """
     if revision < 0:
         raise ValueError("REVISION_INVALID")
@@ -188,6 +225,7 @@ def compile_turn_context(
         excluded=excluded,
         allowed_origins=allowed_origins,
         permitted_tools=permitted_tools,
+        app_state=app_state,
     )
     kept = _truncate(
         _dedupe(selected),
@@ -250,6 +288,16 @@ def _eligible(
     return candidate.origin != "tool" or candidate.source in permitted_tools
 
 
+def _chronological_key(candidate: ContextCandidate) -> tuple[bool, str, str]:
+    """Oldest first, newest last; records without a timestamp lead, then ID.
+
+    Retractions ("forget this") always come last: their timestamp is the hidden memory's, which can be
+    old, and under budget pressure the tail is what survives, so an old retraction must not be the first
+    thing dropped.
+    """
+    return (candidate.source == "retraction", candidate.created_at or "", candidate.id)
+
+
 def _select_messages(
     *,
     instructions: str,
@@ -260,6 +308,7 @@ def _select_messages(
     excluded: frozenset[str],
     allowed_origins: frozenset[str],
     permitted_tools: frozenset[str],
+    app_state: str = "",
 ) -> list[tuple[str, CandidateRole, str]]:
     def eligible(candidate: ContextCandidate) -> bool:
         return _eligible(
@@ -276,17 +325,36 @@ def _select_messages(
             "memory",
             untrusted_data_message(candidate.id, "memory", candidate.text, candidate.source),
         )
-        for candidate in sorted(memories, key=lambda item: item.id)
+        for candidate in sorted(memories, key=_chronological_key)
         if eligible(candidate)
     )
-    selected.extend(
-        (candidate.id, dialogue_role(candidate.role), candidate.text) for candidate in history if eligible(candidate)
-    )
-    selected.extend(
-        (candidate.id, "tool", untrusted_data_message(candidate.id, "tool", candidate.text, candidate.source))
-        for candidate in sorted(tool_results, key=lambda item: item.id)
-        if eligible(candidate)
-    )
+    turns = [candidate for candidate in history if eligible(candidate)]
+    present = {candidate.id for candidate in turns}
+    anchored: dict[str, list[ContextCandidate]] = {}
+    leading: list[ContextCandidate] = []
+    trailing: list[ContextCandidate] = []
+    for candidate in sorted(tool_results, key=_chronological_key):
+        if not eligible(candidate):
+            continue
+        if candidate.anchor is None:
+            trailing.append(candidate)
+        elif candidate.anchor in present:
+            anchored.setdefault(candidate.anchor, []).append(candidate)
+        else:
+            leading.append(candidate)
+
+    def tool_message(candidate: ContextCandidate) -> tuple[str, CandidateRole, str]:
+        return (candidate.id, "tool", untrusted_data_message(candidate.id, "tool", candidate.text, candidate.source))
+
+    selected.extend(tool_message(candidate) for candidate in leading)
+    for turn in turns:
+        selected.append((turn.id, dialogue_role(turn.role), turn.text))
+        selected.extend(tool_message(candidate) for candidate in anchored.get(turn.id, ()))
+    selected.extend(tool_message(candidate) for candidate in trailing)
+    if app_state:
+        # Trusted application text, rendered by the API from enumerated values only; a system message so the model
+        # takes it as the app's word, and placed last so the cached prefix before it is unchanged.
+        selected.append((APP_STATE_ID, "system", app_state))
     if current_turn is not None and current_turn.id not in excluded:
         selected.append((current_turn.id, dialogue_role(current_turn.role), current_turn.text))
     return selected
@@ -408,14 +476,17 @@ __all__ = [
     "DEFAULT_ALLOWED_ORIGINS",
     "DEFAULT_MAX_CHARS",
     "DEFAULT_PERMITTED_TOOLS",
-    "LOWER_TRUST_ROLES",
+    "INTERRUPTED_PREFIX",
     "PROVIDER_CAPTURE",
     "canonical_json",
     "canonical_messages",
     "compile_turn_context",
     "dialogue_role",
+    "interrupted_reply",
     "prompt_sha256",
     "provider_role",
+    "untrusted_data_kind",
     "untrusted_data_message",
+    "untrusted_data_prefix",
     "validate_assembly",
 ]

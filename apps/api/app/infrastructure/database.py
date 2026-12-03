@@ -1,8 +1,10 @@
 from datetime import UTC, datetime
 
 from pgvector.sqlalchemy import Vector
-from sqlalchemy import JSON, Boolean, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import JSON, BigInteger, Boolean, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+from app.domain.contracts import SCOPE_GLOBAL
 
 EMBEDDING_DIMENSIONS = 1536
 # Postgres uses pgvector; SQLite keeps a JSON placeholder so local dev and CI
@@ -22,7 +24,8 @@ class MemoryCaptureDecision(Base):
     """Durable consent and clarification state for one proposal revision."""
 
     __tablename__ = "memory_capture_decisions"
-    confirmation_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    # Room for the prefixed keys ("memobs:<turn uuid>" is 43 characters), the same width as request_key.
+    confirmation_id: Mapped[str] = mapped_column(String(100), primary_key=True)
     revision: Mapped[int] = mapped_column(Integer, primary_key=True)
     owner_id: Mapped[str] = mapped_column(ForeignKey("identities.id"), index=True)
     conversation_id: Mapped[str] = mapped_column(ForeignKey("conversations.id"), index=True)
@@ -45,13 +48,44 @@ class Identity(Base):
     expires_at: Mapped[str] = mapped_column(String(40))
 
 
+class Account(Base):
+    """One durable person: a provider user id mapped to exactly one identity."""
+
+    __tablename__ = "accounts"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    auth_user_id: Mapped[str] = mapped_column(String(64), unique=True)
+    identity_id: Mapped[str] = mapped_column(ForeignKey("identities.id"), unique=True)
+    created_at: Mapped[str] = mapped_column(String(40))
+    disabled_at: Mapped[str | None] = mapped_column(String(40), nullable=True)
+
+
+class AccountSession(Base):
+    __tablename__ = "account_sessions"
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    account_id: Mapped[str] = mapped_column(ForeignKey("accounts.id"), index=True)
+    created_at: Mapped[str] = mapped_column(String(40))
+    expires_at: Mapped[str] = mapped_column(String(40))
+    revoked_at: Mapped[str | None] = mapped_column(String(40), nullable=True)
+
+
+class AccountAttemptWindow(Base):
+    """Attempts per keyed digest (never a raw address or email) and fixed window."""
+
+    __tablename__ = "account_attempt_windows"
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    window: Mapped[str] = mapped_column(String(40), primary_key=True, index=True)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+
+
 class Conversation(Base):
     __tablename__ = "conversations"
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
     owner_id: Mapped[str] = mapped_column(ForeignKey("identities.id"), index=True)
     title: Mapped[str] = mapped_column(String(120), default="New conversation")
     revision: Mapped[int] = mapped_column(Integer, default=0)
+    memory_mode: Mapped[str | None] = mapped_column(String(10), nullable=True)
     created_at: Mapped[str] = mapped_column(String(40), default=now)
+    deleted_at: Mapped[str | None] = mapped_column(String(40), nullable=True)
 
 
 class Turn(Base):
@@ -109,6 +143,15 @@ class DevelopmentBudget(Base):
     reserved_units: Mapped[int] = mapped_column(Integer, default=0)
 
 
+class UsageWindow(Base):
+    """One rolling usage window per owner; times are epoch seconds so the rollover compares numbers on any database."""
+
+    __tablename__ = "usage_windows"
+    owner_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    window_started_at: Mapped[int] = mapped_column(BigInteger)
+    tokens_used: Mapped[int] = mapped_column(BigInteger, default=0)
+
+
 class Memory(Base):
     __tablename__ = "memories"
     __table_args__ = (
@@ -122,14 +165,26 @@ class Memory(Base):
     owner_id: Mapped[str] = mapped_column(ForeignKey("identities.id"), index=True)
     subject: Mapped[str | None] = mapped_column(String(120), nullable=True)
     content: Mapped[str] = mapped_column(Text)
-    embedding: Mapped[list | None] = mapped_column(EMBEDDING_TYPE, nullable=True)
+    # About 1,500 numbers per row that only semantic search reads (#81); ``undefer`` it there.
+    embedding: Mapped[list | None] = mapped_column(EMBEDDING_TYPE, nullable=True, deferred=True)
     embedding_model: Mapped[str] = mapped_column(String(60), default="text-embedding-3-small")
     source_turn_id: Mapped[str | None] = mapped_column(ForeignKey("turns.id"), index=True, nullable=True)
     source_conversation_id: Mapped[str] = mapped_column(ForeignKey("conversations.id"), index=True)
     version: Mapped[int] = mapped_column(Integer, default=1)
     status: Mapped[str] = mapped_column(String(20), default="active", index=True)
+    scope: Mapped[str] = mapped_column(String(12), default=SCOPE_GLOBAL, server_default=SCOPE_GLOBAL)
     created_at: Mapped[str] = mapped_column(String(40), default=now)
     updated_at: Mapped[str] = mapped_column(String(40), default=now)
+
+
+class MemoryTerm(Base):
+    """Derived lexical terms of one memory (issue #317); the composite primary key is the unique (memory_id, term)."""
+
+    __tablename__ = "memory_terms"
+    __table_args__ = (Index("ix_memory_terms_owner_term", "owner_id", "term"),)
+    memory_id: Mapped[str] = mapped_column(String(36), ForeignKey("memories.id"), primary_key=True)
+    term: Mapped[str] = mapped_column(String(64), primary_key=True)
+    owner_id: Mapped[str] = mapped_column(String(64), ForeignKey("identities.id"))
 
 
 class MemoryWriteRequest(Base):
@@ -140,6 +195,7 @@ class MemoryWriteRequest(Base):
     conversation_id: Mapped[str] = mapped_column(ForeignKey("conversations.id"))
     request_key: Mapped[str] = mapped_column(String(100))
     fingerprint: Mapped[str] = mapped_column(String(64))
+    scope: Mapped[str] = mapped_column(String(12), default=SCOPE_GLOBAL, server_default=SCOPE_GLOBAL)
     state: Mapped[str] = mapped_column(String(20))
     embedding: Mapped[list | None] = mapped_column(JSON, nullable=True)
     result: Mapped[dict | None] = mapped_column(JSON, nullable=True)
@@ -217,8 +273,16 @@ class UserSetting(Base):
     captions_visible: Mapped[bool] = mapped_column(Boolean, default=True)
     approved_voice_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
     response_preference: Mapped[str] = mapped_column(String(20), default="automatic")
+    memory_mode: Mapped[str] = mapped_column(String(10), default="auto", server_default="auto")
     revision: Mapped[int] = mapped_column(Integer, default=0)
     updated_at: Mapped[str] = mapped_column(String(40), default=now)
+    # Set once the full spoken introduction finished playing uninterrupted. Not a user
+    # setting: it never bumps ``revision`` and is not part of UserSettings.
+    intro_seen_at: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    # First-run "Get started" checklist (not user settings either: they never bump ``revision``).
+    onboarding_steps: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    onboarding_done_at: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    onboarding_skipped_at: Mapped[str | None] = mapped_column(String(40), nullable=True)
 
 
 class WordlePuzzle(Base):

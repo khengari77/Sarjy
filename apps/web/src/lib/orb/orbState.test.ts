@@ -4,8 +4,6 @@ import {
   ORB_OVERLAYS,
   VOICE_PHASES,
   deriveOrbPresentation,
-  isCurrentTag,
-  nextEpoch,
   nextRendererTier,
   resolveEffectivePhase,
   resolveOrbPriority,
@@ -61,7 +59,7 @@ describe('priority matrix', () => {
         expect(presentation.effectivePhase).toBe('disconnected');
         expect(presentation.accent).toBeNull();
         expect(presentation.accentOnly).toBe(false);
-        expect(presentation.statusLabel.en).toBe('Connection lost');
+        expect(presentation.statusLabel.en).toBe('Offline');
         expect(presentation.showMicSlash).toBe(false);
         expect(presentation.enabledActions).toEqual(['reconnect']);
       }
@@ -126,9 +124,7 @@ describe('labels and accessibility', () => {
         expect(presentation.statusLabel.en).not.toBe(phase);
         expect(presentation.statusLabel.en.toLowerCase()).not.toBe(phase);
         expect(rawSdkStrings.has(presentation.statusLabel.en.toLowerCase())).toBe(false);
-        expect(presentation.statusLabel.ar.length).toBeGreaterThan(0);
         expect(presentation.ariaLabel.en.length).toBeGreaterThan(0);
-        expect(presentation.ariaLabel.ar.length).toBeGreaterThan(0);
         expect(presentation.ariaLabel.en).not.toBe(phase);
       }
     }
@@ -141,9 +137,7 @@ describe('labels and accessibility', () => {
           const presentation = deriveOrbPresentation(state({ phase, overlay }), theme);
           const id = `${theme}/${phase}/${overlay}`;
           expect(presentation.statusLabel.en.trim().length, id).toBeGreaterThan(0);
-          expect(presentation.statusLabel.ar.trim().length, id).toBeGreaterThan(0);
           expect(presentation.ariaLabel.en.trim().length, id).toBeGreaterThan(0);
-          expect(presentation.ariaLabel.ar.trim().length, id).toBeGreaterThan(0);
           expect(presentation.enabledActions.length, id).toBeGreaterThan(0);
           expect(new Set(presentation.enabledActions).size, id).toBe(presentation.enabledActions.length);
           expect(presentation.theme, id).toBe(theme);
@@ -156,8 +150,6 @@ describe('labels and accessibility', () => {
     const presentation = deriveOrbPresentation(state({ phase: 'listening', overlay: 'muted' }), 'dark');
     expect(presentation.ariaLabel.en).toContain('Microphone muted');
     expect(presentation.ariaLabel.en).toContain('Listening');
-    expect(presentation.ariaLabel.ar).toContain('الميكروفون مكتوم');
-    expect(presentation.ariaLabel.ar).toContain('أستمع');
   });
 
   it('shows a mic slash and an unmute action when muted', () => {
@@ -230,16 +222,6 @@ describe('motion', () => {
     const silent = deriveOrbPresentation(state({ phase: 'speaking', outputLevel: 0 }), 'light');
     expect(silent.effectivePhase).toBe('speaking');
     expect(silent.motionPreset.radialPulse).toBeLessThan(0.5);
-  });
-});
-
-describe('session epoch guard', () => {
-  it('accepts the current tag and newer epochs only', () => {
-    const current = { sessionId: 'a', epoch: 2 };
-    expect(isCurrentTag(current, { sessionId: 'a', epoch: 2 })).toBe(true);
-    expect(isCurrentTag(current, { sessionId: 'old', epoch: 1 })).toBe(false);
-    expect(isCurrentTag(current, { sessionId: 'b', epoch: 3 })).toBe(true);
-    expect(nextEpoch(2)).toBe(3);
   });
 });
 

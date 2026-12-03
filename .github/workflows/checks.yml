@@ -1,24 +1,17 @@
 name: checks
-on: [push, pull_request]
+# Pull requests are checked by their pull_request run; push runs only for main, so a PR commit runs once, not twice.
+on:
+  push:
+    branches: [main]
+  pull_request:
+# A newer commit on a PR cancels its older run; main keeps every run.
+concurrency:
+  group: checks-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 jobs:
-  quality:
+  python:
     runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
-      - run: uv sync --locked
-      - run: uv run ruff check .
-      - run: uv run ruff format --check .
-  types:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
-      - run: uv sync --locked
-      - run: bash scripts/check_types.sh
-  checks:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     container: mcr.microsoft.com/playwright:v1.65.0-noble
     defaults:
       run:
@@ -26,6 +19,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
@@ -37,32 +32,58 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run vulture apps/api/app/domain --min-confidence 90
-      - run: uv run mypy
+      - run: bash scripts/check_types.sh
       - run: uv run lint-imports
         env:
           PYTHONPATH: apps/api
+      # tests/test_web_accounts.py drives the built web server, so pytest needs the build.
+      - run: pnpm --dir apps/web build
+      - run: uv run pytest -q -n auto
+        env:
+          CI: "true"
+
+  web:
+    runs-on: ubuntu-24.04
+    # Passing runs of the old single job took 9-14 minutes (2 Dec) and 15 cancelled about one in three; this job is
+    # the web half of it.
+    timeout-minutes: 25
+    container: mcr.microsoft.com/playwright:v1.65.0-noble
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      # The deadline test's fake upstream (scripts/fake_api.py) runs on the project's Python.
+      - run: uv sync --locked
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.32.1
+      - run: pnpm --dir apps/web install --frozen-lockfile
       - run: pnpm --dir apps/web lint
       - run: pnpm --dir apps/web format:check
       - run: pnpm --dir apps/web test:unit
       - run: pnpm --dir apps/web check
       - run: pnpm --dir apps/web build
-      - run: uv run pytest -q
-        env:
-          CI: "true"
       - run: pnpm --dir apps/web test:browser
+      - run: pnpm --dir apps/web test:account
       - run: pnpm --dir apps/web test:proxy
-      - name: Reviewer gate (dev + production build)
-        run: pnpm --dir apps/web test:auth
       - run: pnpm --dir apps/web test:deadline
       - run: pnpm --dir apps/web test:smoke-setup
 
   postgres:
+    # Both disposable URLs are required by tests/conftest.py for every
+    # DB-backed step. Defining them once here means a new step inherits the
+    # full environment instead of failing before collection. Steps that need a
+    # different database override the value locally (see Migration preservation).
     env:
       TEST_POSTGRES_URL: postgresql+asyncpg://postgres:test-only@localhost/integration_tests
       TEST_MEMORY_POSTGRES_URL: postgresql+asyncpg://postgres:test-only@localhost/memory_tests
-    # This PR is the top of the Day 2 stack: the pgvector gates exercise
-    # modules and fixtures delivered by #31-#35. Run them once those are
-    # merged into the branch; before that there is nothing real to verify.
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     services:
@@ -80,6 +101,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
       - run: uv sync --locked
       - name: Create isolated verification databases
         run: |
@@ -100,6 +123,12 @@ jobs:
       - name: Migration preservation
         run: uv run pytest -q tests/test_migrations.py
         env:
+          TEST_POSTGRES_URL: postgresql+asyncpg://postgres:test-only@localhost/migration_tests
+      - name: Memory terms backfill
+        # The backfill script's batched UPSERT runs only on PostgreSQL; the test upgrades its own database.
+        run: uv run pytest -q tests/test_backfill_memory_terms_postgres.py
+        env:
+          REQUIRE_DAY2_INTEGRATION: "1"
           TEST_POSTGRES_URL: postgresql+asyncpg://postgres:test-only@localhost/migration_tests
       - name: Prepare service databases
         run: |
@@ -130,6 +159,40 @@ jobs:
           REQUIRE_WORDLE_POSTGRES: "1"
           TEST_POSTGRES_URL: postgresql+asyncpg://postgres:test-only@localhost/integration_tests
           TEST_MEMORY_POSTGRES_URL: postgresql+asyncpg://postgres:test-only@localhost/integration_tests
+      - name: Conversation delete fence
+        # A delete must wait for a late worker write that already read the live chat (shared row lock) and then erase
+        # what it wrote. SQLite ignores row locks, so this step is the only coverage. A skip fails the step via
+        # tests/conftest.py.
+        run: uv run pytest -v tests/test_conversation_delete_postgres.py
+        env:
+          REQUIRE_DAY2_INTEGRATION: "1"
+          TEST_POSTGRES_URL: postgresql+asyncpg://postgres:test-only@localhost/integration_tests
+          TEST_MEMORY_POSTGRES_URL: postgresql+asyncpg://postgres:test-only@localhost/memory_tests
+      - name: Account reset on PostgreSQL
+        # SQLite does not enforce foreign keys, so this step is the only proof the reset deletes children first.
+        # A skip fails the step via tests/conftest.py.
+        run: uv run pytest -v tests/test_account_reset_postgres.py
+        env:
+          REQUIRE_DAY2_INTEGRATION: "1"
+          TEST_POSTGRES_URL: postgresql+asyncpg://postgres:test-only@localhost/integration_tests
+          TEST_MEMORY_POSTGRES_URL: postgresql+asyncpg://postgres:test-only@localhost/memory_tests
+      - name: Automatic memory save
+        # The observer's prefixed keys and the claim release on a database error. SQLite ignores VARCHAR lengths, so
+        # this step is the only coverage of the save PostgreSQL rejected from 30 Nov to 2 Dec. A skip fails the step
+        # via tests/conftest.py.
+        run: uv run pytest -v tests/test_memory_auto_postgres.py
+        env:
+          REQUIRE_DAY2_INTEGRATION: "1"
+          TEST_POSTGRES_URL: postgresql+asyncpg://postgres:test-only@localhost/integration_tests
+          TEST_MEMORY_POSTGRES_URL: postgresql+asyncpg://postgres:test-only@localhost/memory_tests
+      - name: Database copy comparison
+        # The checker used to verify a database move before DATABASE_URL is switched. A skip fails the step via
+        # tests/conftest.py.
+        run: uv run pytest -v tests/test_compare_databases_postgres.py
+        env:
+          REQUIRE_DAY2_INTEGRATION: "1"
+          TEST_POSTGRES_URL: postgresql+asyncpg://postgres:test-only@localhost/integration_tests
+          TEST_MEMORY_POSTGRES_URL: postgresql+asyncpg://postgres:test-only@localhost/memory_tests
       - name: Real vector and integration checks
         run: |
           uv run python -c "import sys; sys.path.insert(0, 'apps/api'); import app.services.memory, app.services.context_operations, app.domain.weather_permissions"

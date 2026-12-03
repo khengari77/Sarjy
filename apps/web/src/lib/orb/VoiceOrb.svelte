@@ -5,26 +5,18 @@
   import { staticGlyph } from './staticGlyph';
   import { startOrbRenderer } from './render/renderer';
   import type { OrbRenderState, OrbTierState } from './render/types';
+  import MicOff from '../ui/icons/MicOff.svelte';
 
   interface Props {
     presentation: OrbPresentation;
     micLevel?: number;
     outputLevel?: number;
     label: string;
-    statusLabel?: string;
     disabled?: boolean;
     onactivate?: () => void;
   }
 
-  let {
-    presentation,
-    micLevel = 0,
-    outputLevel = 0,
-    label,
-    statusLabel = '',
-    disabled = false,
-    onactivate,
-  }: Props = $props();
+  let { presentation, micLevel = 0, outputLevel = 0, label, disabled = false, onactivate }: Props = $props();
 
   let canvas: HTMLCanvasElement | undefined = $state();
   let tier: RendererTier = $state('static');
@@ -152,7 +144,6 @@
     ></span>
     <span class="orb-static-state" aria-hidden="true">
       <span class="orb-glyph">{staticGlyph(presentation.effectivePhase)}</span>
-      {#if statusLabel}<span class="orb-state-text">{statusLabel}</span>{/if}
     </span>
   {:else}
     {#key surfaceKey}
@@ -161,7 +152,7 @@
     {/key}
   {/if}
   {#if presentation.showMicSlash}
-    <span class="mic-slash" aria-hidden="true">🎙̸</span>
+    <span class="mic-slash" aria-hidden="true"><MicOff /></span>
   {/if}
 </button>
 
@@ -170,12 +161,16 @@
     position: relative;
     display: grid;
     place-items: center;
-    width: clamp(190px, 27vw, 340px);
+    /* The button is the ring: its diameter is the kit's orbDesktop token,
+       and the stage lowers --orb-size when the viewport is too short for it. */
+    width: var(--orb-size, var(--orb-desktop));
     aspect-ratio: 1;
     padding: 0;
     border: 0;
     border-radius: 50%;
     background: transparent;
+    /* Hairline ring: faint, neutral, never a saturated outline. */
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--text-primary) 14%, transparent);
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
     touch-action: manipulation;
@@ -204,7 +199,7 @@
   }
 
   .orb-static {
-    width: 82%;
+    width: 94%;
     aspect-ratio: 1;
     border-radius: 50%;
     background:
@@ -247,29 +242,16 @@
     opacity: 0.9;
   }
 
-  .orb-state-text {
-    font-size: 11px;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: var(--text-muted);
-    line-height: 1.3;
-  }
-
   .mic-slash {
     position: absolute;
     inset: auto 50% 18% auto;
     transform: translateX(50%);
-    font-size: 22px;
+    display: grid;
+    place-items: center;
     color: var(--text-muted);
     background: color-mix(in srgb, var(--bg-app) 70%, transparent);
     border: 1px solid var(--border-subtle);
     border-radius: 999px;
     padding: 4px 8px;
-  }
-
-  @media (max-width: 767px) {
-    .orb-button {
-      width: clamp(190px, 62vw, 260px);
-    }
   }
 </style>

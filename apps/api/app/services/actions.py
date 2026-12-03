@@ -12,11 +12,16 @@ from sqlalchemy.ext.asyncio import AsyncConnection, async_sessionmaker
 
 from app.domain.contracts import (
     AdjustSpeakingSpeed,
+    EndCall,
+    MuteMicrophone,
+    NewConversation,
     OpenMemoryExplorer,
     SelectApprovedVoice,
     SetCaptionsVisible,
+    SetMemoryMode,
     SetSpeakingSpeed,
     ShowConversationHistory,
+    ShowHelp,
     UserSettings,
     apply_settings_action,
 )
@@ -31,9 +36,16 @@ from app.infrastructure.database import (
 )
 from app.infrastructure.upsert import insert_ignore
 from app.services.leases import LEASE_SECONDS, lease_expired, lease_expiry
+from app.services.memory_mode import effective_memory_mode
 from app.services.voices import VoiceCatalogError
 
-SETTING_ACTIONS = (AdjustSpeakingSpeed, SelectApprovedVoice, SetCaptionsVisible, SetSpeakingSpeed)
+SETTING_ACTIONS = (
+    AdjustSpeakingSpeed,
+    SelectApprovedVoice,
+    SetCaptionsVisible,
+    SetMemoryMode,
+    SetSpeakingSpeed,
+)
 CONVERSATION_SETTING_ACTIONS = (AdjustSpeakingSpeed, SetCaptionsVisible, SetSpeakingSpeed)
 PREPARATION_LEASE_SECONDS = LEASE_SECONDS
 PREPARED_MAX_BYTES = 64 * 1024
@@ -55,6 +67,7 @@ def settings_value(row):
         captions_visible=row.captions_visible,
         approved_voice_id=row.approved_voice_id,
         response_preference=row.response_preference,
+        memory_mode=row.memory_mode,
         revision=row.revision,
     )
 
@@ -130,9 +143,7 @@ class EffectSession:
         raise HTTPException(503, detail={"code": "ACTION_TRANSACTION_OWNED"})
 
 
-async def dispatch_action(
-    db, *, owner_id, conversation_id, request_id, expected_revision, action, catalog, handlers, approved_voice_ids=None
-):
+async def dispatch_action(db, *, owner_id, conversation_id, request_id, expected_revision, action, handlers):
     """Own a fresh short transaction, independent of authentication reads."""
     bind = db.bind
     factory = async_sessionmaker(bind.engine if isinstance(bind, AsyncConnection) else bind, expire_on_commit=False)
@@ -180,7 +191,6 @@ async def dispatch_action(
                 request_id=request_id,
                 expected_revision=expected_revision,
                 action=action,
-                catalog=catalog,
                 handlers=handlers,
                 prepared=prepared,
                 prepared_operation_id=preparation_id,
@@ -265,7 +275,7 @@ async def _recover_expired_claim(claim_db, existing, owner_id, conversation_id, 
 async def _claim_preparation(factory, *, owner_id, conversation_id, key, fingerprint):
     async with factory() as claim_db, claim_db.begin():
         conversation = await claim_db.get(Conversation, conversation_id)
-        if not conversation or conversation.owner_id != owner_id:
+        if not conversation or conversation.owner_id != owner_id or conversation.deleted_at is not None:
             raise HTTPException(404, detail={"code": "CONVERSATION_NOT_FOUND"})
         identifier, lease_id = str(uuid4()), str(uuid4())
         result = await insert_ignore(
@@ -346,7 +356,9 @@ async def dispatch_setting(db, *, owner_id, request_id, expected_revision, actio
     resurfacing a stale-revision conflict for a write that already committed.
     """
 
-    if not isinstance(action, SETTING_ACTIONS):
+    if not isinstance(action, SETTING_ACTIONS) or (isinstance(action, SetMemoryMode) and action.scope != "account"):
+        # A chat-scoped memory mode belongs to one conversation: it never goes through the owner-level settings path
+        # (it would be a silent no-op there).
         raise HTTPException(422, detail={"code": "INVALID_SETTING_ACTION"})
     key = _setting_key(owner_id, request_id)
     fingerprint = _setting_fingerprint(expected_revision, action)
@@ -354,12 +366,14 @@ async def dispatch_setting(db, *, owner_id, request_id, expected_revision, actio
     # session the caller may still be using for reads.
     bind = db.bind
     factory = async_sessionmaker(bind.engine if isinstance(bind, AsyncConnection) else bind, expire_on_commit=False)
-    # Replay must not depend on the voice provider: a committed receipt is
-    # authoritative even while ElevenLabs is down, so check it before validating.
-    replayed = await _setting_receipt(factory, owner_id, key, fingerprint)
-    if replayed is not None:
-        return replayed
     if isinstance(action, SelectApprovedVoice) and action.voice_id is not None:
+        # Replay must not depend on the voice provider: a committed receipt is
+        # authoritative even while the catalogue is down, so check it before validating.
+        # Every other action replays inside the write transaction below, which reads the
+        # same receipt: no separate session and round trip for it (#264).
+        replayed = await _setting_receipt(factory, owner_id, key, fingerprint)
+        if replayed is not None:
+            return replayed
         if approved_voice_ids is not None and action.voice_id not in approved_voice_ids:
             raise VoiceCatalogError("VOICE_NOT_APPROVED", 422)
         await catalog.require(action.voice_id)
@@ -411,7 +425,6 @@ async def _dispatch_transaction(
     request_id,
     expected_revision,
     action,
-    catalog,
     handlers,
     prepared=None,
     prepared_operation_id=None,
@@ -420,7 +433,7 @@ async def _dispatch_transaction(
     # Existing gate serializes read-modify-write transactions on SQLite and PostgreSQL.
     await db.execute(update(SessionGate).where(SessionGate.id == 1).values(marker=1))
     conversation = await db.get(Conversation, conversation_id)
-    if not conversation or conversation.owner_id != owner_id:
+    if not conversation or conversation.owner_id != owner_id or conversation.deleted_at is not None:
         raise HTTPException(404, detail={"code": "CONVERSATION_NOT_FOUND"})
     key = _dispatch_key(owner_id, request_id)
     fingerprint = _dispatch_fingerprint(conversation_id, expected_revision, action)
@@ -438,7 +451,11 @@ async def _dispatch_transaction(
                 raise HTTPException(409, detail={"code": "ACTION_LEASE_LOST"})
     if isinstance(action, CONVERSATION_SETTING_ACTIONS):
         result = await _apply_setting(db, owner_id, expected_revision, action)
-    elif isinstance(action, (ShowConversationHistory, OpenMemoryExplorer)):
+    elif isinstance(action, SetMemoryMode) and action.scope == "chat":
+        result = await _apply_conversation_memory_mode(db, conversation, expected_revision, action)
+    elif isinstance(
+        action, (ShowConversationHistory, OpenMemoryExplorer, EndCall, MuteMicrophone, NewConversation, ShowHelp)
+    ):
         result = _navigation_result(action)
     else:
         result = await _run_handler(
@@ -513,7 +530,7 @@ async def _apply_setting(db, owner_id, expected_revision, action):
         if row is None:
             row = UserSetting(owner_id=owner_id)
             db.add(row)
-        for field in ("speaking_speed", "captions_visible", "approved_voice_id", "revision"):
+        for field in ("speaking_speed", "captions_visible", "approved_voice_id", "memory_mode", "revision"):
             setattr(row, field, getattr(after, field))
         row.response_preference = after.response_preference.value
         row.updated_at = now()
@@ -526,9 +543,50 @@ async def _apply_setting(db, owner_id, expected_revision, action):
 
 
 def _navigation_result(action) -> dict:
+    if isinstance(action, ShowConversationHistory):
+        return {"kind": action.kind, "navigation": "history"}
+    if isinstance(action, OpenMemoryExplorer):
+        return {"kind": action.kind, "navigation": "memory_explorer"}
+    if isinstance(action, ShowHelp):
+        # Spoken help has no server or browser effect; the reply and the
+        # notice both come from the persisted command result.
+        return {"kind": action.kind}
+    # Call controls are applied by the browser; the server persists the command
+    # and returns the deterministic reply without touching conversation state.
+    return {"kind": action.kind, "client_effect": True}
+
+
+async def _apply_conversation_memory_mode(db, conversation, expected_revision, action):
+    """Set or clear one conversation's override; the account default is never written.
+
+    One conditional UPDATE (revision compare-and-set, live conversation only), so a concurrent PUT or command cannot
+    both win from the same revision.
+    """
+    before = conversation.memory_mode
+    after = action.mode
+    changed = before != after
+    if changed:
+        updated = await db.execute(
+            update(Conversation)
+            .where(
+                Conversation.id == conversation.id,
+                Conversation.revision == expected_revision,
+                Conversation.deleted_at.is_(None),
+            )
+            .values(memory_mode=after, revision=Conversation.revision + 1)
+        )
+        if updated.rowcount != 1:
+            raise HTTPException(409, detail={"code": "REVISION_CONFLICT"})
+    elif conversation.revision != expected_revision:
+        raise HTTPException(409, detail={"code": "REVISION_CONFLICT"})
+    row = await db.get(UserSetting, conversation.owner_id)
     return {
         "kind": action.kind,
-        "navigation": "history" if isinstance(action, ShowConversationHistory) else "memory_explorer",
+        "scope": "chat",
+        "settings": settings_value(row).model_dump(mode="json"),
+        "memory_mode": after,
+        "effective_memory_mode": effective_memory_mode(after, row.memory_mode if row is not None else None),
+        "changed": changed,
     }
 
 

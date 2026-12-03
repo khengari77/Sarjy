@@ -61,59 +61,6 @@
         }
       }
     },
-    "/v1/actions": {
-      "post": {
-        "summary": "Submit",
-        "operationId": "submit_v1_actions_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ActionSubmission"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/HandledAction"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UnhandledAction"
-                    }
-                  ],
-                  "title": "Response Submit V1 Actions Post",
-                  "discriminator": {
-                    "propertyName": "handled",
-                    "mapping": {
-                      "true": "#/components/schemas/HandledAction",
-                      "false": "#/components/schemas/UnhandledAction"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/v1/memories": {
       "get": {
         "summary": "List Memories",
@@ -160,6 +107,47 @@
               "default": 0,
               "title": "Offset"
             }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "active",
+                    "hidden",
+                    "superseded"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "global",
+                    "conversation"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Scope"
+            }
           }
         ],
         "responses": {
@@ -169,104 +157,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/MemoryList"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/conversations/{conversation_id}/memories": {
-      "post": {
-        "summary": "Create",
-        "operationId": "create_v1_conversations__conversation_id__memories_post",
-        "parameters": [
-          {
-            "name": "conversation_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Conversation Id"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/MemoryWrite"
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MemoryResult"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/memories/{memory_id}/correct": {
-      "post": {
-        "summary": "Correct",
-        "operationId": "correct_v1_memories__memory_id__correct_post",
-        "parameters": [
-          {
-            "name": "memory_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Memory Id"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/MemoryCorrection"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MemoryResult"
                 }
               }
             }
@@ -319,6 +209,347 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/memories/{memory_id}/hide": {
+      "post": {
+        "summary": "Hide",
+        "operationId": "hide_v1_memories__memory_id__hide_post",
+        "parameters": [
+          {
+            "name": "memory_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Memory Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryVisibility"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/memories/{memory_id}/unhide": {
+      "post": {
+        "summary": "Unhide",
+        "operationId": "unhide_v1_memories__memory_id__unhide_post",
+        "parameters": [
+          {
+            "name": "memory_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Memory Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryVisibility"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/memories/{memory_id}": {
+      "delete": {
+        "summary": "Delete",
+        "operationId": "delete_v1_memories__memory_id__delete",
+        "parameters": [
+          {
+            "name": "memory_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Memory Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryVisibility"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/conversations/{conversation_id}/memory/proposal": {
+      "get": {
+        "summary": "Get Current Memory Proposal",
+        "operationId": "get_current_memory_proposal_v1_conversations__conversation_id__memory_proposal_get",
+        "parameters": [
+          {
+            "name": "conversation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Conversation Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CurrentMemoryProposal"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/conversations/{conversation_id}/memory/proposal/decision": {
+      "post": {
+        "summary": "Decide Current Memory Proposal",
+        "operationId": "decide_current_memory_proposal_v1_conversations__conversation_id__memory_proposal_decision_post",
+        "parameters": [
+          {
+            "name": "conversation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Conversation Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemoryProposalChoice"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryProposalOutcome"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/changes/{change_id}/undo": {
+      "post": {
+        "summary": "Undo",
+        "description": "Undo one auto-saved change by id. Idempotent; 409 if the memory was changed since.",
+        "operationId": "undo_v1_changes__change_id__undo_post",
+        "parameters": [
+          {
+            "name": "change_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Change Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeUndone"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/usage": {
+      "get": {
+        "summary": "Usage",
+        "description": "Percent of the window used and when it resets; a closed or expired window reads 0% with no reset time.",
+        "operationId": "usage_v1_usage_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsageView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/onboarding": {
+      "get": {
+        "summary": "Get Onboarding",
+        "operationId": "get_onboarding_v1_onboarding_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OnboardingView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/onboarding/steps/{step}": {
+      "put": {
+        "summary": "Put Step",
+        "description": "Tick one step; idempotent. Unknown steps are 404 so a typo is never silently accepted.",
+        "operationId": "put_step_v1_onboarding_steps__step__put",
+        "parameters": [
+          {
+            "name": "step",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Step"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OnboardingView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/onboarding/skip": {
+      "post": {
+        "summary": "Post Skip",
+        "description": "Hide the checklist for good; idempotent.",
+        "operationId": "post_skip_v1_onboarding_skip_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OnboardingView"
                 }
               }
             }
@@ -382,6 +613,117 @@
             "content": {
               "application/json": {
                 "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/conversations/{conversation_id}/memory-mode": {
+      "put": {
+        "summary": "Set Memory Mode",
+        "operationId": "set_memory_mode_v1_conversations__conversation_id__memory_mode_put",
+        "parameters": [
+          {
+            "name": "conversation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Conversation Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemoryModeUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/account/reset": {
+      "post": {
+        "summary": "Reset",
+        "description": "Delete every conversation, memory, setting and game of the caller; the login stays (409 during a call).",
+        "operationId": "reset_v1_account_reset_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccountReset"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/conversations/{conversation_id}": {
+      "delete": {
+        "summary": "Delete",
+        "operationId": "delete_v1_conversations__conversation_id__delete",
+        "parameters": [
+          {
+            "name": "conversation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Conversation Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
               }
             }
           }
@@ -462,22 +804,6 @@
         }
       }
     },
-    "/v1/pipelines/providers": {
-      "get": {
-        "summary": "Providers",
-        "operationId": "providers_v1_pipelines_providers_get",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          }
-        }
-      }
-    },
     "/v1/voices": {
       "get": {
         "summary": "Voices",
@@ -520,95 +846,6 @@
                 "schema": {
                   "$ref": "#/components/schemas/VoiceCatalog"
                 }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/pipelines/validate": {
-      "post": {
-        "summary": "Validate",
-        "operationId": "validate_v1_pipelines_validate_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PipelineConfig"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/weather": {
-      "get": {
-        "summary": "Weather",
-        "operationId": "weather_v1_weather_get",
-        "parameters": [
-          {
-            "name": "city",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "City"
-            }
-          },
-          {
-            "name": "country",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Country"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
               }
             }
           },
@@ -698,6 +935,39 @@
         }
       }
     },
+    "/v1/voice/sessions/{session_id}/intro-complete": {
+      "post": {
+        "summary": "Intro Complete",
+        "description": "Browser confirmation that the full introduction played. Idempotent.",
+        "operationId": "intro_complete_v1_voice_sessions__session_id__intro_complete_post",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/internal/development/reserve": {
       "post": {
         "summary": "Development Reservation",
@@ -734,10 +1004,44 @@
         }
       }
     },
+    "/internal/agent/warm": {
+      "post": {
+        "summary": "Warm",
+        "description": "Best-effort latency warm-up; no turn, budget reservation or session state is involved.",
+        "operationId": "warm_internal_agent_warm_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
     "/internal/agent/bootstrap": {
       "post": {
         "summary": "Bootstrap",
         "operationId": "bootstrap_internal_agent_bootstrap_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/agent/intro-played": {
+      "post": {
+        "summary": "Intro Played",
+        "description": "Worker confirmation that the full introduction played to the end. Idempotent.",
+        "operationId": "intro_played_internal_agent_intro_played_post",
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -822,6 +1126,42 @@
         }
       }
     },
+    "/internal/agent/turn/metrics": {
+      "post": {
+        "summary": "Turn Metrics",
+        "operationId": "turn_metrics_internal_agent_turn_metrics_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TurnMetricsInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/internal/agent/command": {
       "post": {
         "summary": "Finalized Command",
@@ -861,6 +1201,45 @@
         }
       }
     },
+    "/internal/agent/command/peek": {
+      "post": {
+        "summary": "Peek Command",
+        "description": "Read-only: Jev's memory choice for a turn whose classification turn/start already started.\n\nApplies nothing and starts nothing. ``/internal/agent/command`` stays the one place a command is applied and\nthe authority on ``memory_op`` (it drops it when the turn is a command); the worker uses this answer only to\nstart a held model call early, and keeps it only when ``/command`` later names the same tool. A turn with no\nearly classification, or one that takes longer than ``PEEK_WAIT_SECONDS``, answers no choice.\n\n``answer`` is Jev's yes/no/other from the same classification, for the worker's own memory question (consent,\nclarify) when its exact words miss (\"yeah sure\"). It answers nothing when Jev also heard a specific request.",
+        "operationId": "peek_command_internal_agent_command_peek_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommandInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandPeekResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/internal/agent/tool/weather": {
       "post": {
         "summary": "Agent Weather",
@@ -870,6 +1249,114 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/WeatherInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/agent/tool/memory-propose": {
+      "post": {
+        "summary": "Agent Memory Propose",
+        "operationId": "agent_memory_propose_internal_agent_tool_memory_propose_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemoryProposeInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/agent/tool/memory-forget": {
+      "post": {
+        "summary": "Agent Memory Forget",
+        "operationId": "agent_memory_forget_internal_agent_tool_memory_forget_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemoryForgetInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/agent/tool/memory-recall": {
+      "post": {
+        "summary": "Agent Memory Recall",
+        "operationId": "agent_memory_recall_internal_agent_tool_memory_recall_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemoryQueryInput"
               }
             }
           },
@@ -933,10 +1420,316 @@
         }
       }
     },
-    "/v1/conversations/{conversation_id}/context": {
+    "/internal/agent/memory/save": {
+      "post": {
+        "summary": "Background Save Route",
+        "description": "Finish an automatic save the propose tool cleared (``saving``), after the reply.\n\nThe checks run again before the write, because memory mode, hidden facts or saved facts may have changed since\nthe tool answered. A fact that now needs the user's consent is not saved (``MEMORY_NEEDS_CONSENT``); the turn\nthat would have asked is over, so nothing is asked. An ended call may still finish its save.",
+        "operationId": "background_save_route_internal_agent_memory_save_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemorySave"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/agent/memory/observe": {
+      "post": {
+        "summary": "Observe Memory Route",
+        "description": "The background Jev observer for one finalized user turn; the worker publishes the returned change.\n\nCalled by the worker after the reply, never on the reply path. Flag off, no Jev, or nothing to save all\nanswer ``{\"change\": null}``; the observer's own failures are quiet, never an error for the worker.",
+        "operationId": "observe_memory_route_internal_agent_memory_observe_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemoryObserveInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/agent/tool/wordle-play": {
+      "post": {
+        "summary": "Agent Play Wordle",
+        "operationId": "agent_play_wordle_internal_agent_tool_wordle_play_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WordleToolInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/agent/tool/wordle-guess": {
+      "post": {
+        "summary": "Agent Guess Wordle",
+        "operationId": "agent_guess_wordle_internal_agent_tool_wordle_guess_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WordleToolInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/agent/tool/wordle-status": {
+      "post": {
+        "summary": "Agent Status Wordle",
+        "operationId": "agent_status_wordle_internal_agent_tool_wordle_status_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WordleToolInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/agent/tool/wordle-close": {
+      "post": {
+        "summary": "Agent Close Wordle",
+        "operationId": "agent_close_wordle_internal_agent_tool_wordle_close_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WordleToolInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/agent/tool/wordle-reset": {
+      "post": {
+        "summary": "Agent Reset Wordle",
+        "operationId": "agent_reset_wordle_internal_agent_tool_wordle_reset_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WordleToolInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/agent/tool/wordle-hint": {
+      "post": {
+        "summary": "Agent Hint Wordle",
+        "operationId": "agent_hint_wordle_internal_agent_tool_wordle_hint_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WordleToolInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/agent/wordle/latest": {
+      "post": {
+        "summary": "Agent Latest Wordle",
+        "operationId": "agent_latest_wordle_internal_agent_wordle_latest_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/conversations/{conversation_id}/turns/{turn_id}/context": {
       "get": {
-        "summary": "Get Context",
-        "operationId": "get_context_v1_conversations__conversation_id__context_get",
+        "summary": "Get Turn Context",
+        "operationId": "get_turn_context_v1_conversations__conversation_id__turns__turn_id__context_get",
         "parameters": [
           {
             "name": "conversation_id",
@@ -946,6 +1739,15 @@
               "type": "string",
               "title": "Conversation Id"
             }
+          },
+          {
+            "name": "turn_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Turn Id"
+            }
           }
         ],
         "responses": {
@@ -954,7 +1756,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ContextState"
+                  "$ref": "#/components/schemas/TurnContextReceipt"
                 }
               }
             }
@@ -972,10 +1774,10 @@
         }
       }
     },
-    "/v1/conversations/{conversation_id}/context/operations": {
+    "/v1/conversations/{conversation_id}/context/blocks": {
       "get": {
-        "summary": "Get Context Operations",
-        "operationId": "get_context_operations_v1_conversations__conversation_id__context_operations_get",
+        "summary": "Get Context Blocks",
+        "operationId": "get_context_blocks_v1_conversations__conversation_id__context_blocks_get",
         "parameters": [
           {
             "name": "conversation_id",
@@ -985,6 +1787,29 @@
               "type": "string",
               "title": "Conversation Id"
             }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
           }
         ],
         "responses": {
@@ -993,7 +1818,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ContextOperationList"
+                  "$ref": "#/components/schemas/ContextBlocks"
                 }
               }
             }
@@ -1011,196 +1836,17 @@
         }
       }
     },
-    "/v1/conversations/{conversation_id}/context/proposals": {
+    "/v1/wordle/reset": {
       "post": {
-        "summary": "Propose Context",
-        "operationId": "propose_context_v1_conversations__conversation_id__context_proposals_post",
-        "parameters": [
-          {
-            "name": "conversation_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Conversation Id"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ContextProposalInput"
-              }
-            }
-          }
-        },
+        "summary": "Reset",
+        "description": "Delete today's game for the owner (same puzzle, replayable) and return the fresh empty game.",
+        "operationId": "reset_v1_wordle_reset_post",
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ContextProposal"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/conversations/{conversation_id}/context/confirm": {
-      "post": {
-        "summary": "Confirm Context",
-        "operationId": "confirm_context_v1_conversations__conversation_id__context_confirm_post",
-        "parameters": [
-          {
-            "name": "conversation_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Conversation Id"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ContextConfirmInput"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ContextConfirmation"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/conversations/{conversation_id}/context/undo": {
-      "post": {
-        "summary": "Undo Context",
-        "operationId": "undo_context_v1_conversations__conversation_id__context_undo_post",
-        "parameters": [
-          {
-            "name": "conversation_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Conversation Id"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ContextUndoInput"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ContextUndoResult"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/conversations/{conversation_id}/context/exclusions": {
-      "post": {
-        "summary": "Propose Exclusion",
-        "operationId": "propose_exclusion_v1_conversations__conversation_id__context_exclusions_post",
-        "parameters": [
-          {
-            "name": "conversation_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Conversation Id"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ContextExclusionProposalInput"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ContextProposal"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
+                "schema": {}
               }
             }
           }
@@ -1275,10 +1921,48 @@
         }
       }
     },
-    "/internal/wordle/refresh": {
+    "/v1/wordle/guesses/check": {
       "post": {
-        "summary": "Refresh",
-        "operationId": "refresh_internal_wordle_refresh_post",
+        "summary": "Check",
+        "description": "Report whether a word would be accepted as a guess; records nothing.",
+        "operationId": "check_v1_wordle_guesses_check_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GuessCheckInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/wordle/hint": {
+      "get": {
+        "summary": "Hint",
+        "description": "What \"reveal the answer\" or \"I give up\" says: a hint mid-game, the answer only once the game is over.",
+        "operationId": "hint_v1_wordle_hint_get",
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -1294,115 +1978,21 @@
   },
   "components": {
     "schemas": {
-      "ActionSubmission": {
+      "AccountReset": {
         "properties": {
-          "conversation_id": {
+          "confirm": {
             "type": "string",
-            "maxLength": 100,
-            "minLength": 1,
-            "title": "Conversation Id"
-          },
-          "request_id": {
-            "type": "string",
-            "maxLength": 100,
-            "minLength": 1,
-            "title": "Request Id"
-          },
-          "expected_revision": {
-            "type": "integer",
-            "minimum": 0.0,
-            "title": "Expected Revision"
-          },
-          "source": {
-            "type": "string",
-            "enum": [
-              "ui",
-              "transcript"
-            ],
-            "title": "Source"
-          },
-          "action": {
-            "anyOf": [
-              {
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/AdjustSpeakingSpeed"
-                  },
-                  {
-                    "$ref": "#/components/schemas/SetSpeakingSpeed"
-                  },
-                  {
-                    "$ref": "#/components/schemas/SelectApprovedVoice"
-                  },
-                  {
-                    "$ref": "#/components/schemas/ShowConversationHistory"
-                  },
-                  {
-                    "$ref": "#/components/schemas/OpenMemoryExplorer"
-                  },
-                  {
-                    "$ref": "#/components/schemas/SetCaptionsVisible"
-                  },
-                  {
-                    "$ref": "#/components/schemas/SearchMemory"
-                  },
-                  {
-                    "$ref": "#/components/schemas/ProposeContextExclusion"
-                  },
-                  {
-                    "$ref": "#/components/schemas/RestoreContextOperation"
-                  }
-                ],
-                "discriminator": {
-                  "propertyName": "kind",
-                  "mapping": {
-                    "AdjustSpeakingSpeed": "#/components/schemas/AdjustSpeakingSpeed",
-                    "OpenMemoryExplorer": "#/components/schemas/OpenMemoryExplorer",
-                    "ProposeContextExclusion": "#/components/schemas/ProposeContextExclusion",
-                    "RestoreContextOperation": "#/components/schemas/RestoreContextOperation",
-                    "SearchMemory": "#/components/schemas/SearchMemory",
-                    "SelectApprovedVoice": "#/components/schemas/SelectApprovedVoice",
-                    "SetCaptionsVisible": "#/components/schemas/SetCaptionsVisible",
-                    "SetSpeakingSpeed": "#/components/schemas/SetSpeakingSpeed",
-                    "ShowConversationHistory": "#/components/schemas/ShowConversationHistory"
-                  }
-                }
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Action"
-          },
-          "transcript": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 500,
-                "minLength": 1
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Transcript"
-          },
-          "finalized": {
-            "type": "boolean",
-            "const": true,
-            "title": "Finalized",
-            "default": true
+            "const": "RESET",
+            "title": "Confirm"
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
-          "conversation_id",
-          "request_id",
-          "expected_revision",
-          "source"
+          "confirm"
         ],
-        "title": "ActionSubmission"
+        "title": "AccountReset",
+        "description": "The typed confirmation: a bare POST must never wipe an account."
       },
       "AdjustSpeakingSpeed": {
         "additionalProperties": false,
@@ -1437,6 +2027,30 @@
             "maxLength": 12000,
             "minLength": 1,
             "title": "Text"
+          },
+          "wordle_open": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wordle Open"
+          },
+          "ui_state": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object",
+                "maxProperties": 16
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ui State"
           }
         },
         "type": "object",
@@ -1465,6 +2079,11 @@
               "failed"
             ],
             "title": "Status"
+          },
+          "superseded": {
+            "type": "boolean",
+            "title": "Superseded",
+            "default": false
           }
         },
         "type": "object",
@@ -1481,7 +2100,7 @@
             "type": "string",
             "enum": [
               "openai",
-              "elevenlabs",
+              "deepgram_tts",
               "deepseek"
             ],
             "title": "Provider"
@@ -1499,6 +2118,52 @@
           "provider"
         ],
         "title": "BudgetReservation"
+      },
+      "ChangeUndone": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "undoable": {
+            "type": "boolean",
+            "title": "Undoable"
+          },
+          "memory_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memory Id"
+          },
+          "changed": {
+            "type": "boolean",
+            "title": "Changed"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "label",
+          "undoable",
+          "memory_id",
+          "changed"
+        ],
+        "title": "ChangeUndone"
       },
       "CommandInput": {
         "properties": {
@@ -1527,12 +2192,48 @@
         ],
         "title": "CommandKind"
       },
+      "CommandPeekResponse": {
+        "properties": {
+          "memory_op": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MemoryOpAnswer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "answer": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MemoryOpAnswer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "CommandPeekResponse"
+      },
       "CommandResponse": {
         "properties": {
           "command": {
             "anyOf": [
               {
                 "$ref": "#/components/schemas/CommandResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "memory_op": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MemoryOpAnswer"
               },
               {
                 "type": "null"
@@ -1591,6 +2292,22 @@
             ],
             "title": "Navigation"
           },
+          "theme": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "light",
+                  "dark",
+                  "system"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Theme"
+          },
           "changed": {
             "type": "boolean",
             "title": "Changed",
@@ -1613,6 +2330,18 @@
               }
             ],
             "title": "Detail"
+          },
+          "operation_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 36
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operation Id"
           }
         },
         "additionalProperties": false,
@@ -1625,183 +2354,37 @@
         "title": "CommandResult",
         "description": "The single result the UI applies and the worker speaks once."
       },
-      "ContextAmbiguity": {
+      "ContextBlock": {
         "properties": {
           "id": {
             "type": "string",
             "title": "Id"
           },
-          "content": {
+          "kind": {
             "type": "string",
-            "title": "Content"
+            "title": "Kind"
+          },
+          "role": {
+            "type": "string",
+            "title": "Role"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "truncated": {
+            "type": "boolean",
+            "title": "Truncated"
+          },
+          "estimated_tokens": {
+            "type": "integer",
+            "title": "Estimated Tokens"
+          },
+          "state": {
+            "type": "string",
+            "title": "State"
           },
           "reason": {
-            "type": "string",
-            "title": "Reason"
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "content",
-          "reason"
-        ],
-        "title": "ContextAmbiguity"
-      },
-      "ContextConfirmInput": {
-        "properties": {
-          "proposal": {
-            "type": "string",
-            "maxLength": 20000,
-            "minLength": 1,
-            "title": "Proposal"
-          },
-          "expected_revision": {
-            "type": "integer",
-            "minimum": 0.0,
-            "title": "Expected Revision"
-          },
-          "idempotency_key": {
-            "type": "string",
-            "maxLength": 100,
-            "minLength": 1,
-            "title": "Idempotency Key"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "proposal",
-          "expected_revision",
-          "idempotency_key"
-        ],
-        "title": "ContextConfirmInput"
-      },
-      "ContextConfirmation": {
-        "properties": {
-          "operation_id": {
-            "type": "string",
-            "title": "Operation Id"
-          },
-          "status": {
-            "type": "string",
-            "title": "Status"
-          },
-          "idempotent": {
-            "type": "boolean",
-            "title": "Idempotent"
-          },
-          "excluded_ids": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Excluded Ids"
-          },
-          "kept_ids": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Kept Ids"
-          },
-          "revision_before": {
-            "type": "integer",
-            "title": "Revision Before"
-          },
-          "revision_after": {
-            "type": "integer",
-            "title": "Revision After"
-          },
-          "diff": {
-            "$ref": "#/components/schemas/ContextDiff"
-          }
-        },
-        "type": "object",
-        "required": [
-          "operation_id",
-          "status",
-          "idempotent",
-          "excluded_ids",
-          "kept_ids",
-          "revision_before",
-          "revision_after",
-          "diff"
-        ],
-        "title": "ContextConfirmation"
-      },
-      "ContextDiff": {
-        "properties": {
-          "added": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Added"
-          },
-          "removed": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Removed"
-          },
-          "kept": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Kept"
-          },
-          "revision_before": {
-            "type": "integer",
-            "title": "Revision Before"
-          },
-          "revision_after": {
-            "type": "integer",
-            "title": "Revision After"
-          }
-        },
-        "type": "object",
-        "required": [
-          "added",
-          "removed",
-          "kept",
-          "revision_before",
-          "revision_after"
-        ],
-        "title": "ContextDiff"
-      },
-      "ContextExclusionProposalInput": {
-        "properties": {
-          "memory_ids": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "maxItems": 20,
-            "minItems": 1,
-            "title": "Memory Ids"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "memory_ids"
-        ],
-        "title": "ContextExclusionProposalInput"
-      },
-      "ContextMatch": {
-        "properties": {
-          "id": {
-            "type": "string",
-            "title": "Id"
-          },
-          "content": {
-            "type": "string",
-            "title": "Content"
-          },
-          "source_turn_id": {
             "anyOf": [
               {
                 "type": "string"
@@ -1810,75 +2393,121 @@
                 "type": "null"
               }
             ],
-            "title": "Source Turn Id"
-          },
-          "score": {
-            "type": "number",
-            "title": "Score"
-          },
-          "kind": {
-            "type": "string",
-            "title": "Kind"
+            "title": "Reason"
           }
         },
         "type": "object",
         "required": [
           "id",
-          "content",
-          "source_turn_id",
-          "score",
-          "kind"
+          "kind",
+          "role",
+          "text",
+          "truncated",
+          "estimated_tokens",
+          "state",
+          "reason"
         ],
-        "title": "ContextMatch"
+        "title": "ContextBlock"
       },
-      "ContextOperationItem": {
+      "ContextBlockCounts": {
         "properties": {
-          "id": {
-            "type": "string",
-            "title": "Id"
+          "included": {
+            "type": "integer",
+            "title": "Included"
           },
-          "command_type": {
-            "type": "string",
-            "title": "Command Type"
+          "excluded": {
+            "type": "integer",
+            "title": "Excluded"
           },
-          "outcome": {
-            "type": "string",
-            "title": "Outcome"
+          "blocked": {
+            "type": "integer",
+            "title": "Blocked"
           },
-          "revision_before": {
+          "outside_window": {
+            "type": "integer",
+            "title": "Outside Window"
+          },
+          "not_sent": {
+            "type": "integer",
+            "title": "Not Sent"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "included",
+          "excluded",
+          "blocked",
+          "outside_window",
+          "not_sent",
+          "total"
+        ],
+        "title": "ContextBlockCounts"
+      },
+      "ContextBlocks": {
+        "properties": {
+          "conversation_id": {
+            "type": "string",
+            "title": "Conversation Id"
+          },
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          },
+          "token_estimate_method": {
+            "type": "string",
+            "title": "Token Estimate Method"
+          },
+          "included_tokens_estimate": {
+            "type": "integer",
+            "title": "Included Tokens Estimate"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/ContextBlockCounts"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          },
+          "offset": {
+            "type": "integer",
+            "title": "Offset"
+          },
+          "has_more": {
+            "type": "boolean",
+            "title": "Has More"
+          },
+          "blocks": {
+            "items": {
+              "$ref": "#/components/schemas/ContextBlock"
+            },
+            "type": "array",
+            "title": "Blocks"
+          }
+        },
+        "type": "object",
+        "required": [
+          "conversation_id",
+          "revision",
+          "token_estimate_method",
+          "included_tokens_estimate",
+          "counts",
+          "limit",
+          "offset",
+          "has_more",
+          "blocks"
+        ],
+        "title": "ContextBlocks"
+      },
+      "CurrentMemoryProposal": {
+        "properties": {
+          "proposal": {
             "anyOf": [
               {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Revision Before"
-          },
-          "revision_after": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Revision After"
-          },
-          "idempotency_key": {
-            "type": "string",
-            "title": "Idempotency Key"
-          },
-          "created_at": {
-            "type": "string",
-            "title": "Created At"
-          },
-          "diff": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ContextDiff"
+                "$ref": "#/components/schemas/MemoryProposalArm"
               },
               {
                 "type": "null"
@@ -1886,270 +2515,40 @@
             ]
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
-          "id",
-          "command_type",
-          "outcome",
-          "idempotency_key",
-          "created_at",
-          "diff"
+          "proposal"
         ],
-        "title": "ContextOperationItem"
+        "title": "CurrentMemoryProposal"
       },
-      "ContextOperationList": {
+      "EndCall": {
+        "additionalProperties": false,
         "properties": {
-          "conversation_id": {
-            "type": "string",
-            "title": "Conversation Id"
-          },
-          "revision": {
-            "type": "integer",
-            "title": "Revision"
-          },
-          "operations": {
-            "items": {
-              "$ref": "#/components/schemas/ContextOperationItem"
-            },
-            "type": "array",
-            "title": "Operations"
+          "kind": {
+            "const": "EndCall",
+            "default": "EndCall",
+            "title": "Kind",
+            "type": "string"
           }
         },
-        "type": "object",
-        "required": [
-          "conversation_id",
-          "revision",
-          "operations"
-        ],
-        "title": "ContextOperationList"
+        "title": "EndCall",
+        "type": "object"
       },
-      "ContextPreserved": {
+      "GuessCheckInput": {
         "properties": {
-          "id": {
+          "word": {
             "type": "string",
-            "title": "Id"
-          },
-          "content": {
-            "type": "string",
-            "title": "Content"
-          },
-          "reason": {
-            "type": "string",
-            "title": "Reason"
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "content",
-          "reason"
-        ],
-        "title": "ContextPreserved"
-      },
-      "ContextProposal": {
-        "properties": {
-          "conversation_id": {
-            "type": "string",
-            "title": "Conversation Id"
-          },
-          "query": {
-            "type": "string",
-            "title": "Query"
-          },
-          "revision": {
-            "type": "integer",
-            "title": "Revision"
-          },
-          "proposal": {
-            "type": "string",
-            "title": "Proposal"
-          },
-          "matches": {
-            "items": {
-              "$ref": "#/components/schemas/ContextMatch"
-            },
-            "type": "array",
-            "title": "Matches"
-          },
-          "preserved": {
-            "items": {
-              "$ref": "#/components/schemas/ContextPreserved"
-            },
-            "type": "array",
-            "title": "Preserved"
-          },
-          "ambiguous": {
-            "items": {
-              "$ref": "#/components/schemas/ContextAmbiguity"
-            },
-            "type": "array",
-            "title": "Ambiguous"
-          },
-          "requires_clarification": {
-            "type": "boolean",
-            "title": "Requires Clarification"
-          },
-          "diff": {
-            "$ref": "#/components/schemas/ContextDiff"
-          }
-        },
-        "type": "object",
-        "required": [
-          "conversation_id",
-          "query",
-          "revision",
-          "proposal",
-          "matches",
-          "preserved",
-          "ambiguous",
-          "requires_clarification",
-          "diff"
-        ],
-        "title": "ContextProposal"
-      },
-      "ContextProposalInput": {
-        "properties": {
-          "query": {
-            "type": "string",
-            "maxLength": 200,
-            "minLength": 1,
-            "title": "Query"
-          },
-          "keep": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Keep",
-            "default": []
-          },
-          "exclude": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Exclude",
-            "default": []
-          },
-          "limit": {
-            "type": "integer",
-            "maximum": 20.0,
-            "minimum": 1.0,
-            "title": "Limit",
-            "default": 20
+            "maxLength": 20,
+            "title": "Word"
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
-          "query"
+          "word"
         ],
-        "title": "ContextProposalInput"
-      },
-      "ContextState": {
-        "properties": {
-          "conversation_id": {
-            "type": "string",
-            "title": "Conversation Id"
-          },
-          "revision": {
-            "type": "integer",
-            "title": "Revision"
-          },
-          "excluded_ids": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Excluded Ids"
-          }
-        },
-        "type": "object",
-        "required": [
-          "conversation_id",
-          "revision",
-          "excluded_ids"
-        ],
-        "title": "ContextState"
-      },
-      "ContextUndoInput": {
-        "properties": {
-          "operation_id": {
-            "type": "string",
-            "maxLength": 36,
-            "minLength": 1,
-            "title": "Operation Id"
-          },
-          "expected_revision": {
-            "type": "integer",
-            "minimum": 0.0,
-            "title": "Expected Revision"
-          },
-          "idempotency_key": {
-            "type": "string",
-            "maxLength": 100,
-            "minLength": 1,
-            "title": "Idempotency Key"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "operation_id",
-          "expected_revision",
-          "idempotency_key"
-        ],
-        "title": "ContextUndoInput"
-      },
-      "ContextUndoResult": {
-        "properties": {
-          "operation_id": {
-            "type": "string",
-            "title": "Operation Id"
-          },
-          "restored_operation_id": {
-            "type": "string",
-            "title": "Restored Operation Id"
-          },
-          "status": {
-            "type": "string",
-            "title": "Status"
-          },
-          "idempotent": {
-            "type": "boolean",
-            "title": "Idempotent"
-          },
-          "restored_ids": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Restored Ids"
-          },
-          "revision_before": {
-            "type": "integer",
-            "title": "Revision Before"
-          },
-          "revision_after": {
-            "type": "integer",
-            "title": "Revision After"
-          },
-          "diff": {
-            "$ref": "#/components/schemas/ContextDiff"
-          }
-        },
-        "type": "object",
-        "required": [
-          "operation_id",
-          "restored_operation_id",
-          "status",
-          "idempotent",
-          "restored_ids",
-          "revision_before",
-          "revision_after",
-          "diff"
-        ],
-        "title": "ContextUndoResult"
+        "title": "GuessCheckInput"
       },
       "GuessInput": {
         "properties": {
@@ -2187,42 +2586,6 @@
         "type": "object",
         "title": "HTTPValidationError"
       },
-      "HandledAction": {
-        "properties": {
-          "handled": {
-            "type": "boolean",
-            "const": true,
-            "title": "Handled"
-          },
-          "result": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/SettingsActionResult"
-              },
-              {
-                "$ref": "#/components/schemas/NavigationActionResult"
-              },
-              {
-                "$ref": "#/components/schemas/CommandResult"
-              },
-              {
-                "additionalProperties": {
-                  "$ref": "#/components/schemas/JsonValue"
-                },
-                "type": "object"
-              }
-            ],
-            "title": "Result"
-          }
-        },
-        "type": "object",
-        "required": [
-          "handled",
-          "result"
-        ],
-        "title": "HandledAction"
-      },
-      "JsonValue": {},
       "MemoryConfirm": {
         "properties": {
           "token": {
@@ -2248,46 +2611,49 @@
         ],
         "title": "MemoryConfirm"
       },
-      "MemoryCorrection": {
+      "MemoryForgetInput": {
         "properties": {
-          "content": {
-            "type": "string",
-            "maxLength": 4000,
-            "minLength": 1,
-            "title": "Content"
-          },
-          "expected_version": {
-            "type": "integer",
-            "minimum": 1.0,
-            "title": "Expected Version"
-          },
-          "source_turn_id": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 100
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Source Turn Id"
-          },
-          "idempotency_key": {
+          "turn_id": {
             "type": "string",
             "maxLength": 100,
             "minLength": 1,
-            "title": "Idempotency Key"
+            "title": "Turn Id"
+          },
+          "request_id": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Request Id"
+          },
+          "topic": {
+            "type": "string",
+            "maxLength": 500,
+            "title": "Topic",
+            "default": ""
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "topic",
+              "this_chat",
+              "everything"
+            ],
+            "title": "Scope",
+            "default": "topic"
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 500,
+            "title": "Query",
+            "default": ""
           }
         },
-        "additionalProperties": false,
         "type": "object",
         "required": [
-          "content",
-          "expected_version",
-          "idempotency_key"
+          "turn_id",
+          "request_id"
         ],
-        "title": "MemoryCorrection"
+        "title": "MemoryForgetInput"
       },
       "MemoryList": {
         "properties": {
@@ -2346,6 +2712,14 @@
           "status": {
             "type": "string",
             "title": "Status"
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "global",
+              "conversation"
+            ],
+            "title": "Scope"
           },
           "source_conversation_id": {
             "type": "string",
@@ -2423,6 +2797,7 @@
           "kind",
           "version",
           "status",
+          "scope",
           "source_conversation_id",
           "source_turn_id",
           "supersedes_id",
@@ -2430,6 +2805,242 @@
           "updated_at"
         ],
         "title": "MemoryListItem"
+      },
+      "MemoryModeUpdate": {
+        "properties": {
+          "mode": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "off",
+                  "ask",
+                  "auto"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mode"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "mode"
+        ],
+        "title": "MemoryModeUpdate"
+      },
+      "MemoryObserveInput": {
+        "properties": {
+          "turn_id": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Turn Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "turn_id"
+        ],
+        "title": "MemoryObserveInput"
+      },
+      "MemoryOpAnswer": {
+        "properties": {
+          "choice": {
+            "type": "string",
+            "title": "Choice"
+          },
+          "probability": {
+            "type": "number",
+            "title": "Probability"
+          }
+        },
+        "type": "object",
+        "required": [
+          "choice",
+          "probability"
+        ],
+        "title": "MemoryOpAnswer"
+      },
+      "MemoryProposalArm": {
+        "properties": {
+          "confirmation_id": {
+            "type": "string",
+            "title": "Confirmation Id"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "save",
+              "replace"
+            ],
+            "title": "Kind"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "confirmation_id",
+          "text",
+          "kind",
+          "created_at"
+        ],
+        "title": "MemoryProposalArm",
+        "description": "The armed proposal as the browser card shows it: no token, no request key."
+      },
+      "MemoryProposalChoice": {
+        "properties": {
+          "confirmation_id": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Confirmation Id"
+          },
+          "decision": {
+            "type": "string",
+            "enum": [
+              "confirm",
+              "decline"
+            ],
+            "title": "Decision"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "confirmation_id",
+          "decision"
+        ],
+        "title": "MemoryProposalChoice"
+      },
+      "MemoryProposalOutcome": {
+        "properties": {
+          "decided": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "declined"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "memory": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MemoryResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "idempotent": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Idempotent"
+          },
+          "promoted": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Promoted"
+          },
+          "previous_content": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Content"
+          },
+          "previous_subject": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Subject"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "MemoryProposalOutcome"
+      },
+      "MemoryProposeInput": {
+        "properties": {
+          "turn_id": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Turn Id"
+          },
+          "request_id": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Request Id"
+          },
+          "fact": {
+            "type": "string",
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Fact"
+          },
+          "background_save": {
+            "type": "boolean",
+            "title": "Background Save",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "turn_id",
+          "request_id",
+          "fact"
+        ],
+        "title": "MemoryProposeInput"
       },
       "MemoryQuery": {
         "properties": {
@@ -2458,6 +3069,35 @@
           "query"
         ],
         "title": "MemoryQuery"
+      },
+      "MemoryQueryInput": {
+        "properties": {
+          "turn_id": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Turn Id"
+          },
+          "request_id": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Request Id"
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Query"
+          }
+        },
+        "type": "object",
+        "required": [
+          "turn_id",
+          "request_id",
+          "query"
+        ],
+        "title": "MemoryQueryInput"
       },
       "MemoryResult": {
         "properties": {
@@ -2532,101 +3172,137 @@
         ],
         "title": "MemoryResult"
       },
-      "MemoryWrite": {
+      "MemorySave": {
         "properties": {
-          "content": {
+          "token": {
             "type": "string",
-            "maxLength": 4000,
+            "maxLength": 20000,
             "minLength": 1,
-            "title": "Content"
+            "title": "Token"
+          }
+        },
+        "type": "object",
+        "required": [
+          "token"
+        ],
+        "title": "MemorySave"
+      },
+      "MemoryVisibility": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
           },
-          "source_turn_id": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 100
-              },
-              {
-                "type": "null"
-              }
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "hidden",
+              "deleted"
             ],
-            "title": "Source Turn Id"
+            "title": "Status"
           },
-          "idempotency_key": {
-            "type": "string",
-            "maxLength": 100,
-            "minLength": 1,
-            "title": "Idempotency Key"
+          "changed": {
+            "type": "boolean",
+            "title": "Changed"
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
-          "content",
-          "idempotency_key"
+          "id",
+          "status",
+          "changed"
         ],
-        "title": "MemoryWrite"
+        "title": "MemoryVisibility"
       },
-      "ModelChoice": {
+      "ModelUsage": {
         "properties": {
-          "provider": {
-            "type": "string",
-            "title": "Provider"
+          "prompt": {
+            "type": "integer",
+            "maximum": 1000000.0,
+            "minimum": 0.0,
+            "title": "Prompt"
           },
-          "model": {
-            "type": "string",
-            "title": "Model"
+          "completion": {
+            "type": "integer",
+            "maximum": 1000000.0,
+            "minimum": 0.0,
+            "title": "Completion"
           },
-          "language": {
-            "type": "string",
-            "title": "Language",
-            "default": "ar"
-          },
-          "voice_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Voice Id"
+          "cached": {
+            "type": "integer",
+            "maximum": 1000000.0,
+            "minimum": 0.0,
+            "title": "Cached",
+            "default": 0
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
-          "provider",
-          "model"
+          "prompt",
+          "completion"
         ],
-        "title": "ModelChoice"
+        "title": "ModelUsage",
+        "description": "One model call's token counts, as the provider reported them."
       },
-      "NavigationActionResult": {
+      "MuteMicrophone": {
+        "additionalProperties": false,
         "properties": {
           "kind": {
-            "type": "string",
-            "enum": [
-              "ShowConversationHistory",
-              "OpenMemoryExplorer"
-            ],
-            "title": "Kind"
+            "const": "MuteMicrophone",
+            "default": "MuteMicrophone",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "title": "MuteMicrophone",
+        "type": "object"
+      },
+      "NewConversation": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "NewConversation",
+            "default": "NewConversation",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "title": "NewConversation",
+        "type": "object"
+      },
+      "OnboardingView": {
+        "properties": {
+          "steps": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Steps"
           },
-          "navigation": {
-            "type": "string",
-            "enum": [
-              "history",
-              "memory_explorer"
-            ],
-            "title": "Navigation"
+          "done": {
+            "type": "boolean",
+            "title": "Done"
+          },
+          "skipped": {
+            "type": "boolean",
+            "title": "Skipped"
+          },
+          "show": {
+            "type": "boolean",
+            "title": "Show"
           }
         },
         "type": "object",
         "required": [
-          "kind",
-          "navigation"
+          "steps",
+          "done",
+          "skipped",
+          "show"
         ],
-        "title": "NavigationActionResult"
+        "title": "OnboardingView"
       },
       "OpenMemoryExplorer": {
         "additionalProperties": false,
@@ -2640,50 +3316,6 @@
         },
         "title": "OpenMemoryExplorer",
         "type": "object"
-      },
-      "PipelineConfig": {
-        "properties": {
-          "runtime": {
-            "type": "string",
-            "const": "livekit_remote",
-            "title": "Runtime",
-            "default": "livekit_remote"
-          },
-          "stt": {
-            "$ref": "#/components/schemas/ModelChoice"
-          },
-          "llm": {
-            "$ref": "#/components/schemas/ModelChoice"
-          },
-          "tts": {
-            "$ref": "#/components/schemas/ModelChoice"
-          },
-          "response_tier": {
-            "type": "integer",
-            "maximum": 5.0,
-            "minimum": 1.0,
-            "title": "Response Tier",
-            "default": 2
-          },
-          "response_preference": {
-            "$ref": "#/components/schemas/ResponsePreference",
-            "default": "automatic"
-          },
-          "revision": {
-            "type": "integer",
-            "title": "Revision",
-            "default": 2
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "stt",
-          "llm",
-          "tts"
-        ],
-        "title": "PipelineConfig",
-        "description": "Already-resolved session configuration, including valid preference overrides.\n\nThe output cap is derived, never supplied."
       },
       "ProposeContextExclusion": {
         "additionalProperties": false,
@@ -2830,6 +3462,45 @@
         "title": "SetCaptionsVisible",
         "type": "object"
       },
+      "SetMemoryMode": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "SetMemoryMode",
+            "default": "SetMemoryMode",
+            "title": "Kind",
+            "type": "string"
+          },
+          "mode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "off",
+                  "ask",
+                  "auto"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Mode"
+          },
+          "scope": {
+            "default": "account",
+            "enum": [
+              "chat",
+              "account"
+            ],
+            "title": "Scope",
+            "type": "string"
+          }
+        },
+        "title": "SetMemoryMode",
+        "type": "object"
+      },
       "SetSpeakingSpeed": {
         "additionalProperties": false,
         "properties": {
@@ -2852,6 +3523,32 @@
         "title": "SetSpeakingSpeed",
         "type": "object"
       },
+      "SetTheme": {
+        "additionalProperties": false,
+        "description": "A browser-local theme choice.\n\nDeliberately absent from :class:`UserSettings`: a theme belongs to one\nbrowser's presentation, so the server records no preference and the result\nonly carries the hint the client applies.",
+        "properties": {
+          "kind": {
+            "const": "SetTheme",
+            "default": "SetTheme",
+            "title": "Kind",
+            "type": "string"
+          },
+          "theme": {
+            "enum": [
+              "light",
+              "dark",
+              "system"
+            ],
+            "title": "Theme",
+            "type": "string"
+          }
+        },
+        "required": [
+          "theme"
+        ],
+        "title": "SetTheme",
+        "type": "object"
+      },
       "SettingsActionResult": {
         "properties": {
           "kind": {
@@ -2860,7 +3557,8 @@
               "AdjustSpeakingSpeed",
               "SetSpeakingSpeed",
               "SelectApprovedVoice",
-              "SetCaptionsVisible"
+              "SetCaptionsVisible",
+              "SetMemoryMode"
             ],
             "title": "Kind"
           },
@@ -2911,7 +3609,25 @@
                 "$ref": "#/components/schemas/OpenMemoryExplorer"
               },
               {
+                "$ref": "#/components/schemas/EndCall"
+              },
+              {
+                "$ref": "#/components/schemas/MuteMicrophone"
+              },
+              {
+                "$ref": "#/components/schemas/NewConversation"
+              },
+              {
+                "$ref": "#/components/schemas/ShowHelp"
+              },
+              {
                 "$ref": "#/components/schemas/SetCaptionsVisible"
+              },
+              {
+                "$ref": "#/components/schemas/SetMemoryMode"
+              },
+              {
+                "$ref": "#/components/schemas/SetTheme"
               },
               {
                 "$ref": "#/components/schemas/SearchMemory"
@@ -2928,14 +3644,20 @@
               "propertyName": "kind",
               "mapping": {
                 "AdjustSpeakingSpeed": "#/components/schemas/AdjustSpeakingSpeed",
+                "EndCall": "#/components/schemas/EndCall",
+                "MuteMicrophone": "#/components/schemas/MuteMicrophone",
+                "NewConversation": "#/components/schemas/NewConversation",
                 "OpenMemoryExplorer": "#/components/schemas/OpenMemoryExplorer",
                 "ProposeContextExclusion": "#/components/schemas/ProposeContextExclusion",
                 "RestoreContextOperation": "#/components/schemas/RestoreContextOperation",
                 "SearchMemory": "#/components/schemas/SearchMemory",
                 "SelectApprovedVoice": "#/components/schemas/SelectApprovedVoice",
                 "SetCaptionsVisible": "#/components/schemas/SetCaptionsVisible",
+                "SetMemoryMode": "#/components/schemas/SetMemoryMode",
                 "SetSpeakingSpeed": "#/components/schemas/SetSpeakingSpeed",
-                "ShowConversationHistory": "#/components/schemas/ShowConversationHistory"
+                "SetTheme": "#/components/schemas/SetTheme",
+                "ShowConversationHistory": "#/components/schemas/ShowConversationHistory",
+                "ShowHelp": "#/components/schemas/ShowHelp"
               }
             }
           }
@@ -2961,6 +3683,28 @@
           }
         },
         "title": "ShowConversationHistory",
+        "type": "object"
+      },
+      "ShowHelp": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "ShowHelp",
+            "default": "ShowHelp",
+            "title": "Kind",
+            "type": "string"
+          },
+          "topic": {
+            "default": "general",
+            "enum": [
+              "general",
+              "memory"
+            ],
+            "title": "Topic",
+            "type": "string"
+          }
+        },
+        "title": "ShowHelp",
         "type": "object"
       },
       "StartVoice": {
@@ -3008,6 +3752,15 @@
           "response_preference": {
             "$ref": "#/components/schemas/ResponsePreference",
             "default": "automatic"
+          },
+          "intro_delivery": {
+            "type": "string",
+            "enum": [
+              "worker",
+              "browser"
+            ],
+            "title": "Intro Delivery",
+            "default": "worker"
           }
         },
         "type": "object",
@@ -3016,19 +3769,794 @@
         ],
         "title": "StartVoice"
       },
-      "UnhandledAction": {
+      "TurnContextBudget": {
         "properties": {
-          "handled": {
+          "used_chars": {
+            "type": "integer",
+            "title": "Used Chars"
+          },
+          "limit_chars": {
+            "type": "integer",
+            "title": "Limit Chars"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "used_chars",
+          "limit_chars"
+        ],
+        "title": "TurnContextBudget"
+      },
+      "TurnContextDiff": {
+        "properties": {
+          "added": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Added"
+          },
+          "removed": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Removed"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "added",
+          "removed"
+        ],
+        "title": "TurnContextDiff"
+      },
+      "TurnContextExcluded": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "hidden",
+              "excluded_in_conversation",
+              "deleted",
+              "derived",
+              "source_of_blocked_memory",
+              "restates_forgotten_fact"
+            ],
+            "title": "Reason"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "reason"
+        ],
+        "title": "TurnContextExcluded"
+      },
+      "TurnContextIncluded": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "memory",
+              "tool",
+              "history"
+            ],
+            "title": "Kind"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "trust": {
+            "type": "string",
+            "enum": [
+              "data",
+              "conversation"
+            ],
+            "title": "Trust"
+          },
+          "withheld": {
             "type": "boolean",
-            "const": false,
-            "title": "Handled"
+            "title": "Withheld",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "text",
+          "trust"
+        ],
+        "title": "TurnContextIncluded"
+      },
+      "TurnContextReceipt": {
+        "properties": {
+          "turn_id": {
+            "type": "string",
+            "title": "Turn Id"
+          },
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          },
+          "prompt_sha256": {
+            "type": "string",
+            "title": "Prompt Sha256",
+            "description": "Digest of this receipt's own content (revision, ids, shown text), not of the compiled prompt."
+          },
+          "history_count": {
+            "type": "integer",
+            "title": "History Count"
+          },
+          "included": {
+            "items": {
+              "$ref": "#/components/schemas/TurnContextIncluded"
+            },
+            "type": "array",
+            "title": "Included"
+          },
+          "excluded": {
+            "items": {
+              "$ref": "#/components/schemas/TurnContextExcluded"
+            },
+            "type": "array",
+            "title": "Excluded"
+          },
+          "budget": {
+            "$ref": "#/components/schemas/TurnContextBudget"
+          },
+          "previous_turn_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Turn Id"
+          },
+          "diff": {
+            "$ref": "#/components/schemas/TurnContextDiff"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "turn_id",
+          "revision",
+          "prompt_sha256",
+          "history_count",
+          "included",
+          "excluded",
+          "budget",
+          "previous_turn_id",
+          "diff"
+        ],
+        "title": "TurnContextReceipt"
+      },
+      "TurnMetricsInput": {
+        "properties": {
+          "turn_id": {
+            "type": "string",
+            "maxLength": 36,
+            "title": "Turn Id"
+          },
+          "stt_ms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 120000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stt Ms"
+          },
+          "eot_ms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 120000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Eot Ms"
+          },
+          "llm_ttft_ms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 120000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Llm Ttft Ms"
+          },
+          "tts_ttfb_ms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 120000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tts Ttfb Ms"
+          },
+          "ttfa_ms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 120000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ttfa Ms"
+          },
+          "stages": {
+            "$ref": "#/components/schemas/TurnStageMetrics"
+          },
+          "usage_calls": {
+            "items": {
+              "$ref": "#/components/schemas/ModelUsage"
+            },
+            "type": "array",
+            "maxItems": 16,
+            "title": "Usage Calls"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "turn_id"
+        ],
+        "title": "TurnMetricsInput"
+      },
+      "TurnStageMetrics": {
+        "properties": {
+          "turn_start_ms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 120000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Turn Start Ms"
+          },
+          "command_ms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 120000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command Ms"
+          },
+          "llm_reserve_ms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 120000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Llm Reserve Ms"
+          },
+          "tts_reserve_ms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 120000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tts Reserve Ms"
+          },
+          "turn_start_server_ms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 120000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Turn Start Server Ms"
+          },
+          "turn_start_db_ms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 120000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Turn Start Db Ms"
+          },
+          "api_connect_ms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 120000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Api Connect Ms"
+          },
+          "api_headers_ms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 120000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Api Headers Ms"
+          },
+          "api_body_ms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 120000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Api Body Ms"
+          },
+          "command_server_ms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 120000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command Server Ms"
+          },
+          "command_db_ms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 120000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command Db Ms"
+          },
+          "command_api_headers_ms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 120000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command Api Headers Ms"
+          },
+          "model_first_chunk_ms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 120000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model First Chunk Ms"
+          },
+          "release_wait_ms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 120000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Release Wait Ms"
+          },
+          "reassurance_ms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 120000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reassurance Ms"
+          },
+          "first_answer_ms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 120000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Answer Ms"
+          },
+          "t_turn_start_begin_ms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 120000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "T Turn Start Begin Ms"
+          },
+          "t_turn_start_end_ms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 120000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "T Turn Start End Ms"
+          },
+          "t_command_begin_ms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 120000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "T Command Begin Ms"
+          },
+          "t_command_end_ms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 120000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "T Command End Ms"
+          },
+          "t_model_request_ms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 120000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "T Model Request Ms"
+          },
+          "t_model_first_chunk_ms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 120000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "T Model First Chunk Ms"
+          },
+          "t_tool_start_ms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 120000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "T Tool Start Ms"
+          },
+          "t_tool_end_ms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 120000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "T Tool End Ms"
+          },
+          "t_tts_first_ms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 120000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "T Tts First Ms"
+          },
+          "prompt_cache_hit_tokens": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 2000000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Cache Hit Tokens"
+          },
+          "prompt_cache_miss_tokens": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 2000000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Cache Miss Tokens"
+          },
+          "prompt_cache_hit_tokens_2": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 2000000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Cache Hit Tokens 2"
+          },
+          "prompt_cache_miss_tokens_2": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 2000000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Cache Miss Tokens 2"
+          },
+          "request_bytes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 1000000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Bytes"
+          },
+          "provider_connect_ms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 120000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Connect Ms"
+          },
+          "provider_headers_ms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 120000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Headers Ms"
+          },
+          "loop_lag_ms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 120000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Loop Lag Ms"
+          },
+          "predicted_prefix_hit_pct": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 100.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Predicted Prefix Hit Pct"
+          },
+          "speculation_exact": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 1.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Speculation Exact"
+          },
+          "speculation_prefix_pct": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 100.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Speculation Prefix Pct"
+          },
+          "speculation_used": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 1.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Speculation Used"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "TurnStageMetrics"
+      },
+      "UsageView": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "percent_used": {
+            "type": "integer",
+            "title": "Percent Used"
+          },
+          "resets_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resets At"
           }
         },
         "type": "object",
         "required": [
-          "handled"
+          "enabled",
+          "percent_used",
+          "resets_at"
         ],
-        "title": "UnhandledAction"
+        "title": "UsageView"
       },
       "UserSettings": {
         "additionalProperties": false,
@@ -3061,6 +4589,16 @@
           "response_preference": {
             "$ref": "#/components/schemas/ResponsePreference",
             "default": "automatic"
+          },
+          "memory_mode": {
+            "default": "auto",
+            "enum": [
+              "off",
+              "ask",
+              "auto"
+            ],
+            "title": "Memory Mode",
+            "type": "string"
           },
           "revision": {
             "default": 0,
@@ -3156,6 +4694,50 @@
             "type": "array",
             "title": "Languages",
             "default": []
+          },
+          "gender": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gender"
+          },
+          "accent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accent"
+          },
+          "age": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Age"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
           }
         },
         "type": "object",
@@ -3180,7 +4762,6 @@
           "city": {
             "type": "string",
             "maxLength": 120,
-            "minLength": 1,
             "title": "City"
           },
           "country": {
@@ -3203,6 +4784,45 @@
           "city"
         ],
         "title": "WeatherInput"
+      },
+      "WordleToolInput": {
+        "properties": {
+          "turn_id": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Turn Id"
+          },
+          "request_id": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Request Id"
+          },
+          "word": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 40
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Word"
+          },
+          "confirm": {
+            "type": "boolean",
+            "title": "Confirm",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "turn_id",
+          "request_id"
+        ],
+        "title": "WordleToolInput"
       },
       "ResponsePolicy": {
         "additionalProperties": false,
@@ -3230,106 +4850,6 @@
           "max_output_tokens"
         ],
         "title": "ResponsePolicy",
-        "type": "object"
-      },
-      "Complexity": {
-        "enum": [
-          "simple",
-          "complex"
-        ],
-        "title": "Complexity",
-        "type": "string"
-      },
-      "DecisionSource": {
-        "enum": [
-          "local_exact",
-          "jev",
-          "bypass"
-        ],
-        "title": "DecisionSource",
-        "type": "string"
-      },
-      "Intent": {
-        "enum": [
-          "conversation",
-          "ui_control",
-          "voice_setting",
-          "memory_search",
-          "memory_modification",
-          "conversation_navigation",
-          "tool_request",
-          "ambiguous"
-        ],
-        "title": "Intent",
-        "type": "string"
-      },
-      "Decision": {
-        "additionalProperties": false,
-        "description": "Validated routing output. Vendor confidence is informational, not evidence.",
-        "properties": {
-          "turn_id": {
-            "maxLength": 100,
-            "minLength": 1,
-            "title": "Turn Id",
-            "type": "string"
-          },
-          "intent": {
-            "$ref": "#/components/schemas/Intent"
-          },
-          "probabilities": {
-            "additionalProperties": {
-              "type": "number"
-            },
-            "propertyNames": {
-              "$ref": "#/components/schemas/Intent"
-            },
-            "title": "Probabilities",
-            "type": "object"
-          },
-          "confidence": {
-            "description": "Vendor distribution confidence, not the selected probability.",
-            "maximum": 1,
-            "minimum": 0,
-            "title": "Confidence",
-            "type": "number"
-          },
-          "tier": {
-            "maximum": 5,
-            "minimum": 1,
-            "title": "Tier",
-            "type": "integer"
-          },
-          "complexity": {
-            "$ref": "#/components/schemas/Complexity"
-          },
-          "source": {
-            "$ref": "#/components/schemas/DecisionSource"
-          },
-          "model": {
-            "maxLength": 100,
-            "minLength": 1,
-            "title": "Model",
-            "type": "string"
-          },
-          "policy_version": {
-            "maxLength": 40,
-            "minLength": 1,
-            "title": "Policy Version",
-            "type": "string"
-          }
-        },
-        "required": [
-          "turn_id",
-          "intent",
-          "probabilities",
-          "confidence",
-          "tier",
-          "complexity",
-          "source",
-          "model",
-          "policy_version"
-        ],
-        "title": "Decision",
         "type": "object"
       },
       "MemorySource": {
@@ -3749,7 +5269,25 @@
             "$ref": "#/components/schemas/OpenMemoryExplorer"
           },
           {
+            "$ref": "#/components/schemas/EndCall"
+          },
+          {
+            "$ref": "#/components/schemas/MuteMicrophone"
+          },
+          {
+            "$ref": "#/components/schemas/NewConversation"
+          },
+          {
+            "$ref": "#/components/schemas/ShowHelp"
+          },
+          {
             "$ref": "#/components/schemas/SetCaptionsVisible"
+          },
+          {
+            "$ref": "#/components/schemas/SetMemoryMode"
+          },
+          {
+            "$ref": "#/components/schemas/SetTheme"
           },
           {
             "$ref": "#/components/schemas/SearchMemory"
