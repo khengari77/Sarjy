@@ -825,7 +825,10 @@ def test_live_fixture_is_valid_and_has_no_duplicate_texts():
     action = re.compile(
         r"^(theme:(light|dark|system)|captions:(on|off)|speed:[+-]|voice:(male|female)|wordle:open"
         r"|ShowHelp|OpenMemoryExplorer|ShowConversationHistory"
-        r"|confirm:(EndCall|NewConversation|MuteMicrophone)|memory_mode:(off|ask|auto|default)|memory:undo)$"
+        r"|confirm:(EndCall|NewConversation|MuteMicrophone)|memory_mode:(off|ask|auto|default)|memory:undo"
+        # Tone cases run only with --tones (PERSONA_ENABLED).
+        r"|tone:(serious|joyful|interested|proud|accepted|powerful|peaceful|intimate|optimistic|excited|amazed"
+        r"|critical|default|refused))$"
     )
     for case in cases:
         assert isinstance(case, dict)
