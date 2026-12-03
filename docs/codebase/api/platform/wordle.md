@@ -17,8 +17,7 @@ answer. The model-facing tools built on top are in
 Called by:
 
 - `routes/wordle.py` — the player API (`ensure_today`, `ensure_game`,
-  `game_view`, `submit_guess`, `reset_game`, `player_stats`, `allowed_words`) and
-  the internal `POST /internal/wordle/refresh` endpoint (`ensure_today`);
+  `game_view`, `submit_guess`, `reset_game`, `player_stats`, `allowed_words`);
 - `routes/wordle_tools.py` through `services/wordle_tools.py` — the voice tools;
 - `main.create_app` / `main.lifespan` — `HttpWordleSource(config.wordle_source_url)`
   and `wordle_refresh_loop`.

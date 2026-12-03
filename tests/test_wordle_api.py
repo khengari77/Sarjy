@@ -318,21 +318,7 @@ def test_kill_switch_prevents_any_source_call(tmp_path):
         assert check.status_code == 503
         assert check.json()["detail"]["code"] == "WORDLE_DISABLED"
         assert client.get("/v1/wordle/stats").status_code == 503
-        assert client.post("/internal/wordle/refresh", headers={"x-agent-secret": "refresh-secret"}).status_code == 503
     assert source.calls == []
-
-
-def test_refresh_requires_secret_and_fetches_once(tmp_path):
-    source = FixtureSource()
-    with TestClient(create_app(settings(tmp_path), wordle_source=source)) as client:
-        assert client.post("/internal/wordle/refresh").status_code == 401
-        first = client.post("/internal/wordle/refresh", headers={"x-agent-secret": "refresh-secret"})
-        assert first.status_code == 200, first.text
-        assert first.json() == {"date": today(), "available": True, "source": "fixture://wordle"}
-        assert CRANE not in first.text
-        second = client.post("/internal/wordle/refresh", headers={"x-agent-secret": "refresh-secret"})
-        assert second.status_code == 200
-        assert source.calls == [today()]
 
 
 def test_rate_limiter_counts_per_owner_and_expires():

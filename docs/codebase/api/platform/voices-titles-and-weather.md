@@ -135,8 +135,7 @@ finalizes cannot both call the provider; the claim is discarded in `finally`.
 
 ### Constants and process-local state
 
-`SENTINEL_TITLE = "New conversation"`, `DEEPSEEK_PROVIDER =
-"deepseek_direct"`, `DEEPSEEK_TITLE_MODEL = "deepseek-flash"`,
+`SENTINEL_TITLE = "New conversation"`, `DEEPSEEK_TITLE_MODEL = "deepseek-flash"`,
 `DEEPSEEK_TITLE_URL`, `MAX_SOURCE_CHARS = 600`, `MAX_TITLE_CHARS = 60`,
 `TITLE_TIMEOUT_SECONDS = 4.0`, `MAX_TRACKED_CONVERSATIONS = 1000`,
 `MAX_FAILED_ATTEMPTS = 2`, `_SETTLED = -1`.
@@ -203,7 +202,7 @@ coded `WeatherError`, never a partial or fabricated result.
 
 ### Where it sits
 
-Called by `routes/system.py` (`GET /v1/weather`) and by the weather tool route in
+Called by the weather tool route in
 `routes/worker.py` (`POST /internal/agent/tool/weather`, after the durable tool
 operation claim). `close_weather_client` is called by `main._shutdown`. No
 database.
@@ -251,7 +250,7 @@ Module state: `_client`, `_client_factory` and `_geocode_cache`
 
 `tests/test_weather_route_statements.py` (the session guard and turn lookup are
 one joined read, and every rejection still happens),
-`tests/test_weather_undo_acceptance.py`, `tests/test_properties.py`
+`tests/test_properties.py`
 (`select_location` and validation properties),
 `tests/test_tool_operation_routes.py`, `tests/test_weather_authorization.py`
 (authorization of model-chosen cities, refusals with messages and their replay,

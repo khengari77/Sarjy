@@ -25,7 +25,6 @@ from app.infrastructure.database import Conversation, Turn
 from app.services.budget import reserve
 
 SENTINEL_TITLE: Final = "New conversation"
-DEEPSEEK_PROVIDER: Final = "deepseek_direct"
 # The cheap default model the app already uses for its LLM (see pipeline_settings.default_llm).
 DEEPSEEK_TITLE_MODEL: Final = "deepseek-flash"
 DEEPSEEK_TITLE_URL: Final = "https://api.deepseek.com/v1/chat/completions"

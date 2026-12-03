@@ -7,6 +7,7 @@ from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from action_harness import exclude
 from app.config import Settings
 from app.domain.context import DEFAULT_MAX_CHARS, untrusted_data_prefix
 from app.main import create_app as real_create_app
@@ -168,19 +169,9 @@ def test_included_excluded_split_never_leaks_excluded_text(tmp_path):
         add_memory(file, chat, "hidden", "hidden-secret-123", status="hidden")
         add_memory(file, chat, "deleted", "deleted-secret-456", status="deleted")
         add_memory(file, chat, "excluded", "excluded-secret-789", status="hidden")
-        # Make the excluded record active again, then exclude it through the real route.
+        # Make the excluded record active again, then leave a stored conversation exclusion for it.
         sql(file, "UPDATE memories SET status='active' WHERE id='excluded'")
-        proposal = client.post(f"/v1/conversations/{chat}/context/exclusions", json={"memory_ids": ["excluded"]})
-        assert proposal.status_code == 200, proposal.text
-        applied = client.post(
-            f"/v1/conversations/{chat}/context/confirm",
-            json={
-                "proposal": proposal.json()["proposal"],
-                "expected_revision": proposal.json()["revision"],
-                "idempotency_key": "exclude-1",
-            },
-        )
-        assert applied.status_code == 200, applied.text
+        exclude(client, chat, ["excluded"])
 
         headers = add_session(file, chat)
         turn_id, _ = start_turn(client, headers, "r1")

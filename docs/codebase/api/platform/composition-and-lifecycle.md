@@ -82,7 +82,9 @@ the SQLite bootstrap.
     `DAILY_BUDGET_EXHAUSTED` to 429 and any other `ValueError` to 422.
 13. `build_context_action_handlers(secret=config.context_proposal_secret or
     config.agent_service_secret, search=semantic_search)` is merged into
-    `app.state.action_handlers`, so the UI context actions can search memories.
+    `app.state.action_handlers`. Since the public `/v1/actions` route was removed
+    (3 Dec) nothing in the app dispatches these context actions; the dispatcher
+    tests still drive them directly.
 
 ### Lifespan
 
@@ -186,7 +188,6 @@ database and performs no network I/O.
 | `context_proposal_secret` | `str`, `""` | Secret for context proposals; falls back to `agent_service_secret` in `create_app`. |
 | `demo_ttl_hours` | `int`, `24` | Lifetime of a demo identity. |
 | `deepgram_api_key`, `deepseek_api_key`, `openai_api_key` | `str`, `""` | Provider keys; blank disables the dependent feature. |
-| `default_llm_provider` | `"deepseek_direct"`, `deepseek_direct` | Which provider answers turns and titles; DeepSeek is the only generation provider. |
 | `deepseek_budget_enabled` | `bool`, `True` | Enables the durable DeepSeek reservation. |
 | `deepseek_daily_micro_usd` | `int`, `250_000` | Daily ceiling on real DeepSeek spend, checked at turn start; also the limit for the title generator's reservation. |
 | `deepseek_request_micro_usd` | `int`, `7_000` | Fixed estimate the title generator reserves per request; voice turns count real spend instead. |
@@ -195,7 +196,6 @@ database and performs no network I/O.
 | `temporary_memory_producer_enabled`, `memory_observer_enabled`, `memory_producer_daily_units` | `bool False`, `bool False`, `int` (`ge=1`) | Automatic conversation-scoped facts after a reply and the background Jev observer for Automatic mode. |
 | `approved_voice_ids` | `str`, `""` | Comma-separated allow-list; empty approves the whole static Aura-2 catalogue. |
 | `default_voice_id` | `str`, `""`, pattern `^$\|^[A-Za-z0-9_-]{1,100}$` | Fallback voice for call admission. |
-| `default_voice_language` | `"ar" \| "en"`, `en` | Language spoken when the resolved voice is the configured default. |
 | `livekit_url`, `livekit_api_key`, `livekit_api_secret` | `str`, `""` | LiveKit control-plane credentials for dispatch and room cleanup. |
 | `livekit_agent_name` | `str`, `sarjy` | Worker name the API dispatches to. |
 | `agent_service_secret` | `str`, `""` | Shared secret for `/internal/agent/*`. |
@@ -299,7 +299,7 @@ message into each of the owner's live calls, and the worker predicts nothing for
 | Symbol | Behaviour |
 |---|---|
 | `CONTEXT_TOPIC`, `NOTICE` | `sarjy.context`; the payload `{"type": "context_changed"}`. |
-| `changes_context` | True for a `POST`/`PUT`/`PATCH`/`DELETE` with status below 400 under `/v1/actions`, `/v1/changes/`, `/v1/conversations/`, `/v1/memories/`, `/v1/settings/` or `/v1/wordle/`, except the read-only `/v1/memories/search`. |
+| `changes_context` | True for a `POST`/`PUT`/`PATCH`/`DELETE` with status below 400 under `/v1/changes/`, `/v1/conversations/`, `/v1/memories/`, `/v1/settings/` or `/v1/wordle/`, except the read-only `/v1/memories/search`. |
 | `live_rooms` | The owner's voice-session room names for which `call_is_live` holds now. |
 | `send_notices` | One reliable `SendDataRequest` per room through the shared `LiveKitClients` client; a failed send only logs. |
 | `NoticeTasks` | Holds running notice tasks; the lifespan drains them before the LiveKit clients close. |

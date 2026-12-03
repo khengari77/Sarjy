@@ -8,7 +8,6 @@ vocabulary (masculine -> male, feminine -> female). Aura-2 has no Arabic.
 
 from dataclasses import dataclass
 
-DEEPGRAM_TTS_MODEL = "aura-2"
 DEFAULT_DEEPGRAM_VOICE_ID = "aura-2-thalia-en"
 
 

@@ -24,9 +24,9 @@ from app.infrastructure.database import VoiceSession
 
 CONTEXT_TOPIC = "sarjy.context"
 NOTICE = json.dumps({"type": "context_changed"}).encode()
-# App routes whose success can change what a prompt is built from: memories (save, hide, unhide, delete, correct),
-# undo of a change, context exclusions and proposals, memory mode, conversation edits, settings and UI actions, Wordle.
-_PREFIXES = ("/v1/actions", "/v1/changes/", "/v1/conversations/", "/v1/memories/", "/v1/settings/", "/v1/wordle/")
+# App routes whose success can change what a prompt is built from: memories (hide, unhide, delete), undo of a change,
+# memory proposal decisions, memory mode, conversation edits, settings, Wordle.
+_PREFIXES = ("/v1/changes/", "/v1/conversations/", "/v1/memories/", "/v1/settings/", "/v1/wordle/")
 # Reads that use POST.
 _READ_ONLY = frozenset({"/v1/memories/search", "/v1/wordle/guesses/check"})
 # Shutdown waits at most this long for notices still being sent.

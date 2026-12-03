@@ -10,7 +10,6 @@ means the caller keeps the conversational path.
 
 - `routes/worker.py` calls `handle_finalized_utterance` for
   `POST /internal/agent/command` and passes `StoredClassifier`.
-- `routes/actions.py` calls the same function for `POST /v1/actions`.
 - `services/commands.py` calls `domain/commands.py` parsers and result builders,
   `services/actions.py` (`dispatch_action`, `dispatch_setting`),
   `services/call_confirmations.py` (`answer_question`, `ask_first`, `call_question_key`),

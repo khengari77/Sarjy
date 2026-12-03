@@ -6,6 +6,7 @@ from contextlib import closing
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from action_harness import say as worker_say
 from app.config import Settings
 from app.main import create_app
 from app.services.voices import VoiceCatalogError, VoiceOption
@@ -32,6 +33,7 @@ def app_for(tmp_path, name="commands"):
     app = create_app(
         Settings(
             database_url=f"sqlite+aiosqlite:///{path}",
+            agent_service_secret="test-service-secret",
             approved_voice_ids="approved",
             _env_file=None,
         ),
@@ -45,25 +47,9 @@ def chat(client):
     return client.post("/v1/conversations").json()["id"]
 
 
-def submit(client, conversation, *, request="r1", revision=0, source, **extra):
-    return client.post(
-        "/v1/actions",
-        json={
-            "conversation_id": conversation,
-            "request_id": request,
-            "expected_revision": revision,
-            "source": source,
-            **extra,
-        },
-    )
-
-
 def voice(client, conversation, text, *, request="r1", revision=0):
-    return submit(client, conversation, request=request, revision=revision, source="transcript", transcript=text)
-
-
-def gui(client, conversation, action, *, request="r1", revision=0):
-    return submit(client, conversation, request=request, revision=revision, source="ui", action=action)
+    del revision  # the worker path reads the revision from the stored turn
+    return worker_say(client, conversation, text, request=request)
 
 
 def counts(path):
@@ -82,6 +68,7 @@ def handler_trace(path):
     return [json.loads(payload).get("result", {}).get("kind") for payload in payloads]
 
 
+NAVIGATION = {"ShowConversationHistory": "history", "OpenMemoryExplorer": "memory_explorer"}
 ROWS = [
     ("Show my previous conversations.", {"kind": "ShowConversationHistory"}, "executed"),
     ("Open my previous conversations.", {"kind": "ShowConversationHistory"}, "executed"),
@@ -90,12 +77,11 @@ ROWS = [
 
 
 @pytest.mark.parametrize(("text", "action", "expected_kind"), ROWS)
-def test_navigation_voice_and_gui_fixtures_converge_on_one_state_and_handler_trace(
-    tmp_path, text, action, expected_kind
-):
+def test_navigation_voice_commands_open_the_panel_and_record_one_handler_trace(tmp_path, text, action, expected_kind):
     spoken_app, spoken_path = app_for(tmp_path, "spoken")
     with TestClient(spoken_app) as client:
         conversation = chat(client)
+        client_settings_before = client.get("/v1/settings").json()
         response = voice(client, conversation, text)
         assert response.status_code == 200
         spoken = response.json()
@@ -103,24 +89,14 @@ def test_navigation_voice_and_gui_fixtures_converge_on_one_state_and_handler_tra
         spoken_counts = counts(spoken_path)
         spoken_trace = handler_trace(spoken_path)
 
-    gui_app, gui_path = app_for(tmp_path, "gui")
-    with TestClient(gui_app) as client:
-        conversation = chat(client)
-        response = gui(client, conversation, action)
-        assert response.status_code == 200
-        manual = response.json()
-        gui_settings = client.get("/v1/settings").json()
-        gui_counts = counts(gui_path)
-        gui_trace = handler_trace(gui_path)
-
-    assert spoken["handled"] is True and manual["handled"] is True
+    assert spoken["handled"] is True
     assert spoken["result"]["kind"] == expected_kind
     assert spoken["result"]["changed"] is True
-    assert spoken_settings == gui_settings
-    assert spoken_counts == gui_counts
-    assert spoken_trace == gui_trace == [action["kind"]]
+    assert spoken_settings == client_settings_before
+    assert spoken_counts[0] == 0  # navigation never writes a setting
+    assert spoken_trace == [action["kind"]]
     assert spoken["result"]["action"] == action["kind"]
-    assert spoken["result"]["navigation"] == manual["result"]["navigation"]
+    assert spoken["result"]["navigation"] == NAVIGATION[action["kind"]]
     assert spoken["result"]["spoken"]
 
 
@@ -393,17 +369,6 @@ def test_non_commands_fall_through_without_effects(tmp_path, text):
         assert counts(path) == (0, 0, 0)
 
 
-def test_stale_revision_does_not_block_navigation(tmp_path):
-    app, _ = app_for(tmp_path)
-    with TestClient(app) as client:
-        conversation = chat(client)
-        response = voice(client, conversation, "Show my previous conversations.", revision=9)
-        assert response.status_code == 200
-        result = response.json()["result"]
-        assert result["kind"] == "executed"
-        assert result["navigation"] == "history"
-
-
 def _voice_session(client, file, conversation):
     with closing(sqlite3.connect(file)) as db, db:
         db.execute(
@@ -643,28 +608,6 @@ def test_worker_returns_call_commands_even_with_wordle_enabled(tmp_path, text, k
         assert command["changed"] is True
         assert command["navigation"] is None
         assert handler_trace(file) == [kind]
-
-
-@pytest.mark.parametrize(
-    ("kind", "spoken"),
-    [
-        ("EndCall", "Ending the call."),
-        ("MuteMicrophone", "Muted. Tap the microphone to unmute."),
-        ("NewConversation", "Starting a new conversation."),
-    ],
-)
-def test_ui_call_commands_return_the_action_and_message(tmp_path, kind, spoken):
-    app, path = app_for(tmp_path)
-    with TestClient(app) as client:
-        conversation = chat(client)
-        response = gui(client, conversation, {"kind": kind}, request=f"ui-{kind}")
-        assert response.status_code == 200
-        result = response.json()["result"]
-        assert result["kind"] == "executed"
-        assert result["action"] == kind
-        assert result["spoken"] == spoken
-        assert result["changed"] is True
-        assert handler_trace(path) == [kind]
 
 
 HELP_GENERAL = (

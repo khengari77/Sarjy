@@ -46,7 +46,6 @@ def test_voice_configuration_is_not_a_boot_requirement():
 
 def configured(tmp_path):
     return Settings(
-        default_llm_provider="deepseek_direct",
         database_url=f"sqlite+aiosqlite:///{tmp_path}/voice.db",
         livekit_url="wss://test.invalid",
         livekit_api_key="test-key",
@@ -101,7 +100,6 @@ def configured_with_default(tmp_path, **overrides):
         update={
             "approved_voice_ids": "aura-2-apollo-en",
             "default_voice_id": "aura-2-thalia-en",
-            "default_voice_language": "en",
             **overrides,
         }
     )
@@ -145,29 +143,25 @@ def test_saved_server_setting_outranks_the_default_and_is_catalog_validated(tmp_
         client.post("/v1/demo-session")
         chat = client.post("/v1/conversations").json()["id"]
         rejected = client.post(
-            "/v1/actions",
+            "/v1/settings/actions",
             json={
-                "conversation_id": chat,
                 "request_id": "unapproved",
                 "expected_revision": 0,
-                "source": "ui",
                 "action": {"kind": "SelectApprovedVoice", "voice_id": "aura-2-zeus-en"},
             },
         )
         assert rejected.status_code == 422
         assert rejected.json()["detail"]["code"] == "VOICE_NOT_APPROVED"
         saved = client.post(
-            "/v1/actions",
+            "/v1/settings/actions",
             json={
-                "conversation_id": chat,
                 "request_id": "approved",
                 "expected_revision": 0,
-                "source": "ui",
                 "action": {"kind": "SelectApprovedVoice", "voice_id": "aura-2-thalia-en"},
             },
         )
         assert saved.status_code == 200, saved.text
-        assert saved.json()["result"]["settings"]["approved_voice_id"] == "aura-2-thalia-en"
+        assert saved.json()["settings"]["approved_voice_id"] == "aura-2-thalia-en"
         response = client.post("/v1/voice/sessions", json={"conversation_id": chat, "language": "en"})
         assert response.status_code == 201
         body = response.json()
@@ -282,43 +276,6 @@ def test_owner_scoped_settings_reject_a_reused_request_id_for_a_different_action
         assert conflict.status_code == 409
         assert conflict.json()["detail"]["code"] == "IDEMPOTENCY_CONFLICT"
         assert client.get("/v1/settings").json()["approved_voice_id"] == "aura-2-apollo-en"
-
-
-def test_conversation_voice_action_uses_the_single_owner_scoped_writer(tmp_path):
-    with TestClient(create_app(configured(tmp_path))) as client:
-        client.post("/v1/demo-session")
-        chat = client.post("/v1/conversations").json()["id"]
-        through_conversation = client.post(
-            "/v1/actions",
-            json={
-                "conversation_id": chat,
-                "request_id": "from-conversation",
-                "expected_revision": 0,
-                "source": "ui",
-                "action": {"kind": "SelectApprovedVoice", "voice_id": "aura-2-thalia-en"},
-            },
-        )
-        assert through_conversation.status_code == 200, through_conversation.text
-        conversation_result = through_conversation.json()["result"]
-        # The same action through the owner-scoped endpoint sees the same stored
-        # setting: already applied, so no further revision bump.
-        through_settings = client.post(
-            "/v1/settings/actions",
-            json={
-                "request_id": "from-settings",
-                "expected_revision": 1,
-                "action": {"kind": "SelectApprovedVoice", "voice_id": "aura-2-thalia-en"},
-            },
-        )
-        assert through_settings.status_code == 200, through_settings.text
-        assert through_settings.json()["settings"] == conversation_result["settings"]
-        assert through_settings.json()["changed"] is False
-        with closing(sqlite3.connect(tmp_path / "voice.db")) as db, db:
-            # One writer for voice: no conversation-scoped operation is recorded,
-            # and a single revision covers both requests.
-            assert db.execute("SELECT COUNT(*) FROM context_operations").fetchone()[0] == 0
-            assert db.execute("SELECT COUNT(*) FROM setting_revisions").fetchone()[0] == 1
-            assert db.execute("SELECT COUNT(*) FROM setting_write_requests").fetchone()[0] == 2
 
 
 def test_saved_voice_uses_its_catalog_language(tmp_path, livekit_control_plane):
@@ -666,32 +623,6 @@ def test_committed_settings_receipt_replays_during_catalog_outage(tmp_path):
         )
         assert unseen.status_code == 503
         assert unseen.json()["detail"]["code"] == "VOICE_CATALOG_UNAVAILABLE"
-
-
-def test_a_configured_arabic_default_language_never_reaches_the_stored_pipeline(tmp_path, livekit_control_plane):
-    """Aura-2 is English only: DEFAULT_VOICE_LANGUAGE=ar must not admit a session the worker refuses to build."""
-    from app.config import Settings
-    from app.main import create_app
-    from fastapi.testclient import TestClient
-
-    settings = Settings(
-        database_url=f"sqlite+aiosqlite:///{tmp_path / 'ar.db'}",
-        deepgram_api_key="test-deepgram",
-        deepseek_api_key="test-deepseek",
-        openai_api_key="test-openai",
-        default_voice_language="ar",
-        livekit_url="https://fake.livekit",
-        livekit_api_key="key" * 8,
-        livekit_api_secret="secret" * 8,
-        agent_service_secret="agent-secret-value",
-        _env_file=None,
-    )
-    with TestClient(create_app(settings)) as client:
-        client.post("/v1/demo-session")
-        chat = client.post("/v1/conversations").json()["id"]
-        response = client.post("/v1/voice/sessions", json={"conversation_id": chat, "language": "en"})
-        assert response.status_code == 201, response.text
-        assert response.json()["voice_language"] == "en"
 
 
 def unrestricted(tmp_path):

@@ -1,5 +1,4 @@
 import json
-import math
 from pathlib import Path
 
 import pytest
@@ -7,16 +6,13 @@ from app.domain.contracts import (
     ACTION_TYPES,
     TIER_CAPS,
     AdjustSpeakingSpeed,
-    Complexity,
     ContextEntry,
     ContextSelection,
-    Decision,
-    DecisionSource,
-    Intent,
     MemoryRecord,
     MemorySource,
     ModelRequest,
     OpenMemoryExplorer,
+    ResponsePolicy,
     ResponsePreference,
     SearchMemory,
     SelectApprovedVoice,
@@ -37,27 +33,6 @@ from pydantic import ValidationError
 
 ROOT = Path(__file__).resolve().parents[1]
 REALISTIC_CONFIDENCE = 0.9428571428571428
-
-
-def probabilities(chosen=Intent.CONVERSATION, value=0.95):
-    rest = (1 - value) / (len(Intent) - 1)
-    return {intent: (value if intent is chosen else rest) for intent in Intent}
-
-
-def decision(**overrides):
-    values = {
-        "turn_id": "turn-1",
-        "intent": Intent.CONVERSATION,
-        "probabilities": probabilities(),
-        "confidence": 0.95,
-        "tier": 2,
-        "complexity": Complexity.SIMPLE,
-        "source": DecisionSource.JEV,
-        "model": "jev-1.14.0",
-        "policy_version": "v1",
-    }
-    values.update(overrides)
-    return Decision(**values)
 
 
 def memory(identifier="memory-1", **overrides):
@@ -178,105 +153,6 @@ def test_every_shared_action_round_trips_through_the_discriminator():
     assert parse_action({"kind": "ShowHelp", "topic": "memory"}).topic == "memory"
 
 
-def test_vendor_confidence_is_independent_of_selected_probability():
-    decision_value = decision(confidence=REALISTIC_CONFIDENCE)
-    assert decision_value.selected_probability == pytest.approx(0.95)
-    assert decision_value.confidence == pytest.approx(REALISTIC_CONFIDENCE)
-    assert decision_value.permits_automatic_action()
-    # Confidence is informational; it must not drive either routing check.
-    assert decision(confidence=0.1).permits_automatic_action()
-    assert not decision(confidence=0.99, probabilities=probabilities(value=0.6)).permits_automatic_action()
-
-
-def test_selected_intent_must_be_the_maximum_probability_outcome():
-    outcomes = {intent: 0.025 for intent in Intent}
-    outcomes[Intent.CONVERSATION] = 0.4
-    outcomes[Intent.AMBIGUOUS] = 0.45
-    with pytest.raises(ValidationError):
-        decision(intent=Intent.CONVERSATION, probabilities=outcomes, confidence=0.95)
-
-
-def test_routing_uses_selected_probability_and_runner_up_margin():
-    tied = {intent: 0.125 for intent in Intent}
-    tied_decision = decision(probabilities=tied, confidence=0.99)
-    assert tied_decision.lead == pytest.approx(0.0)
-    assert not tied_decision.permits_automatic_action()
-
-    ambiguous = decision(intent=Intent.AMBIGUOUS, probabilities=probabilities(Intent.AMBIGUOUS), confidence=0.99)
-    assert not ambiguous.permits_automatic_action()
-
-    assert decision().permits_automatic_action(threshold=0.95, lead=0.2)
-    assert not decision().permits_automatic_action(threshold=0.9500001, lead=0.2)
-
-    outcomes = {intent: (1 - 0.5 - 0.3) / (len(Intent) - 2) for intent in Intent}
-    outcomes[Intent.CONVERSATION] = 0.5
-    outcomes[Intent.AMBIGUOUS] = 0.3
-    margin_decision = decision(probabilities=outcomes, confidence=0.1)
-    assert margin_decision.lead == pytest.approx(0.2)
-    assert margin_decision.permits_automatic_action(threshold=0.4, lead=0.2)
-    assert not margin_decision.permits_automatic_action(threshold=0.4, lead=0.2000001)
-    assert not margin_decision.permits_automatic_action(threshold=0.6, lead=0.2)
-
-
-@pytest.mark.parametrize(
-    "bad_value",
-    [float("nan"), float("inf"), float("-inf"), -0.1, 1.1],
-)
-def test_invalid_probability_range_and_finiteness_are_rejected(bad_value):
-    outcomes = probabilities()
-    outcomes[Intent.CONVERSATION] = bad_value
-    with pytest.raises(ValidationError):
-        decision(probabilities=outcomes)
-
-
-def test_missing_unknown_and_wrong_total_distributions_are_rejected():
-    missing = probabilities()
-    missing.pop(Intent.CONVERSATION)
-    with pytest.raises(ValidationError):
-        decision(probabilities=missing)
-
-    unknown = probabilities()
-    unknown["not_an_intent"] = 0.0
-    with pytest.raises(ValidationError):
-        decision(probabilities=unknown)
-
-    wrong_total = probabilities()
-    wrong_total[Intent.CONVERSATION] = 0.94
-    with pytest.raises(ValidationError):
-        decision(probabilities=wrong_total)
-
-
-@pytest.mark.parametrize("confidence", [float("nan"), float("inf"), float("-inf")])
-def test_non_finite_vendor_confidence_is_rejected(confidence):
-    with pytest.raises(ValidationError):
-        decision(confidence=confidence)
-
-
-@given(st.floats(allow_nan=True, allow_infinity=True))
-def test_any_accepted_distribution_is_valid_and_has_a_maximum_selected_intent(value):
-    outcomes = probabilities()
-    outcomes[Intent.CONVERSATION] = value
-    try:
-        accepted = decision(probabilities=outcomes)
-    except ValidationError:
-        return
-    assert all(math.isfinite(probability) and 0 <= probability <= 1 for probability in accepted.probabilities.values())
-    assert abs(math.fsum(accepted.probabilities.values()) - 1) <= 1e-6
-    assert accepted.selected_probability == max(accepted.probabilities.values())
-
-
-def test_probability_mapping_is_immutable_and_copied_from_the_caller():
-    outcomes = probabilities()
-    accepted = decision(probabilities=outcomes)
-    with pytest.raises(TypeError):
-        accepted.probabilities[Intent.CONVERSATION] = 0.1
-    outcomes[Intent.CONVERSATION] = 0.0
-    assert accepted.probabilities[Intent.CONVERSATION] == pytest.approx(0.95)
-    assert json.loads(accepted.model_dump_json())["probabilities"]["conversation"] == pytest.approx(0.95)
-    reordered = dict(reversed(list(probabilities().items())))
-    assert decision(probabilities=reordered).model_dump_json() == decision().model_dump_json()
-
-
 def test_nested_tool_parameters_are_immutable_and_json_serializable():
     parameters = {
         "type": "object",
@@ -388,11 +264,10 @@ def test_speed_transform_is_bounded_deterministic_and_immutable(speed, delta):
 
 def test_generated_contract_components_match_models_and_checked_in_schema():
     components = contract_components()
-    expected = {model.__name__ for model in (Decision, UserSettings, MemoryRecord, ModelRequest, *ACTION_TYPES)} | {
-        "Action"
-    }
+    expected = {
+        model.__name__ for model in (ResponsePolicy, UserSettings, MemoryRecord, ModelRequest, *ACTION_TYPES)
+    } | {"Action"}
     assert expected <= set(components)
-    assert components["Decision"]["properties"]["turn_id"]["maxLength"] == 100
     assert components["UserSettings"]["properties"]["speaking_speed"]["maximum"] == 1.2
     spec = json.loads((ROOT / "packages/contracts/openapi.json").read_text())
     assert expected <= set(spec["components"]["schemas"])
@@ -405,14 +280,3 @@ def test_checked_in_budget_reservation_matches_runtime_schema():
 
     spec = json.loads((ROOT / "packages/contracts/openapi.json").read_text())
     assert spec["components"]["schemas"]["BudgetReservation"] == BudgetReservation.model_json_schema()
-
-
-def test_context_proposal_contract_surfaces_budget_ambiguity():
-    spec = json.loads((ROOT / "packages/contracts/openapi.json").read_text())
-    properties = spec["components"]["schemas"]["ContextProposal"]["properties"]
-    assert properties["requires_clarification"]["type"] == "boolean"
-    assert properties["ambiguous"]["items"]["$ref"].endswith("/ContextAmbiguity")
-    assert {"id", "content", "reason"} <= set(spec["components"]["schemas"]["ContextAmbiguity"]["properties"])
-    input_properties = spec["components"]["schemas"]["ContextProposalInput"]["properties"]
-    assert "exclude" in input_properties
-    assert "keep" in input_properties
