@@ -22,8 +22,8 @@ How Sarjy's time to first audio (TTFA) came down, what moved it, and what did no
 | Date (UTC) | Run | TTFA p50 | TTFA p95 | Turns | What changed before it |
 |---|---|---|---|---|---|
 | 23 Nov | none | none | none | none | Per-turn latency stages recorded for the first time (#202). Nothing was measured before this. |
-| 24 Nov 08:12 | first probe | 4,678 | 6,634 | 20 | Accounts and login deploy; streaming reply text to TTS (#203); the probe itself (#213); three latency costs removed (#215) |
-| 24 Nov 09:32 | probe | 3,244 | 5,313 | 40 | Commits made directly to main that morning (not PRs): connections kept alive between turns and stale ones retried, turn start loads and reads less, the model's budget reservation starts with the turn |
+| 24 Nov 08:12 | first probe | 4,678 | 6,634 | 20 | Accounts and login deploy; streaming reply text to TTS (#203); the probe itself (#213); three latency costs removed (#215); the model's budget reservation starts with the turn |
+| 24 Nov 09:32 | probe | 3,244 | 5,313 | 40 | Commits made directly to main that morning (not PRs): connections kept alive between turns and stale ones retried, turn start loads and reads less |
 | 24 Nov 18:28 | probe | 2,802 | 5,196 | 40 | Connections warmed when the user starts speaking (#256); ElevenLabs removed, Deepgram Aura-2 only (#257); faster tool turns (#262); one reassurance line for slow replies (#263) |
 | 25 Nov 02:17 | probe | 2,903 | 3,926 | 553 | Preemptive generation made opt-in and kept off (#252, #267) |
 | 29 Nov 14:40 | benchmark (#363) | 1,769 | 3,376 | 118 | Faster call start: greeting clips played by the browser (#328, #329, #331, #358); worker bootstrap in parallel (#359); fewer API writes per session (#356); warm database pool (#361) |
