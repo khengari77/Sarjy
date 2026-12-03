@@ -1164,6 +1164,7 @@ def _register_command_routes(app, *, config, database, guard, catalog, approved_
                     Turn.created_at.label("turn_created_at"),
                     Turn.snapshot["revision"].as_integer().label("expected_revision"),
                     Turn.snapshot["model_request"]["settings_revision"].as_integer().label("settings_revision"),
+                    Turn.snapshot["wordle_open"].as_boolean().label("wordle_open"),
                     Conversation,
                 )
                 .join(Turn, Turn.conversation_id == VoiceSession.conversation_id)
@@ -1196,6 +1197,7 @@ def _register_command_routes(app, *, config, database, guard, catalog, approved_
             request_id = turn.request_id
             text = turn.text
             asked_at = turn.created_at
+            wordle_open = snapshot.get("wordle_open") is True
         else:
             conversation = row[-1]
             expected_revision = row.expected_revision
@@ -1205,6 +1207,7 @@ def _register_command_routes(app, *, config, database, guard, catalog, approved_
             request_id = row.request_id
             text = row.text
             asked_at = row.turn_created_at
+            wordle_open = row.wordle_open is True
         if not isinstance(expected_revision, int):
             expected_revision = conversation.revision
         if not isinstance(settings_revision, int):
@@ -1230,6 +1233,8 @@ def _register_command_routes(app, *, config, database, guard, catalog, approved_
             secret=secret,
             ui_classifier=classifier if classifier.inner is not None else None,
             wordle_enabled=config.wordle_enabled,
+            # The turn's own frozen flag: Jev also gets the Wordle game question while the popup was open.
+            wordle_open=config.wordle_enabled and wordle_open,
             temporary_memory_producer=config.temporary_memory_producer_enabled,
             asked_at=asked_at,
         )
@@ -1285,8 +1290,10 @@ class _RecordingClassifier:
         self.inner = inner
         self.result = None
 
-    async def classify(self, *, request_id: str, instruction: str):
-        self.result = await self.inner.classify(request_id=request_id, instruction=instruction)
+    async def classify(self, *, request_id: str, instruction: str, wordle_open: bool = False):
+        # The game question is added only while the popup is open, so classifiers without it keep working.
+        extra = {"wordle_open": True} if wordle_open else {}
+        self.result = await self.inner.classify(request_id=request_id, instruction=instruction, **extra)
         return self.result
 
     def memory_op(self) -> dict | None:

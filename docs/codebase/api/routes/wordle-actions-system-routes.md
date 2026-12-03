@@ -307,9 +307,10 @@ type them.
 | `_register_reset_route` | reset | app, config, db, identity, source, limiter → registers `reset` |
 | `_register_player_routes` | today/guess/stats | same → registers `today`, `guess`, `stats` |
 | `_register_check_route` | list check | app, config, db, identity, source → registers `check` |
+| `_register_hint_route` | give-up line | same → registers `GET /v1/wordle/hint`: `{spoken}` from `give_up_speech` (a hint mid-game, the answer once over); records nothing, spends no attempt; 503 when disabled |
 | `_register_refresh_route` | internal refresh | app, config, db, source → registers `refresh` |
-| `WordleToolInput`, `ROUTES` | tool body and path→action map | turn/request/word/confirm; five path keys |
-| `register_wordle_tool_routes`, `make`, `route` | tool registration and shared handler | app, config, db, `run_tool`, source → five routes; `make` closes over one action, `route` delegates to `run_tool` |
+| `WordleToolInput`, `ROUTES` | tool body and path→action map | turn/request/word/confirm; six path keys (`wordle-hint` → `hint`, the worker's give-up line) |
+| `register_wordle_tool_routes`, `make`, `route` | tool registration and shared handler | app, config, db, `run_tool`, source → six routes; `make` closes over one action, `route` delegates to `run_tool` |
 | `register_action_routes` | settings/action composition | app, db, identity, `owned`, catalog, approved ids → registers `get_settings`, `update_settings`, `submit`; initialises `app.state.action_handlers` |
 | `ActionSubmission`, `SettingsSubmission` | request bodies | fields + `validate_action`/`one_input` → validated models |
 | `SettingsActionResult`, `NavigationActionResult`, `HandledAction`, `UnhandledAction`, `ActionResponse` | response union | dispatch outcome → discriminated response |

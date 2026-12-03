@@ -236,6 +236,13 @@ export function createWordleGame(options: WordleGameOptions = {}): WordleGame {
         return null;
       }
     },
+    async hint(): Promise<string | null> {
+      try {
+        return await client.hint();
+      } catch {
+        return null;
+      }
+    },
     pressKey,
     submitDraft: actions.submitDraft,
     statusLine: () => statusLineFor(state),

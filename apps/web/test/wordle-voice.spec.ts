@@ -121,42 +121,23 @@ test('reads remaining attempts and prior guesses from the server board', async (
   expect((await voice.state()).open).toBe(false);
 });
 
-test('never speaks or renders the answer before terminal, and refuses a live spoiler', async ({ page }) => {
+test('never speaks or renders the answer before terminal; giving up gets a hint', async ({ page }) => {
   await mockWordle(page, { status: 'in_progress', answer: 'PLANT', leakAnswer: true });
   const voice = await wordleVoice(page);
   await voice.finalize({ text: 'play wordle', segmentId: 's1', epoch: 1 });
 
   const first = await voice.finalize({ text: 'reveal the answer', segmentId: 's2', epoch: 1 });
   expect(first.command).toBe('reveal');
-  expect(await voice.spoken()).toContain('Say yes');
-  await expect(page.getByText('PLANT')).toHaveCount(0);
-
-  const confirmed = await voice.finalize({ text: 'yes', segmentId: 's3', epoch: 1 });
-  expect(confirmed.command).toBe('confirm');
-  expect(await voice.spoken()).toContain("can't reveal");
+  expect(await voice.spoken()).toBe("Don't give up yet. You haven't tried A. How about Aster?");
   expect(await voice.spoken()).not.toContain('PLANT');
   await expect(page.getByText('PLANT')).toHaveCount(0);
 });
 
-test('returns the server answer only after explicit confirmation at terminal', async ({ page }) => {
+test('says the server answer at once when the game is over', async ({ page }) => {
   await mockWordle(page, { status: 'lost', answer: 'PLANT', guesses: [] });
   const voice = await wordleVoice(page);
-
   await voice.finalize({ text: 'reveal the answer', segmentId: 's1', epoch: 1 });
-  expect(await voice.spoken()).not.toContain('PLANT');
-  const confirmed = await voice.finalize({ text: 'yes', segmentId: 's2', epoch: 1 });
-  expect(confirmed.command).toBe('confirm');
   expect(await voice.spoken()).toBe('The answer was PLANT.');
-});
-
-test('cancelling a spoiler keeps the answer hidden', async ({ page }) => {
-  await mockWordle(page, { status: 'lost', answer: 'PLANT' });
-  const voice = await wordleVoice(page);
-  await voice.finalize({ text: 'reveal the answer', segmentId: 's1', epoch: 1 });
-  const cancelled = await voice.finalize({ text: 'no', segmentId: 's2', epoch: 1 });
-  expect(cancelled.command).toBe('cancel');
-  expect(await voice.spoken()).toContain("won't reveal");
-  expect(await voice.spoken()).not.toContain('PLANT');
 });
 
 test('quitting closes the stage without ending voice or touching the session', async ({ page }) => {
@@ -259,7 +240,7 @@ test('sends the exact command reply through the voice runtime say RPC', async ({
   expect(shown).toContain('5 guesses left.');
   expect([...said, shown].join(' ')).not.toContain('PLANT');
 
-  await voice.finalize({ text: 'reveal the answer', segmentId: 's3', epoch: 1 });
+  await voice.finalize({ text: 'restart wordle', segmentId: 's3', epoch: 1 });
   await voice.finalize({ text: 'no', segmentId: 's4', epoch: 1 });
   await expect
     .poll(async () => {
@@ -273,7 +254,7 @@ test('sends the exact command reply through the voice runtime say RPC', async ({
       const changes = values.filter((value, index) => index === 0 || value !== values[index - 1]);
       return changes[0] === null ? changes.slice(1) : changes;
     })
-    .toEqual(['reveal', null]);
+    .toEqual(['reset', null]);
 });
 
 test('closing the popup ends a pending reset, so a later yes never resets the game', async ({ page }) => {

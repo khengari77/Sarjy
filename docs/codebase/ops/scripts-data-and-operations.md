@@ -234,3 +234,19 @@ and three latency-reporting tools. Only `reconcile_voice_sessions.py` calls a ho
 | `render_stages_svg` | The stacked worker-stage chart with per-stage colours and totals. |
 | `write_charts` | Writes the chart files and returns their paths. |
 | `main` | argparse (`--data`, `--out-dir`), load, write, print paths. |
+
+## `scripts/build_wordle_hint_words.py`
+
+- **Purpose**: build `apps/api/app/data/wordle_hint_words.txt`, the everyday words of the allowed-guess list, so a
+  give-up hint suggests a word people know (BRACE) rather than a rare one the list also accepts (AEGER, KIPPA).
+- **Usage**: `uv run --no-project --with wordfreq==3.1.1 python scripts/build_wordle_hint_words.py`. Run once when
+  the allowed list changes; the app reads only the text file and does not depend on wordfreq.
+- **What it does**: keeps allowed words whose English Zipf frequency in wordfreq is at least `THRESHOLD` (3.0):
+  2,846 of 14,855 on 3 Dec 2026. Attribution (wordfreq by Robyn Speer, Apache-2.0 code, CC BY-SA 4.0 data) is in
+  `apps/api/app/data/README.md`.
+
+| Symbol | What it does |
+|---|---|
+| `THRESHOLD` | The minimum Zipf frequency (3.0). |
+| `DATA` | `apps/api/app/data`. |
+| `main` | Reads the allowed list, filters, writes the sorted file and prints the count. |

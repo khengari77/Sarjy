@@ -38,7 +38,11 @@ KEEP_ALIVE: Final = httpx.Limits(max_connections=20, max_keepalive_connections=4
 
 
 class UiClassifier(Protocol):
-    async def classify(self, *, request_id: str, instruction: str) -> UiClassification | None: ...
+    """``wordle_open`` adds the Wordle game question to the same request; callers pass it only when it is True."""
+
+    async def classify(
+        self, *, request_id: str, instruction: str, wordle_open: bool = False
+    ) -> UiClassification | None: ...
 
 
 class JevUiClient:
@@ -69,14 +73,17 @@ class JevUiClient:
     def circuit(self) -> JevCircuitBreaker:
         return self._circuit
 
-    async def classify(self, *, request_id: str, instruction: str) -> UiClassification | None:
+    async def classify(
+        self, *, request_id: str, instruction: str, wordle_open: bool = False
+    ) -> UiClassification | None:
         if not instruction.strip():
             return None
-        body = await self._request(request_id, build_ui_request(instruction), label="jev ui classification")
+        request = build_ui_request(instruction, wordle_open=wordle_open)
+        body = await self._request(request_id, request, label="jev ui classification")
         if body is None:
             return None
         try:
-            result = parse_ui_response(body)
+            result = parse_ui_response(body, wordle_open=wordle_open)
         except ValueError:
             result = None
         if result is None:

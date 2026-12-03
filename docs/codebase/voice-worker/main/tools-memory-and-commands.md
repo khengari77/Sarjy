@@ -274,6 +274,14 @@ conversationally and no success is spoken.
   - popup closed: `_wordle_direct("wordle-play", turn=turn_id)`, or the command's own `spoken`
     line when the play fails.
   - The command is not published. The play itself publishes `sarjy.wordle`.
+- For a Jev game detail (`WORDLE_GAME_ACTIONS`: `WORDLE_STATUS`, `WORDLE_HISTORY`, `WORDLE_RESET`,
+  `WORDLE_CLOSE`, `WORDLE_REVEAL`), `_wordle_game_speech` runs it for the action and turn id, or the command's
+  `spoken` exact-phrase hint when it returns `None`:
+  - nothing runs once the popup has closed (`wordle_active()` false);
+  - status and history read `wordle-status`, reset runs `wordle-reset` (which asks for a voice yes), quit runs
+    `wordle-close`, all through `_wordle_direct(..., turn=turn_id)`;
+  - reveal (giving up) runs `wordle-hint` and speaks the server's line: a hint mid-game ("You haven't tried A.
+    How about Aster?"), the answer only once the game is over (owner, 3 Dec). Nothing is asked first.
 - For every other command: `_publish_command(command)` then return `command["spoken"]`.
 - It sets `call_question_open` when the command's `detail` is in `CALL_CONFIRMATION_DETAILS`
   (`CONFIRM_END_CALL`, `CONFIRM_NEW_CONVERSATION`, `CONFIRM_MUTE`): Jev heard a call control and

@@ -1,0 +1,202 @@
+[
+ {
+  "text": "I give up",
+  "expected": "reveal"
+ },
+ {
+  "text": "I give up, what's the word",
+  "expected": "reveal"
+ },
+ {
+  "text": "just tell me the answer",
+  "expected": "reveal"
+ },
+ {
+  "text": "okay I surrender, tell me",
+  "expected": "reveal"
+ },
+ {
+  "text": "what was today's word",
+  "expected": "reveal"
+ },
+ {
+  "text": "reveal the answer",
+  "expected": "reveal"
+ },
+ {
+  "text": "I can't get it, just say it",
+  "expected": "reveal"
+ },
+ {
+  "text": "spoil it for me",
+  "expected": "reveal"
+ },
+ {
+  "text": "new game",
+  "expected": "reset"
+ },
+ {
+  "text": "let's start again",
+  "expected": "reset"
+ },
+ {
+  "text": "can we start over",
+  "expected": "reset"
+ },
+ {
+  "text": "wipe the board and let me try again",
+  "expected": "reset"
+ },
+ {
+  "text": "restart Wordle",
+  "expected": "reset"
+ },
+ {
+  "text": "begin a fresh game",
+  "expected": "reset"
+ },
+ {
+  "text": "I'm done with this",
+  "expected": "quit"
+ },
+ {
+  "text": "enough Wordle for today",
+  "expected": "quit"
+ },
+ {
+  "text": "let's talk about something else",
+  "expected": "quit"
+ },
+ {
+  "text": "close Wordle",
+  "expected": "quit"
+ },
+ {
+  "text": "I don't want to play anymore",
+  "expected": "quit"
+ },
+ {
+  "text": "put the game away",
+  "expected": "quit"
+ },
+ {
+  "text": "how many do I have left",
+  "expected": "status"
+ },
+ {
+  "text": "how many guesses left",
+  "expected": "status"
+ },
+ {
+  "text": "how am I doing",
+  "expected": "status"
+ },
+ {
+  "text": "how many tries do I still get",
+  "expected": "status"
+ },
+ {
+  "text": "am I running out of chances",
+  "expected": "status"
+ },
+ {
+  "text": "what have I tried so far",
+  "expected": "history"
+ },
+ {
+  "text": "what did I guess",
+  "expected": "history"
+ },
+ {
+  "text": "remind me of my guesses",
+  "expected": "history"
+ },
+ {
+  "text": "which words did I already use",
+  "expected": "history"
+ },
+ {
+  "text": "read me the board",
+  "expected": "history"
+ },
+ {
+  "text": "crane",
+  "expected": "guess"
+ },
+ {
+  "text": "is it sauce",
+  "expected": "guess"
+ },
+ {
+  "text": "let me try plant",
+  "expected": "guess"
+ },
+ {
+  "text": "c r a n e",
+  "expected": "guess"
+ },
+ {
+  "text": "see are a en ee",
+  "expected": "guess"
+ },
+ {
+  "text": "my guess is stone",
+  "expected": "guess"
+ },
+ {
+  "text": "how about tiger",
+  "expected": "guess"
+ },
+ {
+  "text": "double you a tea ee are",
+  "expected": "guess"
+ },
+ {
+  "text": "give me a hint",
+  "expected": "other"
+ },
+ {
+  "text": "what does crane mean",
+  "expected": "other"
+ },
+ {
+  "text": "thanks",
+  "expected": "other"
+ },
+ {
+  "text": "how do you play this game",
+  "expected": "other"
+ },
+ {
+  "text": "I'm not giving up yet",
+  "expected": "other"
+ },
+ {
+  "text": "don't tell me the answer",
+  "expected": "other"
+ },
+ {
+  "text": "is the answer a noun",
+  "expected": "other"
+ },
+ {
+  "text": "that was a tough one yesterday",
+  "expected": "other"
+ },
+ {
+  "text": "wow this is hard",
+  "expected": "other"
+ },
+ {
+  "text": "what's the weather like",
+  "expected": "other"
+ },
+ {
+  "text": "are you there",
+  "expected": "other"
+ },
+ {
+  "text": "why are you here",
+  "expected": "other"
+ }
+]

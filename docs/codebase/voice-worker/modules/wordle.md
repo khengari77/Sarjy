@@ -100,14 +100,18 @@ the game saved.
 | `ASKS_FOR_GUESS` | compiled regex | Prose asking for a guess ("five-letter", "say ... guess"). |
 | `NEGATIONS` | frozenset | `no`, `not`, `wrong`, `don't`, `isn't` and similar: around spelled letters they make a rejection or a doubt. |
 | `QUESTION_STARTS` | frozenset | First words (`is`, `can`, `what`, ...) that make an utterance a question when speech-to-text drops the `?`. |
-| `_spelled_run` | `(raw: list[str]) -> tuple[str, int, int] \| None` | The one run of exactly five single-letter tokens as (letters, start, end) (a leading pronoun `i` in a run of six is dropped); `None` for no run, two runs, or a non-filler stray letter. |
+| `SPOKEN_LETTERS` / `SPOKEN_PAIRS` | lookup tables | How speech-to-text writes a letter said alone (smart_format off): "see" C, "are" R, "why" Y, "you" U, "eye" I, "oh" O, "tea" T, "queue" Q, "ex" X, "zed"/"zee" Z, "double you" W, … A lookup, not a pattern. |
+| `spoken_tokens` | `(text: str) -> list[str]` | Lower-case word tokens with a two-word spoken letter ("double you") joined into one letter. |
+| `_letter` | `(token: str) -> str \| None` | The letter a token stands for: itself when one character, else its `SPOKEN_LETTERS` entry. |
+| `_spelled_run` | `(raw: list[str]) -> tuple[str, int, int] \| None` | The one run of exactly five letter tokens (single letters or spoken letters) as (letters, start, end). A longer run drops a leading pronoun `i`, then spoken-letter words at its edges ("oh c r a n e"), which are judged as ordinary words. A spoken-letter word outside a run is just a word ("are you there"). `None` for no run, two runs, or a non-filler stray letter. |
 | `_could_be_spoken_as` | `(word: str, letters: str) -> bool` | A possible spoken form of the spelled guess: same first letter, 3-8 letters ("source" for SAUCE). |
 | `_spelled_guess` | `(text: str) -> tuple[str, bool] \| None` | Spelled letters plainly offered as a guess, with whether they need a read-back. Besides fillers, at most two other words, each a possible spoken form of the letters or a negation of an earlier different word ("No, not crane, c r a n e"). A `?`, a negation right before or anywhere after the letters ("not s a u c e", "s a u c e is wrong") or any other word ("my initials are j r r t k") gives `None`. A negation or a question opening ("is it s a u c e") needs a read-back. |
 | `extract_guess` | `(text: str) -> str \| None` | A plain guess: the letters of `_spelled_guess`, or one five-letter word (possibly repeated) after removing fillers; returns uppercase. |
 | `counts_at_once` | `(text: str) -> bool` | True only for a clean spelling (`_spelled_guess` without a read-back); every other guess is submitted with `confirm=True`. |
 | `spelled_out` | `(text: str) -> bool` | True when five single-letter tokens occur in a row. |
 | `has_guess_candidate` | `(text: str) -> bool` | True when the utterance holds five single-letter tokens or any five-letter non-`NOT_GUESSES` word. |
-| `said_word` | `(utterance: str, word: str) -> bool` | True when the word's letters occur literally in the utterance after removing non-letters. |
+| `said_word` | `(utterance: str, word: str) -> bool` | True when the word's letters occur literally in the utterance after removing non-letters, or the utterance spells exactly that word (spoken letters included). |
+| `WORDLE_GAME_ACTIONS` | `dict[str, str]` | Jev's in-game command details mapped to the direct action that does them (`"reveal"` runs `wordle-hint`: a hint mid-game, the answer once over). |
 | `claims_game_state` | `(text: str) -> bool` | `bool(STATE_CLAIM.search(text))`. |
 | `read_back_letters` | `(text: str) -> str \| None` | The five letters of a `LETTER_RUN` in model prose, uppercase. |
 | `reads_back_guess` | `(text: str) -> bool` | True when prose reads a guess back or asks to confirm one (`LETTER_RUN` or `CONFIRM_QUESTION`); only the submit tool may. |

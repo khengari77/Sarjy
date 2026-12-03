@@ -11,7 +11,7 @@ from datetime import date
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.domain.wordle import WordleValidationError, guess_allowed, normalize_guess
+from app.domain.wordle import WordleValidationError, guess_allowed, hint, normalize_guess
 from app.services.wordle import (
     WordleServiceError,
     WordleSource,
@@ -19,6 +19,7 @@ from app.services.wordle import (
     ensure_game,
     ensure_today,
     game_view,
+    hint_words,
     submit_guess,
 )
 
@@ -27,7 +28,23 @@ DISABLED = {
     "spoken": "Wordle is switched off right now, so I can't start it.",
     "message": "Wordle is switched off in this deployment, so I cannot start or play it right now.",
 }
-REVEAL_HINT = "State only these facts, never marks or outcomes from memory. If the user wants the answer, they should say 'reveal the answer' and confirm; you must not state it."
+REVEAL_HINT = "State only these facts, never marks or outcomes from memory. If the user wants the answer or to give up, they hear a hint instead; you must not state the answer."
+# Actions whose result never reads the game. The model never resets directly: "reset" only asks the client to run
+# the spoken confirmation.
+FIXED_RESULTS = {
+    "reset": {
+        "status": "confirm_required",
+        "ui": "confirm_reset",
+        "spoken": "Reset today's game? Say yes to confirm.",
+        "message": "Nothing was reset. The user is being asked to confirm by voice; wait for their answer.",
+    },
+    "close": {
+        "status": "closed",
+        "ui": "close",
+        "spoken": "Closing Wordle.",
+        "message": "The Wordle popup was closed. The game is saved.",
+    },
+}
 ERROR_MESSAGES = {
     "WORDLE_GUESS_INVALID": "That is not a valid five-letter word guess. Ask the user for a five-letter word.",
     "WORDLE_NOT_IN_LIST": "That word is not in the Wordle word list; no attempt was used. Ask the user for another word.",
@@ -104,6 +121,22 @@ def describe_game(view) -> str:
     return f"The game is in progress with {view.attempts_remaining} guesses left. {board} {REVEAL_HINT}"
 
 
+def give_up_speech(view, answer: str) -> str:
+    """What "I give up" or "reveal the answer" says: the answer once the game is over, otherwise a hint (owner, 3 Dec).
+
+    The hint names a letter of the answer the player has not tried and a word to try ("You haven't tried A. How
+    about Aster?"); it never states the answer of a game in progress.
+    """
+    if view.status != "in_progress":
+        return f"The answer was {view.answer}."
+    found = hint(answer, [guess.word for guess in view.guesses], hint_words())
+    if found is None:
+        return "Don't give up yet. You're close, so keep going."
+    letter = f" You haven't tried {found.letter}." if found.letter else ""
+    word = f" How about {found.word.title()}?" if found.word else ""
+    return "Don't give up yet." + letter + word
+
+
 async def _today(db: AsyncSession, owner_id: str, source: WordleSource, timezone: str):
     puzzle = await ensure_today(db, source=source, timezone=timezone)
     day = date.fromisoformat(puzzle.puzzle_date)
@@ -133,26 +166,21 @@ async def wordle_tool(
     request_id: str = "",
     confirm: bool = False,
 ) -> dict:
-    """Run ``play``, ``guess``, ``status`` or ``close`` for the conversation owner."""
+    """Run ``play``, ``guess``, ``status``, ``close``, ``reset`` (asks) or ``hint`` for the conversation owner."""
     if not enabled:
         return dict(DISABLED)
-    if action == "reset":
-        # The model never resets directly: this only asks the client to run the spoken confirmation.
-        return {
-            "status": "confirm_required",
-            "ui": "confirm_reset",
-            "spoken": "Reset today's game? Say yes to confirm.",
-            "message": "Nothing was reset. The user is being asked to confirm by voice; wait for their answer.",
-        }
-    if action == "close":
-        return {
-            "status": "closed",
-            "ui": "close",
-            "spoken": "Closing Wordle.",
-            "message": "The Wordle popup was closed. The game is saved.",
-        }
+    if action in FIXED_RESULTS:
+        return dict(FIXED_RESULTS[action])
     try:
         puzzle, day, view = await _today(db, owner_id, source, timezone)
+        if action == "hint":
+            return {
+                "status": "hint",
+                "ui": "open",
+                "spoken": give_up_speech(view, puzzle.answer),
+                "message": "The user wanted to give up; they heard a hint, or the answer of a finished game. "
+                "Never state the answer of a game in progress.",
+            }
         if action == "guess":
             if view.status != "in_progress":
                 return {

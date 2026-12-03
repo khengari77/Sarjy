@@ -2003,6 +2003,42 @@
         }
       }
     },
+    "/internal/agent/tool/wordle-hint": {
+      "post": {
+        "summary": "Agent Hint Wordle",
+        "operationId": "agent_hint_wordle_internal_agent_tool_wordle_hint_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WordleToolInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/internal/agent/wordle/latest": {
       "post": {
         "summary": "Agent Latest Wordle",
@@ -2519,6 +2555,23 @@
                 "schema": {
                   "$ref": "#/components/schemas/HTTPValidationError"
                 }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/wordle/hint": {
+      "get": {
+        "summary": "Hint",
+        "description": "What \"reveal the answer\" or \"I give up\" says: a hint mid-game, the answer only once the game is over.",
+        "operationId": "hint_v1_wordle_hint_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
               }
             }
           }

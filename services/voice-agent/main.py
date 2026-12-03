@@ -75,6 +75,7 @@ from wordle_tools import (
     NO_GUESS_WAITING,
     WORDLE_ALREADY_OPEN,
     WORDLE_FINISHED_NUDGE,
+    WORDLE_GAME_ACTIONS,
     WORDLE_GAME_TOOLS,
     WORDLE_MODE_NUDGE,
     WORDLE_OPEN_DETAIL,
@@ -1312,10 +1313,23 @@ class SarjyAgent(WordleTools, Agent):
             if self.wordle_active():
                 return await self._wordle_direct("wordle-status", turn=turn_id) or WORDLE_ALREADY_OPEN
             return await self._wordle_direct("wordle-play", turn=turn_id) or command["spoken"]
+        game_action = WORDLE_GAME_ACTIONS.get(str(command.get("detail")))
+        if game_action is not None:
+            return await self._wordle_game_speech(game_action, turn_id) or command["spoken"]
         # "End the call?" is a question: the next yes or no belongs to /command (see _note_call_answer).
         self.call_question_open = command.get("detail") in CALL_CONFIRMATION_DETAILS
         await self._publish_command(command)
         return command["spoken"]
+
+    async def _wordle_game_speech(self, action: str, turn_id: str) -> str | None:
+        """Run a game action Jev heard while the popup is open ("I give up", "new game"); ``None`` speaks the hint.
+
+        Giving up ("reveal") speaks a hint mid-game and the answer only once the game is over (owner, 3 Dec); the
+        others run the same direct action as the model's Wordle tools. Nothing runs once the popup has closed.
+        """
+        if not self.wordle_active():
+            return None
+        return await self._wordle_direct("wordle-hint" if action == "reveal" else action, turn=turn_id)
 
     async def _publish_command(self, command: Mapping[str, Any]) -> None:
         # An applied command or memory change can change what the next prompt is built from.
