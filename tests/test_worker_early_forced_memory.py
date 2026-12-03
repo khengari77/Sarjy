@@ -60,6 +60,8 @@ def run(monkeypatch, backend, *, enabled=True, adopt=True):
                 {"llm": {"provider": "deepseek_direct"}, "max_output_tokens": 128},
                 "Rules",
                 early_memory_tool=enabled,
+                # No spoken filler: on a loaded machine (parallel tests) the turn can pass its 1.6 s and add one.
+                reassurance_seconds=0,
             )
             agent._stream_attempt = attempt
             context = llm.ChatContext()
