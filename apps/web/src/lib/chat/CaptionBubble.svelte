@@ -7,13 +7,12 @@
     turns: Turn[];
     provisional?: ProvisionalTranscript | null;
     greeting?: VoiceGreeting | null;
-    arabic: boolean;
     captionsVisible: boolean;
     /** Opens the transcript tab; receives this control so focus can return to it. */
     onopen: (opener: HTMLElement) => void;
   }
 
-  let { turns, provisional = null, greeting = null, arabic, captionsVisible, onopen }: Props = $props();
+  let { turns, provisional = null, greeting = null, captionsVisible, onopen }: Props = $props();
 
   let button: HTMLButtonElement | undefined = $state();
 
@@ -29,7 +28,7 @@
           ? { text: lastAssistant.text.replace(/\s+/g, ' '), provisional: false, speaker: 'assistant' as const }
           : null,
   );
-  const label = $derived(arabic ? 'سجل المحادثة' : 'Transcript');
+  const label = 'Transcript';
   // The greeting is what the caller is actually hearing, so it is shown even
   // when ordinary captions are off; it leaves when the clip ends.
   const showQuote = $derived(greeting !== null || (captionsVisible && quote !== null));

@@ -56,33 +56,6 @@ const EN: ContextWords = {
   noItems: 'Nothing in this block.',
 };
 
-const AR: ContextWords = {
-  why: 'لماذا هذه الإجابة',
-  loading: 'جارٍ تحميل سياق هذه الإجابة…',
-  missing: 'لم يُسجَّل سياق لهذه الإجابة.',
-  characters: 'حرفًا',
-  retry: 'إعادة المحاولة',
-  withheld: 'أُخفي منذ هذه الإجابة، فلا يُعرض نصه.',
-  inspectorTitle: 'ما رآه سارجي',
-  close: 'إغلاق',
-  instructions: 'التعليمات (ثابتة؛ لا تُعرض)',
-  memories: 'الذكريات',
-  historyBlock: 'سجل المحادثة',
-  tools: 'نتائج الأدوات',
-  currentMessage: 'الرسالة الحالية',
-  currentMessageNote: 'رسالتك لهذا الدور تأتي في النهاية.',
-  newBadge: 'جديد في هذا الدور',
-  forgotten: 'نُسيت منذ ذلك',
-  showAll: 'عرض الكل',
-  showFewer: 'عرض أقل',
-  leftOut: 'ما استُبعد',
-  fingerprint: 'بصمة السجل',
-  copy: 'نسخ',
-  copied: 'تم النسخ',
-  barLabel: 'حصة كل كتلة من ميزانية السياق',
-  noItems: 'لا شيء في هذه الكتلة.',
-};
-
-export function contextWords(arabic: boolean): ContextWords {
-  return arabic ? AR : EN;
+export function contextWords(): ContextWords {
+  return EN;
 }

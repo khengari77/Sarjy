@@ -132,38 +132,36 @@ voice, the other statuses name the selection.
 | `VoiceStatusInput` | Status inputs. | — | `selected`, `session`, `confirmed`, `live`. |
 | `selectedVoiceOption(voices, voiceId)` | Find or synthesise an option. | list, id -> `VoiceOption \| null` | Empty id is null. |
 | `voiceStatus(input)` | Compute the status. | input -> `VoiceStatus` | Confirmed requires live; session requires live. |
-| `voiceStatusText(input, arabic)` | Bilingual sentence. | input, boolean -> `string` | Uses the session voice only for the live status. |
+| `voiceStatusText(input)` | Status sentence. | input -> `string` | Uses the session voice only for the live status. |
 
 ## chat/words.ts
 
 ### Purpose
 
-All user-facing voice and chat copy in English and Arabic.
+All user-facing voice and chat copy.
 
 ### Where it sits
 
 Used by `VoiceStage`, `CallControls`, `ChangeToast`, `VoiceSettings` and
-`+page.svelte` through `wordsFor(arabic)`.
+`+page.svelte` through `wordsFor()`.
 
 ### Walkthrough
 
-`Words` names every string. `wordsFor(arabic)` spreads the chosen table and adds
-`audioBlocked` from `friendlyVoiceError('AUDIO_PLAYBACK_BLOCKED', arabic)`, so
+`Words` names every string. `wordsFor()` spreads the table and adds
+`audioBlocked` from `friendlyVoiceError('AUDIO_PLAYBACK_BLOCKED')`, so
 the blocked-audio copy has one source of truth. The `BaseWords` type is `Words`
 without `audioBlocked`.
 
 ### Invariants and gotchas
 
-- Both tables are complete; the page decides whether the language switch is
-  offered.
-- Adding a string means adding it to the type, both tables and every consumer.
+- Adding a string means adding it to the type, the table and every consumer.
 
 ### Symbol table
 
 | symbol | what it does | inputs -> outputs | invariants, errors, side effects |
 | --- | --- | --- | --- |
 | `Words` | The copy shape. | — | Every user-facing string including `listError` and `listRetrying`. |
-| `wordsFor(arabic)` | Pick the language table. | boolean -> `Words` | Adds `audioBlocked` from the friendly-error table. |
+| `wordsFor()` | The copy table. | — -> `Words` | Adds `audioBlocked` from the friendly-error table. |
 
 ## chat/intent.ts
 

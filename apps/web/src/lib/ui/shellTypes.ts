@@ -3,9 +3,6 @@ import type { ResolvedTheme } from './theme';
 import type { ThemeControl } from './themeSession.svelte';
 
 export interface ShellProps {
-  dir?: 'ltr' | 'rtl';
-  languageLabel?: string;
-  onLanguage?: () => void;
   leftLabel?: string;
   rightLabel?: string;
   left?: Snippet;

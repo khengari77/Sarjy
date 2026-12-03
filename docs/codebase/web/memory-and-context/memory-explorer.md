@@ -152,7 +152,7 @@ present.
 | --- | --- |
 | `MemoryScope` | `'conversation'` (deleted with the chat) or `'global'` (kept across chats). |
 | `ScopeBadgeCopy` | `{scope, label, description}` for the scope badge. |
-| `scopeBadge` | Maps the server's scope to EN/AR badge copy; anything other than the exact string `conversation` becomes global, so a missing or unknown scope never promises deletion with the chat. Takes the scope and an optional Arabic flag. |
+| `scopeBadge` | Maps the server's scope to badge copy; anything other than the exact string `conversation` becomes global, so a missing or unknown scope never promises deletion with the chat. |
 
 ### HTTP wrappers
 
@@ -190,12 +190,12 @@ present.
 | `MemoryRow.svelte` | `row`, `busy`, `error`; `onhide()`, `onrestore()`, `ondelete(trigger)` | Renders content, `ScopeBadge`, summary and chips (Stored plus Matched search, Candidate and Excluded as applicable, or a single Hidden chip), one hide/restore toggle and a delete icon for `active` or `hidden` rows, an optional inline error, and the timestamp, version, status, provenance and short record id. It uses `labelsFor` results from the explorer and `formatTimestamp`, `provenance`, `shortId`, `statusLabel` from `memory.ts`. |
 | `MemoryIconButton.svelte` | `kind: 'hide' \| 'restore' \| 'delete'`, `disabled`, `onclick` | Icon-only button whose accessible name and tooltip come from a label map. |
 | `MemorySearch.svelte` | `query` (bindable), `searching`, `error`, `disabled`, `onsearch(query)` | Submits a non-empty trimmed query unless searching or disabled; shows "Searching…" and an alert on error. |
-| `MemoryDialog.svelte` | `open`, `dir`, `children` snippet, `returnFocus`, `onclose` | Renders a scrim and a modal dialog with a close button and a scrollable region. Focus goes to Close on open and returns to `returnFocus` when still connected. Escape closes; Tab is trapped with `wrapTab`; arrow, page, Home and End on the close control scroll the body. A scrim click closes. It imports `memory.css`. |
-| `MemoryLauncher.svelte` | `open` (bindable, default false), `dir`, `element` (bindable button reference) | Header Memory button; a click sets `open = true`; `aria-expanded` follows `open`. |
+| `MemoryDialog.svelte` | `open`, `children` snippet, `returnFocus`, `onclose` | Renders a scrim and a modal dialog with a close button and a scrollable region. Focus goes to Close on open and returns to `returnFocus` when still connected. Escape closes; Tab is trapped with `wrapTab`; arrow, page, Home and End on the close control scroll the body. A scrim click closes. It imports `memory.css`. |
+| `MemoryLauncher.svelte` | `open` (bindable, default false), `element` (bindable button reference) | Header Memory button; a click sets `open = true`; `aria-expanded` follows `open`. |
 | `DeleteMemoryDialog.svelte` | `content`, `busy`, `trigger`, `fallback`, `ondelete`, `oncancel` | Body-portalled modal because the drawer is transformed. Previews content at 140 characters and states that deletion is permanent and only possible here, never by voice. Focus moves to Cancel on mount and back to the trigger when connected, else `fallback`. While busy it focuses the dialog and captures Escape/Tab at the window. |
-| `ChatMemoryMode.svelte` | `conversationId`, `revision`, `arabic` | See [`memory-modes-and-proposals.md`](memory-modes-and-proposals.md). |
-| `ProposalCard.svelte` | `conversationId`, `revision`, `arabic` | See [`memory-modes-and-proposals.md`](memory-modes-and-proposals.md). |
-| `ScopeBadge.svelte` | `scope`, `arabic` | Renders `scopeBadge` as a label with the description as tooltip and accessible name; `data-scope` drives styling. |
+| `ChatMemoryMode.svelte` | `conversationId`, `revision` | See [`memory-modes-and-proposals.md`](memory-modes-and-proposals.md). |
+| `ProposalCard.svelte` | `conversationId`, `revision` | See [`memory-modes-and-proposals.md`](memory-modes-and-proposals.md). |
+| `ScopeBadge.svelte` | `scope` | Renders `scopeBadge` as a label with the description as tooltip and accessible name; `data-scope` drives styling. |
 | `memory.css` | none | Shared styles for the panel, rows, chips, dialogs and proposal card; imported by `MemoryDialog`, `MemoryPanel`, `ContextStrip` and `TurnContextReceipt`. |
 
 The panel's actions are search, hide, restore and delete. The old exclusion
@@ -246,8 +246,8 @@ preview/confirm/undo client was removed in dead-code round 3 (3 Dec).
 - [`apps/web/src/lib/memory/explorer.svelte.test.ts`](../../../../apps/web/src/lib/memory/explorer.svelte.test.ts) pins refresh after a voice
   hide and undo, a single request for a double hide, and a row left in place
   with a short error after a failure.
-- [`apps/web/src/lib/memory/scope.test.ts`](../../../../apps/web/src/lib/memory/scope.test.ts) pins conversation and global labels,
-  Arabic copy and the unknown-scope fallback to global.
+- [`apps/web/src/lib/memory/scope.test.ts`](../../../../apps/web/src/lib/memory/scope.test.ts) pins conversation and global labels
+  and the unknown-scope fallback to global.
 - [`apps/web/test/memory-panel.spec.ts`](../../../../apps/web/test/memory-panel.spec.ts) covers the list, hide and restore, the
   delete confirmation and focus, the in-flight lock, failure copy and a voice
   refresh.

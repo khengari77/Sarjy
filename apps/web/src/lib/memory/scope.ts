@@ -18,24 +18,12 @@ const EN = {
   },
 };
 
-const AR = {
-  conversation: {
-    label: 'هذه المحادثة فقط',
-    description: 'مؤقتة: تُحذف هذه المعلومة مع هذه المحادثة.',
-  },
-  global: {
-    label: 'محفوظة في كل المحادثات',
-    description: 'دائمة: هذه المعلومة متاحة في كل المحادثات.',
-  },
-};
-
 /**
  * Map the server's `scope` field to badge copy. Anything other than the exact
  * `conversation` value is treated as permanent so a missing field never
  * promises a fact will be deleted with the chat.
  */
-export function scopeBadge(scope: string | null | undefined, arabic = false): ScopeBadgeCopy {
+export function scopeBadge(scope: string | null | undefined): ScopeBadgeCopy {
   const kind: MemoryScope = scope === 'conversation' ? 'conversation' : 'global';
-  const words = arabic ? AR : EN;
-  return { scope: kind, ...words[kind] };
+  return { scope: kind, ...EN[kind] };
 }

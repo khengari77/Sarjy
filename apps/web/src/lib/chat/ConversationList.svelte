@@ -5,7 +5,6 @@
   let {
     conversations,
     current,
-    arabic,
     busy,
     loading,
     error,
@@ -18,7 +17,6 @@
   }: {
     conversations: Conversation[];
     current: string | null;
-    arabic: boolean;
     busy: boolean;
     loading: boolean;
     error: string;
@@ -34,7 +32,6 @@
 <ChatHistorySidebar
   {conversations}
   {current}
-  {arabic}
   {busy}
   {loading}
   {error}

@@ -31,20 +31,18 @@ export function voiceStatus({ selected, session, confirmed, live }: VoiceStatusI
   return 'default-next-call';
 }
 
-export function voiceStatusText(input: VoiceStatusInput, arabic: boolean): string {
+export function voiceStatusText(input: VoiceStatusInput): string {
   const status = voiceStatus(input);
   const voice = status === 'selected-for-call' ? input.session : input.selected;
   const name = voice?.name || voice?.id || '';
   switch (status) {
     case 'confirmed-active':
-      return arabic ? `الصوت النشط: ${name}` : `Active voice: ${name}`;
+      return `Active voice: ${name}`;
     case 'selected-for-call':
-      return arabic ? `صوت هذه المكالمة: ${name}` : `Voice for this call: ${name}`;
+      return `Voice for this call: ${name}`;
     case 'selected-next-call':
-      return arabic ? `محدد للمكالمة التالية: ${name}` : `Selected for next call: ${name}`;
+      return `Selected for next call: ${name}`;
     case 'default-next-call':
-      return arabic
-        ? 'سيُستخدم الصوت الافتراضي المعتمد من الخادم للمكالمة التالية.'
-        : 'The server-approved default voice will be used for the next call.';
+      return 'The server-approved default voice will be used for the next call.';
   }
 }

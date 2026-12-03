@@ -4,12 +4,11 @@
   interface Props {
     /** The memory list item's `scope` ('conversation' or 'global'). */
     scope: string;
-    arabic?: boolean;
   }
 
-  let { scope, arabic = false }: Props = $props();
+  let { scope }: Props = $props();
 
-  const badge = $derived(scopeBadge(scope, arabic));
+  const badge = $derived(scopeBadge(scope));
 </script>
 
 <span

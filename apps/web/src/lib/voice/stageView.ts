@@ -22,7 +22,7 @@ export interface StageView {
  * Pure projection from connection state to stage copy, phase and orb
  * presentation. `theme` is the shell's resolved theme (presentation only).
  */
-export function deriveStage(voice: VoiceState, arabic: boolean, overlay: OrbOverlay, theme: ThemeName): StageView {
+export function deriveStage(voice: VoiceState, overlay: OrbOverlay, theme: ThemeName): StageView {
   // A lost connection outranks whatever the agent or transport last reported:
   // otherwise the orb keeps its previous colour while the UI says "Connection
   // lost". `disconnected` owns the offline palette and the truthful label.
@@ -60,7 +60,7 @@ export function deriveStage(voice: VoiceState, arabic: boolean, overlay: OrbOver
   return {
     phase,
     canInterrupt: phase === 'thinking' || phase === 'speaking',
-    errorText: voice.voiceErrorCode ? friendlyVoiceError(voice.voiceErrorCode, arabic) : '',
+    errorText: voice.voiceErrorCode ? friendlyVoiceError(voice.voiceErrorCode) : '',
     presentation: statusLabel === presentation.statusLabel ? presentation : { ...presentation, statusLabel },
   };
 }

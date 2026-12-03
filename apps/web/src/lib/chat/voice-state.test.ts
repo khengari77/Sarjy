@@ -7,7 +7,7 @@ describe('voice status labels', () => {
   it('describes the server default when nothing is selected', () => {
     const state = { selected: null, session: null, confirmed: null, live: false };
     expect(voiceStatus(state)).toBe('default-next-call');
-    expect(voiceStatusText(state, false)).toContain('default voice');
+    expect(voiceStatusText(state)).toContain('default voice');
   });
 
   it('states which voice a live call is using without promising an ACK', () => {
@@ -18,9 +18,9 @@ describe('voice status labels', () => {
       live: true,
     };
     expect(voiceStatus(state)).toBe('selected-for-call');
-    expect(voiceStatusText(state, false)).toContain('Voice for this call: Beta');
-    expect(voiceStatusText(state, false)).not.toContain('awaiting');
-    expect(voiceStatusText(state, false)).not.toContain('Active voice');
+    expect(voiceStatusText(state)).toContain('Voice for this call: Beta');
+    expect(voiceStatusText(state)).not.toContain('awaiting');
+    expect(voiceStatusText(state)).not.toContain('Active voice');
   });
 
   it('only says Active for a worker-confirmed voice', () => {
@@ -31,6 +31,6 @@ describe('voice status labels', () => {
       live: true,
     };
     expect(voiceStatus(state)).toBe('confirmed-active');
-    expect(voiceStatusText(state, false)).toBe('Active voice: Alpha');
+    expect(voiceStatusText(state)).toBe('Active voice: Alpha');
   });
 });
