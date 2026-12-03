@@ -109,7 +109,6 @@ the game saved.
 | `_spelled_guess` | `(text: str) -> tuple[str, bool] \| None` | Spelled letters plainly offered as a guess, with whether they need a read-back. Besides fillers, at most two other words, each a possible spoken form of the letters or a negation of an earlier different word ("No, not crane, c r a n e"). A `?`, a negation right before or anywhere after the letters ("not s a u c e", "s a u c e is wrong") or any other word ("my initials are j r r t k") gives `None`. A negation or a question opening ("is it s a u c e") needs a read-back. |
 | `extract_guess` | `(text: str) -> str \| None` | A plain guess: the letters of `_spelled_guess`, or one five-letter word (possibly repeated) after removing fillers; returns uppercase. |
 | `counts_at_once` | `(text: str) -> bool` | True only for a clean spelling (`_spelled_guess` without a read-back); every other guess is submitted with `confirm=True`. |
-| `spelled_out` | `(text: str) -> bool` | True when five single-letter tokens occur in a row. |
 | `has_guess_candidate` | `(text: str) -> bool` | True when the utterance holds five single-letter tokens or any five-letter word. |
 | `spelling_miscount` | `(text: str) -> list[str] \| None` | The spelled letters when the utterance spells a run of four or more single letters that is not five and no guess was found; `_wordle_turn_speech` then says "I heard N letters: …. Please spell five letters." instead of nothing (owner, 3 Dec: "G g r e a t." got no answer). Words that sound like letters never count here. |
 | `said_word` | `(utterance: str, word: str) -> bool` | True when the word's letters occur literally in the utterance after removing non-letters, or the utterance spells exactly that word (spoken letters included). |
@@ -283,7 +282,7 @@ both sides execute `wordle_command_fixtures.json` in their test suites."
 ### Where it sits
 
 `main.entrypoint` builds the `is_command` lambda from `is_wordle_command` with the live
-`RevealState` (`reveal.pending`, `reveal.active`) and passes it into `SarjyAgent`.
+`WordleClientState` (`wordle_state.pending`, `wordle_state.active`) and passes it into `SarjyAgent`.
 `main.resolve_say_request` calls `parse_say_payload` for the authenticated `sarjy.say` RPC. The
 classifier therefore runs on the turn path and on the RPC surface. The spec is read at import time;
 there is no API or database access.
@@ -302,7 +301,7 @@ strips. Its docstring says it must "Match the web client's normalization exactly
 `command_kind` applies the rules in order:
 
 1. Normalize; an empty string is `None`.
-2. When `reveal_pending` is true, an exact `confirm` or `cancel` wins.
+2. When `answer_pending` is true, an exact `confirm` or `cancel` wins.
 3. When `wordle_active` is true, `_open_game_kind` may return `guess`, `ambiguous`, `reset` or `quit`.
 4. The exact patterns are tested in the order `play`, `remaining`, `guesses`, `quit`, `reveal`,
    `reset`.
@@ -345,15 +344,15 @@ characters, or any control character (`ord < 32`) with
 | `_guess_tail` | `(normalized: str) -> str \| None` | First guess-pattern match; returns the text after it. |
 | `_guess_intent` | `(normalized: str) -> str \| None` | Strips trailing `please`/`for me`/`now` and leading `the`/`a`/`word`; empty -> `"ambiguous"`; a conversational first word -> `None`; otherwise `"guess"`. |
 | `_open_game_kind` | `(normalized: str) -> str \| None` | Guess intent -> guess; spelled pattern (after optional please/for me) -> guess; `_RESET_ACTIVE` -> reset; `_QUIT_ACTIVE` -> quit. |
-| `command_kind` | `(text: str, *, reveal_pending: bool = False, wordle_active: bool = False) -> str \| None` | Returns the command kind or `None` for ordinary speech, using the order above. |
-| `is_wordle_command` | `(text: str, *, reveal_pending: bool = False, wordle_active: bool = False) -> bool` | `command_kind(...) is not None`. |
+| `command_kind` | `(text: str, *, answer_pending: bool = False, wordle_active: bool = False) -> str \| None` | Returns the command kind or `None` for ordinary speech, using the order above. |
+| `is_wordle_command` | `(text: str, *, answer_pending: bool = False, wordle_active: bool = False) -> bool` | `command_kind(...) is not None`. |
 | `is_close_request` | `(text: str) -> bool` | The exact `quit` or `_QUIT_ACTIVE` phrases, after `normalize_utterance`; used by `SarjyAgent._wordle_turn_speech` while the popup is open. |
 | `is_yes_or_no` | `(text: str) -> bool` | An exact `confirm` or `cancel` phrase other than a bare "stop" (which may mean stop playing); `SarjyAgent._fixed_reply` answers it when nothing is waiting. |
 | `parse_say_payload` | `(payload: str) -> str` | Parses JSON; requires a dict with a string `text`; strips; rejects empty, over 300 characters, or any control character with `SARJY_SAY_PAYLOAD_INVALID`. |
 
 ### Callers in `main.py`
 
-- `entrypoint` passes `is_command=lambda text: is_wordle_command(text, reveal_pending=reveal.pending, wordle_active=reveal.active)`
+- `entrypoint` passes `is_command=lambda text: is_wordle_command(text, answer_pending=wordle_state.pending, wordle_active=wordle_state.active)`
   into `SarjyAgent`, after the agent exposes the command and Wordle hooks.
 - `resolve_say_request` calls `parse_say_payload(data.payload)` for the authenticated
   `sarjy.say` RPC and returns the parsed text with the RPC result.

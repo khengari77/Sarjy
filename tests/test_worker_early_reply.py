@@ -46,7 +46,7 @@ class Worker:
             return httpx.Response(429 if self.refuse else 200, json={})
         raise AssertionError(path)
 
-    async def attempt(self, provider, kind, request, tools, tool_choice):
+    async def attempt(self, provider, request, tools, tool_choice):
         self.choices.append(tool_choice)
         self.model_started.set()
         try:

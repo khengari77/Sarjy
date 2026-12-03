@@ -10,7 +10,6 @@ WORKER_KEYS = (
     "API_INTERNAL_URL",
     "AGENT_SERVICE_SECRET",
     "DEEPGRAM_API_KEY",
-    "OPENAI_API_KEY",
     "DEEPSEEK_API_KEY",
     "ENDPOINTING_MIN_DELAY_SECONDS",
     "ENDPOINTING_MAX_DELAY_SECONDS",
@@ -136,7 +135,7 @@ def deepgram_host(values: Mapping[str, str]) -> str | None:
     return raw
 
 
-def provider_credentials(values: Mapping[str, str], primary_provider: str) -> dict[str, str]:
+def provider_credentials(values: Mapping[str, str]) -> dict[str, str]:
     """Return the credentials the primary model and speech need; there is no second generation provider.
 
     A configured Deepgram host travels with them as ``DEEPGRAM_API_HOST``, so the provider factory sees one mapping.

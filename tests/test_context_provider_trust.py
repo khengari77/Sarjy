@@ -21,7 +21,7 @@ from app.domain.context import (
     validate_assembly,
 )
 from app.domain.contracts import ModelRequest, ResponsePolicy, ToolSpec
-from generation import adapter_for
+from generation import DeepSeekAdapter
 from provider_factory import build_llm
 from snapshot_request import SnapshotCompatibilityError, snapshot_request
 from stream_completion import ObservedTransport
@@ -280,7 +280,7 @@ def capture(request, tools=()):
                 client=client,
             )
             try:
-                _ = [event async for event in adapter_for(provider, "deepseek_direct").stream(request, tools)]
+                _ = [event async for event in DeepSeekAdapter(provider).stream(request, tools)]
             finally:
                 await provider.aclose()
 

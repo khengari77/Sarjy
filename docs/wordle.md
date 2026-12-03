@@ -197,8 +197,8 @@ The popup header has a reset button (confirmation dialog first). By voice, "rese
 and "start Wordle over" always work; "reset the game", "start over" and "start the game over" count only
 while a game is open (`wordle.active`). The worker suppresses these turns (no model call); the client asks
 "Reset today's game? Say yes to confirm." and publishes `{type: "wordle.pending", value: "reset"}`
-(`"guess"` for a spoken guess's read-back, `null` to clear; the worker still accepts `"reveal"` and
-`wordle.reveal_pending` from an older client, though revealing no longer asks).
+(`"guess"` for a spoken guess's read-back, `null` to clear; giving up is answered with a hint, so there is no
+reveal yes/no).
 "yes" confirms, "no"/"cancel" declines, anything else cancels and is processed normally. The model tool
 `reset_wordle` (`POST /internal/agent/tool/wordle-reset`, same tool-operation ledger) never resets: it
 returns `confirm_required` and the worker signals `sarjy.wordle` `confirm_reset` so the client arms the same

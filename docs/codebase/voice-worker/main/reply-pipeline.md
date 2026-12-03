@@ -222,10 +222,10 @@ closed with nothing charged.
 
 ## Streaming one attempt
 
-`_stream_attempt(provider, provider_kind, request, tools, tool_choice)` is the only place a
+`_stream_attempt(provider, request, tools, tool_choice)` is the only place a
 provider stream is read.
 
-1. `adapter_for(provider, provider_kind)` selects the DeepSeek adapter.
+1. `DeepSeekAdapter(provider)` wraps the native plugin (DeepSeek is the only generation model).
 2. `buffered_usage = None`, `emitted = False`.
 3. `overall_deadline = loop.time() + GENERATION_ATTEMPT_SECONDS` (30 s).
 4. `asyncio.timeout(min(FIRST_EVENT_SECONDS, 30))` opens the first-event window. The local
@@ -283,8 +283,7 @@ sequenceDiagram
     end
 ```
 
-- The kind is `pipeline["llm"]["provider"]`. `deepseek_direct` enforces the DeepSeek bound; any other
-  value raises `ValueError("UNSUPPORTED_GENERATION_PROVIDER")` before any I/O. Nothing is reserved: the
+- `_require_deepseek_bounds` enforces the DeepSeek request bound before any I/O. Nothing is reserved: the
   API counts the model's daily spend from the turn's reported usage and refuses the next `/turn/start`
   at the cap (see "Budget reservations").
 - The attempt is wrapped in `aclosing`, and `_stream_attempt` wraps `adapter.stream` the same way,

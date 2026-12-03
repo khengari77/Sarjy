@@ -22,14 +22,14 @@ def built(monkeypatch):
 
 
 def test_unset_keeps_the_plugin_default(built):
-    credentials = provider_credentials(VALUES, "deepseek_direct")
+    credentials = provider_credentials(VALUES)
     assert "DEEPGRAM_API_HOST" not in credentials
     provider_factory.build_providers(PIPELINE, credentials)
     assert "base_url" not in built["stt"] and "base_url" not in built["tts"]
 
 
 def test_the_eu_host_is_used_for_listen_and_speak(built):
-    credentials = provider_credentials({**VALUES, "DEEPGRAM_API_HOST": " API.EU.deepgram.com "}, "deepseek_direct")
+    credentials = provider_credentials({**VALUES, "DEEPGRAM_API_HOST": " API.EU.deepgram.com "})
     provider_factory.build_providers(PIPELINE, credentials)
     assert built["stt"]["base_url"] == "https://api.eu.deepgram.com/v1/listen"
     assert built["tts"]["base_url"] == "https://api.eu.deepgram.com/v1/speak"
@@ -44,4 +44,4 @@ def test_known_hosts_are_accepted(host):
 @pytest.mark.parametrize("host", ["api.eu.deepgram.co", "evil.example.com", "https://api.eu.deepgram.com", "eu"])
 def test_any_other_host_fails_the_job_instead_of_sending_audio_there(host):
     with pytest.raises(ValueError, match="DEEPGRAM_API_HOST"):
-        provider_credentials({**VALUES, "DEEPGRAM_API_HOST": host}, "deepseek_direct")
+        provider_credentials({**VALUES, "DEEPGRAM_API_HOST": host})
