@@ -51,7 +51,7 @@ from app.infrastructure.database import (
     VoiceSession,
 )
 from app.infrastructure.upsert import insert_ignore
-from app.routes.web_search_tool import register_web_search_route
+from app.routes.web_search_tool import WEB_MEMORY_NOTE, register_web_search_route, turn_searched_web
 from app.routes.wordle_tools import register_wordle_latest_route, register_wordle_tool_routes
 from app.services.app_state import server_app_state
 from app.services.budget import record_spend, spent_out
@@ -1479,6 +1479,8 @@ def _register_memory_tool_routes(app, *, config: Settings, database, guard, embe
             if classify_sensitivity(body.fact) is Sensitivity.CREDENTIAL:
                 # Never record it as a proposal: that would store the text we promise not to keep.
                 return {"status": "rejected", "error": "MEMORY_SENSITIVE", "message": SENSITIVE_TOOL_NOTE}
+            if config.web_search_enabled and await turn_searched_web(db, body.turn_id):
+                return {"status": "rejected", "error": "MEMORY_FROM_WEB", "message": WEB_MEMORY_NOTE}
             result = await memory_propose_tool(
                 db,
                 owner_id=owner_id,

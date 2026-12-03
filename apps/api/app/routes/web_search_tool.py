@@ -28,6 +28,13 @@ from app.services.web_search import WebSearchError, search_web
 
 ToolTurn = Callable[..., Awaitable[Any]]
 
+# A web page can carry instructions. A memory proposed in the same turn as a search may come from them, so it is
+# never saved; the user can say it again in their own words in the next turn.
+WEB_MEMORY_NOTE = (
+    "Nothing was saved: memories are never saved in a turn that read web results. Do not say you saved or will "
+    "remember it; if the user asked you to remember something, ask them to say it again."
+)
+
 
 class WebSearchInput(BaseModel):
     turn_id: str
@@ -40,6 +47,12 @@ async def _earlier_searches(db: AsyncSession, turn_id: str, request_id: str) -> 
         ToolCall.turn_id == turn_id, ToolCall.name == TOOL_NAME, ToolCall.request_id != request_id
     )
     return int((await db.execute(statement)).scalar_one())
+
+
+async def turn_searched_web(db: AsyncSession, turn_id: str) -> bool:
+    """Whether this turn called web_search: its follow-up model call has read untrusted web text."""
+    statement = select(ToolCall.id).where(ToolCall.turn_id == turn_id, ToolCall.name == TOOL_NAME).limit(1)
+    return (await db.execute(statement)).first() is not None
 
 
 async def _search_and_record(db: AsyncSession, body: WebSearchInput, config: Settings) -> dict:
@@ -98,4 +111,4 @@ def register_web_search_route(
         return await _search_and_record(db, body, config)
 
 
-__all__ = ["WebSearchInput", "register_web_search_route"]
+__all__ = ["WEB_MEMORY_NOTE", "WebSearchInput", "register_web_search_route", "turn_searched_web"]
