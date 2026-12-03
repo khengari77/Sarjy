@@ -11,7 +11,8 @@ test('cancelling during microphone startup clears the live session and skips met
   await ready(page);
   await page.locator('.orb-button').click();
   await expect(page.getByRole('button', { name: 'Cancel connecting', exact: true })).toBeVisible();
-  expect(posts).toHaveLength(1);
+  // "Cancel connecting" shows before the app creates the chat and POSTs the session, so wait for the POST.
+  await expect.poll(() => posts.length).toBe(1);
   await expect.poll(() => page.evaluate(() => window.__race?.hasPendingStartMic())).toBe(true);
 
   await page.evaluate(() => {
