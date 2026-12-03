@@ -2,13 +2,17 @@
 
 How Sarjy's time to first audio (TTFA) came down, what moved it, and what did not work. Tracks #264. It replaces the December plan draft (#382), whose fixes have since shipped.
 
-**Where it ended:** the 2 December benchmark measured **p50 1,190 ms and p95 1,817 ms**. The first benchmark, on 24 November, measured p50 4,678 ms and p95 6,634 ms. The aim set in #264 was p50 ≤ 1.5 s and p95 ≤ 2.5 s, revised on 29 November from an earlier p95 ≤ 2.0 s. These were the owner's own aims, not requirements. The 2 December run is the first inside them, in one network window only.
+**Where it ended:** the 2 December benchmark measured **p50 1,190 ms and p95 1,817 ms**. The first probe, on 24 November, measured p50 4,678 ms and p95 6,634 ms.
+
+**The aims** were the owner's own, not requirements. Issue #264 set p50 ≤ 1.5 s and p95 ≤ 2.0 s. On 29 November the owner said p50 1.5 s with p95 under 2.5 s "would be fabulous", and the December benchmarks (#363 onwards) measured against that.
+- The first run inside p50 1.5 s / p95 2.5 s was 1 December 18:27 (1,331 / 2,361 ms).
+- The first run inside #264's stricter p95 2.0 s was 2 December 13:58 (1,190 / 1,817 ms), in one network window only.
 
 ![TTFA over time](img/latency-history.svg)
 
 ## How it was measured
 
-- **Benchmark:** `scripts/voice_latency_probe.py --live --rounds 6`. It makes 6 calls of 20 scripted turns on a throwaway production account. From 1 December the probe account is used, and TTFA is taken from the server's `turn_metrics` rows (server clock). Earlier runs were taken by the probe itself or by the worker, so they are not exactly comparable with the December numbers.
+- **Benchmark:** `scripts/voice_latency_probe.py --live --rounds 6`. It makes 6 calls of 20 scripted turns on a throwaway production account. From 29 November TTFA is taken from the server's `turn_metrics` rows (server clock); from 1 December on the dedicated probe account. Earlier runs were taken by the probe itself or by the worker, so they are not exactly comparable with the December numbers.
 - **Stages:** `scripts/turn_latency_report.py` gives p50/p95 per stage. `docs/latency-profile.md` has the before/after protocol.
 - **The raw numbers** are in `docs/data/latency-history.json`, and `scripts/latency_charts.py` draws the charts.
 - **Run-to-run noise is large.** A CranL redeploy can land the API on a faster or slower network path, worth about 250 ms of median TTFA. DeepSeek's first-chunk time also swings by about 150 ms between hours with no code change. A fix is credited below only when the stage it targets moved, not from the headline median alone.
@@ -18,8 +22,8 @@ How Sarjy's time to first audio (TTFA) came down, what moved it, and what did no
 | Date (UTC) | Run | TTFA p50 | TTFA p95 | Turns | What changed before it |
 |---|---|---|---|---|---|
 | 23 Nov | none | none | none | none | Per-turn latency stages recorded for the first time (#202). Nothing was measured before this. |
-| 24 Nov 08:12 | first probe | 4,678 | 6,634 | 20 | Accounts and login deploy; streaming reply text to TTS (#203); the probe itself (#213) |
-| 24 Nov 09:32 | probe | 3,244 | 5,313 | 40 | Three latency costs removed (#215) |
+| 24 Nov 08:12 | first probe | 4,678 | 6,634 | 20 | Accounts and login deploy; streaming reply text to TTS (#203); the probe itself (#213); three latency costs removed (#215) |
+| 24 Nov 09:32 | probe | 3,244 | 5,313 | 40 | Commits made directly to main that morning (not PRs): connections kept alive between turns and stale ones retried, turn start loads and reads less, the model's budget reservation starts with the turn |
 | 24 Nov 18:28 | probe | 2,802 | 5,196 | 40 | Connections warmed when the user starts speaking (#256); ElevenLabs removed, Deepgram Aura-2 only (#257); faster tool turns (#262); one reassurance line for slow replies (#263) |
 | 25 Nov 02:17 | probe | 2,903 | 3,926 | 553 | Preemptive generation made opt-in and kept off (#252, #267) |
 | 29 Nov 14:40 | benchmark (#363) | 1,769 | 3,376 | 118 | Faster call start: greeting clips played by the browser (#328, #329, #331, #358); worker bootstrap in parallel (#359); fewer API writes per session (#356); warm database pool (#361) |
@@ -27,7 +31,7 @@ How Sarjy's time to first audio (TTFA) came down, what moved it, and what did no
 | 1 Dec 06:00 | benchmark | 1,738 | 3,536 | 113 | Round 1 (#383, #384, #385): a hidden memory no longer slows every later turn (7 statements → 4); the usage check costs no round trip; tool turns get the "One moment" filler instead of 4 s of silence |
 | 1 Dec 09:49 | benchmark | 1,737 | 3,265 | 113 | Automatic memory saves finish after the reply (#387, #388); one joined read for tool calls (#389); exact "remember that X" skips the model (#390) |
 | 1 Dec 11:51 | benchmark | 1,638 | 2,869 | 113 | Deepgram's EU host for speech to text and text to speech (#392); the forced memory call starts during the end-of-turn wait (#394) |
-| 1 Dec 15:45 | benchmark | 1,346 | 2,665 | 113 | **Speculative start** (#393, #395–#398): the worker starts the model from the predicted request while `turn/start` runs, and uses the reply only if the API confirms the same request hash. Live calls are told when an app change alters the next prompt (#397). |
+| 1 Dec 15:45 | benchmark | 1,346 | 2,665 | 113 | **Speculative start** (#393, #395, #397, #398): the worker starts the model from the predicted request while `turn/start` runs, and uses the reply only if the API confirms the same request hash. Live calls are told when an app change alters the next prompt (#397). |
 | 1 Dec 18:27 | benchmark | 1,331 | 2,361 | 109 | livekit-agents 1.8.13, so the hosted turn detector also sees the agent's last message (#401) |
 | 2 Dec 08:57 | benchmark | 1,319 | 2,051 | 105 | App database moved to CranL Netherlands, next to the API; speculation used on 50 of 65 eligible turns |
 | 2 Dec 13:58 | benchmark | **1,190** | **1,817** | 115 | Batch 2 (#423–#427): speculation kept exact when UI state is in the prompt, so it was used on 65 of 65 eligible turns with 0 timeouts |
@@ -55,15 +59,7 @@ Ranked by measured effect on the stage each change targeted:
 
 ## Where the time goes now
 
-Compared stage by stage with the published LiveKit/Hugging Face voice pipeline playbook (published figures, not re-measured by us):
-
-| Stage (p50, ms) | Sarjy | Published |
-|---|---|---|
-| End of turn | 391 | 554 |
-| Model first chunk | 481 | 566 |
-| TTS first byte | 212 | 243 |
-
-These are the 29 November stage numbers. The block the playbook does not have is our own `turn/start` (server-compiled context, about 584 ms on 29 November). Speculative start now overlaps most of it with the model call.
+Median stage costs on 29 November (#363), before speculative start: end of turn 391 ms, model first chunk 481 ms, TTS first byte 212 ms, and our own `turn/start` (server-compiled context) 584 ms. Speculative start now overlaps most of `turn/start` with the model call, so end of turn and the model's first chunk are what remain on the critical path.
 
 ## Still open
 
