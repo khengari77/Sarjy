@@ -10,7 +10,7 @@ from contextlib import closing
 
 import pytest
 from app.domain.contracts import SCOPE_CONVERSATION, SCOPE_GLOBAL
-from app.services import memory_producer
+from app.services import memory_observer, memory_producer, titles
 from fastapi.testclient import TestClient
 from test_memory_capture import configured
 from test_memory_observer_route import FakeJev, answers, app_for, chat_with, enabled, finalize, observe, start
@@ -28,6 +28,21 @@ def producer_facts(monkeypatch):
 
     monkeypatch.setattr(memory_producer, "fetch_temporary_facts", fake_fetch)
     return facts
+
+
+@pytest.fixture(autouse=True)
+def deepseek_echoes_the_turn(monkeypatch):
+    """DeepSeek words every observer fact (owner, 2 Dec); here it returns the user's sentence as the fact."""
+
+    async def echo(user_text, **kwargs):
+        return user_text
+
+    async def no_title(*_args, **_kwargs):
+        return None
+
+    monkeypatch.setattr(memory_observer, "fetch_observer_fact", echo)
+    # No real title request either: its socket would outlive the test.
+    monkeypatch.setattr(titles, "fetch_title", no_title)
 
 
 def both_on(base):
@@ -84,7 +99,8 @@ def test_the_observer_promotes_the_same_temporary_fact_in_place(tmp_path, produc
 def test_a_different_temporary_value_is_replaced_by_the_permanent_save_and_undo_restores_it(tmp_path, producer_facts):
     producer_facts.append("My name is Sam.")
     file, base = configured(tmp_path)
-    with TestClient(app_for(both_on(base), FakeJev(answers()))) as client:
+    # Jev says the new name replaces the chat's temporary one.
+    with TestClient(app_for(both_on(base), FakeJev(answers(), replaces=("My name is Sam.",)))) as client:
         headers = chat_with(client, file)
         produce(client, headers, "Hello, I'm Sam.", "t1")
         [(temporary_id, _, _, _)] = memories(file)
@@ -136,7 +152,7 @@ def test_an_explicit_remember_in_automatic_mode_promotes_the_producer_fact(tmp_p
 def test_a_permanent_fact_with_another_value_is_replaced_without_asking_and_undo_restores_it(tmp_path, producer_facts):
     """Automatic mode never asks (owner, 2 Dec): a new value replaces the saved one, "Updated" with Undo."""
     file, base = configured(tmp_path)
-    with TestClient(app_for(both_on(base), FakeJev(answers()))) as client:
+    with TestClient(app_for(both_on(base), FakeJev(answers(), replaces=("My name is Sam",)))) as client:
         headers = chat_with(client, file)
         turn_id = produce(client, headers, "My name is Sam.", "t1")
         assert observe(client, headers, turn_id) is not None

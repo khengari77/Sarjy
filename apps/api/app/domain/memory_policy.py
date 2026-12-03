@@ -1,8 +1,8 @@
 """Pure memory-saving policy: given the user's mode and what a fact is about, save, ask or skip.
 
-No I/O and no model call. The model may only *propose* a fact; this decides what happens next. The keyword net can
-only raise sensitivity, never lower it, so a missed keyword can make the policy more permissive than ideal but a model
-that labels a fact "normal" can never talk it past a credential.
+No I/O and no model call. The model may only *propose* a fact; this decides what happens next. Jev's tier question
+judges what a fact is about; the deterministic floor here only adds ``CREDENTIAL`` for a credential stated with its
+value or a long number, so a model that labels such a fact "normal" can never talk it past the floor.
 """
 
 import re
@@ -34,12 +34,12 @@ _ORDER = (
     Sensitivity.CREDENTIAL,
 )
 
-# Unmistakable credential terms only. Kept deliberately small and well defined: a wider pattern trips on ordinary
-# facts ("I collect pin badges"). Ambiguous words, paraphrases, other languages and negation are judged by the
-# background observer (Jev), never by growing this list.
+# The credential floor (owner, 2 Dec: Jev decides, regex only guards). It blocks only a credential *with its value*
+# ("my pin is 1234", "the wifi password is fluffy123", "door code: 4412") or an unmistakable key literal; a bare
+# mention ("I forgot my Netflix password") is ordinary prose and is judged by Jev's tier question, never blocked here.
 # Arabic proclitics (و، ب، ل، ف، ك) are word characters, so a leading ``\b`` hides "وكلمة المرور". The term may
 # appear anywhere; a value or assignment shape is still required so ordinary prose ("I forgot the password") does not
-# match. A bare Arabic noun ("credit card") belongs in FINANCE, not here.
+# match.
 _ARABIC_CREDENTIAL = (
     r"(?:[وفبلك]\s*)?(?:كلمة\s+(?:ال)?(?:مرور|سر)|رمز\s+(?:التحقق|الدخول|الأمان|سري|السر)|"
     r"الرمز\s+السري|للرمز\s+السري|الرقم\s+السري|للرقم\s+السري|رقم\s+(?:الهوية|البطاقة)|"
@@ -58,28 +58,28 @@ _ARABIC_CREDENTIAL_VALUE = (
     r"\s+(?:[^\s]+\s+){0,3}[0-9٠-٩A-Za-z][\w!@#$%^&*._-]{0,19})"
 )
 
+# Terms whose value is a secret whatever it looks like: "password is hunter", "token: abc".
+_SECRET_TERM = (
+    r"(?:password|passcode|passphrase|pin(?: code| number)?|cvv|cvc|api[ _-]?(?:key|secret)|private key|"
+    r"ssh[ -]?key|seed phrase|recovery (?:code|phrase)|one[- ]time (?:code|password)|backup code|otp|"
+    r"social security(?: number)?|ssn|national id(?: number)?|passport number|safe combination|security code|"
+    r"(?:2fa|two[- ]factor) code|client secret|token)s?"
+)
+# What the secret belongs to, between the term and its value: "the password for my email is ...", "the code to my safe
+# is ...". Only a short prepositional phrase, so "my password manager is great" stays ordinary prose.
+_BELONGS_TO = r"(?:\s+(?:for|to|of|on|at)\s+(?:[\w'-]+\s+){0,2}?[\w'-]+)?"
+_ASSIGNED = r"\s*(?:is|are|was|were|=|:)\s*"
 _CREDENTIAL = re.compile(
-    r"\b(?:password|passcode|passphrase|pin (?:code|number)|cvv|cvc|api[ -]?(?:key|secret)|private key|ssh[ -]?key|"
-    r"seed phrase|recovery (?:code|phrase)|one[- ]time (?:code|password)|backup code|otp|social security|ssn|"
-    r"national id|passport number|safe combination|security code|(?:2fa|two[- ]factor) code)s?\b"
-    # A PIN given as digits: "my pin is 1234". Fixed shape, so "pin badges" or "pin it to the wall" never match.
-    r"|\bpin\s*(?:is|:|=)\s*\d"
+    # A secret term with its value: "my wifi password is fluffy123", "pin: 1234", "the password for my email is x".
+    rf"\b{_SECRET_TERM}{_BELONGS_TO}{_ASSIGNED}\S"
+    # A bare "secret" only with its value right after it: "my secret is x", not "my secret to good coffee is beans".
+    rf"|\bsecrets?{_ASSIGNED}\S"
+    # Any code given as digits: "my door code is 4412", "the code to my safe is 1234". "My code is ready" has none.
+    rf"|\bcodes?{_BELONGS_TO}{_ASSIGNED}\d"
     # Token and key literals that are unmistakable even without a label.
     r"|(?:sk-[A-Za-z0-9_-]{8,}|ghp_[A-Za-z0-9]{8,}|AKIA[0-9A-Z]{8,}|xox[abprs]-|eyJ[A-Za-z0-9_-]{10,}\.)"
-    # "my openai token is ..." / "secret: ..." (a short ordinary value like "the token budget" does not match).
-    r"|\b(?:api[ _-]?key|token|secret)\s*(?:is|:|=)\s*\S{6,}"
     # Arabic credential terms with an optional proclitic and a value/assignment.
     rf"|{_ARABIC_CREDENTIAL}{_ARABIC_CREDENTIAL_VALUE}",
-    re.IGNORECASE,
-)
-_FINANCE = re.compile(
-    r"\b(?:salary|income|net worth|debt|loan|mortgage|credit card|card number|bank account|account number|iban|"
-    r"routing number|tax(?:es)?|bankrupt\w*|invest\w*|savings|بطاقة\s+(?:ال)?ائتمان)\b",
-    re.IGNORECASE,
-)
-_HEALTH = re.compile(
-    r"\b(?:diagnos\w+|medication|prescri\w+|therapy|therapist|depress\w+|anxiety|diabet\w+|cancer|pregnan\w+|"
-    r"hiv|allerg\w+|surgery|disorder|illness|disease|doctor|medical|blood pressure|metformin|insulin)\b",
     re.IGNORECASE,
 )
 # Arabic-Indic and Persian digits become ASCII before any count, and punctuation (comma, en/em dash, Arabic comma,
@@ -135,25 +135,28 @@ def has_long_number(text: str) -> bool:
     return looks_like_phone(text)
 
 
-_THIRD_PARTY = re.compile(
-    r"\b(?:my (?:boss|ex|wife|husband|partner|girlfriend|boyfriend|mother|father|mom|dad|sister|brother|friend|"
-    r"coworker|colleague|neighbou?r|landlord)(?:'s)?)\b",
+# Any credential word at all. Paths that never ask Jev's tier question (the memory tool, the synchronous auto save,
+# ask-mode confirmation, temporary facts) block on it, because a value can follow in any word order: "I use hunter2
+# as my gmail password". Only the observer, where Jev's tier answer decides, uses the narrower value-bearing floor.
+_CREDENTIAL_MENTION = re.compile(
+    r"\b(?:password|passcode|passphrase|pin (?:code|number)|cvv|cvc|api[ -]?(?:key|secret)|private key|ssh[ -]?key|"
+    r"seed phrase|recovery (?:code|phrase)|one[- ]time (?:code|password)|backup code|otp|social security|ssn|"
+    r"national id|passport number|safe combination|security code|(?:2fa|two[- ]factor) code)s?\b",
     re.IGNORECASE,
 )
 
 
-def classify_sensitivity(text: str) -> Sensitivity:
-    """Keyword safety net. Deterministic; the strongest matching class wins."""
-    if has_long_number(text):
+def classify_sensitivity(text: str, *, jev_checked: bool = False) -> Sensitivity:
+    """The deterministic floor: ``CREDENTIAL`` for a long number or a credential, else ``NORMAL``.
+
+    It can only block. With ``jev_checked`` (the caller also asks Jev's tier question), only a credential given with
+    its value blocks, so "I forgot my Netflix password" passes to Jev. Without it, any credential word blocks.
+    Health, money and other people are never blocked in ``auto`` mode (owner, 2 Dec).
+    """
+    if has_long_number(text) or _CREDENTIAL.search(text):
         return Sensitivity.CREDENTIAL
-    if _CREDENTIAL.search(text):
+    if not jev_checked and _CREDENTIAL_MENTION.search(text):
         return Sensitivity.CREDENTIAL
-    if _FINANCE.search(text):
-        return Sensitivity.FINANCE
-    if _HEALTH.search(text):
-        return Sensitivity.HEALTH
-    if _THIRD_PARTY.search(text):
-        return Sensitivity.THIRD_PARTY
     return Sensitivity.NORMAL
 
 

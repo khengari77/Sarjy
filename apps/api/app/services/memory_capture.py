@@ -227,6 +227,55 @@ def _clarification_token(payload: dict, secret: str, *, target: Memory) -> tuple
     return sign_proposal(revised, secret), revision
 
 
+def decided_proposal_token(
+    token: str,
+    secret: str,
+    owner_id: str,
+    conversation_id: str,
+    *,
+    replace_id: str | None,
+    replace_version: int | None,
+) -> str:
+    """Re-sign a first proposal revision with Jev's contradiction verdict (owner, 2 Dec: Jev decides, not slots).
+
+    ``replace_id`` names the one saved fact the new fact replaces, or ``None`` to keep every saved fact. The save path
+    then uses exactly that target instead of the regex subject slot.
+    """
+    _, payload = _verified(token, secret, owner_id, conversation_id)
+    if int(payload["revision"]) != 1 or _is_clarification(payload):
+        raise MemoryCaptureError("PROPOSAL_INVALID", 400)
+    if (replace_id is None) != (replace_version is None):
+        raise MemoryCaptureError("PROPOSAL_INVALID", 400)
+    return sign_proposal(
+        {**payload, "decided": True, "replace_id": replace_id, "replace_version": replace_version}, secret
+    )
+
+
+def _decided(payload: dict) -> bool:
+    return payload.get("decided") is True
+
+
+async def _decided_conflicts(db: AsyncSession, *, owner_id: str, conversation_id: str, payload: dict) -> list[Memory]:
+    """The target Jev chose, still active, visible and unchanged; none when Jev kept every saved fact."""
+    replace_id, replace_version = payload.get("replace_id"), payload.get("replace_version")
+    if replace_id is None:
+        return []
+    if not isinstance(replace_id, str) or not isinstance(replace_version, int):
+        raise MemoryCaptureError("PROPOSAL_INVALID", 400)
+    target = await db.scalar(
+        select(Memory).where(
+            Memory.id == replace_id,
+            Memory.owner_id == owner_id,
+            Memory.status == "active",
+            visible_in(conversation_id),
+        )
+    )
+    if target is None or target.version != replace_version:
+        # The fact Jev compared against changed meanwhile: decide again rather than replace something else.
+        raise MemoryCaptureError("MEMORY_PROPOSAL_TARGET_CHANGED", 409, target_id=replace_id)
+    return [target]
+
+
 async def record_proposal(
     db: AsyncSession,
     *,
@@ -1627,6 +1676,9 @@ def _replace_write_guard(
 ):
     async def guard(session: AsyncSession) -> None:
         await _require_lease(session, payload=payload, lease_id=lease_id, lock=True)
+        if _decided(payload):
+            # Jev chose this one target; another saved fact with the same regex slot is a separate fact, kept.
+            return
         await _require_replace_conflict_free(
             session,
             owner_id=owner_id,
@@ -1853,6 +1905,42 @@ async def _clarify(
     )
 
 
+async def _same_fact_rows(
+    db: AsyncSession, *, owner_id: str, conversation_id: str, capture: MemoryCapture
+) -> list[Memory]:
+    """Active visible rows with the new fact's exact words, ignoring case and end punctuation."""
+    wanted = capture.text.casefold().rstrip(".!? ")
+    return list(
+        (
+            await db.scalars(
+                select(Memory).where(
+                    Memory.owner_id == owner_id,
+                    Memory.status == "active",
+                    visible_in(conversation_id),
+                    func.rtrim(func.lower(Memory.content), ".!? ") == wanted,
+                )
+            )
+        ).all()
+    )
+
+
+async def _previous_and_conflicting(
+    db: AsyncSession, *, owner_id: str, conversation_id: str, capture: MemoryCapture, payload: dict
+) -> tuple[list[Memory], list[Memory]]:
+    """Saved facts of this subject and the ones the new fact contradicts.
+
+    A proposal Jev decided (the background save) uses Jev's one target; any other uses the regex subject slot.
+    """
+    if _decided(payload):
+        # Jev already compared the new fact with the closest saved ones before this transaction began. The same fact
+        # saved before (ignoring case and end punctuation) is no contradiction: it is promoted or kept, not replaced.
+        decided = await _decided_conflicts(db, owner_id=owner_id, conversation_id=conversation_id, payload=payload)
+        same = await _same_fact_rows(db, owner_id=owner_id, conversation_id=conversation_id, capture=capture)
+        return [*same, *(row for row in decided if row not in same)], decided
+    previous = await _contradictions(db, owner_id=owner_id, conversation_id=conversation_id, capture=capture)
+    return previous, _conflict_rows(previous, capture)
+
+
 async def _write_consented(
     db: AsyncSession,
     memory_service: MemoryService,
@@ -1911,8 +1999,9 @@ async def _write_consented(
             result=response,
         )
         return response
-    previous = await _contradictions(db, owner_id=owner_id, conversation_id=conversation_id, capture=capture)
-    conflicting = _conflict_rows(previous, capture)
+    previous, conflicting = await _previous_and_conflicting(
+        db, owner_id=owner_id, conversation_id=conversation_id, capture=capture, payload=payload
+    )
     if len(conflicting) > 1:
         # Never pick one contradictory active row silently.
         raise MemoryCaptureError(

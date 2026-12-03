@@ -83,13 +83,13 @@ Kept: `OPENAI_API_KEY`, `OpenAIEmbedder` and the "openai" budget bucket that emb
 | `LEGACY_OUTPUT_TOKENS` / `LEGACY_TIER` (`domain/policy.py`) | `voice_sessions` rows without a tier: 7, all ended, the last expiring on 13 Nov. `_stored_tier` also repairs malformed values. | before 23 Nov | **Alive** as a defensive read. Removing it saves about 6 lines. |
 | `LEGACY_SUBJECT_SCAN` (`services/memory_capture.py`) | 2 of 13 production memories have no `memory_terms` rows. | — | **Alive** until `scripts/backfill_memory_terms.py` runs on production |
 | Voice catalog pagination (#287 D9) | The web uses it: `lib/voice/catalog.ts:48` sends `next_page_token`. | — | **Alive**. The #287 hypothesis was wrong. |
-| "Old Jev routing" (#287 D1) | `domain/routing.py` is imported by `jev.py`, `jev_ui.py`, `action_extraction.py`, `memory_observer.py` and `ui_routing.py`. | — | **Alive**. No dormant routing path left to name. |
+| "Old Jev routing" (#287 D1) | `domain/routing.py` is imported by `jev.py`, `jev_ui.py`, `memory_observer.py` and `ui_routing.py`. | — | **Alive**. No dormant routing path left to name. |
 | vulture: `embedding_dimensions`, `delta_step` | Pydantic `@field_validator` methods: framework-reached. | — | **Alive** (false positive) |
 | vulture: `spoken_voice_language` (`services/voices.py`) | No product caller; only `tests/test_voices.py`. | 14 Nov | **Dead** |
 | vulture: `is_visible` (`memory_scope.py`), `clear_weather_cache` (`weather.py`), `TurnStages` (`turn_metrics.py`) | No product caller; only tests (`clear_weather_cache` is a test reset hook). | 26, 24 and 23 Nov | **Owner**: recent. Low value; leave them. |
 | Global daily budgets (`services/budget.py` ledger, `/internal/development/reserve`) | Production runs `GLOBAL_LIMITS_ENABLED=false` on the API and the worker, so reservations return without a ledger write. The route had 1 production request in 7 days, before the switch. | — | **Owner** (map 2b). Recommend keeping it one more week as the emergency switch-back, then deleting it. |
 | Arabic UI path (#287 D5) | Arabic speech is dropped. Visible Arabic UI copy still exists, and `BASE_INSTRUCTIONS` (`domain/policy.py:23`) still calls Sarjy "a bilingual voice assistant for English and Arabic". | — | **Owner**: the prompt text changes behaviour. Recommend dropping Arabic from the prompt and the UI copy together. |
-| Day 2 routing benchmark (`scripts/day2_routing_benchmark.py`, 10 tests) | Not run by CI or production. | 14 Nov | **Owner** (map 2c). Keep it if routing-accuracy numbers are still wanted. |
+| Day 2 routing benchmark (`scripts/day2_routing_benchmark.py`, 10 tests) | Not run by CI or production. | 14 Nov | **Removed** 2 Dec (R1) with `services/action_extraction.py`, the extractor it measured. |
 
 ## Configuration
 
