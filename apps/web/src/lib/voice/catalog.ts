@@ -1,6 +1,7 @@
 import { request, type UserSettings, type VoiceCatalog, type VoiceOption } from '../api';
 import type { CommandResult } from '../commands/commandStore';
 import { fetchSettings, mergeVoices, saveVoiceSelection } from '../chat/session';
+import { retargetLastIntro } from './greeting';
 
 export interface CatalogState {
   /** Voice selected for the next call/session. */
@@ -69,6 +70,7 @@ export function createCatalogStore(
   function applySettings(settings: UserSettings) {
     state.revision = settings.revision;
     state.savedVoiceId = settings.approved_voice_id ?? '';
+    retargetLastIntro(state.savedVoiceId);
     state.voiceId = state.savedVoiceId;
     state.settingsError = '';
     options.onSettings?.(settings);
