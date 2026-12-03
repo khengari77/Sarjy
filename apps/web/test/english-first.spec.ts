@@ -99,7 +99,8 @@ test('a saved Arabic preference cannot start an Arabic session or reveal the swi
 
   expect(mocked.sessionBodies).toHaveLength(1);
   expect(mocked.sessionBodies[0].language).toBe('en');
-  expect(mocked.sessionBodies[0].conversation_id).toBe('c1');
+  // Sarjy opens on a new conversation, so the call starts in the one it creates, not the stored c1.
+  expect(mocked.sessionBodies[0].conversation_id).toBe('c-new');
 });
 
 test('a fresh browser defaults to the English interface', async ({ page }) => {

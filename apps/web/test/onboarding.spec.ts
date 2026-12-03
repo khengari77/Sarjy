@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { openStoredChat } from './support/openStoredChat';
 
 // The server-side checklist survives a reload; this mock keeps it across navigations.
 async function mockFirstRun(page: Page) {
@@ -6,7 +7,12 @@ async function mockFirstRun(page: Page) {
   const puts: string[] = [];
   await page.route('**/api/v1/demo-session', (route) => route.fulfill({ json: { id: 'owner' } }));
   await page.route('**/api/v1/conversations', (route) =>
-    route.fulfill({ json: [{ id: 'c1', title: 'First chat', revision: 0 }] }),
+    route.fulfill({
+      json:
+        route.request().method() === 'GET'
+          ? [{ id: 'c1', title: 'First chat', revision: 0 }]
+          : { id: 'c-new', title: 'New conversation', revision: 0 },
+    }),
   );
   await page.route('**/api/v1/conversations/*/turns', (route) =>
     route.fulfill({
@@ -50,6 +56,7 @@ test.beforeEach(async ({ page }) => {
 test('first run: the checklist shows and a tick is recorded on the server', async ({ page }) => {
   const mock = await mockFirstRun(page);
   await page.goto('/');
+  await openStoredChat(page, 'First chat');
   const card = page.getByRole('region', { name: 'Get started' });
   await expect(card).toBeVisible();
   const inspector = card.locator('li[data-step="inspector"]');

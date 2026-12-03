@@ -133,7 +133,11 @@ export function createConversationStore(
   }
 
   async function ensureConversation(): Promise<string> {
+    const before = state.current;
     const chat = await createChat();
+    // The user may have opened a stored chat while this one was being created (the call that asked for it is then
+    // cancelled): keep their choice on screen. The new chat stays in the list.
+    if (state.current !== before) return chat.id;
     state.current = chat.id;
     // A brand-new chat has no turns: the create response is already the whole
     // state, so skip the history and title GETs a refresh() would spend.
