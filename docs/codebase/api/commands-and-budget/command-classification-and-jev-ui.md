@@ -42,8 +42,9 @@ locally). Otherwise it calls `ClassificationStore.start` with
 
 `should_classify_early` is a pure-text mirror of the `/command` grammar: it returns true
 only when the text is Jev-eligible and neither `parse_exact_command`,
-`parse_exclusion_confirmation`, `memory_restore_requested`, `memory_undo_requested`,
-`parse_voice_gender` nor `parse_voice_selection` claims it. A text that passes this
+`parse_exclusion_confirmation`, `memory_restore_requested`,
+`parse_voice_gender` nor `parse_voice_selection` claims it. A bare "undo" is classified (R2): `/command` decides it
+after Jev's answers, so "undo that" after a theme change is not taken as a memory undo. A text that passes this
 filter but is later answered by a database-backed path (a voice-catalog lookup) wastes
 one request; the docstring accepts that.
 
@@ -92,7 +93,11 @@ owns request construction and response validation.
 
 ### 4. Turn the answers into a decision
 
-`build_ui_request` sends the eight questions with an empty recent context.
+`build_ui_request` sends the nine questions with an empty recent context. The ninth, `answer` (yes / no / other),
+is Jev's answer to an open yes/no question ("End the call?", "Should I remember that?"); it rides every request so
+an open question costs no extra round trip, and code reads it only when a question is open and no exact word
+matched (`answer_decision`, `answered_family`). The live set `tests/fixtures/jev_answer_live_cases.json` and
+`scripts/jev_answer_eval.py` measure it (see `docs/jev-answer-eval.md`).
 `parse_ui_response` requires the exact model, an `answers` mapping and one valid answer
 per question. `evaluate_ui_classification` then walks the answers:
 
@@ -159,7 +164,7 @@ non-propagating `sarjy.jev_ui` logger (built with `timing_logger`, because uvico
 app loggers at WARNING): `jev_ui_decision {...}` with compact JSON from
 `ui_decision_record`: `request_id` (the `command:` id), `route`/`route_p`,
 `family`/`family_p`, `detail`/`detail_p` for a family with a detail question,
-`memory_op`/`memory_op_p` and `decision` (`none`, an action kind such as
+`memory_op`/`memory_op_p`, `answer`/`answer_p` and `decision` (`none`, an action kind such as
 `OpenMemoryExplorer` or `SetMemoryMode`, `voice_gender`, `clarification`, `wordle_open` or
 `memory_undo`). A call control logs its action kind (`EndCall`, `NewConversation`,
 `MuteMicrophone`) plus `confirm: "asked"`, since it was asked about rather than applied.
@@ -218,7 +223,7 @@ provider I/O.
 | Symbol | Behaviour | Inputs → outputs |
 |---|---|---|
 | `UiAnswer` | One answer: `choice` (1-40 chars) and `probability` in `[0, 1]`. | — |
-| `UiClassification` | Immutable answers to all eight questions: route, family, theme, captions, speed, voice, memory_op, memory_mode. `memory_mode` defaults to a 0.0 `none` answer only for hand-built classifications; `parse_ui_response` still requires it. | — |
+| `UiClassification` | Immutable answers to all nine questions: route, family, theme, captions, speed, voice, memory_op, memory_mode, answer. `memory_mode` (0.0 `none`) and `answer` (0.0 `other`) have defaults only for hand-built classifications; `parse_ui_response` still requires them. | — |
 | `UiActionDecision` | Decision carrying a typed `Action`. | — |
 | `UiVoiceGenderDecision` | Decision carrying `"male"` or `"female"`. | — |
 | `UiClarificationDecision` | Decision with the single-change spoken line `MULTIPLE_COMMANDS_SPOKEN`. | — |
@@ -234,6 +239,11 @@ provider I/O.
 | `_detail_decision` | Turns a confident detail answer into a theme, captions, speed, voice-gender or chat-scope memory-mode decision. | family, detail → `UiDecision \| None` |
 | `evaluate_ui_classification` | Walks the decision tree described above. | `UiClassification` → `UiDecision \| None` |
 | `ui_decision_record` | Choices, probabilities and the decision label for the per-turn log line; never text. | `UiClassification`, decision → `dict` |
+| `answer_decision` | Jev's confident yes (`True`) or no (`False`) to an open question, else `None` (also when Jev is missing). | `UiClassification \| None` → `bool \| None` |
+| `answered_family` | The family Jev confidently heard (not `none`), so a caller can refuse "yes, dark mode" as an answer. | `UiClassification \| None` → `str \| None` |
+| `memory_undo_heard` | Jev confidently heard the `memory_undo` family or a `restore` memory_op. | `UiClassification \| None` → `bool` |
+| `memory_tool_wanted` | The worker will force a memory tool for this classification (`_memory_tool_wanted` on `memory_op`). | `UiClassification \| None` → `bool` |
+| `memory_op_is_none` | Jev is confident the turn is not about long-term memory. | `UiClassification \| None` → `bool` |
 
 `UiDecision` is the union of the six decision types.
 
@@ -278,7 +288,7 @@ the families a confident `memory_op` vetoes.
 - `ReservationRequest.estimated_cost_micro_usd` is 1 in the client, but the production
   callback ignores the request body and reserves exactly one request unit against
   `jev_daily_requests`.
-- `parse_ui_response` is strict per question: it iterates the eight expected names, and a
+- `parse_ui_response` is strict per question: it iterates the nine expected names, and a
   missing or invalid answer to any of them rejects the whole body. Extra keys under
   `answers` are ignored, and there are no partial decisions.
 - `_parse_answer` accepts either a `probabilities` map whose keys are all drawn from the

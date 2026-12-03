@@ -1,6 +1,6 @@
 """Pure Jev UI-command question wording, response validation and decision tree.
 
-One request carries eight small choice questions; code walks the answers.  An
+One request carries nine small choice questions; code walks the answers.  An
 action is produced only when the ``family`` answer and that family's detail answer
 are each at least :data:`CONFIDENCE_THRESHOLD` and agree, and ``route`` is not a
 confident ``conversation`` (``multiple_commands`` needs a confident route).  The
@@ -92,6 +92,7 @@ QUESTION_OPTIONS: Final[dict[str, tuple[str, ...]]] = {
     "voice": ("male", "female", "named", "other", "none"),
     "memory_op": ("remember", "forget", "recall", "restore", "none"),
     "memory_mode": ("off", "ask", "auto", "default", "none"),
+    "answer": ("yes", "no", "other"),
 }
 
 UI_QUESTIONS: Final[dict[str, dict[str, Any]]] = {
@@ -241,6 +242,26 @@ UI_QUESTIONS: Final[dict[str, dict[str, Any]]] = {
             ),
         },
     },
+    "answer": {
+        # The answer to an open yes/no question (a call control, a memory change). Asked on every classified turn:
+        # it rides the same request, so a question the assistant just asked costs no extra round trip, and code uses
+        # it only when a question is actually open and no exact yes/no word matched.
+        "type": "choice",
+        "instructions": (
+            "Suppose the assistant has just asked the user a yes-or-no question, such as 'End the call?', 'Start a new "
+            "chat?', 'Should I remember that?' or 'Hide that memory?'. Is the current instruction, on its own, an "
+            "answer to that question, and which answer is it? Spoken words are transcribed as heard, with fillers "
+            "such as 'um' or 'uh'."
+        ),
+        "criteria": {
+            "yes": "Agrees, confirms or tells the assistant to go ahead ('yeah sure', 'uh yeah go ahead', 'yes do it', "
+            "'correct', 'that's right', 'please do', 'sounds good').",
+            "no": "Declines, refuses, cancels or puts it off ('nah', 'no that's wrong', 'hmm not now', 'leave it', "
+            "'don't bother', 'maybe later').",
+            "other": "Not a plain yes or no: a new request or question, chit-chat, or a statement about something "
+            "else ('what's the weather', 'tell me a joke', 'I like tea').",
+        },
+    },
     "memory_mode": {
         "type": "choice",
         "instructions": "How does the current instruction ask the assistant to save memories in this chat, even "
@@ -262,7 +283,7 @@ class UiAnswer(Contract):
 
 
 class UiClassification(Contract):
-    """Validated answers to all eight questions; immutable."""
+    """Validated answers to all nine questions; immutable."""
 
     route: UiAnswer
     family: UiAnswer
@@ -275,6 +296,8 @@ class UiClassification(Contract):
     # parse_ui_response always requires it; the default only spares hand-built classifications (tests, simulations)
     # from naming a question they do not exercise, and a 0.0 answer can never act.
     memory_mode: UiAnswer = UiAnswer(choice="none", probability=0.0)
+    # The answer to an open yes/no question; the same default rule as memory_mode.
+    answer: UiAnswer = UiAnswer(choice="other", probability=0.0)
 
 
 class UiActionDecision(Contract):
@@ -417,6 +440,16 @@ def _memory_tool_wanted(memory_op: UiAnswer) -> bool:
     return threshold is not None and memory_op.probability >= threshold
 
 
+def memory_tool_wanted(result: UiClassification | None) -> bool:
+    """True when this classification will make the worker force a memory tool (remember, forget or recall)."""
+    return result is not None and _memory_tool_wanted(result.memory_op)
+
+
+def memory_op_is_none(result: UiClassification | None) -> bool:
+    """True when Jev is confident the turn is not about long-term memory at all."""
+    return result is not None and result.memory_op.choice == "none" and _confident(result.memory_op)
+
+
 def _detail_decision(family: str, detail: UiAnswer) -> UiDecision | None:
     if not _confident(detail):
         return None
@@ -471,6 +504,33 @@ def evaluate_ui_classification(result: UiClassification) -> UiDecision | None:
     return _detail_decision(family, getattr(result, family))
 
 
+def answer_decision(result: UiClassification | None) -> bool | None:
+    """Jev's yes (``True``) or no (``False``) to an open question, or ``None`` when it is not a confident plain answer.
+
+    A confident request for some setting, panel or call control is never also an answer ("yes, dark mode" to "End
+    the call?"): the caller checks the family against the question it asked.
+    """
+    if result is None or not _confident(result.answer):
+        return None
+    return {"yes": True, "no": False}.get(result.answer.choice)
+
+
+def memory_undo_heard(result: UiClassification | None) -> bool:
+    """True when Jev confidently heard a request to take back a memory change (the undo family or a restore)."""
+    if result is None:
+        return False
+    return (result.family.choice == "memory_undo" and _confident(result.family)) or (
+        result.memory_op.choice == "restore" and _confident(result.memory_op)
+    )
+
+
+def answered_family(result: UiClassification | None) -> str | None:
+    """The family Jev confidently heard in an answer, or ``None`` when it heard no specific request."""
+    if result is None or result.family.choice == "none" or not _confident(result.family):
+        return None
+    return result.family.choice
+
+
 def ui_decision_record(result: UiClassification, decision: UiDecision | None) -> dict[str, str | float]:
     """Jev's answers and the resulting decision for one turn, for a log line: choices and probabilities, never text."""
     family = result.family.choice
@@ -481,6 +541,8 @@ def ui_decision_record(result: UiClassification, decision: UiDecision | None) ->
         "family_p": round(result.family.probability, 3),
         "memory_op": result.memory_op.choice,
         "memory_op_p": round(result.memory_op.probability, 3),
+        "answer": result.answer.choice,
+        "answer_p": round(result.answer.probability, 3),
         "decision": "none"
         if decision is None
         else (decision.action.kind if isinstance(decision, (UiActionDecision, UiConfirmDecision)) else decision.kind),

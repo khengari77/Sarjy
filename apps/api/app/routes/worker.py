@@ -37,6 +37,7 @@ from app.domain.policy import normalize_pipeline, pipeline_instructions, pipelin
 from app.domain.secrets import secret_matches
 from app.domain.sessions import call_is_live
 from app.domain.tool_operations import ToolOperationState, terminal_state
+from app.domain.ui_routing import answered_family
 from app.domain.usage import sarjy_tokens
 from app.domain.weather_permissions import LOCATION_EXCLUDED, decide_weather_request, weather_error_body
 from app.infrastructure.database import (
@@ -260,6 +261,9 @@ class CommandResponse(BaseModel):
 class CommandPeekResponse(BaseModel):
     # Jev's memory choice for the turn, read before the turn is adopted; ``/command`` stays the authority.
     memory_op: MemoryOpAnswer | None = None
+    # Jev's yes/no/other to an open question, for the worker's own memory question (consent, clarify). Absent when
+    # Jev also heard a specific request ("yes, dark mode"): that is not a plain answer.
+    answer: MemoryOpAnswer | None = None
 
 
 # How long a peek waits for the classification turn/start already started; a slower one answers "nothing yet".
@@ -1245,6 +1249,9 @@ def _register_command_peek_route(app, *, config, database, guard):
         the authority on ``memory_op`` (it drops it when the turn is a command); the worker uses this answer only to
         start a held model call early, and keeps it only when ``/command`` later names the same tool. A turn with no
         early classification, or one that takes longer than ``PEEK_WAIT_SECONDS``, answers no choice.
+
+        ``answer`` is Jev's yes/no/other from the same classification, for the worker's own memory question (consent,
+        clarify) when its exact words miss ("yeah sure"). It answers nothing when Jev also heard a specific request.
         """
         _, _, turn = await _tool_turn(guard, config, db, request, body.turn_id)
         if turn.role != "user":
@@ -1253,16 +1260,22 @@ def _register_command_peek_route(app, *, config, database, guard):
             classification_key(turn.conversation_id, turn.request_id), turn.text or ""
         )
         if task is None:
-            return {"memory_op": None}
+            return {"memory_op": None, "answer": None}
         # Nothing else is read: give the pooled connection back before waiting on Jev, so a peek never holds one.
         await db.rollback()
         try:
             # Shielded: a cancelled peek must not cancel the classification /command will reuse.
             result = await asyncio.wait_for(asyncio.shield(task), PEEK_WAIT_SECONDS)
         except TimeoutError:
-            return {"memory_op": None}
-        answer = None if result is None else result.memory_op
-        return {"memory_op": None if answer is None else {"choice": answer.choice, "probability": answer.probability}}
+            return {"memory_op": None, "answer": None}
+        memory_op = None if result is None else result.memory_op
+        plain = None if result is None or answered_family(result) is not None else result.answer
+        return {
+            "memory_op": None
+            if memory_op is None
+            else {"choice": memory_op.choice, "probability": memory_op.probability},
+            "answer": None if plain is None else {"choice": plain.choice, "probability": plain.probability},
+        }
 
 
 class _RecordingClassifier:

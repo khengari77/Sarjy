@@ -255,16 +255,8 @@ _VOICE_SELECTION = re.compile(
     r"^(?:use|switch to|change to|choose|select) (?:the )?(?P<name>[a-z0-9][a-z0-9 '\-]{0,98}?) voice$"
 )
 
-# Voice memory exclusion is consent-first: only a simple "forget/exclude
-# <target>" is understood here.  "delete" and "remove" keep their existing
-# refusal because they carry a destructive, potentially global meaning.
-_MEMORY_EXCLUDE = re.compile(r"^(?:please )?(?:forget|exclude) (?:about )?(?P<target>.+)$", re.IGNORECASE)
-_MEMORY_GLOBAL = re.compile(
-    r"\b(everywhere|global(?:ly)?|all (?:of )?(?:my )?(?:chats|conversations|memories)"
-    r"|all (?:my )?chats|from every conversation|everything)\b"
-)
 # "forget the trip but keep the budget" is a compound request with its own
-# keep-exception semantics; it stays unsupported rather than silently dropping
+# keep-exception semantics; the refusal row below keeps it unsupported rather than silently dropping
 # the keep clause and excluding everything it matched.
 # A keep clause is structural: after a comma or conjunction ("but I keep the budget"), or "keep the/my/it"
 # directly after the target. "where I keep my passport" is a fact about the user, not a keep clause.
@@ -272,7 +264,6 @@ _KEEP_CLAUSE = (
     r"(?:(?:[,;]|\b(?:but|and|then|so)\b)\s*(?:(?:i|we|you|they)\s+)?keep\b"
     r"|(?<!\bi )(?<!\bwe )(?<!\byou )(?<!\bthey )(?<!\bwhere )(?<!\bwhat )(?<!\bto )(?<!\bcan )(?<!\bshould )(?<!\bwill )(?<!\bmust )\bkeep (?:the|my|it|that|everything)\b)"
 )
-_MEMORY_COMPOUND = re.compile(r"\b(?:but|and) (?:leave|except)\b|\bexcept\b|" + _KEEP_CLAUSE, re.IGNORECASE)
 _MEMORY_RESTORE = re.compile(
     r"^(?:please )?(?:restore (?:the |my )?(?:excluded )?memories\b.*"
     r"|bring back (?:the |my )?memories\b.*"
@@ -281,8 +272,9 @@ _MEMORY_RESTORE = re.compile(
 _MEMORY_UNDO = re.compile(
     r"^(?:please )?(?:undo(?: that| it| the hide)?|bring (?:it|that) back|unhide (?:it|that)|un-?hide)$"
 )
-_REFERENTIAL_TARGETS = frozenset({"it", "that", "this", "them", "those", "these", "everything", "anything", "all"})
 # "forget it", "forget about it" and "forget you!" are figures of speech, not memory commands.
+# Unused since the old "forget <target>" parser was deleted (R2, 2 Dec). Kept only because they first reached main
+# on 25 Nov and cleanups never remove code that recent without the owner's word.
 _FORGET_IDIOM_TARGETS = frozenset({"you", "me", "us", "him", "her", "yourself", "myself", "about it", "it all"})
 # A target with a clause break ("the weather, tell me a joke") is a different request, not a memory name.
 _CLAUSE_BREAK = re.compile(
@@ -543,34 +535,6 @@ def parse_voice_selection(text: str) -> str | None:
     if match is None:
         return None
     return " ".join(normalized[match.start("name") : match.end("name")].split())
-
-
-def parse_memory_exclusion_target(text: str) -> str | None:
-    """Return the spoken target of a simple "forget/exclude <target>" command.
-
-    Compound, global and referential requests are deliberately not parsed here;
-    the caller either refuses them honestly or leaves them to conversation.
-    """
-    normalized = normalize_utterance(text, fold=False)
-    match = _MEMORY_EXCLUDE.match(normalized)
-    if match is None:
-        return None
-    target = match.group("target").strip()
-    if not target or target.casefold() in _REFERENTIAL_TARGETS | _FORGET_IDIOM_TARGETS:
-        return None
-    if _CLAUSE_BREAK.search(target):
-        return None
-    if _MEMORY_COMPOUND.search(normalized) or memory_request_is_global(normalized):
-        return None
-    return target
-
-
-def memory_request_is_global(text: str) -> bool:
-    """Whether a destructive memory request explicitly asks for every chat."""
-    normalized = normalize_utterance(text)
-    if not re.match(r"^(?:please )?(?:forget|exclude|delete|remove)\b", normalized):
-        return False
-    return bool(_MEMORY_GLOBAL.search(normalized))
 
 
 # "Forget everything about me" as a WHOLE utterance: every memory, no topic. "Forget everything about my trip" or
@@ -852,12 +816,10 @@ __all__ = [
     "is_call_control",
     "failed_result",
     "memory_forget_everything_requested",
-    "memory_request_is_global",
     "memory_restore_requested",
     "parse_call_confirmation",
     "parse_exact_command",
     "parse_exclusion_confirmation",
-    "parse_memory_exclusion_target",
     "normalize_utterance",
     "parse_voice_selection",
     "spoken_outcome",

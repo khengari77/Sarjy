@@ -16,7 +16,7 @@ loses nothing; the ask turn and the answer turn are both idempotent by their req
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import uuid4
@@ -32,6 +32,7 @@ from app.domain.commands import (
     parse_call_confirmation,
 )
 from app.domain.contracts import Action, EndCall, MuteMicrophone, NewConversation
+from app.domain.ui_routing import CALL_CONTROL_FAMILIES
 from app.infrastructure.database import ContextOperation, Turn, now
 
 CALL_CONTROL_PROPOSAL = "call_control_proposal"
@@ -43,6 +44,10 @@ _DECLINED = "declined"
 _EXPIRED = "expired"
 _SUPERSEDED = "superseded"
 _ANSWERED = (_PENDING, _APPLIED, _DECLINED, _EXPIRED)
+# Jev's yes or no to an open question, and the request family it also heard, if any (see ui_routing.answer_decision).
+HeardAnswer = Callable[[], Awaitable[tuple[bool | None, str | None]]]
+# The Jev family that names each call control, so "yeah, end it" still confirms "End the call?".
+_CALL_FAMILY: dict[str, str] = {action.kind: family for family, action in CALL_CONTROL_FAMILIES.items()}
 _CALL_CONTROLS: dict[str, Action] = {
     "EndCall": EndCall(),
     "MuteMicrophone": MuteMicrophone(),
@@ -117,15 +122,28 @@ async def ask_first(
 
 
 async def answer_question(
-    db: AsyncSession, *, owner_id: str, conversation_id: str, request_id: str, text: str
+    db: AsyncSession,
+    *,
+    owner_id: str,
+    conversation_id: str,
+    request_id: str,
+    text: str,
+    heard: HeardAnswer | None = None,
 ) -> CommandResult | Action | None:
     """Answer the open call question with this turn, if it is a yes or no.
 
     Returns the action to run for a yes (also on a replay of that yes: dispatch is idempotent by request id), a
     spoken result for a no or a timed-out question, or ``None`` when there is nothing to answer, so the turn keeps
-    its normal path (memory consent next). Only a yes/no utterance reads the table at all.
+    its normal path (memory consent next).
+
+    The exact yes/no words decide first. When they miss, ``heard`` gives Jev's answer from the turn's one
+    classification ("yeah sure", "uh yeah go ahead", "nah"): a confident yes or no decides, unless Jev also heard a
+    request for a different call control ("yeah, mute me" to "End the call?"), which retires the question instead.
+    Jev is awaited only when a question is actually open, after the table read (which overlaps Jev's flight), so a
+    turn with no open question waits for nothing new.
     """
-    if parse_call_confirmation(text) is None:
+    exact = parse_call_confirmation(text)
+    if exact is None and heard is None:
         return None
     rows = (
         await db.scalars(
@@ -147,7 +165,16 @@ async def answer_question(
     if pending is None:
         return None
     action = _stored_action(pending)
-    decision = parse_call_confirmation(text, asked=action)
+    if exact is not None:
+        decision = parse_call_confirmation(text, asked=action)
+    else:
+        if pending.idempotency_key == call_question_key(owner_id, conversation_id, request_id):
+            return None  # this turn asked the question (a replay): it never answers itself
+        jev, jev_family = await heard() if heard is not None else (None, None)
+        named = jev_family is not None and jev_family != _CALL_FAMILY.get(action.kind if action is not None else "")
+        if named or jev is None:
+            return None  # not an answer: the turn goes on, and _retire_questions drops the question
+        decision = jev
     if action is None or decision is None or not await _next_user_turn(db, pending):
         # "Yes, mute" to "End the call?", or a question some other turn already moved past.
         await _finish(db, pending, _SUPERSEDED, request_id, None)
