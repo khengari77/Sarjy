@@ -81,6 +81,16 @@ WORDLE_GAME_TOOLS: Final = frozenset(
 )
 # Command detail the API returns when Jev hears a loose request to play (app.domain.ui_routing.WORDLE_OPEN_DETAIL).
 WORDLE_OPEN_DETAIL: Final = "WORDLE_OPEN"
+# Command details the API returns when Jev hears a game action while the popup is open
+# (app.domain.ui_routing.WORDLE_GAME_DETAILS), mapped to the direct Wordle action that does it. Reveal has no server
+# action: the client asks the same question as the exact "reveal the Wordle answer" and answers the yes itself.
+WORDLE_GAME_ACTIONS: Final[dict[str, str]] = {
+    "WORDLE_RESET": "wordle-reset",
+    "WORDLE_CLOSE": "wordle-close",
+    "WORDLE_STATUS": "wordle-status",
+    "WORDLE_HISTORY": "wordle-status",
+    "WORDLE_REVEAL": "reveal",  # giving up: a hint mid-game, the answer once the game is over
+}
 POPUP_FAILED: Final = "The popup could not be updated; the game state is saved."
 # Spoken when Jev hears "let's play Wordle" while the popup is already open and the board cannot be read.
 WORDLE_ALREADY_OPEN: Final = "Your Wordle is already open. Go ahead and say your guess."
@@ -265,25 +275,108 @@ NEGATIONS = frozenset(
 QUESTION_STARTS = frozenset(["is", "are", "was", "can", "could", "would", "should", "does", "do", "what"])
 
 
-def _spelled_run(raw: list[str]) -> tuple[str, int, int] | None:
-    """The one run of exactly five single-letter tokens as (letters, start, end), or ``None``.
+# How speech-to-text writes a letter said on its own. Deepgram runs with smart_format off, so "C R A N E" spoken
+# slowly often arrives as "see are a en ee". A lookup, not a pattern: each entry is one spoken letter, and a word here
+# counts as a letter only inside a run of five letters (``_spelled_run``), so "are you there" stays a sentence.
+SPOKEN_LETTERS: Final[dict[str, str]] = {
+    "ay": "a",
+    "eh": "a",
+    "bee": "b",
+    "be": "b",
+    "see": "c",
+    "sea": "c",
+    "cee": "c",
+    "dee": "d",
+    "ee": "e",
+    "ef": "f",
+    "eff": "f",
+    "gee": "g",
+    "aitch": "h",
+    "haitch": "h",
+    "eye": "i",
+    "aye": "i",
+    "jay": "j",
+    "kay": "k",
+    "el": "l",
+    "ell": "l",
+    "em": "m",
+    "en": "n",
+    "oh": "o",
+    "owe": "o",
+    "pee": "p",
+    "pea": "p",
+    "queue": "q",
+    "cue": "q",
+    "que": "q",
+    "are": "r",
+    "ar": "r",
+    "ess": "s",
+    "es": "s",
+    "tea": "t",
+    "tee": "t",
+    "you": "u",
+    "yew": "u",
+    "yu": "u",
+    "vee": "v",
+    "ex": "x",
+    "why": "y",
+    "wye": "y",
+    "zed": "z",
+    "zee": "z",
+}
+# Two-word spoken letters, joined into one token before the run is read.
+SPOKEN_PAIRS: Final[dict[tuple[str, str], str]] = {("double", "you"): "w", ("double", "u"): "w", ("double", "yu"): "w"}
 
-    A run of six that starts with the pronoun ("I c r a n e") drops it. A single letter outside the run must be a
-    filler ("a", "i"); anything else, or a second run, means the utterance is not a clean spelling.
+
+def spoken_tokens(text: str) -> list[str]:
+    """The utterance's word tokens, lower case, with a two-word spoken letter ("double you") joined into one letter."""
+    raw = re.findall(r"[a-z']+", text.lower().replace("-", " "))
+    tokens: list[str] = []
+    for token in raw:
+        pair = SPOKEN_PAIRS.get((tokens[-1], token)) if tokens else None
+        if pair is not None:
+            tokens[-1] = pair
+        else:
+            tokens.append(token)
+    return tokens
+
+
+def _letter(token: str) -> str | None:
+    return token if len(token) == 1 else SPOKEN_LETTERS.get(token)
+
+
+def _spelled_run(raw: list[str]) -> tuple[str, int, int] | None:
+    """The one run of exactly five letter tokens as (letters, start, end), or ``None``.
+
+    A letter token is a single letter or a spoken letter (``SPOKEN_LETTERS``: "see" is C). A longer run first drops
+    a leading pronoun ("I c r a n e"), then spoken-letter words at its edges ("oh c r a n e"), which are then judged
+    as ordinary words. A single letter outside the run must be a filler ("a", "i"); anything
+    else, or a second run, means the utterance is not a clean spelling. A spoken-letter word outside a run is just a
+    word ("are you there").
     """
     runs: list[tuple[str, int, int]] = []
     strays: list[str] = []
+    start = 0
     current: list[str] = []
     for index, token in enumerate([*raw, ""]):
-        if len(token) == 1:
+        if _letter(token) is not None:
+            if not current:
+                start = index
             current.append(token)
             continue
-        if len(current) == 6 and current[0] == "i":
-            current = current[1:]
-        if len(current) == 5:
-            runs.append(("".join(current).upper(), index - 5, index))
+        if not current:
+            continue
+        first, last = start, index
+        if last - first > 5 and raw[first] == "i":
+            first += 1
+        while last - first > 5 and len(raw[first]) > 1:
+            first += 1
+        while last - first > 5 and len(raw[last - 1]) > 1:
+            last -= 1
+        if last - first == 5:
+            runs.append(("".join(_letter(t) or "" for t in raw[first:last]).upper(), first, last))
         else:
-            strays.extend(current)
+            strays.extend(t for t in current if len(t) == 1)
         current = []
     if len(runs) != 1 or any(t not in FILLER for t in strays):
         return None
@@ -305,7 +398,7 @@ def _spelled_guess(text: str) -> tuple[str, bool] | None:
     another word, or a question opening ("is it s a u c e"), means the guess is read back for a yes instead of
     counting at once.
     """
-    raw = re.findall(r"[a-z']+", text.lower().replace("-", " "))
+    raw = spoken_tokens(text)
     found = _spelled_run(raw)
     if found is None or "?" in text:
         return None
@@ -358,7 +451,7 @@ def spelled_out(text: str) -> bool:
 def has_guess_candidate(text: str) -> bool:
     """True when the utterance holds a five-letter word or five spelled letters that could be a guess."""
     raw = re.findall(r"[a-z']+", text.lower().replace("-", " "))
-    if sum(1 for t in raw if len(t) == 1) >= 5:
+    if sum(1 for t in raw if len(t) == 1) >= 5 or _spelled_run(spoken_tokens(text)) is not None:
         return True
     return any(len(t) == 5 and t.isalpha() and t not in NOT_GUESSES for t in raw)
 
@@ -366,7 +459,11 @@ def has_guess_candidate(text: str) -> bool:
 def said_word(utterance: str, word: str) -> bool:
     """True when the guess is literally in what the user said (as a word or spelled letters)."""
     spoken = re.sub(r"[^a-z]", "", utterance.lower())
-    return bool(word) and re.sub(r"[^a-z]", "", word.lower()) in spoken
+    wanted = re.sub(r"[^a-z]", "", word.lower())
+    if not wanted:
+        return False
+    run = _spelled_run(spoken_tokens(utterance))
+    return wanted in spoken or (run is not None and run[0].lower() == wanted)
 
 
 def claims_game_state(text: str) -> bool:

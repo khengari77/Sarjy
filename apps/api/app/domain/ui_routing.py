@@ -58,6 +58,54 @@ MULTIPLE_COMMANDS_SPOKEN: Final = "I can only make one change at a time. Which o
 # A confident "open Wordle" answer becomes this command detail; the worker runs the real play.
 WORDLE_OPEN_DETAIL: Final = "WORDLE_OPEN"
 WORDLE_OPEN_SPOKEN: Final = 'To open today\'s Wordle, say "play Wordle".'
+# While the Wordle popup is open the same request carries one more choice question (owner, 2 Dec: Jev decides what
+# the user means, the grammar is only the fallback). A confident answer becomes one of these command details; the
+# worker runs the matching game action. "guess" and "other" decide nothing: Jev cannot spell, so a guess stays with
+# the guess parser and the model's submit tool.
+WORDLE_GAME_DETAILS: Final[dict[str, str]] = {
+    "reveal": "WORDLE_REVEAL",
+    "reset": "WORDLE_RESET",
+    "quit": "WORDLE_CLOSE",
+    "status": "WORDLE_STATUS",
+    "history": "WORDLE_HISTORY",
+}
+# Spoken only by a worker that does not know a detail yet: the exact phrase that does the same thing.
+WORDLE_GAME_SPOKEN: Final[dict[str, str]] = {
+    "reveal": 'For a hint, or the answer once the game is over, say "reveal the Wordle answer".',
+    "reset": 'To start today\'s game over, say "restart Wordle".',
+    "quit": 'To close the game, say "close Wordle".',
+    "status": 'To hear your guesses left, say "how many guesses left".',
+    "history": 'To hear your guesses, say "what did I guess".',
+}
+WORDLE_GAME_OPTIONS: Final = ("guess", "reveal", "reset", "quit", "status", "history", "other")
+WORDLE_GAME_QUESTION: Final[dict[str, Any]] = {
+    "type": "choice",
+    "instructions": (
+        "The user is playing the daily Wordle game (guess a five-letter word in six tries) with the assistant right "
+        "now. What does the current instruction ask the assistant to do with that game? Judge only the instruction "
+        "itself, including casual or indirect phrasing."
+    ),
+    "criteria": {
+        "guess": "Offers a word or spelled letters as a guess ('crane', 'is it sauce', 'c r a n e', 'try plant').",
+        "reveal": (
+            "Gives up or asks to be told today's answer ('I give up', 'just tell me the word', 'what was the answer')."
+        ),
+        "reset": "Asks to start today's game over or begin a new game ('new game', 'let's start again', 'wipe the board').",
+        "quit": (
+            "Asks to stop playing, close or leave the game or go back to chatting ('I'm done with this', 'enough "
+            "Wordle', 'let's talk about something else')."
+        ),
+        "status": (
+            "Asks how many guesses or tries are left, or how the game is going ('how many do I have left', 'am I "
+            "winning')."
+        ),
+        "history": "Asks which words were already guessed or what the board shows ('what have I tried so far').",
+        "other": (
+            "Anything else: chat, a question about the rules or a word's meaning, a hint request, thanks, or an "
+            "unclear remark."
+        ),
+    },
+}
 
 _SCOPE = (
     "Judge only the current instruction itself. A polite request or an ability question that asks the "
@@ -298,6 +346,8 @@ class UiClassification(Contract):
     memory_mode: UiAnswer = UiAnswer(choice="none", probability=0.0)
     # The answer to an open yes/no question; the same default rule as memory_mode.
     answer: UiAnswer = UiAnswer(choice="other", probability=0.0)
+    # Asked only while the Wordle popup is open (``build_ui_request(..., wordle_open=True)``); ``None`` otherwise.
+    wordle_game: UiAnswer | None = None
 
 
 class UiActionDecision(Contract):
@@ -321,6 +371,13 @@ class UiWordleOpenDecision(Contract):
     kind: Literal["wordle_open"] = "wordle_open"
 
 
+class UiWordleGameDecision(Contract):
+    """A game action Jev heard while the Wordle popup is open; the worker runs the matching game action."""
+
+    kind: Literal["wordle_game"] = "wordle_game"
+    action: Literal["reveal", "reset", "quit", "status", "history"]
+
+
 CallControl = Annotated[EndCall | MuteMicrophone | NewConversation, Field(discriminator="kind")]
 
 
@@ -342,14 +399,20 @@ UiDecision = (
     | UiVoiceGenderDecision
     | UiClarificationDecision
     | UiWordleOpenDecision
+    | UiWordleGameDecision
     | UiConfirmDecision
     | UiMemoryUndoDecision
 )
 
 
-def build_ui_request(instruction: str) -> dict[str, Any]:
-    """The single systemone request body; a fresh copy on every call."""
+def build_ui_request(instruction: str, *, wordle_open: bool = False) -> dict[str, Any]:
+    """The single systemone request body; a fresh copy on every call.
+
+    With the Wordle popup open the same request also asks :data:`WORDLE_GAME_QUESTION`: no extra round trip.
+    """
     questions = json.loads(json.dumps(UI_QUESTIONS))
+    if wordle_open:
+        questions["wordle_game"] = json.loads(json.dumps(WORDLE_GAME_QUESTION))
     return {
         "model": JEV_MODEL,
         "state": {"current_instruction": instruction, "recent_context": [], "context_truncated": False},
@@ -363,8 +426,11 @@ def ui_text_is_eligible(text: str) -> bool:
     return bool(stripped) and len(stripped) <= MAX_UI_COMMAND_CHARS and len(stripped.split()) <= MAX_UI_COMMAND_WORDS
 
 
-def parse_ui_response(body: object) -> UiClassification | None:
-    """Validate a vendor payload; any deviation returns ``None``."""
+def parse_ui_response(body: object, *, wordle_open: bool = False) -> UiClassification | None:
+    """Validate a vendor payload; any deviation returns ``None``.
+
+    ``wordle_open`` says the request asked the Wordle game question, so its answer is required too.
+    """
     if not isinstance(body, Mapping) or body.get("model") != JEV_MODEL:
         return None
     answers = body.get("answers")
@@ -376,6 +442,11 @@ def parse_ui_response(body: object) -> UiClassification | None:
         if answer is None:
             return None
         parsed[name] = answer
+    if wordle_open:
+        game = _parse_answer(answers.get("wordle_game"), WORDLE_GAME_OPTIONS)
+        if game is None:
+            return None
+        parsed["wordle_game"] = game
     return UiClassification(**parsed)
 
 
@@ -531,6 +602,22 @@ def answered_family(result: UiClassification | None) -> str | None:
     return result.family.choice
 
 
+_WORDLE_ACTIONS: Final[dict[str, Literal["reveal", "reset", "quit", "status", "history"]]] = {
+    "reveal": "reveal",
+    "reset": "reset",
+    "quit": "quit",
+    "status": "status",
+    "history": "history",
+}
+
+
+def evaluate_wordle_game(result: UiClassification) -> UiWordleGameDecision | None:
+    """The game action a confident Wordle answer asks for, or ``None`` (no answer, a guess, other or unsure)."""
+    game = result.wordle_game
+    action = _WORDLE_ACTIONS.get(game.choice) if game is not None and _confident(game) else None
+    return None if action is None else UiWordleGameDecision(action=action)
+
+
 def ui_decision_record(result: UiClassification, decision: UiDecision | None) -> dict[str, str | float]:
     """Jev's answers and the resulting decision for one turn, for a log line: choices and probabilities, never text."""
     family = result.family.choice
@@ -547,6 +634,11 @@ def ui_decision_record(result: UiClassification, decision: UiDecision | None) ->
         if decision is None
         else (decision.action.kind if isinstance(decision, (UiActionDecision, UiConfirmDecision)) else decision.kind),
     }
+    if result.wordle_game is not None:
+        record["wordle_game"] = result.wordle_game.choice
+        record["wordle_game_p"] = round(result.wordle_game.probability, 3)
+    if isinstance(decision, UiWordleGameDecision):
+        record["decision"] = "wordle_" + decision.action
     if isinstance(decision, UiConfirmDecision):
         # The action was not applied: the application asked first.
         record["confirm"] = "asked"

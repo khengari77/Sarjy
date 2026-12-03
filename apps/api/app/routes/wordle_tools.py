@@ -26,6 +26,7 @@ ROUTES = {
     "wordle-status": "status",
     "wordle-close": "close",
     "wordle-reset": "reset",
+    "wordle-hint": "hint",
 }
 
 

@@ -35,7 +35,7 @@ export async function speakWordleReply(
   }
 }
 
-export type PendingKind = 'reveal' | 'reset' | 'guess';
+export type PendingKind = 'reset' | 'guess';
 
 export interface VoiceResult {
   handled: boolean;
@@ -127,11 +127,9 @@ async function guessesCommand(deps: WordleVoiceDeps, say: Say): Promise<string> 
 }
 
 const PROMPTS: Record<Exclude<PendingKind, 'guess'>, string> = {
-  reveal: 'Revealing the answer ends the surprise. Say yes to reveal it, or no to keep playing.',
   reset: "Reset today's game? Say yes to confirm.",
 };
 const DECLINED: Record<PendingKind, string> = {
-  reveal: "Okay, I won't reveal it.",
   reset: "Okay, I won't reset it.",
   guess: 'Okay, not that one. Say your guess again, or spell it.',
 };
@@ -149,7 +147,11 @@ async function confirmResetCommand(deps: WordleVoiceDeps, say: Say): Promise<str
   return say(`Game reset. ${NUMBER_WORDS[left] ?? left} ${left === 1 ? 'guess' : 'guesses'} left.`);
 }
 
-async function confirmRevealCommand(deps: WordleVoiceDeps, say: Say): Promise<string> {
+/**
+ * "Reveal the answer" or giving up: the answer once the game is over, otherwise the server's hint (owner, 3 Dec:
+ * "You haven't tried A. How about Aster?"). Nothing is asked first, and the client never holds the answer mid-game.
+ */
+async function revealCommand(deps: WordleVoiceDeps, say: Say): Promise<string> {
   // Refresh first so a terminal result reached on another device is honoured.
   await deps.game.load();
   const state = deps.game.state;
@@ -157,7 +159,7 @@ async function confirmRevealCommand(deps: WordleVoiceDeps, say: Say): Promise<st
   if (answer) return say(`The answer was ${answer}.`);
   const unavailable = unavailableText(state);
   if (unavailable) return say(unavailable);
-  return say("I can't reveal today's answer while the game is in progress.");
+  return say((await deps.game.hint()) ?? "Don't give up yet. You can still get it.");
 }
 
 /**
@@ -217,7 +219,7 @@ export function createWordleVoice(deps: WordleVoiceDeps) {
     const word = pendingWord;
     setPending(null);
     if (kind === 'guess' && word) return await guessCommand(deps, say, word);
-    return kind === 'reset' ? await confirmResetCommand(deps, say) : await confirmRevealCommand(deps, say);
+    return await confirmResetCommand(deps, say);
   }
 
   async function execute(command: WordleCommand): Promise<VoiceResult> {
@@ -247,6 +249,9 @@ export function createWordleVoice(deps: WordleVoiceDeps) {
           spoken: say('Wordle closed. Your progress is saved, and the call is still on.'),
         };
       case 'reveal':
+        // Asking reveals nothing mid-game now (a hint instead), so a pending yes/no is over and none is asked.
+        if (pending) setPending(null);
+        return { handled: true, command: command.kind, spoken: await revealCommand(deps, say) };
       case 'reset':
         return { handled: true, command: command.kind, spoken: ask(command.kind) };
       case 'confirm':

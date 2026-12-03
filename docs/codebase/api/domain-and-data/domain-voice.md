@@ -287,6 +287,7 @@ answer, `normalize_guess` and `guess_allowed` before an attempt is recorded, and
 | `normalize_guess` | Canonical player guess | `object -> str` | Same shape; otherwise `WORDLE_GUESS_INVALID` |
 | `guess_allowed` | May this word be submitted? | `(word, answer, allowed) -> bool` | `False` on invalid input; allowed when in the set or equal to today's answer |
 | `score_guess` | Two-pass marks | `(answer, guess) -> tuple[WordleMark, ...]` | Greens first and removed from the answer pool; yellows then consume each remaining letter at most once; always five marks |
+| `hint`, `WordleHint`, `HINT_MAX_SHARED` | Give-up hint (owner, 3 Dec: "You haven't tried A. How about Aster?") | `(answer, guesses, allowed) -> WordleHint(letter, word) \| None` | The letter is the first answer letter no guess used. The word is a listed word, not the answer and not guessed, that holds the letter and would have given every past guess its exact marks, sharing the most positions with the answer up to `HINT_MAX_SHARED` (3); failing that, any fitting word. Ties go alphabetically, so the hint is stable. `None` only when neither exists |
 | `status_after_guess` | Status after a scored attempt | `(answer, guess, attempt) -> WordleStatus` | Attempt must be 1–6 (`WORDLE_ATTEMPT_INVALID`); exact match wins; attempt 6 loses; otherwise in progress |
 
 **Constants.** `WORDLE_LENGTH` is 5, `MAX_ATTEMPTS` is 6 and `ANSWER_PATTERN` is

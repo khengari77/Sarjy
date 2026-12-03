@@ -27,6 +27,7 @@ from app.services.wordle import (
     reset_game,
     submit_guess,
 )
+from app.services.wordle_tools import give_up_speech
 
 GUESS_LIMIT = 30
 GUESS_WINDOW_SECONDS = 60.0
@@ -128,6 +129,7 @@ def register_wordle_routes(app, *, config: Settings, database, identity, source:
     _register_reset_route(app, config=config, database=database, identity=identity, source=source, limiter=limiter)
     _register_player_routes(app, config=config, database=database, identity=identity, source=source, limiter=limiter)
     _register_check_route(app, config=config, database=database, identity=identity, source=source)
+    _register_hint_route(app, config=config, database=database, identity=identity, source=source)
     _register_refresh_route(app, config=config, database=database, source=source)
     return limiter
 
@@ -187,6 +189,17 @@ def _register_player_routes(app, *, config: Settings, database, identity, source
             "current_streak": result.current_streak,
             "max_streak": result.max_streak,
         }
+
+
+def _register_hint_route(app, *, config: Settings, database, identity, source: WordleSource):
+    @app.get("/v1/wordle/hint")
+    async def hint(user=Depends(identity), db: AsyncSession = Depends(database)):
+        """What "reveal the answer" or "I give up" says: a hint mid-game, the answer only once the game is over."""
+        if not config.wordle_enabled:
+            raise HTTPException(503, detail={"code": "WORDLE_DISABLED"})
+        puzzle = await _ensure_today(db, config=config, source=source)
+        game = await _game_or_unavailable(db, owner_id=user.id, day=date.fromisoformat(puzzle.puzzle_date))
+        return {"spoken": give_up_speech(await game_view(db, game, answer=puzzle.answer), puzzle.answer)}
 
 
 def _register_check_route(app, *, config: Settings, database, identity, source: WordleSource):

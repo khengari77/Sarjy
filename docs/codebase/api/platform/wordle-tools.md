@@ -29,7 +29,8 @@ three Wordle tables. On the Wordle tool path only.
 - `DISABLED` — `{status: "disabled", spoken, message}` used when the feature
   flag is off.
 - `REVEAL_HINT` — the instruction that the model must state only stored facts and
-  must not reveal the answer.
+  must not reveal the answer (giving up gets a hint instead).
+- `FIXED_RESULTS` — the `reset` and `close` results, which never read the game.
 - `ERROR_MESSAGES` — model-facing text for `WORDLE_GUESS_INVALID`,
   `WORDLE_NOT_IN_LIST`, `WORDLE_GAME_OVER`, `WORDLE_GUESS_CONFLICT` and
   `WORDLE_REQUEST_CONFLICT`.
@@ -40,10 +41,13 @@ three Wordle tables. On the Wordle tool path only.
 `wordle_tool` handles the actions in this order:
 
 1. `enabled` false → a copy of `DISABLED`; nothing is read or written.
-2. `reset` → `confirm_required` with `ui="confirm_reset"`. Nothing is recorded:
-   "The model never resets directly: this only asks the client to run the spoken
-   confirmation."
-3. `close` → `closed` with `ui="close"`; the game is untouched.
+2. `reset` and `close` → a copy of their `FIXED_RESULTS` entry. `reset` is
+   `confirm_required` with `ui="confirm_reset"` and records nothing ("The model
+   never resets directly: this only asks the client to run the spoken
+   confirmation."); `close` is `closed` with `ui="close"`; the game is untouched.
+3. `hint` (the worker's give-up path, `wordle-hint`) → after `_today`,
+   `{status: "hint", ui: "open", spoken: give_up_speech(view, answer)}`; nothing
+   is recorded and no attempt is spent.
 4. Otherwise `_today` ensures today's puzzle and the owner's game and builds a
    `GameView` with the answer.
 5. For `guess` on a terminal game: a game-over payload with `ui="open"`, the
@@ -74,9 +78,10 @@ worker receives a coded, honest failure instead of an exception.
 | `guess_facts` | The newest guess and the game's state as data. | view -> `{game_id, word, marks, guesses, attempts_remaining, answer}` | `word` is `None` and `marks` empty before the first guess; `answer` is the view's own field, so it stays `None` until the game is won or lost. The voice worker's `wordle_reply.guess_result` accepts only a body carrying all of them. |
 | `wordle_latest` | Today's game for the voice worker after a guess recorded outside the call's speech (typed on the board, or a spoken guess the web client recorded after a yes). | session, keyword `owner_id`, `enabled`, `source`, `timezone` -> `{**guess_facts, status, spoken}` | Read-only apart from `_today` creating the day's game if missing; no turn and no tool ledger. Disabled → `{status: "disabled"}`; a `WordleServiceError` → `{status: "error", code}`. `spoken` is `spoken_for(view)`, the worker's fallback line. |
 | `describe_game` | A factual paragraph for the model: the board, the status, the guesses remaining, and `REVEAL_HINT` while in progress. | view -> `str` | A lost game states the answer; a won game states the win and the board but not the answer; an in-progress game has neither. |
+| `give_up_speech` | What "I give up" or "reveal the answer" says (owner, 3 Dec). | view, answer -> `str` | A finished game: "The answer was X.". In progress: "Don't give up yet." plus "You haven't tried A." and "How about Aster?" from `domain.wordle.hint` over `hint_words()`, either part left out when missing; never the answer. Shared by `GET /v1/wordle/hint` and the `hint` tool action. |
 | `_today` | Ensures today's puzzle and the owner's game, then builds the view with the answer. | session, owner id, source, timezone -> `(puzzle, day, GameView)` | Uses the puzzle's stored date, not the wall clock, so a degraded fallback keeps the whole request on the same day. |
 | `_error` | Builds `{status: "error", code, message, spoken}` from the code maps. | code, keyword `word` -> `dict` | Special-cases `WORDLE_NOT_IN_LIST` with the attempted word; unknown codes fall back to `UNAVAILABLE` and a generic spoken line. |
-| `wordle_tool` | Runs `play`, `guess`, `status` or `close` (and the `reset` confirmation request) for the conversation owner. | session, keyword `action`, `owner_id`, `enabled`, `source`, `timezone`, `word`, `request_id`, `confirm` -> `dict` | `WordleServiceError` → `_error(exc.code, word=...)`. The answer is present only if `game_view` released it. `reset`, `close` and a `confirm=True` guess record nothing. The `tool-` prefix on `request_id` makes a retried tool call replay through `(owner_id, request_id)`. |
+| `wordle_tool` | Runs `play`, `guess`, `status`, `close`, `hint` (and the `reset` confirmation request) for the conversation owner. | session, keyword `action`, `owner_id`, `enabled`, `source`, `timezone`, `word`, `request_id`, `confirm` -> `dict` | `WordleServiceError` → `_error(exc.code, word=...)`. The answer is present only if `game_view` released it. `reset`, `close` and a `confirm=True` guess record nothing. The `tool-` prefix on `request_id` makes a retried tool call replay through `(owner_id, request_id)`. |
 
 ## Invariants and gotchas
 

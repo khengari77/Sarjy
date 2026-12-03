@@ -35,6 +35,8 @@ money or touches a hosted service.
 | `scripts/jev_observer_eval.py` | Live Jev background-observer evaluation (save/skip). | **Quota** Jev calls | [scripts-benchmarks-and-evals.md](scripts-benchmarks-and-evals.md) |
 | `scripts/jev_contradiction_eval.py` | Live Jev contradiction evaluation (replace or keep), before/after numbers. | **Quota** Jev calls | [scripts-benchmarks-and-evals.md](scripts-benchmarks-and-evals.md) |
 | `scripts/jev_ui_eval.py` | Live Jev UI-command evaluation with a JSON report. | **Quota** Jev calls | [scripts-benchmarks-and-evals.md](scripts-benchmarks-and-evals.md) |
+| `scripts/build_wordle_hint_words.py` | Rebuilds `apps/api/app/data/wordle_hint_words.txt` (the everyday allowed words, wordfreq Zipf >= 3.0). | Writes the data file; needs `--with wordfreq==3.1.1` | [scripts-data-and-operations.md](scripts-data-and-operations.md) |
+| `scripts/jev_wordle_eval.py` | In-game Wordle intent: grammar (before) vs Jev's game question (after). | **Quota** Jev calls (none with `--grammar-only`) | [scripts-benchmarks-and-evals.md](scripts-benchmarks-and-evals.md) |
 | `scripts/memory_policy_baseline.py` | Offline memory-policy baseline report. | No | [scripts-benchmarks-and-evals.md](scripts-benchmarks-and-evals.md) |
 | `scripts/profile_turn.py` | In-process CPU profile of turn start on a seeded SQLite database. | No | [scripts-benchmarks-and-evals.md](scripts-benchmarks-and-evals.md) |
 | `scripts/voice_latency_probe.py` | Phrase WAV synthesis, live LiveKit probe, offline report. | **Spends money** with `--live` | [scripts-voice-latency.md](scripts-voice-latency.md) |

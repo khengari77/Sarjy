@@ -98,6 +98,22 @@ is Jev's answer to an open yes/no question ("End the call?", "Should I remember 
 an open question costs no extra round trip, and code reads it only when a question is open and no exact word
 matched (`answer_decision`, `answered_family`). The live set `tests/fixtures/jev_answer_live_cases.json` and
 `scripts/jev_answer_eval.py` measure it (see `docs/jev-answer-eval.md`).
+
+**In-game question (R3, owner 2 Dec: Jev decides, the grammar is the fallback).** When the turn's frozen
+snapshot says the Wordle popup was open (`wordle_open`) and `wordle_enabled` is on, `/internal/agent/command`
+passes `wordle_open=True` to the turn's shared classification (`_TurnClassification`) and `_jev_ui_action`, and `build_ui_request(..., wordle_open=True)` adds one more
+choice question, `wordle_game` (`WORDLE_GAME_QUESTION`: guess, reveal, reset, quit, status, history, other), to the
+same request: no extra round trip. `parse_ui_response(..., wordle_open=True)` then requires that answer too (it is
+ignored when it was not asked). `evaluate_wordle_game` turns a confident reveal, reset, quit, status or history
+answer into `UiWordleGameDecision`, which `_jev_ui_action` returns before the ordinary decision as
+`unsupported_result(detail=WORDLE_GAME_DETAILS[action], spoken=WORDLE_GAME_SPOKEN[action])`
+(`WORDLE_REVEAL`, `WORDLE_RESET`, `WORDLE_CLOSE`, `WORDLE_STATUS`, `WORDLE_HISTORY`; the spoken line is the exact
+phrase, for a worker that does not know the detail). "guess" and "other" decide nothing: Jev cannot spell, so a
+guess stays with the worker's guess parser and the model's submit tool. Exact grammar hits are handled by the client
+before any of this and still act at once. `StoredClassifier` skips the early classification for such a turn (turn
+start starts none in Wordle mode). The keyword is passed only when true, so a classifier without it keeps working
+outside the game. Live set: `tests/fixtures/jev_wordle_live_cases.json`, scored by `scripts/jev_wordle_eval.py`
+(2 Dec: grammar on main 21/50 with 5/30 game actions; Jev 49/50 with 29/30 and no false actions; p50 268 ms).
 `parse_ui_response` requires the exact model, an `answers` mapping and one valid answer
 per question. `evaluate_ui_classification` then walks the answers:
 
@@ -110,6 +126,7 @@ per question. `evaluate_ui_classification` then walks the answers:
 - a confident `conversation` route → `None`;
 - an unconfident family → `None`;
 - a confident `wordle` family → `UiWordleOpenDecision` (there is no detail question);
+  with the popup already open the game question below decides first;
 - a confident `end_call`, `new_conversation` or `mute` family (`CALL_CONTROL_FAMILIES`) →
   `UiConfirmDecision` with `EndCall`, `NewConversation` or `MuteMicrophone`. It is never
   applied: the command service asks first ("End the call?") and acts only on the next "yes"
@@ -228,6 +245,8 @@ provider I/O.
 | `UiVoiceGenderDecision` | Decision carrying `"male"` or `"female"`. | — |
 | `UiClarificationDecision` | Decision with the single-change spoken line `MULTIPLE_COMMANDS_SPOKEN`. | — |
 | `UiWordleOpenDecision` | Decision that the worker should run the daily Wordle play. | — |
+| `UiWordleGameDecision` | A game action Jev heard while the popup is open (`reveal`, `reset`, `quit`, `status`, `history`). | — |
+| `evaluate_wordle_game` | `UiWordleGameDecision` for a confident game action; `None` for no answer, guess, other or an unsure answer. | `UiClassification` → decision or `None` |
 | `UiConfirmDecision` | A call control Jev heard (`CallControl`: `EndCall`, `MuteMicrophone` or `NewConversation`); the application asks first and acts only on "yes". | — |
 | `UiMemoryUndoDecision` | Undo the last memory change through the exact "undo" path. | — |
 | `build_ui_request` | Returns a fresh deep copy of the questions in the `{model, state, questions}` body. | `instruction` → `dict` |

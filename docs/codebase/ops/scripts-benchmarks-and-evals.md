@@ -159,6 +159,31 @@ None is part of CI.
 | `jev_replaces` | One Jev replacement request; the verdict (`None` on any error) and the round trip in ms. |
 | `main` | Key guard, loop over the fixture, before/after accuracy and latency summary. |
 
+## `scripts/jev_wordle_eval.py`
+
+- **Purpose**: score in-game Wordle intent on `tests/fixtures/jev_wordle_live_cases.json` (utterances said with
+  the popup open, labelled guess, reveal, reset, quit, status, history or other). Manual, never in CI.
+- **Usage**: `PYTHONPATH=apps/api uv run python scripts/jev_wordle_eval.py --grammar-only` (free), or with
+  `JEV_API_KEY=...` and optional `--limit N --out PATH` for the paid run.
+- **What it does**: scores three predictions per case: `grammar` (the shipped grammar and the worker's guess and
+  close parsers alone), `jev` (the confident `wordle_game` answer of the same request the API sends) and
+  `combined` (what ships: a grammar hit first, then Jev's game action). Each score reports `correct`,
+  `false_actions` (a game action on a guess or other utterance), `actions_right` and `errors`; the JSON report is
+  written in a `finally` block. A Jev "guess" counts as a guess in `combined` although the model still makes it.
+- **Result, 2 Dec 2026**: grammar on main 21/50 (5/30 actions); grammar with the spoken-letter table 23/50; Jev and
+  combined 49/50 (29/30 actions, 0 false actions, 0 errors), p50 268 ms. The one miss: "just tell me the answer"
+  (Jev: other).
+- **Symbols**:
+
+| Symbol | What it does |
+|---|---|
+| `load_cases` | Reads and validates the fixture before any paid call. |
+| `grammar_label` | The grammar's label for an utterance with the game open. |
+| `combined_label` | Grammar hit first, then Jev's answer, else other. |
+| `score` | Correct, false actions, actions right and errors for one prediction. |
+| `jev_label` | One Jev call: its confident game action or guess/other, and the latency. |
+| `main` | Arguments, key guard, the loop and the report. |
+
 ## `scripts/jev_ui_eval.py`
 
 - **Purpose**: live evaluation of Jev UI-command classification over
