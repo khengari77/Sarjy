@@ -181,7 +181,8 @@ test('buttons disable while in flight and a double-click sends one request', asy
   await hide.dblclick();
   await expect(hide).toBeDisabled();
   await expect(tea.getByRole('button', { name: 'Delete memory' })).toBeDisabled();
-  expect(calls.visibility).toHaveLength(1);
+  // The buttons disable on click, before the held request reaches the route handler.
+  await expect.poll(() => calls.visibility.length).toBe(1);
   hold.release();
   await expect(tea).toHaveAttribute('data-hidden', 'true');
   expect(calls.visibility).toHaveLength(1);
