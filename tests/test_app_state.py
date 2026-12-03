@@ -177,7 +177,8 @@ def test_the_prompt_says_the_block_is_authoritative_and_stays_compact(language):
     # Wordle mode keeps its short game prompt.
     assert APP_STATE_RULE[language] not in compose_system_message(language, policy, wordle_open=True)
     assert len(APP_STATE_RULE[language]) < 220
-    assert len(BASE_INSTRUCTIONS[language]) < 2600
+    # 2700 since the "not limits" clause after the feature list (3 Dec probe: it stops off-list refusals).
+    assert len(BASE_INSTRUCTIONS[language]) < 2700
 
 
 def _seed_wordle(file, owner, guesses):
