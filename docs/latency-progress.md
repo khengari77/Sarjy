@@ -5,7 +5,7 @@ How Sarjy's time to first audio (TTFA) came down, what moved it, and what did no
 **Where it ended:** the 2 December benchmark measured **p50 1,190 ms and p95 1,817 ms**. The first probe, on 24 November, measured p50 4,678 ms and p95 6,634 ms.
 
 **The aims** were the owner's own, not requirements. Issue #264 set p50 ≤ 1.5 s and p95 ≤ 2.0 s. On 29 November the owner said p50 1.5 s with p95 under 2.5 s "would be fabulous", and the December benchmarks (#363 onwards) measured against that.
-- The first run inside p50 1.5 s / p95 2.5 s was 1 December 18:27 (1,331 / 2,361 ms).
+- The first run inside p50 1.5 s / p95 2.5 s was 1 December 16:49 (1,346 / 2,272 ms), but with a 1.0 s end-of-turn wait that was reverted the same day. The first at the kept 1.2 s setting was 1 December 18:27 (1,331 / 2,361 ms).
 - The first run inside #264's stricter p95 2.0 s was 2 December 13:58 (1,190 / 1,817 ms), in one network window only.
 
 ![TTFA over time](img/latency-history.svg)
