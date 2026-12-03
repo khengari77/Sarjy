@@ -32,6 +32,7 @@ from app.services.jev_ui import JevUiClient
 from app.services.memory import MemoryService, OpenAIEmbedder
 from app.services.voices import DeepgramVoices, VoiceProvider, approved_voice_ids
 from app.services.weather import close_weather_client
+from app.services.web_search import close_search_client
 from app.services.wordle import HttpWordleSource, wordle_refresh_loop
 
 REFRESH_TASK_SHUTDOWN_TIMEOUT_SECONDS = 5
@@ -86,6 +87,7 @@ async def _shutdown(
             finally:
                 try:
                     await close_weather_client()
+                    await close_search_client()
                 finally:
                     await engine.dispose()
 

@@ -114,6 +114,7 @@ secret plus a live `VoiceSession` matched to `x-session-id`/`x-room-name`.
 | POST | `/internal/agent/command` | worker+session | classify and execute a finalized utterance | `finalized_command` |
 | POST | `/internal/agent/command/peek` | worker+session | read-only: Jev's memory choice for a turn before `/command` (applies nothing) | `peek_command` |
 | POST | `/internal/agent/tool/weather` | worker+session | guarded weather tool call | `agent_weather` |
+| POST | `/internal/agent/tool/web_search` | worker+session | web search tool call (only when `WEB_SEARCH_ENABLED`; see [`web-search.md`](../platform/web-search.md)) | `agent_web_search` |
 | POST | `/internal/agent/tool/memory-propose` | worker+session | propose (or auto-save) a fact | `agent_memory_propose` |
 | POST | `/internal/agent/tool/memory-forget` | worker+session | arm a hide preview | `agent_memory_forget` |
 | POST | `/internal/agent/tool/memory-recall` | worker+session | lexical recall of saved facts | `agent_memory_recall` |

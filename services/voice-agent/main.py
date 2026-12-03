@@ -501,8 +501,11 @@ class SarjyAgent(WordleTools, Agent):
         speculative_start: bool = False,
         client_state=None,
         wordle_finished=None,
+        web_search: bool = False,
     ):
         super().__init__(instructions=instructions)
+        # WEB_SEARCH_ENABLED on the API (sent in the bootstrap): offer the web_search tool. Off, it is never sent.
+        self.web_search_enabled = web_search
         # The browser's newest report for the app-state block (theme, microphone, open panel, a Wordle guess awaiting
         # yes or no), as enums and booleans only; the popup flag is added from ``wordle_active``.
         self.client_state = client_state or (lambda: {})
@@ -728,7 +731,7 @@ class SarjyAgent(WordleTools, Agent):
             request = ModelRequest.model_validate(
                 {**self.predicted_base, "messages": messages, "turn_id": spec_id, "tool_history": []}
             )
-            tools = self._wordle_tools(list(self.tools))
+            tools = self._offered_tools(list(self.tools))
             schemas = [build_legacy_openai_schema(tool)["function"] for tool in tools]
             request = _with_continuation(request, [], schemas)
         except (ValueError, TypeError, KeyError):
@@ -1744,7 +1747,7 @@ class SarjyAgent(WordleTools, Agent):
         # already have moved ``current_turn`` while this reply is still being built.
         turn_id = self.prepared[user.id]["turn_id"]
         request = snapshot_request(snapshot, turn_id)
-        tools = self._wordle_tools(tools)
+        tools = self._offered_tools(tools)
         schemas = [build_legacy_openai_schema(tool)["function"] for tool in tools]
         continuation = _continuation(chat_ctx, user, self.reassurance_fillers.get(turn_id))
         return _with_continuation(request, continuation, schemas), tools, schemas
@@ -2021,6 +2024,12 @@ class SarjyAgent(WordleTools, Agent):
         # Cleanly spelled letters count straight away; a spoken word, or letters with a negation or a question
         # opening, are read back and count only after a yes.
         return await self._wordle_direct("wordle-guess", word=word, confirm=not counts_at_once(text))
+
+    def _offered_tools(self, tools):
+        """The tools this turn's request lists: web_search only when the API turned it on, then the Wordle filter."""
+        if not self.web_search_enabled:
+            tools = [tool for tool in tools if getattr(getattr(tool, "info", None), "name", "") != "web_search"]
+        return self._wordle_tools(tools)
 
     def _wordle_tools(self, tools):
         """Offer Wordle tools only while the popup is open, and then only the ones that fit.
@@ -2403,6 +2412,27 @@ class SarjyAgent(WordleTools, Agent):
             result = await self.backend.post(
                 "/internal/agent/tool/weather",
                 json={"city": city, "country": country, "turn_id": turn_id, "request_id": key},
+            )
+            result.raise_for_status()
+            body = result.json()
+            if isinstance(body, dict) and "error" not in body:
+                self.data_tool_turns.add(turn_id)
+            return body
+        finally:
+            self._record_offset(turn_id, "t_tool_end_ms", time.perf_counter(), first_only=True)
+
+    @function_tool()
+    async def web_search(self, ctx: RunContext, query: str):
+        """Search the web for current events, recent facts or anything you do not know. Pass a short English search query. Never for the weather, the user's memories or Wordle. If the result has an error, say plainly that the search did not work."""
+        if not self.current_turn:
+            raise ValueError("TOOL_TURN_REQUIRED")
+        turn_id = self.current_turn
+        call_id = getattr(ctx.function_call, "call_id", "")
+        self._record_offset(turn_id, "t_tool_start_ms", time.perf_counter(), first_only=True)
+        try:
+            result = await self.backend.post(
+                "/internal/agent/tool/web_search",
+                json={"query": query, "turn_id": turn_id, "request_id": operation_key(turn_id, call_id)},
             )
             result.raise_for_status()
             body = result.json()
@@ -2873,6 +2903,7 @@ async def entrypoint(ctx: JobContext):
             early_memory_tool=early_memory_tool(values),
             speculative_start=speculative_start(values),
             client_state=lambda: {**ui.values, "wordle_guess_pending": wordle_state.pending_guess},
+            web_search=bootstrap.get("web_search") is True,
         )
         agent.loop_lag.start()
         # Pay for the greeting's speech now, so its first words do not wait for a reserve round trip.

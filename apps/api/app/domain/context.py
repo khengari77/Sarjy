@@ -22,7 +22,8 @@ from app.domain.contracts import ContextEntry, ContextSelection
 PROVIDER_CAPTURE = "canonical_pre_adapter"
 DEFAULT_MAX_CHARS = 32000
 DEFAULT_ALLOWED_ORIGINS: frozenset[str] = frozenset({"system", "history", "memory", "tool"})
-DEFAULT_PERMITTED_TOOLS: frozenset[str] = frozenset({"get_current_weather"})
+# Earlier tool results the context may carry. web_search rows exist only while WEB_SEARCH_ENABLED is on.
+DEFAULT_PERMITTED_TOOLS: frozenset[str] = frozenset({"get_current_weather", "web_search"})
 PROVIDER_ROLES = frozenset({"system", "user", "assistant"})
 
 Origin = Literal["system", "history", "memory", "tool"]

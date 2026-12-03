@@ -52,6 +52,9 @@ class Settings(BaseSettings):
     memory_producer_daily_units: int = Field(default=MEMORY_PRODUCER_DAILY_UNITS, ge=1)
     # Sarjy's playful character in English replies (app.domain.persona). Off sends exactly the earlier prompt.
     persona_enabled: bool = False
+    # The web_search tool through DeepSeek's search API (app.domain.web_search). Off offers no tool, sends exactly
+    # the earlier prompt and leaves the route unregistered.
+    web_search_enabled: bool = False
     # Per-user usage window (Sarjy tokens = completion tokens + prompt tokens / divisor). Off by default.
     usage_limit_enabled: bool = False
     usage_tokens_per_window: int = Field(default=40_000, ge=1)
