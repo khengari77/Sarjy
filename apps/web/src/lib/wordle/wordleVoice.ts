@@ -3,8 +3,6 @@ import { alreadyGuessed, guessRequestId, parseWordleCommand, type WordleCommand 
 import type { WordleGamePort, WordleGameState } from './wordleGamePort';
 import { describeGuess, friendlyError, statusText } from './wordleState';
 
-export type TranscriptEvent = Extract<VoiceEvent, { type: 'transcript' }>;
-
 export interface WordleVoiceDeps {
   game: WordleGamePort;
   /** Delivers the exact reply to speech. Never the conversational LLM. */
@@ -298,11 +296,10 @@ export function createWordleVoice(deps: WordleVoiceDeps) {
 
   return {
     handleEvent,
-    handleFinalized,
     pending: () => pending,
     pendingWord: () => pendingWord,
     expectReset: () => setPending('reset'),
-    /** The popup closed: any yes/no it was waiting for (guess, reset or reveal) is over. */
+    /** The popup closed: any yes/no it was waiting for (guess or reset) is over. */
     clearPending: () => {
       if (pending) setPending(null);
     },

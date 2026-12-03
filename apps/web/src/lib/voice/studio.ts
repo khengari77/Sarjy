@@ -115,5 +115,3 @@ export function bootStudio(options: StudioBoot) {
     },
   };
 }
-
-export type StudioBootResult = ReturnType<typeof bootStudio>;

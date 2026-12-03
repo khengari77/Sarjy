@@ -16,8 +16,6 @@ instance. The cache calls `loadTurnContext` in
 [`apps/web/src/lib/context/context.ts`](../../../../apps/web/src/lib/context/context.ts), which reads
 `GET /api/v1/conversations/{id}/turns/{turnId}/context` and parses the result.
 Once the receipt has loaded, "Why this answer" opens `InspectorDialog.svelte`.
-`ContextReceiptPanel.svelte` is now unused but kept; it renders a parsed receipt and reuses `BudgetMeter`
-from [`apps/web/src/lib/context/BudgetMeter.svelte`](../../../../apps/web/src/lib/context/BudgetMeter.svelte).
 
 The receipt is cold UI. Nothing is fetched until the person opens it, and a
 ready, missing or in-flight entry is served from the cache on later opens.
@@ -80,20 +78,6 @@ and no text. Card behaviour:
 - "Left out" shows reasons only, with no ids;
 - the fingerprint has a copy button.
 
-The old `ContextReceiptPanel.svelte` renders the parsed data:
-
-- a `BudgetMeter` with the receipt's budget;
-- the history count line;
-- the included items except `kind === 'history'`, because the history count
-  already covers those. Each item shows its kind chip, a "data, not
-  instructions" badge, and either its text or, when `withheld`, the "Hidden
-  since this reply, so its text is not shown." line;
-- the excluded ids with `shortId` and `humanReason`;
-- the diff: the first-turn note when `previous_turn_id` is `null`, the no-change
-  note when no ids were added or removed, or the added and removed labels
-  resolved through `diffLabel`;
-- the first 12 characters of `prompt_sha256` and the same-inputs/same-hash note.
-
 ## Symbols
 
 ### [`apps/web/src/lib/context/receipt.svelte.ts`](../../../../apps/web/src/lib/context/receipt.svelte.ts)
@@ -114,7 +98,6 @@ The old `ContextReceiptPanel.svelte` renders the parsed data:
 | `InspectorDialog.svelte` | `data: TurnContext`, `arabic = false` | The "What Sarjy saw" dialog: bar, one card per block in prompt order, left-out reasons and fingerprint. Uses `inspector.ts`, `BlockBar`, `BlockCard` and `contextWords`. |
 | `BlockBar.svelte` | block shares | Stacked bar of each block's share of the budget. |
 | `BlockCard.svelte` | one block | One block's items, badges and collapse. |
-| `ContextReceiptPanel.svelte` | `data: TurnContext`, `arabic = false` | The budget meter, history count, included items, excluded items, diff and prompt hash. Uses `BudgetMeter`, `contextKindLabel`, `diffLabel`, `humanReason`, `shortId` and `contextWords`, and imports `memory.css`. |
 
 ## Source files
 
@@ -126,7 +109,6 @@ The old `ContextReceiptPanel.svelte` renders the parsed data:
 | [`apps/web/src/lib/context/BlockBar.svelte`](../../../../apps/web/src/lib/context/BlockBar.svelte) | Budget share bar. |
 | [`apps/web/src/lib/context/receipt.svelte.ts`](../../../../apps/web/src/lib/context/receipt.svelte.ts) | Per-conversation, per-turn receipt cache. |
 | [`apps/web/src/lib/context/TurnContextReceipt.svelte`](../../../../apps/web/src/lib/context/TurnContextReceipt.svelte) | "Why this answer" toggle and panel states. |
-| [`apps/web/src/lib/context/ContextReceiptPanel.svelte`](../../../../apps/web/src/lib/context/ContextReceiptPanel.svelte) | Receipt body: budget, items, exclusions, diff and hash. |
 
 ## Invariants and failure handling
 

@@ -1,5 +1,4 @@
-import { shortId } from '../memory/memory';
-import type { ContextBlock, ContextBudget, ContextExcluded, ContextIncluded, ContextKind } from './context';
+import type { ContextBlock, ContextBudget, ContextKind } from './context';
 import { RETRACTION_CHIP_LABEL, RETRACTION_CHIP_TOOLTIP } from './copy';
 
 export type ChipState = 'included' | 'hidden' | 'forgotten' | 'deleted' | 'replaced' | 'over_budget' | 'not_included';
@@ -129,19 +128,4 @@ export function contextKindLabel(kind: ContextKind): string {
   if (kind === 'memory') return 'Memory';
   if (kind === 'tool') return 'Tool result';
   return 'History';
-}
-
-/** Diff ids resolve to the label the same receipt already shows, else a short id. */
-export function diffLabel(
-  id: string,
-  included: readonly ContextIncluded[],
-  excluded: readonly ContextExcluded[],
-): string {
-  const found = included.find((item) => item.id === id);
-  if (found) {
-    return `${contextKindLabel(found.kind)}: ${found.withheld ? 'hidden since this reply' : excerpt(found.text, 48)}`;
-  }
-  const denied = excluded.find((item) => item.id === id);
-  if (denied) return `Excluded: ${humanReason(denied.reason)}`;
-  return shortId(id);
 }

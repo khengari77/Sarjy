@@ -228,7 +228,7 @@ describe('Wordle voice adapter: spoilers', () => {
     expect(fake.spoken.at(-1)).toBe('The answer was PLANT.');
   });
 
-  it('does not treat a bare yes as a command without a pending reveal', async () => {
+  it('does not treat a bare yes as a command when nothing is pending', async () => {
     const { fake, voice } = setup();
     const result = await voice.handleEvent(transcript('yes', 's1'));
     expect(result).toEqual({ handled: false, ignored: 'nothing-pending' });

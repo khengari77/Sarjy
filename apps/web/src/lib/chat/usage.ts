@@ -40,11 +40,3 @@ export function usageText(usage: Usage, arabic: boolean, locale?: string): strin
   const time = resetTime(usage.resets_at, locale);
   return arabic ? `استُخدم ${percent}%، يُعاد الضبط عند ${time}` : `${percent}% used, resets at ${time}`;
 }
-
-export function limitReachedText(resetsAt: string | null, arabic: boolean, locale?: string): string {
-  if (!resetsAt) return arabic ? 'بلغت حدّك حاليًا.' : "You've reached your limit for now.";
-  const time = resetTime(resetsAt, locale);
-  return arabic
-    ? `بلغت حدّك حاليًا. يمكنك التحدث مجددًا عند ${time}.`
-    : `You've reached your limit for now. You can talk again at ${time}.`;
-}

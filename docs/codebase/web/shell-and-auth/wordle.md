@@ -266,7 +266,7 @@ touches conversational generation or history. It keeps `pending` (one of
 `handleEvent` accepts only `type === 'transcript'`, `speaker === 'user'` and
 `final === true`; anything else is ignored as `unrecognized`, `assistant` or
 `partial`. `handleFinalized` dedupes by segment key, then parses. When the text
-is not a command, a pending reset/reveal is dropped but a spoken guess awaiting
+is not a command, a pending reset is dropped but a spoken guess awaiting
 its yes survives noise. A new instruction supersedes a pending confirmation
 unless it restates the same kind.
 
@@ -294,14 +294,13 @@ unless it restates the same kind.
 
 | symbol | what it does | inputs -> outputs | notes |
 | --- | --- | --- | --- |
-| `TranscriptEvent` (type) | Transcript member of `VoiceEvent`. | — | — |
 | `WordleVoiceDeps` (interface) | Adapter dependencies. | — | `{game, speak, scope, onPending?, showOnly?}`. |
 | `speakWordleReply` | Announces, then speaks. | `(text, {announce, say?})` -> `Promise<void>` | Swallows a `say` failure. |
 | `PendingKind` (type) | Confirmation kinds. | — | `'reveal' \| 'reset' \| 'guess'`. |
 | `VoiceResult` (interface) | Handler result. | — | `{handled, command?, spoken?, ignored?}`. |
 | `releasedAnswer` | Terminal-only answer accessor. | `WordleGameState` -> `string \| undefined` | Only `won`/`lost`. |
 | `confirmGuessPrompt` | Read-back line. | `string` -> `string` | "C, R, A, N, E. Is that your guess?". |
-| `createWordleVoice` | Builds the adapter. | `WordleVoiceDeps` -> adapter | Returns `handleEvent`, `handleFinalized`, `pending`, `pendingWord`, `expectReset`, `clearPending`, `expectGuess`. |
+| `createWordleVoice` | Builds the adapter. | `WordleVoiceDeps` -> adapter | Returns `handleEvent`, `pending`, `pendingWord`, `expectReset`, `clearPending`, `expectGuess`. |
 | `WordleVoice` (type) | Adapter type. | — | `ReturnType<typeof createWordleVoice>`. |
 
 Private helpers: `guessesLeft`, `statusLine`, `unavailableText`,
