@@ -25,13 +25,19 @@ class RecordingTTS:
         self.updates.append(kwargs)
 
 
-def run_turns(*settings_per_turn, started_with=THALIA):
-    """Compile one turn per settings dict; return the TTS updates and what was published to the browser."""
+def run_turns(*settings_per_turn, started_with=THALIA, server=None):
+    """Compile one turn per settings dict; return the TTS updates and what was published to the browser.
+
+    ``server`` is the snapshot's server app state (the API's effective ``saved_voice_id``), when a case needs it.
+    """
     turns = iter(settings_per_turn)
 
     def backend(request):
         assert request.url.path == "/internal/agent/turn/start"
-        return httpx.Response(200, json={"turn_id": "turn-1", "context": {"model_request": {"settings": next(turns)}}})
+        context = {"model_request": {"settings": next(turns)}}
+        if server is not None:
+            context["app_state"] = {"server": server}
+        return httpx.Response(200, json={"turn_id": "turn-1", "context": context})
 
     published = []
 
@@ -126,3 +132,10 @@ def test_the_controller_starts_from_the_voice_the_tts_was_built_with():
     assert controller.apply(tts, ZEUS) == ZEUS
     assert controller.apply(tts, ZEUS) == ZEUS
     assert tts.updates == [{"model": ZEUS}]
+
+
+def test_choosing_the_server_default_voice_mid_call_switches_to_it():
+    # "Server default voice" saves no voice; the API sends the effective one in the server app state.
+    updates, published = run_turns({"approved_voice_id": None}, started_with=ZEUS, server={"saved_voice_id": THALIA})
+    assert updates == [{"model": THALIA}]
+    assert published == [{"active_voice_id": THALIA}]

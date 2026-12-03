@@ -248,3 +248,26 @@ def test_turn_start_renders_server_and_client_state_and_stores_both_parts(tmp_pa
         }
         assert stored["app_state"]["server"]["wordle_guesses_left"] == 4
         assert stored_app_state(stored["app_state"], stored["app_state"]["client"]) == content
+
+
+def test_the_server_state_names_the_default_voice_when_none_is_saved():
+    """#112: with "Server default voice" the worker must still know which voice to switch to."""
+    import asyncio
+
+    from app.domain.contracts import UserSettings
+    from app.services.app_state import server_app_state
+
+    async def run(saved):
+        return await server_app_state(
+            None,
+            owner_id="owner",
+            settings=UserSettings(approved_voice_id=saved),
+            pipeline={"tts": {"voice_id": "aura-2-zeus-en"}},
+            conversation_mode=None,
+            account_mode=None,
+            wordle_open=False,
+            default_voice_id="aura-2-thalia-en",
+        )
+
+    assert asyncio.run(run(None)).saved_voice_id == "aura-2-thalia-en"
+    assert asyncio.run(run("aura-2-apollo-en")).saved_voice_id == "aura-2-apollo-en"

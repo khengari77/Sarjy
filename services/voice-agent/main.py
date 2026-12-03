@@ -470,6 +470,18 @@ def _record_value(
     stages[name] = value
 
 
+def _saved_voice(context) -> object:
+    """The voice this turn should speak in: the server's ``saved_voice_id`` (the saved choice, or the server default
+    when the user chose "Server default voice"). Older snapshots without it fall back to the saved setting."""
+    app_state = context.get("app_state") if isinstance(context, Mapping) else None
+    server = app_state.get("server") if isinstance(app_state, Mapping) else None
+    if isinstance(server, Mapping) and server.get("saved_voice_id"):
+        return server["saved_voice_id"]
+    request = context.get("model_request") if isinstance(context, Mapping) else None
+    settings = request.get("settings") if isinstance(request, Mapping) else None
+    return settings.get("approved_voice_id") if isinstance(settings, Mapping) else None
+
+
 class SarjyAgent(WordleTools, Agent):
     def __init__(
         self,
@@ -914,7 +926,7 @@ class SarjyAgent(WordleTools, Agent):
         settings = request.get("settings") if isinstance(request, Mapping) else None
         if not isinstance(settings, Mapping):
             settings = {}
-        await self.apply_saved_voice(settings.get("approved_voice_id"))
+        await self.apply_saved_voice(_saved_voice(context))
         tts = self._live_tts()
         if tts is not None:
             self.speaking_speed_control.apply(tts, settings.get("speaking_speed"))
