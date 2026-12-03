@@ -143,8 +143,7 @@ is zero, and `over` compares the raw used value with the limit.
 | `memoryChips(blocks)` | Keeps memory and retraction blocks and maps them through `chipFor`. |
 | `MeterValues` | `{used, limit, now, min, max, percent, over}`. |
 | `meterValues(budget)` | Rounds, clamps and computes the meter values. |
-| `contextKindLabel(kind)` | "Memory", "Tool result" or "History" for an item kind; the inspector's block cards use it. |
-| `contextKindLabel(kind)` | Memory, Tool result or History. |
+| `contextKindLabel` | "Memory", "Tool result" or "History" for an item kind; the inspector's block cards use it. |
 
 ### [`apps/web/src/lib/context/strip.svelte.ts`](../../../../apps/web/src/lib/context/strip.svelte.ts)
 
