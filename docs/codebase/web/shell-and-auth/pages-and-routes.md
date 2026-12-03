@@ -62,11 +62,11 @@ It renders `<AppShell>` with every snippet:
 
 It binds `leftOpen` to `panels.history`, `rightOpen` to `drawer.rightOpen`,
 `memoryOpen` to `panels.memory_explorer` and `rightOpener` to `drawerOpener`;
-sets `dir` from the language, `stageDialogOpen` from `pendingIntent`, and the
+sets `stageDialogOpen` from `pendingIntent` and the
 theme callbacks; mounts `GetStarted` (the first-run checklist, see below); and renders below the shell a polite live region
 (`announcement`), `CommandStatus` and `ChangeToast`.
 
-Page-local state includes `arabic`, `catalog`, `conversation`, `draft`,
+Page-local state includes `catalog`, `conversation`, `draft`,
 `pendingIntent`, `theme`, `voice`, `runtime` and the `panels`/`drawer` objects.
 The page calls `bootStudio` on mount and keeps the returned runtime, connection,
 conversation store and catalog store. The voice, chat, memory and command work
@@ -103,8 +103,8 @@ ticked or the user presses Skip.
 | `tickOnboarding` | Fire-and-forget `onboarding.tick(step)` for the hooks. |
 | `CELEBRATION_MS` | 3000 ms of "You're set" after the last tick. |
 
-[`GetStarted.svelte`](../../../../apps/web/src/lib/onboarding/GetStarted.svelte) — prop
-`arabic`. Loads on mount and renders the steps, the Skip button and the celebration.
+[`GetStarted.svelte`](../../../../apps/web/src/lib/onboarding/GetStarted.svelte) — no
+props. Loads on mount and renders the steps, the Skip button and the celebration.
 
 Tick hooks:
 

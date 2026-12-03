@@ -87,7 +87,8 @@ test('a saved Arabic preference cannot start an Arabic session or reveal the swi
 
   await expect(page.getByRole('heading', { name: 'Meet Sarjy' })).toBeVisible();
   await expect(page.locator('.status-line')).toContainText('Ready');
-  await expect(page.locator('.shell')).toHaveAttribute('dir', 'ltr');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+  await expect(page.locator('[dir="rtl"]')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'العربية' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'English' })).toHaveCount(0);
   // The page shell is server-rendered; wait for hydration before clicking.
@@ -109,6 +110,7 @@ test('a fresh browser defaults to the English interface', async ({ page }) => {
 
   await expect(page.getByRole('heading', { name: 'Meet Sarjy' })).toBeVisible();
   await expect(page.locator('.status-line')).toContainText('Ready');
-  await expect(page.locator('.shell')).toHaveAttribute('dir', 'ltr');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+  await expect(page.locator('[dir="rtl"]')).toHaveCount(0);
   await expect(page.locator('.orb-button')).toBeEnabled();
 });

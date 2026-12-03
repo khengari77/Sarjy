@@ -256,7 +256,7 @@ export function deriveOrbPresentation(state: VoiceUiState, theme: ThemeName): Or
   const action = advertisedAction(enabledActions);
   const ariaLabel = joinAria(
     [...ariaParts, PHASE_ARIA[effectivePhase], ...(action ? [ACTION_ARIA[action]] : [])].filter(
-      (part) => part.en !== '' || part.ar !== '',
+      (part) => part.en !== '',
     ),
   );
 

@@ -18,12 +18,11 @@
     conversationId: string | null;
     /** Same finalised-turn signal the memory explorer refreshes on. */
     revision?: string;
-    arabic?: boolean;
   }
 
-  let { conversationId, revision = '', arabic = false }: Props = $props();
+  let { conversationId, revision = '' }: Props = $props();
 
-  const words = $derived(chatMemoryCopy(arabic));
+  const words = $derived(chatMemoryCopy());
   const MODES: readonly MemoryMode[] = ['off', 'ask', 'auto'];
 
   let memoryState = $state<ChatMemoryState | null>(null);
@@ -74,7 +73,7 @@
     try {
       memoryState = await saveChatMemory(conversationId, choice);
     } catch (failure) {
-      error = chatMemoryFailureText(failure, arabic);
+      error = chatMemoryFailureText(failure);
     } finally {
       saving = false;
     }
@@ -87,11 +86,11 @@
       <h3 id="chat-memory-mode-title">{words.title}</h3>
       {#if memoryState}
         <p class="mode-current" data-testid="chat-memory-effective" data-override={!followsDefault(memoryState)}>
-          {words.current}<strong>{effectiveModeText(memoryState, arabic)}</strong>
+          {words.current}<strong>{effectiveModeText(memoryState)}</strong>
         </p>
-        <p class="mode-help">{modeDescription(memoryState.effective_memory_mode, arabic)}</p>
+        <p class="mode-help">{modeDescription(memoryState.effective_memory_mode)}</p>
       {:else if loading}
-        <p class="mode-help" role="status">{arabic ? 'جارٍ التحميل…' : 'Loading…'}</p>
+        <p class="mode-help" role="status">Loading…</p>
       {/if}
     </header>
 
@@ -118,7 +117,7 @@
           disabled={saving}
           onclick={() => void choose(mode)}
         >
-          {modeLabel(mode, arabic)}
+          {modeLabel(mode)}
         </button>
       {/each}
     </div>

@@ -34,9 +34,9 @@ export function resetTime(resetsAt: string, locale?: string): string {
   return new Date(resetsAt).toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' });
 }
 
-export function usageText(usage: Usage, arabic: boolean, locale?: string): string {
+export function usageText(usage: Usage, locale?: string): string {
   const percent = Math.round(usage.percent_used);
-  if (!usage.resets_at) return arabic ? `استُخدم ${percent}%` : `${percent}% used`;
+  if (!usage.resets_at) return `${percent}% used`;
   const time = resetTime(usage.resets_at, locale);
-  return arabic ? `استُخدم ${percent}%، يُعاد الضبط عند ${time}` : `${percent}% used, resets at ${time}`;
+  return `${percent}% used, resets at ${time}`;
 }

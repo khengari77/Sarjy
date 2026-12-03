@@ -35,13 +35,11 @@ describe('usage text', () => {
   const time = new Date(at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
 
   it('shows the reset time', () => {
-    expect(usageText({ enabled: true, percent_used: 62, resets_at: at }, false, 'en-US')).toBe(
-      `62% used, resets at ${time}`,
-    );
+    expect(usageText({ enabled: true, percent_used: 62, resets_at: at }, 'en-US')).toBe(`62% used, resets at ${time}`);
   });
 
   it('omits the reset when there is none', () => {
-    expect(usageText({ enabled: true, percent_used: 0, resets_at: null }, false)).toBe('0% used');
+    expect(usageText({ enabled: true, percent_used: 0, resets_at: null })).toBe('0% used');
   });
 });
 

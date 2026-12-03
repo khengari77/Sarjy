@@ -62,8 +62,7 @@ When a change or a status exists, the component renders:
 - a screen-reader live region with `role="status"` and `aria-live="polite"`
   carrying the change label or the status text. It is the fallback when the
   visual band is hidden;
-- a fixed `change-toast-layer` carrying the UI direction (`rtl` for Arabic,
-  otherwise `ltr`). If a change exists it holds the label, an Undo button when
+- a fixed `change-toast-layer`. If a change exists it holds the label, an Undo button when
   `undoable` (disabled while the change is undoing), a dismiss button and, when
   present, the undo error as an alert. Otherwise, when only a status exists, it
   holds the status line.
@@ -94,7 +93,7 @@ status line does not accept pointer events. The entry animation is disabled unde
 
 | Component | Props | What it renders and which module it uses |
 | --- | --- | --- |
-| `ChangeToast.svelte` | `session: CommandSession`, `arabic: boolean` | The live region and, when a change or status exists, the fixed toast layer. Uses `createChangeToastTiming`, the session's change/undo/error/status getters and `wordsFor` for the Undo and dismiss labels. |
+| `ChangeToast.svelte` | `session: CommandSession` | The live region and, when a change or status exists, the fixed toast layer. Uses `createChangeToastTiming`, the session's change/undo/error/status getters and `wordsFor` for the Undo and dismiss labels. |
 
 ## Source files
 
@@ -118,8 +117,6 @@ status line does not accept pointer events. The entry animation is disabled unde
 - **The message survives a hidden band.** The screen-reader live region is
   rendered whenever there is a change or status, independent of
   `html[data-toast-ready]`.
-- **Direction is explicit.** The layer carries `dir` because it sits outside the
-  shell that otherwise supplies it.
 - **No geometry measurement in the component.** A stale or missing band keeps
   the visual layer hidden rather than placing it off-screen.
 
@@ -130,8 +127,8 @@ status line does not accept pointer events. The entry animation is disabled unde
   status, cancellation by a new change and cancellation by `destroy`.
 - [`apps/web/test/layout-overlap.spec.ts`](../../../../apps/web/test/layout-overlap.spec.ts) pins that the toast clears the dock,
   works in the dark theme and keeps a 44 px Undo target.
-- [`apps/web/test/layout-short-viewports.spec.ts`](../../../../apps/web/test/layout-short-viewports.spec.ts) pins the LTR/RTL bounds, the
-  layer direction, the z-order below an open drawer, short-viewport clamping, a
+- [`apps/web/test/layout-short-viewports.spec.ts`](../../../../apps/web/test/layout-short-viewports.spec.ts) pins the horizontal bounds at
+  390 and 320 px, the z-order below an open drawer, short-viewport clamping, a
   hidden-band live region and the 44 px dismiss target on touch pointers.
 - [`apps/web/src/lib/ui/dockGeometry.test.ts`](../../../../apps/web/src/lib/ui/dockGeometry.test.ts) pins the published band and the
   conditions that hide it; that module belongs to the UI shell area.

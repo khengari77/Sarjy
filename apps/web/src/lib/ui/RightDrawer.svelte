@@ -20,7 +20,6 @@
   }
 
   interface Props {
-    arabic?: boolean;
     /** Functional settings stay reachable in the Settings tab. */
     voicePanel?: Snippet;
     /** Full conversation transcript. */
@@ -29,7 +28,7 @@
     activeTab?: TabId;
   }
 
-  let { arabic = false, voicePanel, transcriptPanel, activeTab = $bindable<TabId>('controls') }: Props = $props();
+  let { voicePanel, transcriptPanel, activeTab = $bindable<TabId>('controls') }: Props = $props();
 
   const tabs: Tab[] = [
     { id: 'controls', label: 'Settings' },
@@ -63,15 +62,10 @@
   }
 </script>
 
-<div class="drawer" dir={arabic ? 'rtl' : 'ltr'}>
+<div class="drawer">
   <div class="drawer-top">
-    <DrawerCloseButton {arabic} panel="right" />
-    <div
-      class="tabs"
-      role="tablist"
-      aria-label={arabic ? 'ألواح الإعدادات والنص' : 'Settings and transcript panels'}
-      bind:this={tablist}
-    >
+    <DrawerCloseButton panel="right" />
+    <div class="tabs" role="tablist" aria-label="Settings and transcript panels" bind:this={tablist}>
       {#each tabs as tab, index (tab.id)}
         <button
           type="button"

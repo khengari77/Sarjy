@@ -101,7 +101,7 @@ a fake runtime and scripted events.
 | `../../../../apps/web/test/transcript-tab.spec.ts` | Only interrupted or failed turns show a status. |
 | `../../../../apps/web/test/chat.spec.ts` | Boot, demo session, proxy CSRF, history and the voice payload. |
 | `../../../../apps/web/test/calm-centre.spec.ts` | Stage geometry, contrast, 44 px targets, tab order and caption caps. |
-| `../../../../apps/web/test/english-first.spec.ts` | A saved Arabic preference does not start an Arabic session or reveal the switch. |
+| `../../../../apps/web/test/english-first.spec.ts` | A saved Arabic preference does not start an Arabic session, change the page direction or reveal a language switch. |
 | `../../../../apps/web/test/history.spec.ts` | Client-side title search and the empty result. |
 | `../../../../apps/web/test/history-retry.spec.ts` | Automatic list retry after a transient failure. |
 | `../../../../apps/web/test/settings-tabs.spec.ts` | Voice, speed and captions grouped in the controls tab. |
@@ -109,7 +109,7 @@ a fake runtime and scripted events.
 | `../../../../apps/web/test/shell-storage.spec.ts` | A storage object whose `getItem` throws does not abort shell initialisation. |
 | `../../../../apps/web/test/theme.spec.ts` | Theme cycling without creating a session or recreating the orb. |
 | `../../../../apps/web/test/layout-overlap.spec.ts` | The live change toast clears the bottom dock. |
-| `../../../../apps/web/test/layout-short-viewports.spec.ts` | Toast horizontal bounds in LTR and RTL. |
+| `../../../../apps/web/test/layout-short-viewports.spec.ts` | Toast horizontal bounds at 390 and 320 px. |
 | `../../../../apps/web/test/proxy.security.ts` | The built proxy forwards only allowed headers and refuses traversal/CSRF. |
 | `../../../../apps/web/test/proxy.deadline.ts` | A slow session start survives the normal deadline. |
 

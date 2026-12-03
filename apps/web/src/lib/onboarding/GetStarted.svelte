@@ -4,41 +4,35 @@
   import { STEPS, type OnboardingStep } from './onboarding';
   import { onboarding } from './onboarding.svelte';
 
-  interface Props {
-    arabic?: boolean;
-  }
-
-  let { arabic = false }: Props = $props();
-
   // "Later" is a per-page collapse only; the server keeps showing the card.
   let collapsed = $state(false);
 
   onMount(() => void onboarding.load());
 
   const copy = $derived({
-    title: arabic ? 'ابدأ' : 'Get started',
-    later: arabic ? 'لاحقاً' : 'Later',
-    skip: arabic ? 'تخطَّ' : 'Skip',
-    showMe: arabic ? 'أرني ما يمكنني قوله' : 'Show me what to say',
-    done: arabic ? 'تم' : 'done',
-    set: arabic ? 'أنت جاهز' : "You're set",
+    title: 'Get started',
+    later: 'Later',
+    skip: 'Skip',
+    showMe: 'Show me what to say',
+    done: 'done',
+    set: "You're set",
   });
 
   const steps = $derived<Record<OnboardingStep, { label: string; example: string }>>({
     weather: {
-      label: arabic ? 'اسأل عن الطقس' : 'Ask about the weather',
-      example: arabic ? '«كيف الطقس في طرابلس؟»' : '"What\'s the weather in Tripoli?"',
+      label: 'Ask about the weather',
+      example: '"What\'s the weather in Tripoli?"',
     },
     command: {
-      label: arabic ? 'غيّر شيئاً بصوتك' : 'Change something by voice',
-      example: arabic ? '«الوضع الداكن» أو «تكلم أبطأ»' : '"dark mode" or "speak slower"',
+      label: 'Change something by voice',
+      example: '"dark mode" or "speak slower"',
     },
     memory: {
-      label: arabic ? 'أخبر سرجي شيئاً عنك' : 'Tell Sarjy something about you',
-      example: arabic ? '«أحب الشاي الأخضر»' : '"I like green tea"',
+      label: 'Tell Sarjy something about you',
+      example: '"I like green tea"',
     },
     inspector: {
-      label: arabic ? 'اضغط «لماذا هذه الإجابة» على رد' : "Tap 'Why this answer' on a reply",
+      label: "Tap 'Why this answer' on a reply",
       example: '',
     },
   });

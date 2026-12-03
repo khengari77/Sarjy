@@ -6,8 +6,8 @@ Every browser API call goes through one path: `api.request` builds a relative
 the path with `resolveProxyTarget`, adds the service credentials, chooses a
 deadline, and calls `proxyFetch`. `proxyFetch` retries only what the server can
 repeat, shares one deadline across attempts, and logs one de-identified warning
-per outage. `storage.ts` and `preferences.ts` are the small browser-persistence
-helpers used by the voice modules.
+per outage. `storage.ts` is the small browser-persistence
+helper used by the voice modules.
 
 ## proxyFetch.ts (HOT)
 
@@ -349,37 +349,6 @@ an empty storage; a failed write is presentation-only.
 | --- | --- | --- | --- |
 | `BrowserStorage` | The guarded storage surface. | — | `getItem`, `setItem`, `removeItem`. |
 | `browserStorage()` | Builds the wrapper. | — -> `BrowserStorage` | Never throws; missing storage behaves as empty. |
-
-## preferences.ts
-
-### Purpose
-
-Two cosmetic per-browser preferences: captions visibility and interface
-language.
-
-### Where it sits
-
-`storeLanguage` is called by `+page.svelte` when the language switch is enabled;
-`storeLanguage`'s key is read by `studio.bootStudio` on mount.
-
-### Walkthrough
-
-`storeLanguage(arabic)` writes `'ar'` or `'en'` under `sarjy-language`, using
-`localStorage` directly.
-
-### Invariants and gotchas
-
-- "Nothing here touches the voice session." (module comment). Captions
-  visibility for a call is server-owned and arrives in the command state.
-- `storeLanguage` has one caller, the page's language toggle.
-- The writer is not guarded; a blocked storage exception would propagate to
-  the caller, unlike `browserStorage`.
-
-### Symbol table
-
-| symbol | what it does | inputs -> outputs | invariants, errors, side effects |
-| --- | --- | --- | --- |
-| `storeLanguage(arabic)` | Persist the interface language. | boolean -> `void` | Writes `sarjy-language` as `ar` or `en`. |
 
 ## Tests
 

@@ -6,13 +6,12 @@
 
   interface Props {
     turnId: string;
-    arabic?: boolean;
     receipts: TurnContextReceipts;
   }
 
-  let { turnId, arabic = false, receipts }: Props = $props();
+  let { turnId, receipts }: Props = $props();
 
-  const words = $derived(contextWords(arabic));
+  const words = $derived(contextWords());
   const entry = $derived(receipts.entry(turnId));
   const panelId = $derived(`context-receipt-${turnId}`);
 
@@ -30,7 +29,7 @@
     {words.why}
   </button>
   {#if open && entry.data}
-    <InspectorDialog data={entry.data} {arabic} returnFocus={button} onclose={() => (open = false)} />
+    <InspectorDialog data={entry.data} returnFocus={button} onclose={() => (open = false)} />
   {:else if open}
     <div id={panelId} class="why-panel" role="region" aria-label={words.why}>
       {#if entry.status === 'loading'}

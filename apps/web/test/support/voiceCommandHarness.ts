@@ -22,11 +22,10 @@ export const VOICE_SETTINGS = { ...INITIAL_SETTINGS, approved_voice_id: 'approve
 
 export interface Backend {
   settingsWrites: { request_id: string; action: Record<string, unknown> }[];
-  actionWrites: string[];
 }
 
 export async function mockBackend(page: Page): Promise<Backend> {
-  const backend: Backend = { settingsWrites: [], actionWrites: [] };
+  const backend: Backend = { settingsWrites: [] };
   await page.route('**/api/v1/demo-session', (route) => route.fulfill({ json: { id: 'owner' } }));
   // GET lists the stored chat; POST is the new conversation Sarjy opens on every load (owner, 2 Dec).
   await page.route('**/api/v1/conversations', (route) =>
@@ -56,11 +55,6 @@ export async function mockBackend(page: Page): Promise<Backend> {
         ? { ...INITIAL_SETTINGS, captions_visible: body.action.visible === true, revision: 1 }
         : VOICE_SETTINGS;
     await route.fulfill({ json: { kind: body.action.kind, settings: next, changed: true } });
-  });
-  // The conversation-scoped action endpoint must never receive a settings write.
-  await page.route('**/api/v1/actions', async (route) => {
-    backend.actionWrites.push(route.request().url());
-    await route.fulfill({ status: 500, json: { detail: { code: 'UNEXPECTED_CONVERSATION_WRITE' } } });
   });
   return backend;
 }

@@ -31,22 +31,18 @@ describe('agent state mapping', () => {
 });
 
 describe('error handling', () => {
-  it('gives bilingual plain-language messages without provider details', () => {
-    const en = friendlyVoiceError('MICROPHONE_UNAVAILABLE', false);
-    const ar = friendlyVoiceError('MICROPHONE_UNAVAILABLE', true);
-    expect(en).toMatch(/microphone/i);
-    expect(ar).not.toBe(en);
-    expect(friendlyVoiceError('UNKNOWN_CODE', false)).toMatch(/Something went wrong/);
-    expect(friendlyVoiceError('UNKNOWN_CODE', false)).not.toMatch(/UNKNOWN_CODE/);
+  it('gives plain-language messages without provider details', () => {
+    expect(friendlyVoiceError('MICROPHONE_UNAVAILABLE')).toMatch(/microphone/i);
+    expect(friendlyVoiceError('UNKNOWN_CODE')).toMatch(/Something went wrong/);
+    expect(friendlyVoiceError('UNKNOWN_CODE')).not.toMatch(/UNKNOWN_CODE/);
+    expect(friendlyVoiceError('toString')).toMatch(/Something went wrong/);
   });
 });
 
 describe('microphone permission copy', () => {
-  it('gives retry instructions in both languages', () => {
+  it('gives retry instructions', () => {
     for (const code of ['MICROPHONE_PERMISSION_DENIED', 'MICROPHONE_NOT_FOUND']) {
-      const en = friendlyVoiceError(code, false);
-      const ar = friendlyVoiceError(code, true);
-      expect(en).not.toBe(ar);
+      const en = friendlyVoiceError(code);
       expect(en).toMatch(/retry|Retry/);
     }
   });

@@ -18,7 +18,6 @@
   import { wordsFor } from '../lib/chat/words';
   import { initialVoiceState, type VoiceConnection } from '../lib/voice/connection';
   import { errorCode, setVoiceError } from '../lib/voice/errors';
-  import { storeLanguage } from '../lib/preferences';
   import { createCatalogStore, initialCatalogState } from '../lib/voice/catalog';
   import { initialConversationState, type ConversationStore } from '../lib/voice/conversations';
   import { deriveStage } from '../lib/voice/stageView';
@@ -33,10 +32,6 @@
   import { bindUiStateSync } from '../lib/audio/uiStateBinding.svelte';
   import '../lib/chat/chat.css';
 
-  // English-first release: Arabic copy and provider plumbing stay in place but
-  // the interface is fixed to English.
-  const LANGUAGE_SWITCH_ENABLED = false;
-  let arabic = $state(false);
   let catalog = $state(initialCatalogState());
   let conversation = $state(initialConversationState());
   let draft = $state(''),
@@ -61,7 +56,7 @@
     endVoice: () => connection!.end(),
     getConversations: () => conversations!,
   });
-  const words = $derived(wordsFor(arabic));
+  const words = $derived(wordsFor());
   // Any finalised turn can save a memory server-side; the panel uses this to
   // invalidate a list it loaded before the save.
   // Panel state is a top-level reactive object so the shell bindings and the
@@ -86,7 +81,7 @@
 
   // One projection owns the phase, copy and orb presentation; the orb button
   // dispatches whatever action that presentation advertises.
-  const view = $derived(deriveStage(voice, arabic, devOverlay, theme));
+  const view = $derived(deriveStage(voice, devOverlay, theme));
 
   async function run(work: () => Promise<void>, onError?: (error: unknown) => void) {
     busy = true;
@@ -141,22 +136,18 @@
       voice.audioBlocked = false;
     }, onVoiceError);
 
-  const toggleLanguage = () => void storeLanguage((arabic = !arabic));
-
-  const announcement = createAnnouncement(() => view.presentation.statusLabel[arabic ? 'ar' : 'en']);
+  const announcement = createAnnouncement(() => view.presentation.statusLabel.en);
 
   onMount(() => {
     const boot = bootStudio({
       voice,
       catalog,
       conversation,
-      restoreLanguage: LANGUAGE_SWITCH_ENABLED,
-      setArabic: (value) => (arabic = value),
       hydrateSettings: (settings) => commands.hydrate(settings),
       applyCommand: commands.apply,
       newConversation: () => selection.create(),
       setDevOverlay: (value) => (devOverlay = value),
-      getLanguage: () => (arabic ? 'ar' : 'en'),
+      getLanguage: () => 'en',
       run: (work, onError) => run(work, onError),
       onVoiceError,
     });
@@ -172,34 +163,23 @@
   bind:rightOpen={drawer.rightOpen}
   bind:memoryOpen={panels.memory_explorer}
   bind:rightOpener={drawerOpener}
-  dir={arabic ? 'rtl' : 'ltr'}
   stageDialogOpen={pendingIntent !== null}
-  languageLabel={arabic ? 'English' : 'العربية'}
-  onLanguage={LANGUAGE_SWITCH_ENABLED ? toggleLanguage : undefined}
-  leftLabel={arabic ? 'المحادثات' : 'Conversations'}
-  rightLabel={arabic ? 'الإعدادات والنص' : 'Settings and transcript'}
+  leftLabel="Conversations"
+  rightLabel="Settings and transcript"
   onthemechange={(value) => (theme = value)}
   onthemeready={(control) => (shellTheme = control)}
 >
   {#snippet left()}
-    <HistoryPanel
-      {conversation}
-      {voice}
-      {arabic}
-      {busy}
-      {selection}
-      onreload={() => run(() => conversations!.retry())}
-    />
+    <HistoryPanel {conversation} {voice} {busy} {selection} onreload={() => run(() => conversations!.retry())} />
   {/snippet}
 
   {#snippet stage()}
     <WordleLauncher {runtime} />
-    <GetStarted {arabic} />
+    <GetStarted />
     <VoiceStage
       presentation={view.presentation}
       micLevel={voice.micLevel}
       outputLevel={voice.outputLevel}
-      {arabic}
       live={voice.live !== null}
       connecting={voice.connecting}
       connectionLost={voice.connectionLost}
@@ -263,7 +243,6 @@
 
   {#snippet right()}
     <AppRightDrawer
-      {arabic}
       conversationId={conversation.current}
       bind:activeTab={commands.state.panelTab}
       turns={conversation.turns}
@@ -288,4 +267,4 @@
 
 <p class="sr-only" aria-live="polite" aria-atomic="true">{announcement.message}</p>
 <CommandStatus session={commands} />
-<ChangeToast session={commands} {arabic} />
+<ChangeToast session={commands} />
