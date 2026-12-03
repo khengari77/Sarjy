@@ -90,6 +90,9 @@ Deleting a conversation also removes any memories that belong only to that conve
 - Sarjy's daily speech and model budget is capped; when it runs out, the app
   says so instead of failing silently.
 - A reply typically starts within a couple of seconds; an occasional slow one takes longer.
+- When web search is on, Sarjy can look up news and facts it doesn't know ("who won the last
+  World Cup?") and names the site it used. Results come from a search engine and can be wrong
+  or out of date, and a lookup adds about a second.
 - This is a development build: things may change, and the memory list is the
   source of truth for what has been saved.
 

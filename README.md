@@ -26,7 +26,8 @@ Providers: Deepgram for speech-to-text and Aura-2 text-to-speech; DeepSeek for
 generation (the only generation model);
 OpenAI for memory embeddings only; Jev for UI-command
 classification when `JEV_API_KEY` is set and `JEV_COMMANDS_ENABLED` is not
-`false`; Open-Meteo for weather; Supabase Auth
+`false`; Open-Meteo for weather; DeepSeek's search API for web lookups when
+`WEB_SEARCH_ENABLED` is on; Supabase Auth
 for account credentials. Aura-2 is used as an English voice here: a non-English
 TTS choice raises `TTS_LANGUAGE_UNSUPPORTED` instead of substituting another
 voice.
@@ -104,6 +105,11 @@ most one Jev request and one memory-producer unit. `PERSONA_ENABLED` (default
 off) gives Sarjy its playful character and, with the observer on, lets Automatic
 chats answer a fact in one model call instead of a save tool call and a second
 call; see [persona.py](docs/codebase/api/domain-and-data/domain-voice.md).
+`WEB_SEARCH_ENABLED` (default off) gives the model a `web_search` tool through
+DeepSeek's search API ($0.75 per 1,000 searches that find something, added to
+the day's DeepSeek spend; at most two searches per turn). Results are DeepSeek's
+and may be wrong or out of date; see
+[web-search.md](docs/codebase/api/platform/web-search.md).
 
 TTS characters are reserved before text reaches the synthesis provider; when the
 ledger refuses, no text is forwarded. Model reservations are issued in the
