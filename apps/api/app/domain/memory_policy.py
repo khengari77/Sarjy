@@ -63,17 +63,19 @@ _SECRET_TERM = (
     r"(?:password|passcode|passphrase|pin(?: code| number)?|cvv|cvc|api[ _-]?(?:key|secret)|private key|"
     r"ssh[ -]?key|seed phrase|recovery (?:code|phrase)|one[- ]time (?:code|password)|backup code|otp|"
     r"social security(?: number)?|ssn|national id(?: number)?|passport number|safe combination|security code|"
-    r"(?:2fa|two[- ]factor) code|token|secret)s?"
+    r"(?:2fa|two[- ]factor) code|client secret|token)s?"
 )
 # What the secret belongs to, between the term and its value: "the password for my email is ...", "the code to my safe
 # is ...". Only a short prepositional phrase, so "my password manager is great" stays ordinary prose.
 _BELONGS_TO = r"(?:\s+(?:for|to|of|on|at)\s+(?:[\w'-]+\s+){0,2}?[\w'-]+)?"
-_ASSIGNED = r"\s*(?:is|was|=|:)\s*"
+_ASSIGNED = r"\s*(?:is|are|was|were|=|:)\s*"
 _CREDENTIAL = re.compile(
     # A secret term with its value: "my wifi password is fluffy123", "pin: 1234", "the password for my email is x".
     rf"\b{_SECRET_TERM}{_BELONGS_TO}{_ASSIGNED}\S"
+    # A bare "secret" only with its value right after it: "my secret is x", not "my secret to good coffee is beans".
+    rf"|\bsecrets?{_ASSIGNED}\S"
     # Any code given as digits: "my door code is 4412", "the code to my safe is 1234". "My code is ready" has none.
-    rf"|\bcode{_BELONGS_TO}{_ASSIGNED}\d"
+    rf"|\bcodes?{_BELONGS_TO}{_ASSIGNED}\d"
     # Token and key literals that are unmistakable even without a label.
     r"|(?:sk-[A-Za-z0-9_-]{8,}|ghp_[A-Za-z0-9]{8,}|AKIA[0-9A-Z]{8,}|xox[abprs]-|eyJ[A-Za-z0-9_-]{10,}\.)"
     # Arabic credential terms with an optional proclitic and a value/assignment.
