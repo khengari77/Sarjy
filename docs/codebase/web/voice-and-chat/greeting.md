@@ -59,6 +59,12 @@ removes the `src` attribute and calls `load()`. The `playing` getter is
 is ignored. `readLastIntro()` parses that value and returns it only when
 `asset` and `text` are strings and `kind` is `full` or `short`.
 
+`retargetLastIntro(voiceId)` rewrites the stored intro's `asset` to
+`<voice>/<kind>.mp3` for the owner's saved voice (the default voice when none is
+saved). `catalog.ts` calls it whenever settings load or a voice is saved, so a
+slow-start replay greets in the current voice, not the one from the last call
+(owner, 3 Dec: a changed voice greeted in the old voice and answered in the new).
+
 `clearGreeting(state, player)` stops the player and nulls `state.greeting`.
 
 `prefetchGreetings(voiceId)` requests `/greetings/<voice>/full.mp3` and
@@ -149,6 +155,7 @@ sequenceDiagram
 | `GreetingIntro` | Intro fields needed for playback. | — | `Pick<SessionIntro, 'asset' \| 'kind' \| 'text'>`. |
 | `rememberLastIntro(intro)` | Store the last intro. | intro or null -> `void` | Best effort; a storage failure is ignored. |
 | `readLastIntro()` | Read and validate the stored intro. | — -> `GreetingIntro \| null` | Rejects wrong types, unknown kind and bad JSON. |
+| `retargetLastIntro(voiceId)` | Point the stored intro at the saved voice. | voice id or empty -> `void` | Called from `catalog.ts` `applySettings`; no-op without a stored intro. |
 | `GreetingPlayerOptions` | Optional play cap. | — | Test seam; defaults to `GREETING_MAX_PLAY_MS`. |
 | `clearGreeting(state, player)` | Stop the clip and drop the caption. | state, player -> `void` | Used on every user action during the greeting. |
 | `createBrowserGreetingPlayer(options)` | The real player on one audio element. | options -> `GreetingPlayer` | Token-guarded events; no throw escapes. |
