@@ -33,6 +33,12 @@ export function handleVoiceEvent(
   if (event.type === 'error') setVoiceError(state, event.code);
   if (event.type === 'audio-blocked') state.audioBlocked = true;
   if (event.type === 'resync') deps.resyncSettings();
+  if (event.type === 'active-voice') {
+    state.activeVoiceId = event.voiceId;
+    // The switch may come from another tab or a voice command: reload the saved choice so the picker and the
+    // status line agree with the voice now speaking.
+    deps.resyncSettings();
+  }
   if (event.type === 'transcript') {
     if (event.final) {
       state.provisional = null;

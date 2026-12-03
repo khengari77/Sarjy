@@ -16,6 +16,7 @@ export type VoiceEventBody =
   | { type: 'audio-blocked'; code: string }
   | { type: 'command'; command: CommandResult }
   | { type: 'resync' }
+  | { type: 'active-voice'; voiceId: string }
   | { type: 'wordle'; action: 'open' | 'refresh' | 'close' | 'confirm_reset' | 'confirm_guess'; word?: string }
   | { type: 'transcript'; text: string; final: boolean; segmentId: string; speaker: 'user' | 'assistant' };
 

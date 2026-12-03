@@ -280,7 +280,7 @@ def test_captions_and_voice_keep_the_one_settings_path(tmp_path):
         ]
         assert chosen["action"] == "SelectApprovedVoice"
         assert chosen["settings"]["approved_voice_id"] == "approved"
-        assert chosen["spoken"] == "Voice set to Approved Narrator for the next call."
+        assert chosen["spoken"] == "Voice set to Approved Narrator."
         assert counts(path) == (3, 0, 3)
 
 
@@ -384,7 +384,7 @@ def test_gender_voice_command_selects_an_approved_voice_and_replays(tmp_path):
         first = voice(client, conversation, "Change the voice to a woman.").json()["result"]
         assert first["kind"] == "executed"
         assert first["settings"]["approved_voice_id"] == "woman-1"
-        assert first["spoken"] == "Voice set to Aria for the next call."
+        assert first["spoken"] == "Voice set to Aria."
         assert (
             voice(client, conversation, "Change the voice to a woman.").json()["result"]["request_id"]
             == (first["request_id"])
@@ -425,7 +425,7 @@ def test_unrestricted_catalogue_selects_by_gender_and_by_name(tmp_path):
         assert man["kind"] == "executed"
         # The first approved male voice by id: deterministic.
         assert man["settings"]["approved_voice_id"] == "aura-2-apollo-en"
-        assert man["spoken"] == "Voice set to Apollo for the next call."
+        assert man["spoken"] == "Voice set to Apollo."
         named = voice(client, conversation, "Use the Zeus voice.", request="r2", revision=1).json()["result"]
         assert named["kind"] == "executed"
         assert named["settings"]["approved_voice_id"] == "aura-2-zeus-en"

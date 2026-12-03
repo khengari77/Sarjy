@@ -58,7 +58,7 @@ from livekit.plugins import silero
 from loop_lag import LoopLagMonitor
 from preempt import EarlyTurn, RecentFinals, transcripts_equivalent
 from prefix_stability import canonical_prompt, predicted_prefix_hit_pct
-from provider_factory import build_providers, speed_controller_for, tts_budget_provider
+from provider_factory import build_providers, speed_controller_for, tts_budget_provider, voice_controller_for
 from reassurance import PHRASES, ReassuranceTimer, with_reassurance
 from snapshot_request import snapshot_request
 from speculation import Speculation, predict_next, same_provider_request
@@ -470,6 +470,18 @@ def _record_value(
     stages[name] = value
 
 
+def _saved_voice(context) -> object:
+    """The voice this turn should speak in: the server's ``saved_voice_id`` (the saved choice, or the server default
+    when the user chose "Server default voice"). Older snapshots without it fall back to the saved setting."""
+    app_state = context.get("app_state") if isinstance(context, Mapping) else None
+    server = app_state.get("server") if isinstance(app_state, Mapping) else None
+    if isinstance(server, Mapping) and server.get("saved_voice_id"):
+        return server["saved_voice_id"]
+    request = context.get("model_request") if isinstance(context, Mapping) else None
+    settings = request.get("settings") if isinstance(request, Mapping) else None
+    return settings.get("approved_voice_id") if isinstance(settings, Mapping) else None
+
+
 class SarjyAgent(WordleTools, Agent):
     def __init__(
         self,
@@ -575,6 +587,7 @@ class SarjyAgent(WordleTools, Agent):
         self.pending: set[asyncio.Task] = set()
         self.speeches: set[str] = set()
         self.speaking_speed_control = speed_controller_for(pipeline)
+        self.voice_control = voice_controller_for(pipeline)
         self.tts_budget_provider = tts_budget_provider(pipeline)
         # Prepayments in flight. Cancelled at shutdown, after which none may start.
         self.speech_stopped = False
@@ -872,7 +885,7 @@ class SarjyAgent(WordleTools, Agent):
             self.reassurance.finish(previous_turn)
         self.current_text = message.text_content or ""
         await self._publish_resync()
-        self._apply_speaking_speed(result["context"])
+        await self._apply_voice_settings(result["context"])
         decided = False
         # A confirmation/rejection utterance is never itself a capture, with or
         # without a pending proposal.
@@ -902,24 +915,49 @@ class SarjyAgent(WordleTools, Agent):
             self.memory_question_turn = result["turn_id"]
         return result["context"]
 
-    def _apply_speaking_speed(self, context):
-        """Apply the turn's stored pace before this turn's reply is synthesized.
+    async def _apply_voice_settings(self, context):
+        """Apply the turn's saved voice and pace before this turn's reply is synthesized.
 
-        ``speaking_speed`` is part of the frozen turn snapshot, so a change made
-        during the previous turn is picked up at this turn's synthesis boundary.
+        Both are part of the frozen turn snapshot, so a change made since the previous turn (in Settings, by voice
+        command, or in another tab) is picked up at this turn's synthesis boundary: the live voice switch of #112.
         Legacy snapshots without a model request keep the provider default.
         """
         request = context.get("model_request") if isinstance(context, Mapping) else None
         settings = request.get("settings") if isinstance(request, Mapping) else None
-        speed = settings.get("speaking_speed") if isinstance(settings, Mapping) else None
+        if not isinstance(settings, Mapping):
+            settings = {}
+        await self.apply_saved_voice(_saved_voice(context))
+        tts = self._live_tts()
+        if tts is not None:
+            self.speaking_speed_control.apply(tts, settings.get("speaking_speed"))
+
+    def _live_tts(self):
         try:
             session = self.session
         except RuntimeError:
             # Unit callers may compile outside a running session; nothing to configure.
+            return None
+        return getattr(session, "tts", None)
+
+    async def apply_saved_voice(self, voice_id: object) -> None:
+        """Speak from the next synthesis in ``voice_id`` (a server-saved voice) and tell the browser it is active.
+
+        Pace support depends on the voice, so the speed control follows it. A voice already speaking sends nothing.
+        """
+        tts = self._live_tts()
+        if tts is None:
             return
-        tts = getattr(session, "tts", None)
-        if tts is not None:
-            self.speaking_speed_control.apply(tts, speed)
+        before = self.voice_control.voice_id
+        active = self.voice_control.apply(tts, voice_id)
+        if active is None or active == before:
+            return
+        # The plugin keeps the pace across a model change; only whether pace is supported follows the voice.
+        self.speaking_speed_control.voice_id = active
+        if self.publish is not None:
+            try:
+                await self.publish({"active_voice_id": active})
+            except Exception:
+                logging.warning("Active voice publication failed; the browser keeps its last confirmed voice")
 
     async def _resolve_memory(self, decision: str) -> None:
         proposal = self.memory_proposal
@@ -1318,6 +1356,10 @@ class SarjyAgent(WordleTools, Agent):
         # "End the call?" is a question: the next yes or no belongs to /command (see _note_call_answer).
         self.call_question_open = command.get("detail") in CALL_CONFIRMATION_DETAILS
         await self._publish_command(command)
+        settings = command.get("settings")
+        if command.get("action") == "SelectApprovedVoice" and isinstance(settings, Mapping):
+            # The confirmation itself is spoken in the new voice.
+            await self.apply_saved_voice(settings.get("approved_voice_id"))
         return command["spoken"]
 
     async def _wordle_game_speech(self, action: str, turn_id: str) -> str | None:

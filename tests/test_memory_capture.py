@@ -2694,3 +2694,23 @@ def test_a_scrubbed_snapshot_keeps_a_consistent_prompt_digest():
     assert "tea with mint" not in json.dumps(scrubbed)
     assert scrubbed["canonical_prompt_sha256"] == digest == scrubbed["manifest"]["canonical_prompt_sha256"]
     assert digest != prompt_sha256(messages)
+
+
+def test_trailing_save_imperative_is_not_part_of_the_fact():
+    capture = parse_capture("My name is Adurman. Save this fact.")
+    assert capture is not None
+    assert capture.text == "My name is Adurman"
+    assert capture.value == "adurman"
+
+
+def test_trailing_remember_imperative_is_stripped_from_an_ordinary_fact():
+    capture = parse_capture("I live in Tripoli. Please remember it.")
+    assert capture is not None
+    assert capture.text == "I live in Tripoli"
+    assert capture.value == "tripoli"
+
+
+def test_a_save_word_inside_the_sentence_is_kept():
+    # Only a separate instruction is stripped: no punctuation or "please" before it means it is part of the fact.
+    capture = parse_capture("I like to keep it")
+    assert capture is None or capture.text == "I like to keep it"
