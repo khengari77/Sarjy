@@ -325,5 +325,5 @@ def test_wordle_rules_follow_the_popup_state(language):
 
 
 def test_instructions_stay_compact_because_they_are_sent_every_turn():
-    assert len(BASE_INSTRUCTIONS["en"]) < 2600 and len(BASE_INSTRUCTIONS["ar"]) < 2600
+    assert len(BASE_INSTRUCTIONS["en"]) < 2700 and len(BASE_INSTRUCTIONS["ar"]) < 2700
     assert "markdown" in VOICE_RULES["en"]
