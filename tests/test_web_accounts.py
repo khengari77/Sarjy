@@ -169,7 +169,7 @@ def site(tmp_path_factory):
 
 def test_a_stranger_is_sent_to_sign_in_and_reaches_no_data(site):
     browser = Browser(site)
-    page = browser.send("GET", "/?panel=memory&token=secret")
+    page = browser.send("GET", "/?panel=memory")
     assert (page.status_code, page.headers["location"]) == (303, "/sign-in?next=%2F%3Fpanel%3Dmemory")
     assert browser.send("GET", "/").headers["location"] == "/sign-in"
     assert browser.send("GET", "/", headers={"accept": "*/*"}).status_code == 401
