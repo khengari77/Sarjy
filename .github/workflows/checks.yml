@@ -3,7 +3,9 @@ on: [push, pull_request]
 jobs:
   checks:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    # Passing runs take 9-14 minutes (2 Dec), so 15 cancelled about one run in three near the end. 25 leaves room;
+    # a genuinely stuck run still stops.
+    timeout-minutes: 25
     container: mcr.microsoft.com/playwright:v1.65.0-noble
     defaults:
       run:

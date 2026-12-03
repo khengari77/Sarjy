@@ -11,8 +11,10 @@ exist in the repository.
 ## The workflow
 
 `.github/workflows/checks.yml` is the only file under `.github/workflows/`. Its name is
-`checks` and it triggers on `[push, pull_request]`. It has two independent jobs, both
-`ubuntu-24.04` with `timeout-minutes: 15`.
+`checks` and it triggers on `[push, pull_request]`. It has two independent jobs on
+`ubuntu-24.04`: `checks` with `timeout-minutes: 25` (passing runs take 9–14 minutes; the
+earlier 15 cancelled about one run in three just before the end, 2 Dec) and `postgres` with
+`timeout-minutes: 15`.
 
 ### Job `checks`
 
