@@ -74,7 +74,7 @@ def _open_game_kind(normalized: str) -> str | None:
     return "quit" if _QUIT_ACTIVE.match(normalized) else None
 
 
-def command_kind(text: str, *, reveal_pending: bool = False, wordle_active: bool = False) -> str | None:
+def command_kind(text: str, *, answer_pending: bool = False, wordle_active: bool = False) -> str | None:
     """Return the recognized command kind, or ``None`` for ordinary speech.
 
     Guess-style intents (guess phrases, spelled letters, bare play/start/open/game)
@@ -86,7 +86,7 @@ def command_kind(text: str, *, reveal_pending: bool = False, wordle_active: bool
     if not normalized:
         return None
 
-    if reveal_pending:
+    if answer_pending:
         if _EXACT["confirm"].match(normalized):
             return "confirm"
         if _EXACT["cancel"].match(normalized):
@@ -107,8 +107,8 @@ def command_kind(text: str, *, reveal_pending: bool = False, wordle_active: bool
     return None
 
 
-def is_wordle_command(text: str, *, reveal_pending: bool = False, wordle_active: bool = False) -> bool:
-    return command_kind(text, reveal_pending=reveal_pending, wordle_active=wordle_active) is not None
+def is_wordle_command(text: str, *, answer_pending: bool = False, wordle_active: bool = False) -> bool:
+    return command_kind(text, answer_pending=answer_pending, wordle_active=wordle_active) is not None
 
 
 def is_close_request(text: str) -> bool:

@@ -26,7 +26,6 @@ from wordle_tools import (
     read_back_letters,
     reads_back_guess,
     said_word,
-    spelled_out,
     spelling_miscount,
 )
 
@@ -633,11 +632,6 @@ def test_embedded_guess_tool_confirms_unless_the_user_spelled_it():
 
     asyncio.run(run())
     assert [body["confirm"] for body in bodies] == [True, False]
-
-
-def test_spelled_out_needs_five_letters_in_a_row():
-    assert spelled_out("C R A N E") and spelled_out("it's c-r-a-n-e please") and spelled_out("c. r. a. n. e.")
-    assert not spelled_out("crane") and not spelled_out("I think a crane") and not spelled_out("a b c d")
 
 
 def test_wordle_mode_offers_only_the_game_tools():

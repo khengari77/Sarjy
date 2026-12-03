@@ -77,7 +77,7 @@ class Harness:
             return httpx.Response(200, json=snapshot_for("turn-2", self.next_messages))
         return httpx.Response(200, json={})
 
-    async def attempt(self, provider, kind, request, tools, tool_choice):
+    async def attempt(self, provider, request, tools, tool_choice):
         self.calls.append((request.turn_id, tool_choice))
         yield SimpleNamespace(kind="text", text="You're welcome.")
 

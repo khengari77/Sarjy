@@ -39,8 +39,8 @@ WORDLE_GAME_TOOLS: Final = frozenset(
 # Command detail the API returns when Jev hears a loose request to play (app.domain.ui_routing.WORDLE_OPEN_DETAIL).
 WORDLE_OPEN_DETAIL: Final = "WORDLE_OPEN"
 # Command details the API returns when Jev hears a game action while the popup is open
-# (app.domain.ui_routing.WORDLE_GAME_DETAILS), mapped to the direct Wordle action that does it. Reveal has no server
-# action: the client asks the same question as the exact "reveal the Wordle answer" and answers the yes itself.
+# (app.domain.ui_routing.WORDLE_GAME_DETAILS), mapped to the direct Wordle action that does it. Reveal (giving up)
+# runs the server's hint: a hint mid-game, the answer once the game is over.
 WORDLE_GAME_ACTIONS: Final[dict[str, str]] = {
     "WORDLE_RESET": "wordle-reset",
     "WORDLE_CLOSE": "wordle-close",
@@ -426,16 +426,6 @@ def counts_at_once(text: str) -> bool:
     """True when the utterance cleanly spells its guess, with no negation or doubt: it needs no read-back."""
     spelled = _spelled_guess(text)
     return spelled is not None and not spelled[1]
-
-
-def spelled_out(text: str) -> bool:
-    """True when the utterance spells five letters in a row ("C R A N E"): nothing to mishear, no confirmation."""
-    run = 0
-    for token in re.findall(r"[a-z']+", text.lower().replace("-", " ").replace(".", " ")):
-        run = run + 1 if len(token) == 1 else 0
-        if run >= 5:
-            return True
-    return False
 
 
 def has_guess_candidate(text: str) -> bool:

@@ -25,8 +25,8 @@ response is known to be complete.
 
 ### Where it sits
 
-`main.SarjyAgent._stream_attempt` calls `adapter_for` for the one configured model and iterates
-`ProviderAdapter.stream` inside `aclosing`. `SarjyAgent._stream_reply` converts each event with
+`main.SarjyAgent._stream_attempt` builds a `DeepSeekAdapter` (DeepSeek is the only generation model) and
+iterates `DeepSeekAdapter.stream` inside `aclosing`. `SarjyAgent._stream_reply` converts each event with
 `livekit_chunk` before yielding it to LiveKit. The module calls `provider.chat(...)` on the native
 plugin and reads DeepSeek terminal state through `stream_completion.CompletionState` and
 `completion_state`. It does not touch the API or the database. It is on the first-audio critical
@@ -34,12 +34,11 @@ path.
 
 ### Walkthrough
 
-`ProviderAdapter.stream` first calls `_validate_request` and `_build_context`; both run before the
+`DeepSeekAdapter.stream` first calls `_validate_request` and `_build_context`; both run before the
 `try` block, so a validation failure propagates as a plain `ValueError`. It then records the
 `_Identity` (`turn_id`, `attempt_id`), creates one `CompletionState`, and sets the
-`completion_state` ContextVar only for an adapter whose `cap_field` is `"max_tokens"` (the
-`DeepSeekAdapter`). The native stream opens with `APIConnectOptions(max_retry=0)` and the tier cap
-in `extra_kwargs`; `tool_choice` is passed only when it is not `None`.
+`completion_state` ContextVar. The native stream opens with `APIConnectOptions(max_retry=0)` and the
+tier cap as `max_tokens` in `extra_kwargs`; `tool_choice` is passed only when it is not `None`.
 
 The first chunk from the provider invokes `on_first_chunk` once. As the code comment says, "Any
 chunk proves the provider is answering, including a tool call it streams before this adapter
@@ -68,10 +67,10 @@ sequenceDiagram
     participant State
     participant Provider
     Reply->>Main: _stream_attempt(provider, kind, request, tools, choice)
-    Main->>Adapter: adapter_for + stream(request, tools, choice)
+    Main->>Adapter: DeepSeekAdapter(provider).stream(request, tools, choice)
     Adapter->>Adapter: _validate_request / _build_context
     Adapter->>State: create state; set completion_state (DeepSeek only)
-    Adapter->>Provider: chat(max_retry=0, extra_kwargs={cap_field: ...})
+    Adapter->>Provider: chat(max_retry=0, extra_kwargs={max_tokens: ...})
     Provider-->>Adapter: first chunk -> on_first_chunk()
     Adapter-->>Main: text and usage events
     Note over Adapter: tool events stay in buffered_tools
@@ -95,20 +94,18 @@ sequenceDiagram
 | `_Identity` | `TypedDict` with `turn_id`, `attempt_id` | Keyword bundle reused by every event so the two identities are never mismatched. |
 | `GenerationFailure` | `GenerationFailure(event: GenerationEvent)` | Exception with `.event`; its message is always `"GENERATION_FAILED"`. |
 | `GenerationCancelled` | `GenerationCancelled(event: GenerationEvent)` | Subclass of `asyncio.CancelledError` with `.event`; message `"GENERATION_CANCELLED"`. |
-| `ProviderAdapter` | `ProviderAdapter(provider: Any)` | Holds the native plugin and the last attempt's `prompt_cache_hit_tokens`, `prompt_cache_miss_tokens`, `provider_connect_ms`, `provider_headers_ms`, plus the `on_first_chunk` callback. Class attribute `cap_field = "max_output_tokens"`. |
-| `ProviderAdapter.stream` | `(request: ModelRequest, tools: Sequence[Any] = (), tool_choice: Any = None) -> AsyncIterator[GenerationEvent]` | Validates, builds the chat context, opens `provider.chat`, emits normalized events, buffers tools, enforces the DeepSeek terminal-state check, and maps failures. |
+| `DeepSeekAdapter` | `DeepSeekAdapter(provider: Any)` | Holds the native plugin and the last attempt's `prompt_cache_hit_tokens`, `prompt_cache_miss_tokens`, `provider_connect_ms`, `provider_headers_ms`, plus the `on_first_chunk` callback. The only generation adapter (OpenAI generation was removed 1 Dec). |
+| `DeepSeekAdapter.stream` | `(request: ModelRequest, tools: Sequence[Any] = (), tool_choice: Any = None) -> AsyncIterator[GenerationEvent]` | Validates, builds the chat context, opens `provider.chat`, emits normalized events, buffers tools, enforces the DeepSeek terminal-state check, and maps failures. |
 | `_chunk_events` | `(chunk, identity, buffered_tools) -> Iterator[GenerationEvent]` | Yields a `text` event for `chunk.delta.content`, appends a `tool` event per `chunk.delta.tool_calls` entry, and yields a `usage` event built from `chunk.usage.model_dump().items()`. |
-| `_incomplete_response` | `(token, state: CompletionState) -> bool` | True only when the adapter installed a completion-state token and the state is not done with reason `stop` or `tool_calls`. A no-op for an adapter whose `cap_field` is not `max_tokens`. |
+| `_incomplete_response` | `(token, state: CompletionState) -> bool` | True only when the adapter installed a completion-state token and the state is not done with reason `stop` or `tool_calls`. |
 | `_validate_request` | `(request: ModelRequest, tools: Sequence[Any]) -> None` | Raises `MODEL_MESSAGES_REQUIRED` when there are no messages; compares `build_legacy_openai_schema(tool)["function"]` for the live tools with `request.tools` dumps and raises `MODEL_TOOL_SCHEMA_MISMATCH` on drift. |
 | `_build_context` | `(request: ModelRequest) -> llm.ChatContext` | Adds request messages with `add_message`, maps each `tool_history` item to an assistant message, `llm.FunctionCall`, or `llm.FunctionCallOutput` (including `interrupted` and `is_error`). |
 | `_error_code` | `(exc: BaseException) -> tuple[str, int \| None]` | `APITimeoutError` -> `timeout`; `APIStatusError` -> `invalid_request` (400), `authentication` (401/403), `insufficient_balance` (402), `rate_limit` (429), otherwise `provider_error`; `APIConnectionError` -> `connection_error`; anything else -> `invalid_response`. Returns the code and the HTTP status when one exists. |
 | `livekit_chunk` | `(event: GenerationEvent) -> llm.ChatChunk \| None` | `text` -> assistant `ChatChunk`; `tool` -> a `FunctionToolCall` chunk; `usage` -> `CompletionUsage`; every other kind -> `None`. |
-| `DeepSeekAdapter` | subclass of `ProviderAdapter` | Sets `cap_field = "max_tokens"`, so `stream` installs `completion_state` and applies `_incomplete_response`. |
-| `adapter_for` | `(provider: Any, kind: str) -> ProviderAdapter` | `deepseek_direct` -> `DeepSeekAdapter`; anything else raises `UNSUPPORTED_GENERATION_PROVIDER`. |
 
 ### Callers in `main.py`
 
-- `_stream_attempt` calls `adapter_for(provider, provider_kind)`, sets `adapter.on_first_chunk`,
+- `_stream_attempt` builds `DeepSeekAdapter(provider)`, sets `adapter.on_first_chunk`,
   iterates `adapter.stream`, and reads the adapter's cache/phase attributes in its `finally`.
 - `_stream_reply` calls `livekit_chunk` for each event of the one attempt. A `GenerationFailure`
   propagates to `_or_failure_line`, which speaks `GENERATION_FAILED_LINE` if no word was out yet.
@@ -148,7 +145,7 @@ model and backend timings separate.
 
 ### Where it sits
 
-`generation.ProviderAdapter.stream` creates and installs a `CompletionState` through
+`generation.DeepSeekAdapter.stream` creates and installs a `CompletionState` through
 `completion_state`. `provider_factory.build_llm` builds the DeepSeek `httpx.AsyncClient` with
 `ObservedTransport` and installs `HttpWarmup`. `main.backend_client` builds the API client with
 `TracedTransport` and `KEEPALIVE_LIMITS`; `SarjyAgent._post_turn_start` and `SarjyAgent.command_for` install a
@@ -192,7 +189,7 @@ a warm-up is never a reason to fail a turn.
 |---|---|---|
 | `CompletionState` | dataclass: `reason`, `done`, `prompt_cache_hit_tokens`, `prompt_cache_miss_tokens`, `provider_connect_ms`, `provider_headers_ms`, `provider_body_ms` | One attempt's observed terminal metadata and phase timings. `provider_connect_ms` is 0 when a kept-alive socket was reused. |
 | `_usage_int` | `(usage: object, name: str) -> int \| None` | Returns the value only for a real `int`; rejects `bool`, missing keys and non-dict usage. |
-| `completion_state` | `ContextVar[CompletionState \| None]` (default `None`) | Per-task model-attempt state, set by `ProviderAdapter.stream` for DeepSeek and read by `ObservedTransport`/`ObservedStream`. |
+| `completion_state` | `ContextVar[CompletionState \| None]` (default `None`) | Per-task model-attempt state, set by `DeepSeekAdapter.stream` for DeepSeek and read by `ObservedTransport`/`ObservedStream`. |
 | `ObservedStream` | `ObservedStream(stream: httpx.AsyncByteStream, state: CompletionState)` | Wraps the decoded body; parses SSE as bytes pass and yields the original chunks unchanged. Exposes `prompt_cache_hit_tokens`/`prompt_cache_miss_tokens` properties. |
 | `ObservedStream.event` | `() -> None` | Flushes accumulated `data:` lines: `[DONE]` sets `done`; JSON records the first finish reason and usage cache counters; errors are ignored. |
 | `ObservedStream.feed` | `(chunk: bytes) -> None` | Buffers bytes and splits complete lines. A trailing bare CR is held because the next transport chunk may begin with LF; a blank line flushes an event. |

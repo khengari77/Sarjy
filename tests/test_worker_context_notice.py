@@ -114,10 +114,10 @@ def test_a_ui_state_report_from_the_browser_is_a_change_only_when_it_changes_any
     import json
 
     from livekit import rtc
-    from main import RevealState, apply_control
+    from main import WordleClientState, apply_control
     from ui_state import ClientUi
 
-    worker, reveal, ui = agent(), RevealState(), ClientUi()
+    worker, reveal, ui = agent(), WordleClientState(), ClientUi()
     changes = []
 
     def send(message, kind=rtc.ParticipantKind.PARTICIPANT_KIND_STANDARD):
@@ -140,7 +140,7 @@ def test_a_ui_state_report_from_the_browser_is_a_change_only_when_it_changes_any
     send({"type": "wordle.active", "value": True})
     send({"type": "wordle.pending", "value": "guess"})
     assert reveal.pending_guess and changes[-2:] == ["wordle.active", "wordle.pending"]
-    send({"type": "wordle.pending", "value": "reveal"})
+    send({"type": "wordle.pending", "value": "reset"})
     send({"type": "wordle.active", "value": False})
     assert not reveal.pending_guess and changes[-2:] == ["wordle.pending", "wordle.active"]
     assert worker.predicted_request is None
