@@ -342,6 +342,34 @@ def test_a_turn_that_already_used_a_memory_tool_is_skipped(tmp_path, monkeypatch
     assert memory_rows(file) == []
 
 
+def test_a_save_the_tool_refused_still_leaves_the_turn_to_the_observer(tmp_path, monkeypatch):
+    # Hosted 3 Dec: on "I also really like espresso" the model re-sent "I live in Dubai"; the tool answered "already
+    # saved" and the espresso fact was lost because any memory tool call skipped the observer.
+    _fake_fact(monkeypatch, "I like green tea.")
+    file, base = configured(tmp_path)
+    jev = FakeJev(answers())
+    with TestClient(app_for(enabled(base), jev)) as client:
+        headers = chat_with(client, file)
+        turn_id = start(client, headers, FREE_FORM)["turn_id"]
+        with closing(sqlite3.connect(file)) as db, db:
+            db.execute(
+                "INSERT INTO tool_calls (id,turn_id,request_id,name,state,result) VALUES (?,?,?,?,?,?)",
+                (
+                    "call",
+                    turn_id,
+                    "request",
+                    "memory_propose",
+                    "completed",
+                    '{"status": "rejected", "error": "MEMORY_ALREADY_SAVED"}',
+                ),
+            )
+        finalize(client, headers, turn_id)
+        assert observe(client, headers, turn_id) is not None
+
+    assert jev.calls
+    assert [row for row in memory_rows(file) if "green tea" in str(row)]
+
+
 def test_a_turn_from_another_chat_is_never_observed(tmp_path, monkeypatch):
     _fake_fact(monkeypatch, "I like green tea.")
     file, base = configured(tmp_path)
