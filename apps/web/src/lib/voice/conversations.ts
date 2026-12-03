@@ -1,5 +1,11 @@
 import { request, type Conversation, type Turn } from '../api';
-import { createConversation, deleteConversation, fetchConversation, type ToolCall } from '../chat/session';
+import {
+  createConversation,
+  deleteConversation,
+  fetchConversation,
+  renameConversation,
+  type ToolCall,
+} from '../chat/session';
 import { errorCode } from './errors';
 import { tickOnboarding } from '../onboarding/onboarding.svelte';
 
@@ -170,7 +176,13 @@ export function createConversationStore(
     }
   }
 
-  return { state, refresh, reload, retry, dispose, createChat, ensureConversation, select, remove };
+  /** Rename from the sidebar; the list shows the server's stored title (it may be trimmed). */
+  async function rename(id: string, title: string) {
+    const saved = await renameConversation(id, title);
+    state.conversations = state.conversations.map((chat) => (chat.id === id ? { ...chat, title: saved.title } : chat));
+  }
+
+  return { state, refresh, reload, retry, dispose, createChat, ensureConversation, select, remove, rename };
 }
 
 export type ConversationStore = ReturnType<typeof createConversationStore>;

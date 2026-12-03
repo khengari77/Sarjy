@@ -7,6 +7,7 @@ conversational path.
 """
 
 import re
+import unicodedata
 from enum import StrEnum
 from typing import Literal
 
@@ -523,6 +524,48 @@ def parse_voice_selection(text: str) -> str | None:
     return " ".join(normalized[match.start("name") : match.end("name")].split())
 
 
+# Renaming the chat (#42): "rename this chat to Paris trip", "call this chat Paris trip", "change the chat's name to
+# Paris trip". The phrase must name the chat itself, so "let's call it a day" or "call my mom" never renames anything.
+CHAT_TITLE_MAX_CHARS = 120
+RENAME_CHAT_ACTION = "RenameConversation"
+_CHAT = r"(?:this|the|our|my|current)\s+(?:chat|conversation)"
+_RENAME_CHAT = re.compile(
+    rf"^(?:(?:let['\u2019]?s|let us|can we|could we)\s+)?(?:rename|retitle)\s+{_CHAT}(?:\s+(?:to|as)\s+(?P<to>.+))?$"
+    rf"|^(?:(?:let['\u2019]?s|let us)\s+)?(?:call|name|title)\s+{_CHAT}\s+(?P<named>.+)$"
+    rf"|^(?:change|set|update)\s+(?:{_CHAT}['\u2019]?s?\s+(?:name|title)|the\s+(?:name|title)\s+of\s+{_CHAT})"
+    r"(?:\s+to\s+(?P<changed>.+))?$",
+    re.IGNORECASE,
+)
+# Only courtesy words come off the end of a title: "now" or "for me" may be part of the name the user wants.
+_TITLE_TAIL = re.compile(r"[\s,]+(?:please|thanks|thank you)$", re.IGNORECASE)
+_TITLE_QUOTES = "\"'\u201c\u201d\u2018\u2019"
+
+
+def clean_chat_title(value: str) -> str:
+    """One line of printable text, at most ``CHAT_TITLE_MAX_CHARS``; "" when nothing is left."""
+    printable = "".join(" " if unicodedata.category(char).startswith("C") else char for char in value)
+    return " ".join(printable.split())[:CHAT_TITLE_MAX_CHARS].strip()
+
+
+def parse_chat_rename(text: str) -> str | None:
+    """The new title of a "rename this chat" request, "" when it names none, ``None`` when the text is not one.
+
+    The title keeps the user's capitalisation; wrapping quotes and end punctuation are dropped.
+    """
+    value = " ".join(text.strip().split()).rstrip(" .!?")
+    previous = None
+    while previous != value:
+        previous = value
+        value = _FILLER_LEAD.sub("", value)
+        value = _POLITE_LEAD.sub("", value)
+        value = _TITLE_TAIL.sub("", value).rstrip(" .!?")
+    match = _RENAME_CHAT.match(value)
+    if match is None:
+        return None
+    title = match.group("to") or match.group("named") or match.group("changed") or ""
+    return clean_chat_title(title.strip(_TITLE_QUOTES + " ").rstrip(" .!?,").strip(_TITLE_QUOTES + " "))
+
+
 # "Forget everything about me" as a WHOLE utterance: every memory, no topic. "Forget everything about my trip" or
 # "forget everything I just said" name a scope, so they never match and stay on the conversational forget path.
 _FORGET_EVERYTHING = re.compile(
@@ -740,7 +783,7 @@ _NAVIGATION_OUTCOMES = {
 _HELP_OUTCOMES = {
     "general": (
         "You can say: end the call, mute, start a new conversation, change the theme, speed, or captions, "
-        "show my conversations, or open the memory explorer. Say help memory for memory commands."
+        "show my conversations, rename this chat, or open the memory explorer. Say help memory for memory commands."
     ),
     "memory": (
         "You can say: turn memory off, ask before remembering, remember automatically, go back to your "
@@ -789,6 +832,10 @@ def spoken_outcome(
 
 
 __all__ = [
+    "CHAT_TITLE_MAX_CHARS",
+    "RENAME_CHAT_ACTION",
+    "clean_chat_title",
+    "parse_chat_rename",
     "CALL_CONFIRMATION_DETAILS",
     "CALL_CONTROL_QUESTIONS",
     "CommandKind",

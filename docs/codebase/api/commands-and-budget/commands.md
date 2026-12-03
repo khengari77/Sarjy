@@ -65,6 +65,12 @@ most once and only for texts `should_classify_early` sends to Jev anyway, so rea
    its own question and gets it back (`replayed_question`) before Jev runs again, because a fresh
    classification (the early one evicted, another instance, Jev failing) could differ and leave an
    armed question the user never heard.
+   Still inside the same step, when nothing pending answered, `_rename_chat` checks `parse_chat_rename` (#42): "rename
+   this chat to Paris trip" renames the chat the user is talking in through `rename_conversation`
+   (`services/titles.py`) and answers `RenameConversation` `executed` ("Done. This chat is now called Paris trip.") or
+   `unchanged`; "rename this chat" with no name answers `unsupported` `CHAT_TITLE_REQUIRED` with
+   `RENAME_TITLE_PROMPT`. A title is free text, which Jev cannot spell, so only this exact phrase family acts, like a
+   voice name; the phrase must name the chat ("this chat", "the conversation"), so "let's call it a day" stays chat.
 4. `_resolve_action` tries, in order: `parse_exact_command`, `_voice_selection`, and only
    on a full miss `_jev_ui_action`. A Jev call control comes back as `_AskFirst` and runs
    `ask_first` (the spoken question, `needs_confirmation`, no action, so no client effect); a
@@ -133,6 +139,7 @@ Purpose: orchestrate interpretation and effect routing; make no provider call.
 | `_run_conversation_memory_mode` | Calls `dispatch_action`; when the temporary producer is on and the mode is `off`, adds `TEMPORARY_MEMORY_OFF_COPY`. | db, ids, `expected_revision`, action, handlers, flag → `CommandResult` |
 | `_run_navigation` | Calls `dispatch_action` for navigation, call control, help and other handlers. | db, ids, `expected_revision`, action, catalog, handlers → `CommandResult` |
 | `_http_failure` | HTTP status below 500 → `failed` (definite no-op); 500 and above → `unknown`. | `HTTPException` → `CommandResult` |
+| `_rename_chat` | Renames the current chat when `parse_chat_rename` finds a rename request; `None` otherwise. A missing conversation is `failed`, any other error `unknown` (`RENAME_DELIVERY_UNKNOWN`). | db, ids, `request_id`, `text` → `CommandResult \| None` |
 | `_voice_selection` | Checks a gender request first, then a named voice; returns an honest refusal for unknown or unapproved names. | text, `request_id`, catalog, approved → `(SelectApprovedVoice, name) \| CommandResult \| None` |
 | `_gendered_voice` | Resolves an approved voice of the requested gender or refuses with `VOICE_GENDER_NOT_FOUND`. The approved set is `services/voices.approved_voice_ids` (the whole Aura-2 catalogue when `APPROVED_VOICE_IDS` is empty), so "a man" picks `aura-2-apollo-en`. | gender, `request_id`, catalog, approved → `(SelectApprovedVoice, name) \| CommandResult` |
 | `_resolve_gendered_voice` | Requires `catalog.find_by_trait`, a non-empty approved set, and re-checks both id and gender. | catalog, gender, approved → voice `\| None` |
@@ -165,6 +172,8 @@ otherwise different speech is never parsed here.
 | `parse_exact_command` | Collapses an immediate whole repetition, then dictionary rows → call-control lead-ins (`_call_control`) → scoped memory mode → theme regex → captions regex → `slow down`/`speed up` → speed step regex → speed value regex (clamped). | `text` → `Action \| None` |
 | `_clamp_speed` | Rounds to the 0.1 step and clamps into `SPEAKING_SPEED_MIN..SPEAKING_SPEED_MAX` (0.8-1.2). | `float` → `float` |
 | `parse_voice_gender` | Matches whole-utterance gender patterns and returns `"male"` or `"female"`. | `text` → `Literal["male","female"] \| None` |
+| `parse_chat_rename` | Whole-utterance rename phrases (`rename <the chat> [to X]`, `[let's] call/name/title <the chat> X`, `change <the chat's> name to X`) after the usual filler and courtesy words; keeps the user's capitalisation. Only courtesy words leave a title's end, so 'Groceries for me' keeps 'for me'. | `text` → the title, an empty string when no name was given, `None` when not a rename |
+| `clean_chat_title` | One line of printable text, whitespace collapsed, at most `CHAT_TITLE_MAX_CHARS` (120). Shared by the command and `PUT /v1/conversations/{id}/title`. | `str` → `str` |
 | `parse_voice_selection` | Matches `(use\|switch to\|...) the <name> voice` and returns the user's capitalisation of `<name>`. | `text` → `str \| None` |
 | `memory_forget_everything_requested` | True only when the whole normalized utterance asks to erase every memory, with no topic or scope (`_FORGET_EVERYTHING`). | `text` → `bool` |
 | `memory_restore_requested` | Regex match for restore / bring-back / undo-exclusion wording. | `text` → `bool` |

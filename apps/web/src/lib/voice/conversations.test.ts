@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   fetchConversation: vi.fn(),
   createConversation: vi.fn(),
   deleteConversation: vi.fn(),
+  renameConversation: vi.fn(),
 }));
 
 vi.mock('../api', () => ({ request: mocks.request }));
@@ -12,6 +13,7 @@ vi.mock('../chat/session', () => ({
   fetchConversation: mocks.fetchConversation,
   createConversation: mocks.createConversation,
   deleteConversation: mocks.deleteConversation,
+  renameConversation: mocks.renameConversation,
 }));
 
 const { createConversationStore, initialConversationState } = await import('./conversations');
@@ -216,4 +218,30 @@ it('a chat opened while the new one is being created stays on screen', async () 
   expect(state.current).toBe('c1');
   expect(state.turns).toHaveLength(1);
   expect(state.conversations.map((chat) => chat.id)).toContain('c2');
+});
+
+it('a sidebar rename shows the title the server stored, and only on that chat (#42)', async () => {
+  const state = initialConversationState();
+  state.conversations = [
+    { id: 'c1', title: 'Trip to Paris', revision: 3 },
+    { id: 'c2', title: 'Work ideas', revision: 0 },
+  ];
+  mocks.renameConversation.mockResolvedValue({ id: 'c1', title: 'Paris in May', revision: 3 });
+
+  await storeFor(state).rename('c1', '  Paris in May ');
+
+  expect(mocks.renameConversation).toHaveBeenCalledWith('c1', '  Paris in May ');
+  expect(state.conversations).toEqual([
+    { id: 'c1', title: 'Paris in May', revision: 3 },
+    { id: 'c2', title: 'Work ideas', revision: 0 },
+  ]);
+});
+
+it('a failed rename keeps the old title and reports the failure', async () => {
+  const state = initialConversationState();
+  state.conversations = [{ id: 'c1', title: 'Trip to Paris', revision: 0 }];
+  mocks.renameConversation.mockRejectedValue(new Error('HTTP_500'));
+
+  await expect(storeFor(state).rename('c1', 'New name')).rejects.toThrow('HTTP_500');
+  expect(state.conversations[0].title).toBe('Trip to Paris');
 });

@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 from app.domain.commands import (
     memory_undo_requested,
+    parse_chat_rename,
     parse_exact_command,
     parse_voice_gender,
     unsupported_command,
@@ -13,7 +14,7 @@ from app.domain.commands import (
 from app.domain.memory_capture import parse_capture
 
 CATALOG = Path(__file__).resolve().parent.parent / "packages" / "contracts" / "command-phrases.json"
-KINDS = {"exact", "voice", "remember", "forget", "undo", "conversational"}
+KINDS = {"exact", "voice", "remember", "forget", "undo", "rename", "conversational"}
 
 
 def _phrases():
@@ -50,6 +51,8 @@ def test_each_listed_phrase_does_what_the_pop_up_promises(phrase):
         assert parse_exact_command(text) is None
     elif kind == "undo":
         assert memory_undo_requested(text)
+    elif kind == "rename":
+        assert parse_chat_rename(text), text
     else:
         # Conversational phrases reach the model (weather, Wordle, recall): no deterministic parser may catch them.
         assert parse_exact_command(text) is None
