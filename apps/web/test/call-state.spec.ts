@@ -177,17 +177,3 @@ test('a generic microphone failure keeps the Retry microphone button', async ({ 
   await expect(page.getByRole('button', { name: 'Retry microphone', exact: true })).toBeVisible();
   expect(ends).toHaveLength(0);
 });
-
-test('Arabic copy smoke for reconnecting and offline', async ({ page }) => {
-  await page.goto('/');
-  const copy = await page.evaluate(async () => {
-    const path = '/src/lib/chat/words.ts';
-    const mod = (await import(/* @vite-ignore */ path)) as {
-      wordsFor(arabic: boolean): { reconnecting: string; offline: string; audioBlocked: string };
-    };
-    return mod.wordsFor(true);
-  });
-  expect(copy.reconnecting).toBe('جارٍ إعادة الاتصال…');
-  expect(copy.offline).toBe('غير متصل');
-  expect(copy.audioBlocked).toBe('منع المتصفح تشغيل الصوت. اختر «تشغيل الصوت» للمتابعة.');
-});

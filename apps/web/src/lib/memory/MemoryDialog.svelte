@@ -5,7 +5,6 @@
 
   interface Props {
     open: boolean;
-    dir?: 'ltr' | 'rtl';
     /** The Memory manager content (the panel is mounted only while open). */
     children?: Snippet;
     /** Launcher whose focus returns on close, or a connected fallback. */
@@ -13,7 +12,7 @@
     onclose: () => void;
   }
 
-  let { open, dir = 'ltr', children, returnFocus = null, onclose }: Props = $props();
+  let { open, children, returnFocus = null, onclose }: Props = $props();
 
   let dialog = $state<HTMLElement | null>(null);
   let closeButton = $state<HTMLButtonElement | null>(null);
@@ -80,7 +79,6 @@
       aria-modal="true"
       aria-labelledby="memory-popup-title"
       id="memory-popup"
-      {dir}
       tabindex="-1"
       bind:this={dialog}
       {onkeydown}

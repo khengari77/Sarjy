@@ -1,6 +1,6 @@
 <script lang="ts">
-  let { arabic, query = $bindable('') }: { arabic: boolean; query?: string } = $props();
-  const label = $derived(arabic ? 'البحث في المحادثات' : 'Search conversations');
+  let { query = $bindable('') }: { query?: string } = $props();
+  const label = 'Search conversations';
 </script>
 
 <label class="search">
@@ -11,8 +11,6 @@
   </svg>
   <input type="search" bind:value={query} placeholder={label} aria-label={label} />
   {#if query}
-    <button type="button" class="clear" onclick={() => (query = '')} aria-label={arabic ? 'مسح البحث' : 'Clear search'}>
-      ✕
-    </button>
+    <button type="button" class="clear" onclick={() => (query = '')} aria-label="Clear search"> ✕ </button>
   {/if}
 </label>

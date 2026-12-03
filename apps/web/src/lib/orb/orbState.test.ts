@@ -124,9 +124,7 @@ describe('labels and accessibility', () => {
         expect(presentation.statusLabel.en).not.toBe(phase);
         expect(presentation.statusLabel.en.toLowerCase()).not.toBe(phase);
         expect(rawSdkStrings.has(presentation.statusLabel.en.toLowerCase())).toBe(false);
-        expect(presentation.statusLabel.ar.length).toBeGreaterThan(0);
         expect(presentation.ariaLabel.en.length).toBeGreaterThan(0);
-        expect(presentation.ariaLabel.ar.length).toBeGreaterThan(0);
         expect(presentation.ariaLabel.en).not.toBe(phase);
       }
     }
@@ -139,9 +137,7 @@ describe('labels and accessibility', () => {
           const presentation = deriveOrbPresentation(state({ phase, overlay }), theme);
           const id = `${theme}/${phase}/${overlay}`;
           expect(presentation.statusLabel.en.trim().length, id).toBeGreaterThan(0);
-          expect(presentation.statusLabel.ar.trim().length, id).toBeGreaterThan(0);
           expect(presentation.ariaLabel.en.trim().length, id).toBeGreaterThan(0);
-          expect(presentation.ariaLabel.ar.trim().length, id).toBeGreaterThan(0);
           expect(presentation.enabledActions.length, id).toBeGreaterThan(0);
           expect(new Set(presentation.enabledActions).size, id).toBe(presentation.enabledActions.length);
           expect(presentation.theme, id).toBe(theme);
@@ -154,8 +150,6 @@ describe('labels and accessibility', () => {
     const presentation = deriveOrbPresentation(state({ phase: 'listening', overlay: 'muted' }), 'dark');
     expect(presentation.ariaLabel.en).toContain('Microphone muted');
     expect(presentation.ariaLabel.en).toContain('Listening');
-    expect(presentation.ariaLabel.ar).toContain('الميكروفون مكتوم');
-    expect(presentation.ariaLabel.ar).toContain('أستمع');
   });
 
   it('shows a mic slash and an unmute action when muted', () => {

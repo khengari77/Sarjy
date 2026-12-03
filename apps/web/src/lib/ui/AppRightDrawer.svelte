@@ -9,7 +9,6 @@
   import RightDrawer from './RightDrawer.svelte';
 
   interface Props {
-    arabic: boolean;
     conversationId: string | null;
     catalog: CatalogState;
     selectedVoice: VoiceOption | null;
@@ -31,7 +30,6 @@
   }
 
   let {
-    arabic,
     conversationId,
     catalog,
     selectedVoice,
@@ -53,13 +51,12 @@
   }: Props = $props();
 </script>
 
-<RightDrawer {arabic} bind:activeTab>
+<RightDrawer bind:activeTab>
   {#snippet transcriptPanel()}
-    <TranscriptPanel {conversationId} {turns} {provisional} {tools} {arabic} />
+    <TranscriptPanel {conversationId} {turns} {provisional} {tools} />
   {/snippet}
   {#snippet voicePanel()}
     <VoiceSettings
-      {arabic}
       voices={catalog.voices}
       bind:voiceId={catalog.voiceId}
       bind:voiceSearch={catalog.search}

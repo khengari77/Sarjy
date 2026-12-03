@@ -2,16 +2,15 @@
   interface Props {
     name: string;
     result?: unknown;
-    arabic: boolean;
   }
 
-  let { name, result, arabic }: Props = $props();
+  let { name, result }: Props = $props();
 
-  const FRIENDLY: Record<string, { en: string; ar: string }> = {
-    get_weather: { en: 'Checked weather', ar: 'تحقّق من الطقس' },
-    weather: { en: 'Checked weather', ar: 'تحقّق من الطقس' },
-    search_memory: { en: 'Searched memory', ar: 'بحث في الذاكرة' },
-    propose_context_exclusion: { en: 'Prepared a context change', ar: 'جهّز تغييرًا في السياق' },
+  const FRIENDLY: Record<string, string> = {
+    get_weather: 'Checked weather',
+    weather: 'Checked weather',
+    search_memory: 'Searched memory',
+    propose_context_exclusion: 'Prepared a context change',
   };
 
   function location(value: unknown): string | null {
@@ -22,7 +21,7 @@
   }
 
   const city = $derived(location(result));
-  const base = $derived(FRIENDLY[name]?.[arabic ? 'ar' : 'en'] ?? (arabic ? 'أداة' : `Used ${name}`));
+  const base = $derived(Object.hasOwn(FRIENDLY, name) ? FRIENDLY[name] : `Used ${name}`);
   const label = $derived(city ? `${base} · ${city}` : base);
 </script>
 

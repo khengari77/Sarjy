@@ -27,7 +27,7 @@ test('demo session, English-first controls, history and explicit missing-service
   await page.goto('/');
   await expect(page.locator('.orb-button')).not.toHaveAttribute('data-renderer', 'static');
   await expect(page.locator('.orb-button')).toBeEnabled();
-  await expect(page.locator('.shell')).toHaveAttribute('dir', 'ltr');
+  await expect(page.locator('[dir="rtl"]')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'العربية' })).toHaveCount(0);
   const before = await page.request.get('/api/v1/conversations');
   expect(before.ok()).toBeTruthy();
@@ -37,7 +37,7 @@ test('demo session, English-first controls, history and explicit missing-service
     .poll(async () => (await (await page.request.get('/api/v1/conversations')).json()).length)
     .toBe(chats.length + 1);
   await page.reload();
-  await expect(page.locator('.shell')).toHaveAttribute('dir', 'ltr');
+  await expect(page.locator('[dir="rtl"]')).toHaveCount(0);
   await expect(page.locator('.orb-button')).not.toHaveAttribute('data-renderer', 'static');
   await page.locator('.orb-button').click();
   await expect(page.locator('[data-code="PIPELINE_NOT_CONFIGURED"]')).toContainText('Voice is not configured');

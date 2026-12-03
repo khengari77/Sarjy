@@ -475,7 +475,7 @@ precedence for the UI.
 ### Where it sits
 
 Called by `+page.svelte` as
-`deriveStage(voice, arabic, devOverlay, theme)`. It calls
+`deriveStage(voice, devOverlay, theme)`. It calls
 `phaseFromAgentState`/`phaseFromTransportStatus` and `friendlyVoiceError` from
 `../../../../apps/web/src/lib/audio/livekitAdapter.ts`, and
 `deriveOrbPresentation` from `orbState.ts`.
@@ -514,7 +514,7 @@ otherwise uses the presentation label. `canInterrupt` is true only for
 | symbol | what it does | inputs -> outputs | invariants, errors, side effects |
 | --- | --- | --- | --- |
 | `StageView` | Projection result. | — | `phase`, `canInterrupt`, `errorText`, `presentation`. |
-| `deriveStage(voice, arabic, overlay, theme)` | Derives the whole stage. | state, language flag, dev overlay, theme -> `StageView` | Pure; lost connection wins; fatal error wins the overlay. |
+| `deriveStage(voice, overlay, theme)` | Derives the whole stage. | state, dev overlay, theme -> `StageView` | Pure; lost connection wins; fatal error wins the overlay. |
 
 ## voice/studio.ts
 
@@ -535,8 +535,7 @@ Called only by `+page.svelte` in `onMount`. It calls `createVoiceRuntime`,
 `bootStudio(options)` first applies dev-only query fixtures in a dev build:
 `?phase=` sets a transport status (`idle`, `disconnected`, `connecting`) or an
 agent state (`listening`, `thinking`, `speaking`), and `?overlay=` sets the dev
-overlay. It reads `browserStorage()`; when `restoreLanguage` is set it restores
-`arabic` from `sarjy-language`, and it removes the retired `sarjy-voice-id` key
+overlay. It reads `browserStorage()` and removes the retired `sarjy-voice-id` key
 ("Voice selection is server-owned").
 
 It creates the runtime, the meters over `voice`, a catalog store whose
@@ -576,7 +575,7 @@ down meters and runs the page cleanup.
 | symbol | what it does | inputs -> outputs | invariants, errors, side effects |
 | --- | --- | --- | --- |
 | `DevOverlay` | Dev-only overlay selector. | — | `'none'`, `'memory_work'`, `'confirming'`, `'muted'`, `'error'`. |
-| `StudioBoot` | Page state and callbacks. | — | `voice`, `catalog`, `conversation`, `restoreLanguage`, `setArabic`, `hydrateSettings`, `applyCommand`, `newConversation`, `setDevOverlay`, `run`, `getLanguage`, `onVoiceError`. |
+| `StudioBoot` | Page state and callbacks. | — | `voice`, `catalog`, `conversation`, `hydrateSettings`, `applyCommand`, `newConversation`, `setDevOverlay`, `run`, `getLanguage`, `onVoiceError`. |
 | `bootStudio(options)` | Wires every store and returns them. | options -> `{runtime, connection, conversations, catalogStore, cleanup}` | One runtime per page; cleanup is idempotent through its parts. |
 
 ## voice/commandEffects.ts

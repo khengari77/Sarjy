@@ -10,13 +10,12 @@
 
   interface Props {
     data: TurnContext;
-    arabic?: boolean;
     returnFocus?: HTMLElement | null;
     onclose: () => void;
   }
 
-  let { data, arabic = false, returnFocus = null, onclose }: Props = $props();
-  const words = $derived(contextWords(arabic));
+  let { data, returnFocus = null, onclose }: Props = $props();
+  const words = $derived(contextWords());
   const blocks = $derived(groupBlocks(data));
   const fingerprint = $derived(data.prompt_sha256.slice(0, 12));
 
@@ -68,7 +67,6 @@
     role="dialog"
     aria-modal="true"
     aria-labelledby="inspector-title"
-    dir={arabic ? 'rtl' : 'ltr'}
     tabindex="-1"
     bind:this={dialog}
     {onkeydown}
@@ -87,9 +85,9 @@
     </div>
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
     <div class="body" role="region" aria-label={words.inspectorTitle} tabindex="0">
-      <BlockBar {data} {arabic} />
+      <BlockBar {data} />
       {#each blocks as entry (entry.block)}
-        <BlockCard {entry} {data} {arabic} />
+        <BlockCard {entry} {data} />
       {/each}
       <section class="note">
         <h3>{words.currentMessage}</h3>

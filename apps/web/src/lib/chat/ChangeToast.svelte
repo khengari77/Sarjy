@@ -4,9 +4,9 @@
   import { createChangeToastTiming } from './changeToastTiming';
   import { wordsFor } from './words';
 
-  let { session, arabic }: { session: CommandSession; arabic: boolean } = $props();
+  let { session }: { session: CommandSession } = $props();
 
-  const words = $derived(wordsFor(arabic));
+  const words = $derived(wordsFor());
   const timing = createChangeToastTiming({
     isUndoing: () => session.changeUndoing,
     hasError: () => session.changeError.length > 0,
@@ -36,11 +36,9 @@
   <p class="sr-only change-live" role="status" aria-live="polite">
     {session.change?.label ?? session.changeStatus}
   </p>
-  <!-- Mounted outside AppShell's `.shell`, so the layer carries the UI
-       direction itself instead of inheriting the document's LTR. Requires
-       AppShell to be mounted with its controls snippet: the band is measured
-       from that dock. -->
-  <div class="change-toast-layer" dir={arabic ? 'rtl' : 'ltr'}>
+  <!-- Mounted outside AppShell's `.shell`. Requires AppShell to be mounted
+       with its controls snippet: the band is measured from that dock. -->
+  <div class="change-toast-layer">
     {#if session.change}
       <div class="change-toast" role="status" aria-live="polite">
         <span class="change-label">{session.change.label}</span>

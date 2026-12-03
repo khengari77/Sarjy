@@ -215,7 +215,6 @@ this area; adjacent web modules are referenced from the module pages.
 | [`apps/web/src/env.ts`](../../../../apps/web/src/env.ts) | `variables`: the server env schema registry. |
 | [`apps/web/src/hooks.server.ts`](../../../../apps/web/src/hooks.server.ts) | `handle`: the request gate and security headers for all three modes. |
 | [`apps/web/src/lib/api.ts`](../../../../apps/web/src/lib/api.ts) | `request<T>`: the browser's JSON client for `/api/v1/`. |
-| [`apps/web/src/lib/preferences.ts`](../../../../apps/web/src/lib/preferences.ts) | `storeLanguage`: the display language preference in `localStorage`. |
 | [`apps/web/src/lib/storage.ts`](../../../../apps/web/src/lib/storage.ts) | `browserStorage`: a local-storage wrapper whose operations cannot throw. |
 | [`apps/web/src/lib/proxy-deadline.ts`](../../../../apps/web/src/lib/proxy-deadline.ts) | `proxyTimeoutMs`: 15 s normally, 45 s for session creation. |
 | [`apps/web/src/lib/proxy-path.ts`](../../../../apps/web/src/lib/proxy-path.ts) | `decodeProxyPath`, `resolveProxyTarget`: path allow-list and upstream URL. |
@@ -383,7 +382,7 @@ Full descriptions, ports and environment are in
 | [`test/shell-storage.spec.ts`](../../../../apps/web/test/shell-storage.spec.ts) | Throwing or blocked storage never aborts the shell. |
 | [`test/theme.spec.ts`](../../../../apps/web/test/theme.spec.ts) | Theme cycling, pre-paint apply, layout and contrast. |
 | [`test/layout-overlap.spec.ts`](../../../../apps/web/test/layout-overlap.spec.ts) | Toast, notices, composer and captions do not overlap. |
-| [`test/layout-short-viewports.spec.ts`](../../../../apps/web/test/layout-short-viewports.spec.ts) | Toast bounds on short and RTL viewports. |
+| [`test/layout-short-viewports.spec.ts`](../../../../apps/web/test/layout-short-viewports.spec.ts) | Toast bounds on narrow and short viewports. |
 | [`test/smoke-setup.spec.ts`](../../../../apps/web/test/smoke-setup.spec.ts) | English selectors reach the real controls. |
 | [`test/wordle.spec.ts`](../../../../apps/web/test/wordle.spec.ts) | Board, guesses, availability, stats, themes and fit. |
 | [`test/wordle-narrow.spec.ts`](../../../../apps/web/test/wordle-narrow.spec.ts) | Wordle escapes the rail at narrow and short sizes. |

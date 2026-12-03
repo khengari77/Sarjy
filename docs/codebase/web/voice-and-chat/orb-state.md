@@ -144,7 +144,7 @@ stateDiagram-v2
 | `deriveOrbPresentation(state, theme)` | Full pure derivation. | state, theme -> `OrbPresentation` | Theme changes colours only; never mutates the input. |
 | `PaletteWeight` (re-export) | Palette slot and weight. | — | Re-exported from `palette.ts`. |
 | `ThemeName` (re-export) | `'light' \| 'dark'`. | — | — |
-| `LocalizedText` (re-export) | `{en, ar}`. | — | — |
+| `LocalizedText` (re-export) | `{en}`. | — | — |
 | `OrbAction` (re-export) | Action name. | — | — |
 | `OrbOverlay` (re-export) | Overlay name. | — | — |
 | `VoicePhase` (re-export) | Phase name. | — | — |
@@ -176,7 +176,7 @@ thinking and speaking `interrupt` and `end`; disconnected `reconnect`; error
 
 `advertisedAction(actions)` returns the first present action in the priority
 `unmute`, `mute`, `interrupt`, `cancel`, `retry`, `reconnect`, `start`, or null.
-`joinAria(parts)` space-joins the English parts and the Arabic parts separately.
+`joinAria(parts)` space-joins the parts' English text.
 
 ### Invariants and gotchas
 
@@ -194,7 +194,7 @@ thinking and speaking `interrupt` and `end`; disconnected `reconnect`; error
 | `VoicePhase` | Phase union. | — | Six phases only. |
 | `OrbOverlay` | Overlay union. | — | Five overlays including `none`. |
 | `OrbAction` | Action union. | — | Eight actions. |
-| `LocalizedText` | Bilingual string. | — | `en` and `ar`. |
+| `LocalizedText` | A label's text. | — | `en`. |
 | `PHASE_LABELS` | Labels per phase. | — | Complete for all six phases. |
 | `RECONNECTING_LABEL` | Label for a reconnecting live call. | — | Separate from the connecting phase. |
 | `OVERLAY_LABELS` | Labels for overlays. | — | Partial by design. |

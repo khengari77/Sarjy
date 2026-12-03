@@ -7,19 +7,17 @@
   interface Props {
     conversation: ConversationState;
     voice: VoiceState;
-    arabic: boolean;
     busy: boolean;
     selection: ReturnType<typeof createSelectionController>;
     onreload: () => void;
   }
 
-  let { conversation, voice, arabic, busy, selection, onreload }: Props = $props();
+  let { conversation, voice, busy, selection, onreload }: Props = $props();
 </script>
 
 <ConversationList
   conversations={conversation.conversations}
   current={conversation.current}
-  {arabic}
   {busy}
   loading={conversation.loading}
   error={conversation.listError}

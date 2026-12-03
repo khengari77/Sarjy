@@ -30,7 +30,7 @@ notices, the caption slot and the "end the current voice session?" dialog.
 
 ### Props and callbacks
 
-Props: `presentation: OrbPresentation`, `micLevel`, `outputLevel`, `arabic`,
+Props: `presentation: OrbPresentation`, `micLevel`, `outputLevel`,
 `live`, `connecting`, `connectionLost`, `voiceErrorCode`, `voiceErrorText`,
 `audioBlocked`, `pendingIntent = null`, `turns: Turn[]`,
 `provisional = null`, `greeting = null`, `captionsVisible`, `busy`,
@@ -53,7 +53,7 @@ Callbacks: `onretrymic`, `onreconnect`, `onend`, `onenableaudio`, `onorb`,
   `words.title`) inside `.orb-block` when `idleHero`.
 - `.orb-wrap` with `.orb-glow`, whose `--orb-glow-color` is
   `presentation.primaryColor`, and `VoiceOrb` with
-  `label={arabic ? presentation.ariaLabel.ar : presentation.ariaLabel.en}`,
+  `label={presentation.ariaLabel.en}`,
   `disabled={busy}` and `onactivate={onorb}`.
 - `.orb-learned` inside `.orb-wrap` while `learnedKey` is set: a filled halo in
   the accent colour that swells once and fades (`@keyframes orb-learned`,
@@ -108,7 +108,7 @@ One quoted line above the composer that opens the transcript drawer.
 
 ### Props and callbacks
 
-Props: `turns`, `provisional = null`, `greeting = null`, `arabic`,
+Props: `turns`, `provisional = null`, `greeting = null`,
 `captionsVisible`, `onopen(opener: HTMLElement)`.
 
 ### What it renders
@@ -219,7 +219,7 @@ traces.
 ### Props
 
 `conversationId: string | null`, `turns: Turn[]`, `tools: {id, name, result}[]`,
-`arabic`, `provisional = null`.
+`provisional = null`.
 
 ### What it renders
 
@@ -250,14 +250,14 @@ A quiet, human-readable label for one tool call in the transcript.
 
 ### Props
 
-`name: string`, `result?: unknown`, `arabic: boolean`.
+`name: string`, `result?: unknown`.
 
 ### What it renders
 
 An inline `<span class="chip">` with a friendly map: `get_weather` and `weather`
 become "Checked weather", `search_memory` becomes "Searched memory",
 `propose_context_exclusion` becomes "Prepared a context change"; any other name
-becomes "Used <name>" (or the Arabic "أداة"). When the result is an object, it
+becomes "Used <name>". When the result is an object, it
 reads `record.city ?? record.location ?? record.name` and appends that value as
 " · <value>" only if it is a non-blank string; the value is trimmed and capped
 at 60 characters. The `??` chain takes the first non-nullish value, so a blank
@@ -281,7 +281,7 @@ A thin adapter from the page's props to the history sidebar.
 
 ### Props and callbacks
 
-Props: `conversations`, `current`, `arabic`, `busy`, `loading`, `error`,
+Props: `conversations`, `current`, `busy`, `loading`, `error`,
 `retrying`, `callConversation`, `onselect`, `oncreate`, `onretry`,
 `ondelete(id): Promise<string>` (an error code or `''`).
 
@@ -314,7 +314,7 @@ in the viewer's locale and time zone, and "You're close to your limit." at 80% o
 | `loadUsage()` | `request('usage')` through `parseUsage`; any failure is `null`, so the meter simply does not render. |
 | `nearLimit(usage)` | `percent_used >= USAGE_WARN_PERCENT`. |
 | `resetTime(resetsAt, locale?)` | Local `toLocaleTimeString` with hour and minute. |
-| `usageText(usage, arabic, locale?)` | "N% used" or "N% used, resets at TIME" (Arabic variant). |
+| `usageText(usage, locale?)` | "N% used" or "N% used, resets at TIME". |
 
 The worker's `USAGE_LIMIT_REACHED` code on `sarjy.error` is accepted by `audio/controlPayload.ts` with the budget
 codes and shown as "You've reached your limit for now." (`FRIENDLY` in `audio/livekitAdapter.ts`); the call stays
@@ -322,7 +322,7 @@ up and the worker speaks the refusal with how long to wait.
 
 ### Props and callbacks
 
-Props: `arabic`, `voices`, `voiceId = $bindable('')`,
+Props: `voices`, `voiceId = $bindable('')`,
 `voiceSearch = $bindable('')`, `nextVoicePage`, `voiceLoading`, `voiceError`,
 `voiceSaving`, `settingsError`, `live`, `selectedVoice`, `sessionVoice`,
 `confirmedVoice = null`, `speakingSpeed`, `captionsVisible`, `memory:
@@ -333,7 +333,7 @@ Promise<boolean>`, `ontoggleCaptions`, `onmemorymode(mode)`.
 
 ### What it renders
 
-A `.sidebar-inner` with `dir` from `arabic` and four `.panel-block` sections:
+A `.sidebar-inner` with four `.panel-block` sections:
 
 - Voice: the `voiceStatusText` line (`data-voice-status`), a search form that
   calls `onsearch`, a `<select bind:value={voiceId} onchange={onremember}>`
@@ -374,13 +374,13 @@ status line.
 
 ### Props
 
-`session: CommandSession`, `arabic: boolean`.
+`session: CommandSession`.
 
 ### What it renders
 
 When `session.change` or `session.changeStatus` exists, an sr-only
 `role="status"` live region with the change label, then a fixed
-`.change-toast-layer` carrying its own `dir`. With a change it shows the label,
+`.change-toast-layer`. With a change it shows the label,
 an Undo button when `undoable` (disabled while `changeUndoing`), a dismiss `×`,
 and a `role="alert"` error line when present. With only a status it shows
 `.change-status`.
