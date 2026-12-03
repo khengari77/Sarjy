@@ -1,11 +1,17 @@
 import { expect, test, type Page } from '@playwright/test';
+import { openStoredChat } from './support/openStoredChat';
 
 type Turns = { id: string; role: string; text: string; status: string }[];
 
 async function mockData(page: Page, turns: Turns) {
   await page.route('**/api/v1/demo-session', (route) => route.fulfill({ json: { id: 'owner' } }));
   await page.route('**/api/v1/conversations', (route) =>
-    route.fulfill({ json: [{ id: 'c1', title: 'Riyadh weather', revision: 0 }] }),
+    route.fulfill({
+      json:
+        route.request().method() === 'GET'
+          ? [{ id: 'c1', title: 'Riyadh weather', revision: 0 }]
+          : { id: 'c-new', title: 'New conversation', revision: 0 },
+    }),
   );
   await page.route('**/api/v1/conversations/*/turns', (route) => route.fulfill({ json: turns }));
   await page.route('**/api/v1/conversations/*/tool-calls', (route) => route.fulfill({ json: [] }));
@@ -33,6 +39,7 @@ test('only interrupted or failed turns show a status in the transcript', async (
     { id: 't3', role: 'assistant', text: 'Sorry', status: 'failed' },
   ]);
   await page.goto('/');
+  await openStoredChat(page, 'Riyadh weather');
   await page.locator('.caption-bubble').click();
   const panel = page.locator('#drawer-panel-transcript');
   await expect(panel.locator('.turn').nth(0).locator('small')).toHaveText('You');
@@ -47,6 +54,7 @@ test('a long reply never moves the orb or the composer', async ({ page }) => {
     { id: 't2', role: 'assistant', text: 'Short.', status: 'completed' },
   ]);
   await page.goto('/');
+  await openStoredChat(page, 'Riyadh weather');
   const geometry = () =>
     page.evaluate(() => {
       const box = (selector: string) => document.querySelector(selector)?.getBoundingClientRect();
@@ -68,7 +76,9 @@ test('a long reply never moves the orb or the composer', async ({ page }) => {
       ],
     }),
   );
+  // A reload opens a new conversation again, so reopen the stored one.
   await page.reload();
+  await openStoredChat(page, 'Riyadh weather');
   await expect(page.locator('.caption-bubble')).toContainText('A very long reply.');
   // The accessible name is a bounded excerpt, not a second copy of the whole
   // reply (the live region already announces final turns).

@@ -195,3 +195,25 @@ it('selects a new chat from the create response without refetching', async () =>
   expect(mocks.fetchConversation).not.toHaveBeenCalled();
   expect(mocks.request).not.toHaveBeenCalled();
 });
+
+it('a chat opened while the new one is being created stays on screen', async () => {
+  const state = initialConversationState();
+  state.conversations = [{ id: 'c1', title: 'Trip to Paris', revision: 0 }];
+  let created!: (chat: { id: string; title: string; revision: number }) => void;
+  mocks.createConversation.mockReturnValue(new Promise((resolve) => (created = resolve)));
+  mocks.fetchConversation.mockResolvedValue({
+    turns: [{ id: 't1', role: 'user', text: 'Paris', status: 'completed' }],
+    toolCalls: [],
+  });
+  mocks.request.mockResolvedValue(state.conversations);
+
+  const store = storeFor(state);
+  const pending = store.ensureConversation();
+  await store.select('c1');
+  created({ id: 'c2', title: 'New conversation', revision: 0 });
+
+  await expect(pending).resolves.toBe('c2');
+  expect(state.current).toBe('c1');
+  expect(state.turns).toHaveLength(1);
+  expect(state.conversations.map((chat) => chat.id)).toContain('c2');
+});

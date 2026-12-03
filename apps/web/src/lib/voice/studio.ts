@@ -92,8 +92,9 @@ export function bootStudio(options: StudioBoot) {
       options.run(async () => {
         await request('demo-session', {});
         await catalogStore.loadSettings();
+        // The list fills the history sidebar, but opening Sarjy always starts a new conversation (owner, 2 Dec):
+        // nothing is selected, and the first call or message creates the chat (ensureConversation).
         await conversations.reload();
-        if (conversation.conversations.length) await conversations.select(conversation.conversations[0].id);
       }),
     getLive: () => voice.live,
     endExpired: () => void options.run(() => connection.end(), options.onVoiceError),

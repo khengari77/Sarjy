@@ -550,8 +550,10 @@ safe because they run later.
 
 The conversation store is created with `getLive` reading `voice.live` and
 `endVoice` calling `connection.end`. `bindVoicePage` gets the bootstrap that
-POSTs `demo-session`, loads settings, reloads the list and selects the first
-chat; `endExpired` calls `connection.end`; `refresh` refreshes history;
+POSTs `demo-session`, loads settings and reloads the list, but selects no
+chat: the page opens on a new conversation that the first call or message
+creates (`ensureConversation`; owner, 2 Dec; pinned by `test/history.spec.ts`
+"opening Sarjy starts a new conversation…"); `endExpired` calls `connection.end`; `refresh` refreshes history;
 `stopGreeting` calls the connection's stop.
 
 It returns `{runtime, connection, conversations, catalogStore, cleanup}`, where

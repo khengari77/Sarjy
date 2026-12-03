@@ -217,7 +217,7 @@ test.describe('mobile overlay drawer during a live call', () => {
     await startCall(page);
     await openLeftDrawer(page);
 
-    await page.locator('#shell-left').getByRole('button', { name: 'New conversation' }).click();
+    await page.locator('#shell-left .new-chat').click();
     const dialog = confirmDialog(page);
     await expect(dialog).toBeVisible();
     expect(await dialog.evaluate((el) => el.closest('[inert]') === null)).toBe(true);
