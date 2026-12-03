@@ -307,7 +307,7 @@ async def handle_finalized_utterance(
             action=action,
             catalog=catalog,
             approved_voice_ids=approved_voice_ids,
-            spoken=f"Voice set to {voice_name} for the next call.",
+            spoken=f"Voice set to {voice_name}.",
         )
 
     return await _run_navigation(

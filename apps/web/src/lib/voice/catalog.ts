@@ -121,7 +121,7 @@ export function createCatalogStore(
       navigation: null,
       theme: null,
       changed,
-      spoken: changed ? `Voice set to ${name} for the next call.` : `${name} is already saved for the next call.`,
+      spoken: changed ? `Voice set to ${name}.` : `${name} is already your voice.`,
       detail: null,
     });
   }

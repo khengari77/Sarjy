@@ -10,7 +10,7 @@ Current app state (from the application, authoritative):
 - Theme: dark
 - Captions: on
 - Speaking speed: 1.0x
-- Voice: Thalia (female); from the next call: Zeus (male)
+- Voice: Zeus (male)
 - Memory for this chat: automatic (account default: automatic)
 - Wordle: open, in progress, 4 guesses left
 - Wordle guess waiting for a yes or no: no

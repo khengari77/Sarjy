@@ -33,6 +33,7 @@ export function handleVoiceEvent(
   if (event.type === 'error') setVoiceError(state, event.code);
   if (event.type === 'audio-blocked') state.audioBlocked = true;
   if (event.type === 'resync') deps.resyncSettings();
+  if (event.type === 'active-voice') state.activeVoiceId = event.voiceId;
   if (event.type === 'transcript') {
     if (event.final) {
       state.provisional = null;

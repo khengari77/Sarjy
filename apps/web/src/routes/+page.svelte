@@ -251,6 +251,7 @@
       {catalog}
       selectedVoice={selectedVoiceOption(catalog.voices, catalog.voiceId)}
       sessionVoice={voice.live?.voice ?? null}
+      confirmedVoice={voice.activeVoiceId ? selectedVoiceOption(catalog.voices, voice.activeVoiceId) : null}
       live={voice.live !== null}
       speakingSpeed={commands.state.settings.speaking_speed}
       captionsVisible={commands.state.settings.captions_visible}

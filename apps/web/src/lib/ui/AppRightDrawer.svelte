@@ -13,6 +13,7 @@
     catalog: CatalogState;
     selectedVoice: VoiceOption | null;
     sessionVoice: VoiceOption | null;
+    confirmedVoice?: VoiceOption | null;
     live: boolean;
     speakingSpeed: number;
     captionsVisible: boolean;
@@ -34,6 +35,7 @@
     catalog,
     selectedVoice,
     sessionVoice,
+    confirmedVoice = null,
     live,
     speakingSpeed,
     captionsVisible,
@@ -68,6 +70,7 @@
       {live}
       {selectedVoice}
       {sessionVoice}
+      {confirmedVoice}
       {speakingSpeed}
       {captionsVisible}
       {memory}

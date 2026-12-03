@@ -46,7 +46,7 @@ def test_every_item_renders_in_a_fixed_order_and_wording():
             "- Theme: dark",
             "- Captions: on",
             "- Speaking speed: 1.1x",
-            "- Voice: Thalia (female); from the next call: Zeus (male)",
+            "- Voice: Zeus (male)",  # the worker switches to the saved voice before the reply (#112)
             "- Memory for this chat: ask before saving (account default: automatic)",
             "- Wordle: open, in progress, 4 guesses left",
             "- Wordle guess waiting for a yes or no: yes",

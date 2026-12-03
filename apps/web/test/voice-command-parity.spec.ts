@@ -55,7 +55,7 @@ test('GUI picker and voice selection converge on the same approved-voice state',
       command: command({
         action: 'SelectApprovedVoice',
         settings: VOICE_SETTINGS,
-        spoken: 'Voice set to Approved Narrator for the next call.',
+        spoken: 'Voice set to Approved Narrator.',
       }),
     });
     await expect(page.locator('[data-settings-revision]')).toHaveAttribute('data-settings-revision', '1');
