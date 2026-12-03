@@ -159,8 +159,12 @@ While the popup is open the worker reports `wordle_open` on every `turn/start` a
 - App commands (theme, speed, captions, voice) and the exact Wordle commands still run first.
 - Close phrases work only while the game is open, besides the exact "close Wordle": "close word" /
   "close word on" / "close world" (how speech-to-text hears "close Wordle"), polite lead-ins ("can you",
-  "please", "let's", "I want to"), "stop playing", "I'm done (playing)", "end the game" and a bare "quit"
-  (contract `quit_active`).
+  "please", "let's", "I want to"), "stop playing", "I'm done (playing)", "end the game", a bare "quit"
+  and a bare "close" / "close it" (contract `quit_active`; owner, 3 Dec: a bare "close" was read back as
+  a guess once everyday words stopped being refused).
+- A yes or no may carry a short acknowledgement: "yes, great", "yeah, right", "yes, that's it",
+  "correct", "no, that's wrong" (contract `exact.confirm` / `exact.cancel`), so answering a read-back
+  with "Yes, great." confirms it instead of starting a GREAT read-back.
 - A bare yes or no with nothing waiting gets "There's no guess waiting — say or spell a five-letter
   word." with no model call. Once today's game is won or lost (the client sends `wordle.finished`), that
   line and any line asking for a guess become "Today's Wordle is finished. Say close Wordle to go back
