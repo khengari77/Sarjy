@@ -86,6 +86,7 @@ from wordle_tools import (
     publish_wordle,
     read_back_letters,
     reads_back_guess,
+    spelling_miscount,
 )
 
 
@@ -1973,7 +1974,10 @@ class SarjyAgent(WordleTools, Agent):
             return await self._wordle_direct("wordle-close")
         word = extract_guess(text)
         if word is None:
-            return None
+            letters = spelling_miscount(text)
+            if letters is None:
+                return None
+            return f"I heard {len(letters)} letters: {', '.join(letters)}. Please spell five letters."
         # Cleanly spelled letters count straight away; a spoken word, or letters with a negation or a question
         # opening, are read back and count only after a yes.
         return await self._wordle_direct("wordle-guess", word=word, confirm=not counts_at_once(text))

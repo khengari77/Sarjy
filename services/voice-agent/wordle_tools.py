@@ -19,49 +19,6 @@ from app.domain.tool_operations import operation_key
 from livekit.agents import RunContext, function_tool
 from wordle_reply import GuessResult, guess_result
 
-# Common five-letter words that are ordinary speech, not guesses.
-NOT_GUESSES = frozenset(
-    [
-        "about",
-        "popup",
-        "close",
-        "board",
-        "start",
-        "begin",
-        "check",
-        "hello",
-        "thank",
-        "sorry",
-        "hurry",
-        "above",
-        "after",
-        "again",
-        "being",
-        "could",
-        "every",
-        "first",
-        "great",
-        "never",
-        "other",
-        "right",
-        "shall",
-        "there",
-        "these",
-        "thing",
-        "think",
-        "those",
-        "three",
-        "today",
-        "until",
-        "where",
-        "which",
-        "while",
-        "whose",
-        "would",
-        "wordle",
-        "guess",
-    ]
-)
 NOT_SAID = (
     "This was not a guess: the user did not say that word. Ignore this tool, answer what they actually said "
     "normally, and do not mention guesses, marks or counts."
@@ -138,11 +95,7 @@ class WordleTools:
         if (
             path == "wordle-guess"
             and word is not None
-            and (
-                not has_guess_candidate(self.current_text)
-                or not said_word(self.current_text, word)
-                or str(word).strip().lower() in NOT_GUESSES  # an everyday word is not a guess
-            )
+            and (not has_guess_candidate(self.current_text) or not said_word(self.current_text, word))
         ):
             return NOT_SAID
         call_id = getattr(ctx.function_call, "call_id", "")
@@ -345,8 +298,20 @@ def _letter(token: str) -> str | None:
     return token if len(token) == 1 else SPOKEN_LETTERS.get(token)
 
 
-def _spelled_run(raw: list[str]) -> tuple[str, int, int] | None:
-    """The one run of exactly five letter tokens as (letters, start, end), or ``None``.
+def _without_stutter(letters: str) -> str | None:
+    """Six spelled letters with one doubled letter ("G G R E A T": the first letter heard twice) as the five, or ``None``.
+
+    Only when exactly one five-letter result exists, so a word with its own double letter stays ambiguous and is
+    not guessed at. The result is always read back for a yes, never counted at once.
+    """
+    found = {letters[:i] + letters[i + 1 :] for i in range(len(letters) - 1) if letters[i] == letters[i + 1]}
+    return found.pop() if len(letters) == 6 and len(found) == 1 else None
+
+
+def _spelled_run(raw: list[str]) -> tuple[str, int, int, bool] | None:
+    """The one run of exactly five letter tokens as (letters, start, end, repaired), or ``None``.
+
+    ``repaired`` marks a run of six with one letter heard twice, read as the five (``_without_stutter``).
 
     A letter token is a single letter or a spoken letter (``SPOKEN_LETTERS``: "see" is C). A longer run first drops
     a leading pronoun ("I c r a n e"), then spoken-letter words at its edges ("oh c r a n e"), which are then judged
@@ -373,8 +338,12 @@ def _spelled_run(raw: list[str]) -> tuple[str, int, int] | None:
             first += 1
         while last - first > 5 and len(raw[last - 1]) > 1:
             last -= 1
+        letters = "".join(_letter(t) or "" for t in raw[first:last]).upper()
+        repaired = _without_stutter(letters) if last - first == 6 else None
         if last - first == 5:
-            runs.append(("".join(_letter(t) or "" for t in raw[first:last]).upper(), first, last))
+            runs.append((letters, first, last, False))
+        elif repaired is not None:
+            runs.append((repaired, first, last, True))
         else:
             strays.extend(t for t in current if len(t) == 1)
         current = []
@@ -402,7 +371,7 @@ def _spelled_guess(text: str) -> tuple[str, bool] | None:
     found = _spelled_run(raw)
     if found is None or "?" in text:
         return None
-    letters, start, end = found
+    letters, start, end, repaired = found
     before = [t for t in raw[:start] if len(t) > 1 and (t not in FILLER or t in NEGATIONS)]
     after = [t for t in raw[end:] if len(t) > 1 and (t not in FILLER or t in NEGATIONS)]
     if any(t in NEGATIONS for t in after) or (before and before[-1] in NEGATIONS - {"no", "nope", "nah"}):
@@ -410,7 +379,28 @@ def _spelled_guess(text: str) -> tuple[str, bool] | None:
     others = {t for t in before + after if t not in {"no", "nope", "nah"}}
     if len(others) > 2 or not all(t in NEGATIONS or _could_be_spoken_as(t, letters) for t in others):
         return None
-    return letters, raw[0] in QUESTION_STARTS or any(t in NEGATIONS for t in before)
+    return letters, repaired or raw[0] in QUESTION_STARTS or any(t in NEGATIONS for t in before)
+
+
+def spelling_miscount(text: str) -> list[str] | None:
+    """The spelled letters when the utterance spells a run of four or more single letters that is not five, else ``None``.
+
+    Owner, 3 Dec: spelling "g r e a t" continuously was heard as "G g r e a t." and nothing answered. Such a turn now
+    gets a re-prompt naming what was heard instead of silence. Only single letters count here, so ordinary words
+    that sound like letters ("I owe you a tea") never trigger it.
+    """
+    if extract_guess(text) is not None:
+        return None
+    best: list[str] = []
+    current: list[str] = []
+    for token in [*re.findall(r"[a-z']+", text.lower().replace("-", " ")), ""]:
+        if len(token) == 1 and token.isalpha():
+            current.append(token.upper())
+            continue
+        if len(current) > len(best):
+            best = current
+        current = []
+    return best if len(best) >= 4 and len(best) != 5 else None
 
 
 def extract_guess(text: str) -> str | None:
@@ -427,7 +417,7 @@ def extract_guess(text: str) -> str | None:
     words = set(tokens)
     if len(words) == 1:
         word = tokens[0]
-        if len(word) == 5 and word.isalpha() and word not in NOT_GUESSES:
+        if len(word) == 5 and word.isalpha():
             return word.upper()
     return None
 
@@ -453,7 +443,7 @@ def has_guess_candidate(text: str) -> bool:
     raw = re.findall(r"[a-z']+", text.lower().replace("-", " "))
     if sum(1 for t in raw if len(t) == 1) >= 5 or _spelled_run(spoken_tokens(text)) is not None:
         return True
-    return any(len(t) == 5 and t.isalpha() and t not in NOT_GUESSES for t in raw)
+    return any(len(t) == 5 and t.isalpha() for t in raw)
 
 
 def said_word(utterance: str, word: str) -> bool:
