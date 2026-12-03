@@ -1,7 +1,7 @@
 # Quality, hook and coverage scripts
 
 The scripts on this page are the local quality gate and the tooling that decides what
-the gate runs. `scripts/check_quality.sh` runs Ruff and the strict mypy wrapper;
+the gate runs. `scripts/check_quality.sh` runs Ruff and the ty wrapper;
 `.githooks/pre-commit` and `.githooks/pre-push` call it; `scripts/run_push_tests.sh`
 adds test selection through `scripts/select_tests.py`. `scripts/docs_coverage.py` and
 `scripts/diagnose_resources.py` are measurement tools, not gates in CI.
@@ -25,21 +25,21 @@ adds test selection through `scripts/select_tests.py`. `scripts/docs_coverage.py
 
 ## `scripts/check_types.sh`
 
-- **Purpose**: the enforced mypy gate: strict, no incremental cache, warnings are
-  failures even when mypy exits zero.
-- **Usage**: `bash scripts/check_types.sh [mypy args...]`; `"$@"` is forwarded to
-  `uv run --locked mypy --no-incremental`.
-- **What it does**: `cd` to the git root, capture mypy output into a temp file, print it,
-  exit with mypy's status when that is non-zero, then `grep -Ei '(^|[[:space:]])warning:'`
-  and exit 1 with `Mypy warnings are errors.` if any warning line appears.
-- **Inputs/outputs**: the mypy `files` list in `pyproject.toml`
-  (`apps/api/app/domain`, `services/voice-agent/generation.py`); mypy's report.
+- **Purpose**: the enforced type gate: ty (Rust, about 1 s), warnings are failures even
+  when ty exits zero. It replaced strict mypy (about 8 s) on 3 Dec.
+- **Usage**: `bash scripts/check_types.sh [ty args...]`; `"$@"` is forwarded to
+  `uv run --locked ty check`.
+- **What it does**: `cd` to the git root, capture ty's output into a temp file, print it,
+  exit with ty's status when that is non-zero, then `grep -Ei '(^|[[:space:]])warning(\[|:)'`
+  and exit 1 with `Type checker warnings are errors.` if any warning line appears.
+- **Inputs/outputs**: `[tool.ty.src] include` in `pyproject.toml`
+  (`apps/api/app/domain`, `services/voice-agent/generation.py`); ty's report.
 - **Env vars**: none.
 - **Money / hosted services**: none.
 - **Who runs it**: `scripts/check_quality.sh` and `.github/workflows/checks.yml`
   (`bash scripts/check_types.sh`). Pinned by `tests/test_quality_hooks.py`.
-- **Why the warning rule**: `STYLE.md` states mypy strict mode plus `warn_unused_configs`
-  can warn without failing, so the wrapper makes warnings fatal.
+- **Why the warning rule**: `pyproject.toml` sets `error-on-warning`; the grep is a second
+  guard for a warning printed with a zero exit, so warnings stay fatal (`STYLE.md`).
 
 ## `scripts/install_hooks.sh`
 
@@ -88,7 +88,8 @@ adds test selection through `scripts/select_tests.py`. `scripts/docs_coverage.py
 - **What it runs** (three selector calls, then):
   - `uv run --locked python scripts/select_tests.py --root "$root" -- <changed...>` →
     pytest files; prints `Selected N test file(s).`, warns above 60, then
-    `uv run --locked pytest -q -p no:cacheprovider <files>`; prints
+    `uv run --locked pytest -q -p no:cacheprovider <files>` (with `-n auto`, pytest-xdist, when more
+    than 8 files are selected); prints
     `No Python tests selected.` when empty;
   - `... --web -- <changed...>` → changed `apps/web/src` sources; for an existing path it
     runs `pnpm --dir apps/web exec vitest related --run --passWithNoTests <paths relative

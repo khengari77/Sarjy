@@ -1,9 +1,17 @@
 name: checks
-on: [push, pull_request]
+# Pull requests are checked by their pull_request run; push runs only for main, so a PR commit runs once, not twice.
+on:
+  push:
+    branches: [main]
+  pull_request:
+# A newer commit on a PR cancels its older run; main keeps every run.
+concurrency:
+  group: checks-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 jobs:
-  checks:
+  python:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     container: mcr.microsoft.com/playwright:v1.65.0-noble
     defaults:
       run:
@@ -28,14 +36,40 @@ jobs:
       - run: uv run lint-imports
         env:
           PYTHONPATH: apps/api
+      # tests/test_web_accounts.py drives the built web server, so pytest needs the build.
+      - run: pnpm --dir apps/web build
+      - run: uv run pytest -q -n auto
+        env:
+          CI: "true"
+
+  web:
+    runs-on: ubuntu-24.04
+    # Passing runs of the old single job took 9-14 minutes (2 Dec) and 15 cancelled about one in three; this job is
+    # the web half of it.
+    timeout-minutes: 25
+    container: mcr.microsoft.com/playwright:v1.65.0-noble
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      # The deadline test's fake upstream (scripts/fake_api.py) runs on the project's Python.
+      - run: uv sync --locked
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.32.1
+      - run: pnpm --dir apps/web install --frozen-lockfile
       - run: pnpm --dir apps/web lint
       - run: pnpm --dir apps/web format:check
       - run: pnpm --dir apps/web test:unit
       - run: pnpm --dir apps/web check
       - run: pnpm --dir apps/web build
-      - run: uv run pytest -q
-        env:
-          CI: "true"
       - run: pnpm --dir apps/web test:browser
       - run: pnpm --dir apps/web test:account
       - run: pnpm --dir apps/web test:proxy
