@@ -344,12 +344,15 @@ tool guard still refuses an unsaid guess.
   phrases) runs `_wordle_direct("wordle-close")`. The web client normally answers those first and the
   worker suppresses the turn, so this is the fallback.
 - Otherwise `extract_guess(text)`: when the utterance is one five-letter word, or five spelled
-  letters with at most two other words that could be their spoken form (fillers ignored, everyday
-  words excluded; a question or a negation of the letters gives no guess), it runs
+  letters with at most two other words that could be their spoken form (fillers ignored; a question or a
+  negation of the letters gives no guess; six letters with one doubled, "G g r e a t", are read as the five),
+  it runs
   `_wordle_direct("wordle-guess", word=word, confirm=not counts_at_once(text))`. Only a clean
-  spelling counts immediately; a spoken word, or letters with a negation or a question opening, is
-  read back and counts only after a yes.
-- A non-guess utterance returns `None`, so the normal reply path continues.
+  spelling counts immediately; a spoken word (any word, even "great"), a repaired doubled letter, or
+  letters with a negation or a question opening, is read back and counts only after a yes.
+- No guess but a spelled run of four or more single letters that is not five (`spelling_miscount`): it
+  says "I heard N letters: …. Please spell five letters." instead of nothing.
+- Any other non-guess utterance returns `None`, so the normal reply path continues.
 
 When a direct line exists, `_serve` yields it as the whole answer, disarms any memory proposal and
 does not call the model.

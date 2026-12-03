@@ -27,6 +27,7 @@ from wordle_tools import (
     reads_back_guess,
     said_word,
     spelled_out,
+    spelling_miscount,
 )
 
 
@@ -273,7 +274,7 @@ def test_close_requests_and_guess_candidates():
     for text in ("Close the door", "I closed the popup", "Tell me a joke", "I want to stop", "Can we end the call?"):
         assert not is_close_request(text), text
     assert has_guess_candidate("I think it might be crane") and has_guess_candidate("s n a k e")
-    assert not has_guess_candidate("How are you?") and not has_guess_candidate("Close the popup.")
+    assert not has_guess_candidate("How are you?")
 
 
 def test_submit_tool_is_offered_for_every_turn_while_a_game_is_open():
@@ -299,7 +300,7 @@ def test_submit_without_a_guess_in_the_utterance_is_refused():
 
     _, agent = build(handler, published, active=True)
     agent.current_turn = "t1"
-    for text, word in (("Tell me a joke.", "joke"), ("I will close this later", "close"), ("Tell me a joke.", "crane")):
+    for text, word in (("Tell me a joke.", "joke"), ("I will close this later", "crane"), ("Tell me a joke.", "crane")):
         agent.current_text = text
         assert "did not say" in asyncio.run(agent.submit_wordle_guess._func(agent, ctx(), word=word))
     assert paths == [] and published == []
@@ -530,6 +531,88 @@ def test_spoken_words_are_read_back_but_spelled_letters_count_at_once():
     assert published == [("confirm_guess", "CRANE"), "refresh"]
 
 
+def test_a_letter_heard_twice_is_read_back_and_a_miscount_is_named_never_silent():
+    # Owner, 3 Dec: spelling "g r e a t" continuously was transcribed "G g r e a t." and nothing answered.
+    bodies: list[dict] = []
+    published: list = []
+
+    def handler(request):
+        body = json.loads(request.content)
+        bodies.append(body)
+        return httpx.Response(
+            200,
+            json={
+                "status": "confirm",
+                "ui": "confirm_guess",
+                "word": body["word"],
+                "spoken": "G, R, E, A, T. Is that your guess?",
+            },
+        )
+
+    async def say(agent, turn, text):
+        agent.current_turn, agent.current_text = turn, text
+        return await agent._wordle_turn_speech(llm.ChatMessage(id=turn, role="user", content=[text]))
+
+    async def run():
+        client, agent = build(handler, published, active=True)
+        async with client:
+            assert await say(agent, "t1", "G g r e a t.") == "G, R, E, A, T. Is that your guess?"
+            # Ambiguous (SPEED either way round) or the wrong count: say what was heard, record nothing.
+            assert await say(agent, "t2", "s s p e e d") == (
+                "I heard 6 letters: S, S, P, E, E, D. Please spell five letters."
+            )
+            assert await say(agent, "t3", "g r e a") == "I heard 4 letters: G, R, E, A. Please spell five letters."
+
+    asyncio.run(run())
+    # The repaired spelling is only read back (confirm), never counted at once; the miscounts send nothing.
+    assert [(body["word"], body["confirm"]) for body in bodies] == [("GREAT", True)]
+    assert published == [("confirm_guess", "GREAT")]
+
+
+def test_an_everyday_word_is_read_back_and_spelled_counts_at_once():
+    # Owner, 3 Dec: no list of "everyday words that are never guesses". A spoken word is always read back for a
+    # yes, so "Great." when it was not a guess is simply answered "no"; GREAT spelled counts at once.
+    bodies: list[dict] = []
+
+    def handler(request):
+        body = json.loads(request.content)
+        bodies.append(body)
+        if body.get("confirm"):
+            return httpx.Response(
+                200,
+                json={
+                    "status": "confirm",
+                    "ui": "confirm_guess",
+                    "word": "GREAT",
+                    "spoken": "G, R, E, A, T. Is that your guess?",
+                },
+            )
+        return httpx.Response(200, json={"status": "in_progress", "ui": "refresh", "spoken": "GREAT: G gray. 5 left."})
+
+    async def run():
+        client, agent = build(handler, [], active=True)
+        async with client:
+            agent.current_turn, agent.current_text = "t1", "g r e a t"
+            spelled = await agent._wordle_turn_speech(llm.ChatMessage(id="t1", role="user", content=["g r e a t"]))
+            agent.current_turn, agent.current_text = "t2", "Great."
+            said = await agent._wordle_turn_speech(llm.ChatMessage(id="t2", role="user", content=["Great."]))
+            return spelled, said
+
+    spelled, said = asyncio.run(run())
+    assert spelled == "GREAT: G gray. 5 left."
+    assert said == "G, R, E, A, T. Is that your guess?"
+    assert [(body["word"], body["confirm"]) for body in bodies] == [("GREAT", False), ("GREAT", True)]
+
+
+def test_spelling_parser_repairs_only_one_unambiguous_doubled_letter():
+    assert extract_guess("G g r e a t.") == "GREAT" and not counts_at_once("G g r e a t.")
+    assert extract_guess("c r r a n e") == "CRANE"
+    assert extract_guess("s s p e e d") is None  # SPEED or SSPED? not guessed at
+    assert extract_guess("g r e a t s") is None  # six different letters: no repair
+    assert spelling_miscount("c r a n e") is None and spelling_miscount("I owe you a tea") is None
+    assert spelling_miscount("g r e a t s") == ["G", "R", "E", "A", "T", "S"]
+
+
 def test_embedded_guess_tool_confirms_unless_the_user_spelled_it():
     bodies: list[dict] = []
 
@@ -743,5 +826,4 @@ def test_spoken_letters_spell_a_guess():
 def test_spoken_letter_words_outside_a_run_stay_words():
     for text in ("are you there", "why are you here", "oh I see", "you are why I play", "not see are a en ee"):
         assert extract_guess(text) is None, text
-    assert not has_guess_candidate("are you there")
     assert not said_word("are you there", "CRANE")
