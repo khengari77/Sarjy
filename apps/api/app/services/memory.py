@@ -693,10 +693,9 @@ class MemoryService:
                 visible = (*visible, Memory.status == status)
             if scope is not None:
                 visible = (*visible, Memory.scope == scope)
-            if scope == SCOPE_CONVERSATION and conversation_id is not None:
-                # The panel may list every chat's temporary facts, but a scoped
-                # request must never reveal another chat's temporary memory.
-                visible = (*visible, Memory.source_conversation_id == conversation_id)
+            # A temporary fact shows only in its own chat (owner, 3 Dec): the panel lists the permanent facts plus
+            # this chat's temporary ones, and only permanent facts before a chat exists (a new chat).
+            visible = (*visible, visible_in(conversation_id))
             total = await db.scalar(select(func.count()).select_from(Memory).where(*visible))
             rows = list(
                 (
