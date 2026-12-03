@@ -96,8 +96,9 @@ def test_a_judged_fact_gets_shape_checks_only():
 
 
 def test_a_bare_credential_mention_is_not_blocked_by_the_floor():
-    assert classify_sensitivity("I forgot my Netflix password") is Sensitivity.NORMAL
-    assert classify_sensitivity("my Netflix password is hunter22") is Sensitivity.CREDENTIAL
+    # On the observer path, where Jev's tier answer decides.
+    assert classify_sensitivity("I forgot my Netflix password", jev_checked=True) is Sensitivity.NORMAL
+    assert classify_sensitivity("my Netflix password is hunter22", jev_checked=True) is Sensitivity.CREDENTIAL
 
 
 # --- the observer: Jev decides contradiction -------------------------------------------------------------------------

@@ -111,7 +111,25 @@ def test_the_keyword_net_can_only_raise_sensitivity(model_label, net_label):
     ],
 )
 def test_classifier_examples(text, expected):
-    assert classify_sensitivity(text) is expected
+    # The observer's floor: Jev's tier question is also asked there.
+    assert classify_sensitivity(text, jev_checked=True) is expected
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "I use hunter2 as my gmail password",
+        "My gmail password hunter2",
+        "The password I use everywhere is hunter2",
+        "my wifi password's tiger99",
+        "wifi password fluffy123",
+        "I forgot my Netflix password",
+    ],
+)
+def test_without_jev_any_credential_word_blocks(text):
+    # The memory tool, the synchronous auto save, ask-mode confirmation and temporary facts never ask Jev's tier
+    # question, and a value can follow in any word order.
+    assert classify_sensitivity(text) is Sensitivity.CREDENTIAL
 
 
 def test_decisions_for_the_demo_script():

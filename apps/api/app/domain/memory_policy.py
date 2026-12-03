@@ -135,13 +135,27 @@ def has_long_number(text: str) -> bool:
     return looks_like_phone(text)
 
 
-def classify_sensitivity(text: str) -> Sensitivity:
-    """The deterministic floor: ``CREDENTIAL`` for a long number or a credential with its value, else ``NORMAL``.
+# Any credential word at all. Paths that never ask Jev's tier question (the memory tool, the synchronous auto save,
+# ask-mode confirmation, temporary facts) block on it, because a value can follow in any word order: "I use hunter2
+# as my gmail password". Only the observer, where Jev's tier answer decides, uses the narrower value-bearing floor.
+_CREDENTIAL_MENTION = re.compile(
+    r"\b(?:password|passcode|passphrase|pin (?:code|number)|cvv|cvc|api[ -]?(?:key|secret)|private key|ssh[ -]?key|"
+    r"seed phrase|recovery (?:code|phrase)|one[- ]time (?:code|password)|backup code|otp|social security|ssn|"
+    r"national id|passport number|safe combination|security code|(?:2fa|two[- ]factor) code)s?\b",
+    re.IGNORECASE,
+)
 
-    It can only block. Whether a fact is about health, money or another person, or is a credential mentioned without
-    its value, is Jev's tier question; none of those change what is saved in ``auto`` mode (owner, 2 Dec).
+
+def classify_sensitivity(text: str, *, jev_checked: bool = False) -> Sensitivity:
+    """The deterministic floor: ``CREDENTIAL`` for a long number or a credential, else ``NORMAL``.
+
+    It can only block. With ``jev_checked`` (the caller also asks Jev's tier question), only a credential given with
+    its value blocks, so "I forgot my Netflix password" passes to Jev. Without it, any credential word blocks.
+    Health, money and other people are never blocked in ``auto`` mode (owner, 2 Dec).
     """
     if has_long_number(text) or _CREDENTIAL.search(text):
+        return Sensitivity.CREDENTIAL
+    if not jev_checked and _CREDENTIAL_MENTION.search(text):
         return Sensitivity.CREDENTIAL
     return Sensitivity.NORMAL
 

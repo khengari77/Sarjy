@@ -285,7 +285,7 @@ async def _extract(
     fact = await fetch_observer_fact(user_text, api_key=deepseek_api_key, transport=transport, timeout=timeout)
     if fact is None:
         return None
-    plan = observer_plan("auto", combine(floor, classify_sensitivity(fact)), answers, explicit=False)
+    plan = observer_plan("auto", combine(floor, classify_sensitivity(fact, jev_checked=True)), answers, explicit=False)
     return (fact, plan) if plan is not Decision.SKIP else None
 
 
@@ -387,7 +387,7 @@ async def _observe(
     )
     if user_text is None:
         return None
-    floor = classify_sensitivity(user_text)
+    floor = classify_sensitivity(user_text, jev_checked=True)
     if floor is Sensitivity.CREDENTIAL or has_long_number(user_text) or len(user_text) > MAX_OBSERVER_CHARS:
         return None
     answers = await _jev_answers(jev, key, user_text)
