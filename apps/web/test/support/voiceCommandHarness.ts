@@ -28,7 +28,12 @@ export interface Backend {
 export async function mockBackend(page: Page): Promise<Backend> {
   const backend: Backend = { settingsWrites: [], actionWrites: [] };
   await page.route('**/api/v1/demo-session', (route) => route.fulfill({ json: { id: 'owner' } }));
-  await page.route('**/api/v1/conversations', (route) => route.fulfill({ json: [CHAT] }));
+  // GET lists the stored chat; POST is the new conversation Sarjy opens on every load (owner, 2 Dec).
+  await page.route('**/api/v1/conversations', (route) =>
+    route.fulfill({
+      json: route.request().method() === 'GET' ? [CHAT] : { id: 'c-new', title: 'New conversation', revision: 0 },
+    }),
+  );
   await page.route('**/api/v1/conversations/*/turns', (route) => route.fulfill({ json: [] }));
   await page.route('**/api/v1/conversations/*/tool-calls', (route) => route.fulfill({ json: [] }));
   await page.route('**/api/v1/settings', (route) => route.fulfill({ json: INITIAL_SETTINGS }));

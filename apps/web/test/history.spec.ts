@@ -39,6 +39,8 @@ test('the selected conversation exposes aria-current and a visible selection', a
   await gotoHistory(page);
 
   const first = page.getByRole('button', { name: 'Trip to Paris', exact: true });
+  await expect(first).not.toHaveAttribute('aria-current', 'page');
+  await first.click();
   await expect(first).toHaveAttribute('aria-current', 'page');
   await expectSelectionBackground(page, first);
 
@@ -82,7 +84,7 @@ test('resuming a conversation loads turns without starting a microphone session'
   });
   await gotoHistory(page);
   await page.getByRole('button', { name: 'Work ideas', exact: true }).click();
-  await expect.poll(() => mocked.turns.length).toBeGreaterThanOrEqual(2);
+  await expect.poll(() => mocked.turns.some((url) => url.includes('/c3/turns'))).toBe(true);
   expect(sessionPosts).toBe(0);
   await expect(page.locator('.orb-button')).toBeEnabled();
 });
@@ -120,6 +122,8 @@ test('switching chats mid-call requires an explicit end and switch', async ({ pa
 
   await gotoHistory(page);
   await expect(page.locator('.orb-button')).not.toHaveAttribute('data-renderer', 'static');
+  // Opening Sarjy starts a new conversation, so pick the stored chat explicitly (owner, 2 Dec).
+  await page.getByRole('button', { name: 'Trip to Paris', exact: true }).click();
   await page.locator('.orb-button').click();
   await expect(page.getByRole('button', { name: 'End call', exact: true })).toBeVisible();
 
@@ -159,6 +163,8 @@ test('starting a new conversation mid-call requires the same confirmation', asyn
 
   await gotoHistory(page);
   await expect(page.locator('.orb-button')).not.toHaveAttribute('data-renderer', 'static');
+  // Opening Sarjy starts a new conversation, so pick the stored chat explicitly (owner, 2 Dec).
+  await page.getByRole('button', { name: 'Trip to Paris', exact: true }).click();
   await page.locator('.orb-button').click();
   await expect(page.getByRole('button', { name: 'End call', exact: true })).toBeVisible();
 
