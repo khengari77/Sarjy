@@ -37,6 +37,8 @@ export interface SettingsSnapshot {
   response_preference: string;
   /** Optional so payloads from before the memory-mode setting still validate. */
   memory_mode?: MemoryMode;
+  /** A wheel-of-emotions tone (server list, `GET /v1/tones`); `null` is Sarjy's own character. Optional for older payloads. */
+  tone?: string | null;
   revision: number;
 }
 
@@ -123,6 +125,7 @@ function isSettings(value: unknown): value is SettingsSnapshot {
       value.memory_mode === 'off' ||
       value.memory_mode === 'ask' ||
       value.memory_mode === 'auto') &&
+    (value.tone === undefined || value.tone === null || typeof value.tone === 'string') &&
     typeof value.revision === 'number' &&
     Number.isInteger(value.revision) &&
     value.revision >= 0
@@ -136,6 +139,7 @@ const SETTINGS_ACTIONS: ReadonlySet<string> = new Set([
   'SetSpeakingSpeed',
   'SetCaptionsVisible',
   'SetMemoryMode',
+  'SetTone',
 ]);
 
 function isMemoryChange(value: unknown): value is MemoryChange {
@@ -242,7 +246,10 @@ export function createCommandStore(state: CommandState, options: CommandStoreOpt
   function hydrate(settings: Partial<SettingsSnapshot>) {
     // A late bootstrap read must never clobber a newer applied command.
     if (settings.revision !== undefined && settings.revision < state.settings.revision) return;
-    state.settings = { ...state.settings, ...settings };
+    const next = { ...state.settings, ...settings };
+    // The server leaves an empty tone out, so a full snapshot without one means Sarjy's own self, not "unchanged".
+    if (isSettings(settings) && settings.tone === undefined) delete next.tone;
+    state.settings = next;
   }
 
   /** Record a failed GUI gesture without changing state or the trace. */

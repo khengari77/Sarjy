@@ -20,8 +20,10 @@ from sqlalchemy import func, select
 from app.domain.commands import (
     RENAME_CHAT_ACTION,
     TEMPORARY_MEMORY_OFF_COPY,
+    TONE_REFUSED_DETAIL,
     CommandKind,
     CommandResult,
+    ToneRefusal,
     command_result,
     failed_result,
     memory_forget_everything_requested,
@@ -30,8 +32,10 @@ from app.domain.commands import (
     parse_chat_rename,
     parse_exact_command,
     parse_exclusion_confirmation,
+    parse_tone_command,
     parse_voice_gender,
     parse_voice_selection,
+    tone_refusal_spoken,
     unknown_result,
     unsupported_command,
     unsupported_result,
@@ -47,6 +51,7 @@ from app.domain.contracts import (
     SetMemoryMode,
     SetSpeakingSpeed,
     SetTheme,
+    SetTone,
     UserSettings,
 )
 from app.domain.ui_routing import (
@@ -59,6 +64,7 @@ from app.domain.ui_routing import (
     UiClassification,
     UiConfirmDecision,
     UiMemoryUndoDecision,
+    UiToneRefusedDecision,
     UiVoiceGenderDecision,
     UiWordleOpenDecision,
     answer_decision,
@@ -122,13 +128,20 @@ class _TurnClassification:
     """
 
     def __init__(
-        self, classifier: UiClassifier | None, text: str, request_id: str, *, wordle_open: bool = False
+        self,
+        classifier: UiClassifier | None,
+        text: str,
+        request_id: str,
+        *,
+        wordle_open: bool = False,
+        tones: bool = False,
     ) -> None:
         self._classifier = classifier
         self._text = text
         self._request_id = request_id
         # The game question is added only while the Wordle popup is open, so classifiers without it keep working.
         self._extra = {"wordle_open": True} if wordle_open else {}
+        self._tones = tones
         self._asked = False
         self._result: UiClassification | None = None
 
@@ -139,7 +152,7 @@ class _TurnClassification:
     async def get(self) -> UiClassification | None:
         if not self._asked:
             self._asked = True
-            if self._classifier is not None and should_classify_early(self._text):
+            if self._classifier is not None and should_classify_early(self._text, tones=self._tones):
                 try:
                     self._result = await self._classifier.classify(
                         request_id=self._request_id, instruction=self._text, **self._extra
@@ -183,6 +196,7 @@ async def handle_finalized_utterance(
     wordle_open: bool = False,
     temporary_memory_producer: bool = False,
     asked_at: str | None = None,
+    tones_enabled: bool = False,
 ) -> CommandResult | None:
     """Interpret and, when deterministic, execute exactly one action.
 
@@ -195,7 +209,9 @@ async def handle_finalized_utterance(
     the action grammar. Only one question can be open at a time (see ``services/call_confirmations.py``).
     ``asked_at`` is the source turn's stored time: a call question counts its "next turn" from it.
     """
-    classification = _TurnClassification(ui_classifier, text, request_id, wordle_open=wordle_enabled and wordle_open)
+    classification = _TurnClassification(
+        ui_classifier, text, request_id, wordle_open=wordle_enabled and wordle_open, tones=tones_enabled
+    )
     answered = await _answer_pending(
         db,
         owner_id=owner_id,
@@ -213,7 +229,7 @@ async def handle_finalized_utterance(
         return answered
 
     resolved = await _resolve_action(
-        text, request_id, catalog, approved_voice_ids, classification, wordle_enabled, wordle_open
+        text, request_id, catalog, approved_voice_ids, classification, wordle_enabled, wordle_open, tones_enabled
     )
     if isinstance(resolved, CommandResult):
         return resolved
@@ -252,20 +268,8 @@ async def handle_finalized_utterance(
     # POST /v1/settings/actions, never the conversation-scoped dispatcher. The
     # worker reads the frozen snapshot at the next turn, so a committed speed is
     # heard from the next reply, not mid-sentence.
-    if isinstance(action, (AdjustSpeakingSpeed, SetSpeakingSpeed)):
-        amount = f"{action.delta:+.1f}" if isinstance(action, AdjustSpeakingSpeed) else f"{action.speed:.1f}"
-        return await _run_setting(
-            db,
-            owner_id=owner_id,
-            request_id=f"speed:{settings_revision}:{amount}",
-            settings_revision=settings_revision,
-            action=action,
-            catalog=catalog,
-            approved_voice_ids=approved_voice_ids,
-            spoken=None,
-        )
-    if isinstance(action, SetCaptionsVisible):
-        setting_request = f"captions:{settings_revision}:{'on' if action.visible else 'off'}"
+    setting_request = _plain_setting_request(action, settings_revision)
+    if setting_request is not None:
         return await _run_setting(
             db,
             owner_id=owner_id,
@@ -416,11 +420,19 @@ async def _resolve_action(
     classification: _TurnClassification,
     wordle_enabled: bool = False,
     wordle_open: bool = False,
+    tones: bool = False,
 ) -> tuple[Action | None, str | None] | CommandResult | _AskFirst | _MemoryUndo:
-    """Exact grammar first, then voice names, then Jev (only on a full miss)."""
+    """Exact grammar first (with the tone rows while tones are on), then voice names, then Jev (only on a full miss)."""
     action = parse_exact_command(text)
     if action is not None:
         return action, None
+    tone = parse_tone_command(text) if tones else None
+    if isinstance(tone, ToneRefusal):
+        return unsupported_result(
+            request_id=request_id, detail=TONE_REFUSED_DETAIL, spoken=tone_refusal_spoken(tone.word)
+        )
+    if tone is not None:
+        return tone, None
     voice = await _voice_selection(text, request_id, catalog, approved)
     if voice is None and classification.available:
         voice = await _jev_ui_action(classification, text, request_id, catalog, approved, wordle_enabled, wordle_open)
@@ -466,6 +478,8 @@ async def _jev_ui_action(
         return _AskFirst(decision.action)
     if isinstance(decision, UiMemoryUndoDecision):
         return _MemoryUndo()
+    if isinstance(decision, UiToneRefusedDecision):
+        return unsupported_result(request_id=request_id, detail=TONE_REFUSED_DETAIL, spoken=tone_refusal_spoken())
     if isinstance(decision, UiVoiceGenderDecision):
         return await _gendered_voice(decision.gender, request_id, catalog, approved)
     if isinstance(decision, UiWordleOpenDecision) and wordle_enabled:
@@ -673,6 +687,23 @@ async def _run_memory_command(operation, *, request_id: str) -> CommandResult:
         return failed_result(request_id=request_id, detail=exc.code)
     except Exception:
         return unknown_result(request_id=request_id, detail="MEMORY_COMMAND_DELIVERY_UNKNOWN")
+
+
+def _plain_setting_request(action: Action, settings_revision: int) -> str | None:
+    """The settings write key for speed, captions and tone, which speak the standard outcome; ``None`` for others.
+
+    The tone is owner-scoped like speed and captions; the API reads it into the next turn's prompt and never sends it
+    to the worker.
+    """
+    if isinstance(action, AdjustSpeakingSpeed):
+        return f"speed:{settings_revision}:{action.delta:+.1f}"
+    if isinstance(action, SetSpeakingSpeed):
+        return f"speed:{settings_revision}:{action.speed:.1f}"
+    if isinstance(action, SetCaptionsVisible):
+        return f"captions:{settings_revision}:{'on' if action.visible else 'off'}"
+    if isinstance(action, SetTone):
+        return f"tone:{settings_revision}:{action.tone or 'self'}"
+    return None
 
 
 async def _run_setting(

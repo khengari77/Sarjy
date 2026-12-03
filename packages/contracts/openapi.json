@@ -480,6 +480,25 @@
         }
       }
     },
+    "/v1/tones": {
+      "get": {
+        "summary": "Tones",
+        "description": "The offered tones; ``enabled`` is false while the persona is off, and the web then hides the control.",
+        "operationId": "tones_v1_tones_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TonesView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/onboarding": {
       "get": {
         "summary": "Get Onboarding",
@@ -3614,6 +3633,46 @@
         "title": "SetTheme",
         "type": "object"
       },
+      "SetTone": {
+        "additionalProperties": false,
+        "description": "Choose how Sarjy talks (PERSONA_ENABLED). ``None`` goes back to Sarjy's own character.",
+        "properties": {
+          "kind": {
+            "const": "SetTone",
+            "default": "SetTone",
+            "title": "Kind",
+            "type": "string"
+          },
+          "tone": {
+            "anyOf": [
+              {
+                "enum": [
+                  "serious",
+                  "joyful",
+                  "interested",
+                  "proud",
+                  "accepted",
+                  "powerful",
+                  "peaceful",
+                  "intimate",
+                  "optimistic",
+                  "excited",
+                  "amazed",
+                  "critical"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Tone"
+          }
+        },
+        "title": "SetTone",
+        "type": "object"
+      },
       "SettingsActionResult": {
         "properties": {
           "kind": {
@@ -3623,7 +3682,8 @@
               "SetSpeakingSpeed",
               "SelectApprovedVoice",
               "SetCaptionsVisible",
-              "SetMemoryMode"
+              "SetMemoryMode",
+              "SetTone"
             ],
             "title": "Kind"
           },
@@ -3689,6 +3749,9 @@
                 "$ref": "#/components/schemas/SetCaptionsVisible"
               },
               {
+                "$ref": "#/components/schemas/SetTone"
+              },
+              {
                 "$ref": "#/components/schemas/SetMemoryMode"
               },
               {
@@ -3721,6 +3784,7 @@
                 "SetMemoryMode": "#/components/schemas/SetMemoryMode",
                 "SetSpeakingSpeed": "#/components/schemas/SetSpeakingSpeed",
                 "SetTheme": "#/components/schemas/SetTheme",
+                "SetTone": "#/components/schemas/SetTone",
                 "ShowConversationHistory": "#/components/schemas/ShowConversationHistory",
                 "ShowHelp": "#/components/schemas/ShowHelp"
               }
@@ -3833,6 +3897,48 @@
           "conversation_id"
         ],
         "title": "StartVoice"
+      },
+      "ToneGroup": {
+        "properties": {
+          "sector": {
+            "type": "string",
+            "title": "Sector"
+          },
+          "tones": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tones"
+          }
+        },
+        "type": "object",
+        "required": [
+          "sector",
+          "tones"
+        ],
+        "title": "ToneGroup"
+      },
+      "TonesView": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/ToneGroup"
+            },
+            "type": "array",
+            "title": "Groups"
+          }
+        },
+        "type": "object",
+        "required": [
+          "enabled",
+          "groups"
+        ],
+        "title": "TonesView"
       },
       "TurnContextBudget": {
         "properties": {
@@ -4665,6 +4771,32 @@
             "title": "Memory Mode",
             "type": "string"
           },
+          "tone": {
+            "anyOf": [
+              {
+                "enum": [
+                  "serious",
+                  "joyful",
+                  "interested",
+                  "proud",
+                  "accepted",
+                  "powerful",
+                  "peaceful",
+                  "intimate",
+                  "optimistic",
+                  "excited",
+                  "amazed",
+                  "critical"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Tone"
+          },
           "revision": {
             "default": 0,
             "minimum": 0,
@@ -5347,6 +5479,9 @@
           },
           {
             "$ref": "#/components/schemas/SetCaptionsVisible"
+          },
+          {
+            "$ref": "#/components/schemas/SetTone"
           },
           {
             "$ref": "#/components/schemas/SetMemoryMode"

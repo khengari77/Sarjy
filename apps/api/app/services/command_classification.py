@@ -25,6 +25,7 @@ from app.domain.commands import (
     parse_chat_rename,
     parse_exact_command,
     parse_exclusion_confirmation,
+    parse_tone_command,
     parse_voice_gender,
     parse_voice_selection,
 )
@@ -40,9 +41,9 @@ def classification_key(conversation_id: str, request_id: str) -> str:
     return f"{conversation_id}:{request_id}"
 
 
-def should_classify_early(text: str) -> bool:
-    """Texts every deterministic path in ``/command`` (exact grammar, memory commands, voice names, a chat rename)
-    leaves to Jev.
+def should_classify_early(text: str, *, tones: bool = False) -> bool:
+    """Texts every deterministic path in ``/command`` (exact grammar, memory commands, voice names, a chat rename,
+    and the tone rows while ``tones`` is on) leaves to Jev.
 
     Pure text checks only, so a turn that ``/command`` answers without Jev does not spend a Jev request here. A text
     these checks pass but a database-backed path still answers is the only waste; it costs one request.
@@ -55,6 +56,7 @@ def should_classify_early(text: str) -> bool:
         and parse_voice_gender(text) is None
         and parse_voice_selection(text) is None
         and parse_chat_rename(text) is None
+        and not (tones and parse_tone_command(text) is not None)
     )
 
 
@@ -72,7 +74,10 @@ class ClassificationStore:
         capacity: int = CAPACITY,
         ttl_seconds: float = TTL_SECONDS,
         clock: Callable[[], float] = time.monotonic,
+        tones: bool = False,
     ) -> None:
+        # Tones on (PERSONA_ENABLED): a tone row is answered without Jev, so it is not classified here either.
+        self._tones = tones
         self._entries: OrderedDict[str, _Entry] = OrderedDict()
         # The event loop keeps only weak references to tasks: hold every running one until it finishes.
         self._running: set[asyncio.Task[UiClassification | None]] = set()
@@ -82,7 +87,7 @@ class ClassificationStore:
 
     def start(self, key: str, text: str, classifier: UiClassifier | None) -> None:
         """Begin the one classification of this turn; a repeat for the same key and text keeps the running one."""
-        if classifier is None or not should_classify_early(text):
+        if classifier is None or not should_classify_early(text, tones=self._tones):
             return
         self._expire()
         existing = self._entries.get(key)
