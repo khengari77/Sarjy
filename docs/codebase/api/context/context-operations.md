@@ -265,8 +265,7 @@ tries to commit.
   status filters.
 - `tests/test_secret_comparison.py` — token comparison.
 - `tests/test_action_transactions.py`, `tests/test_action_leases.py`,
-  `tests/test_action_leases_postgres.py`, `tests/test_action_extraction.py` —
-  dispatcher leases, the single commit and handler extraction.
+  `tests/test_action_leases_postgres.py` — dispatcher leases and the single commit.
 - `tests/test_context.py` and the other `tests/test_context_*.py` route tests
   pin the HTTP mapping; [`../routes/context-routes.md`](../routes/context-routes.md)
   lists the wire models.

@@ -58,7 +58,7 @@ wide `flock /tmp/sarjy-browser-tests.lock` around them. `CONTRIBUTING.md`
 | Help phrases | `test_command_phrases.py` | Every phrase in `packages/contracts/command-phrases.json` (kinds `exact`, `voice`, `remember`, `forget`, `undo`, `conversational`) runs through the real parsers; every section has English and Arabic labels; "What do you remember?" is deliberately unlisted because it matches `MEMORY_SEARCH_UNSUPPORTED`. |
 | Web boundary | `test_web_accounts.py`, `test_development_access.py` | The proxied production web server boundary in account mode (it starts the built server and the API), the unprotected demo cookie, limits and the refusal to boot a protected deployment without accounts. |
 | Platform and quality | `test_architecture.py`, `test_contracts.py`, `test_contracts_drift.py`, `test_documentation.py`, `test_test_configuration.py`, `test_select_tests.py`, `test_quality_hooks.py`, `test_regression_env.py`, `test_resource_*.py`, `test_worker_packaging.py`, `test_secret_comparison.py`, `test_db_diagnostic.py`, `test_server_timing.py`, `test_functional_core.py`, `test_properties.py` | Import layers, contract drift, local doc links and retired status phrases, pytest discovery, the pre-push selector and hooks, offline CI preflight, resource lifetimes, the worker build context, constant-time secret comparison, statement timing. |
-| Script logic | `test_day2_routing_benchmark.py`, `test_greeting_assets.py`, `test_jev_ui_eval_report.py`, `test_latency_charts.py`, `test_memory_policy_cases.py`, `test_turn_latency_report.py`, `test_turn_timeline.py`, `test_voice_latency_probe_guard.py`, `test_voice_latency_stats.py` | The pure logic and offline guards of the scripts documented in this area. |
+| Script logic | `test_greeting_assets.py`, `test_jev_ui_eval_report.py`, `test_latency_charts.py`, `test_memory_policy_cases.py`, `test_turn_latency_report.py`, `test_turn_timeline.py`, `test_voice_latency_probe_guard.py`, `test_voice_latency_stats.py` | The pure logic and offline guards of the scripts documented in this area. |
 
 `tests/test_documentation.py` is worth knowing when editing markdown: it walks every `.md`
 file in the repository (excluding `.git`, `.venv`, `node_modules`, `artifacts`,
@@ -103,8 +103,8 @@ locally.
 - Fake providers live in ordinary test modules, not a shared conftest: `FakeEmbedder` in
   `tests/test_memory.py` and `tests/test_context_workflow.py`, `FixtureSource` in
   `tests/test_wordle_source.py`; `tests/sim/wordle_sim.py` imports both.
-- Data fixtures under `tests/fixtures/`: `day2_routing_cases.json`,
-  `jev_memory_live_cases.json`, `jev_ui_live_cases.json`, `memory_policy_cases.json`,
+- Data fixtures under `tests/fixtures/`: `jev_contradiction_live_cases.json`,
+  `jev_memory_live_cases.json`, `jev_observer_live_cases.json`, `jev_ui_live_cases.json`, `memory_policy_cases.json`,
   `memory_recall_cases.json`.
 - `tests/sim/wordle_sim.py` is not a pytest module (no `test_` prefix). It drives
   `SarjyAgent` with the real DeepSeek provider and spends money, so it is run by hand

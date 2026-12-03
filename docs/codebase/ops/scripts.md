@@ -33,10 +33,10 @@ money or touches a hosted service.
 | `scripts/jev_answer_eval.py` | Live Jev yes/no/other answer evaluation, before (exact words) and after, plus paired latency. | **Quota** Jev calls | [scripts-benchmarks-and-evals.md](scripts-benchmarks-and-evals.md) |
 | `scripts/jev_memory_eval.py` | Live Jev `memory_op` evaluation. | **Quota** Jev calls | [scripts-benchmarks-and-evals.md](scripts-benchmarks-and-evals.md) |
 | `scripts/jev_observer_eval.py` | Live Jev background-observer evaluation (save/skip). | **Quota** Jev calls | [scripts-benchmarks-and-evals.md](scripts-benchmarks-and-evals.md) |
+| `scripts/jev_contradiction_eval.py` | Live Jev contradiction evaluation (replace or keep), before/after numbers. | **Quota** Jev calls | [scripts-benchmarks-and-evals.md](scripts-benchmarks-and-evals.md) |
 | `scripts/jev_ui_eval.py` | Live Jev UI-command evaluation with a JSON report. | **Quota** Jev calls | [scripts-benchmarks-and-evals.md](scripts-benchmarks-and-evals.md) |
 | `scripts/memory_policy_baseline.py` | Offline memory-policy baseline report. | No | [scripts-benchmarks-and-evals.md](scripts-benchmarks-and-evals.md) |
 | `scripts/profile_turn.py` | In-process CPU profile of turn start on a seeded SQLite database. | No | [scripts-benchmarks-and-evals.md](scripts-benchmarks-and-evals.md) |
-| `scripts/day2_routing_benchmark.py` | Resumable routing benchmark over a frozen 24-case fixture. | Offline by default; `--live` delegates to an operator module | [scripts-benchmarks-and-evals.md](scripts-benchmarks-and-evals.md) |
 | `scripts/voice_latency_probe.py` | Phrase WAV synthesis, live LiveKit probe, offline report. | **Spends money** with `--live` | [scripts-voice-latency.md](scripts-voice-latency.md) |
 | `scripts/voice_latency_stats.py` | Pure statistics and turn decisions for the probe. | No | [scripts-voice-latency.md](scripts-voice-latency.md) |
 | `scripts/voice_latency_phrases.json` | The 20 probe phrases (`id`, `category`, `text`). | No | [scripts-voice-latency.md](scripts-voice-latency.md) |
@@ -46,7 +46,7 @@ Every script is run from the repository root with `uv run python scripts/<name>.
 environment variable. `scripts/diagnostics/test_resource_diagnostic_cases.py` is a pytest
 target and `scripts/voice_latency_stats.py` is an imported library, so neither has a CLI.
 `sys.path` is inserted for `apps/api` by each Python script that imports the application,
-except the Jev evaluation scripts: `scripts/jev_memory_eval.py`, `scripts/jev_observer_eval.py`
+except the Jev evaluation scripts: `scripts/jev_memory_eval.py`, `scripts/jev_observer_eval.py`, `scripts/jev_contradiction_eval.py`
 (whose docstrings ask for it) and `scripts/jev_ui_eval.py` all import `app.*` at module level and therefore need
 `PYTHONPATH=apps/api`. No script sets it itself.
 

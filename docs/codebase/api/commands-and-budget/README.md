@@ -29,8 +29,7 @@ speculative reply and then awaits the `/internal/agent/command` response, which 
 `services/command_classification.py`, `services/jev_ui.py` and `services/budget.py` are
 hot. `services/actions.py` runs on the same request but makes no provider call.
 `services/jev.py` is present only through its circuit breaker, endpoint and
-reservation-callback alias; its routing client is off-path. `services/action_extraction.py`
-has no runtime importer.
+reservation-callback alias; its routing client is off-path.
 
 ## Index
 
@@ -38,7 +37,7 @@ has no runtime importer.
 |---|---|
 | [commands.md](commands.md) | `services/commands.py` (the orchestration entry and effect routing) and `domain/commands.py` (the whole-utterance grammar and `CommandResult` contract). |
 | [command-classification-and-jev-ui.md](command-classification-and-jev-ui.md) | `services/command_classification.py` (the early-call store), `services/jev_ui.py` (the live classifier), and `domain/ui_routing.py` (question wording, response validation, decision tree). |
-| [routing-and-dispatch.md](routing-and-dispatch.md) | `services/actions.py` (the live authorized dispatcher), the older `services/jev.py` + `domain/routing.py` routing stack, and the unused `services/action_extraction.py`. |
+| [routing-and-dispatch.md](routing-and-dispatch.md) | `services/actions.py` (the live authorized dispatcher), the older `services/jev.py` + `domain/routing.py` routing stack, and a note on the removed `services/action_extraction.py`. |
 | [budget.md](budget.md) | `services/budget.py`, `domain/budget.py`, and the neighbour `services/pipeline_settings.py`. |
 | [tool-operations.md](tool-operations.md) | `services/tool_operations.py` and `domain/tool_operations.py`: durable tool-call claims and replay policy. |
 
@@ -126,11 +125,10 @@ current turn; the older one classified intent, response tier and complexity.
 | `domain/ui_routing.py` | `JEV_MODEL` from `domain/routing.py` | shared model name |
 | `services/voice-agent/main.py` | `FORCED_MEMORY_TOOLS`, `FORCED_MEMORY_THRESHOLDS` from `domain/ui_routing.py`; `WORDLE_OPEN_DETAIL` from `wordle_tools.py` | the voice worker consumes the decision constants and the Wordle detail value |
 | `domain/memory_observer.py` | `JEV_MODEL` from `domain/routing.py`; `CONFIDENCE_THRESHOLD`, `_parse_answer` from `domain/ui_routing.py` | reuses the live threshold and a private parser |
-| test/benchmark code only | `JevClient` from `services/jev.py`; `extract_action` from `services/action_extraction.py` | the older stack has no runtime caller |
+| test code only | `JevClient` from `services/jev.py` | the older stack has no runtime caller |
 | `services/titles.py`, `services/memory.py`, `services/memory_producer.py` | `services/budget.py` | direct ledger callers |
 
-`services/commands.py` does not import `services/jev.py` or
-`services/action_extraction.py`. `services/actions.py` is not part of the older
+`services/commands.py` does not import `services/jev.py`. `services/actions.py` is not part of the older
 classifier stack: it is the live effect layer used by `services/commands.py` and
 `routes/actions.py`.
 
@@ -167,5 +165,5 @@ the effects and the replaced stack. [budget.md](budget.md) and
 ## Coverage check
 
 ```bash
-python3 scripts/docs_coverage.py --missing | grep -E "services/(commands|command_classification|jev|jev_ui|action_extraction|actions|budget|tool_operations|pipeline_settings)\.py|domain/(commands|routing|ui_routing|budget|tool_operations)\.py"
+python3 scripts/docs_coverage.py --missing | grep -E "services/(commands|command_classification|jev|jev_ui|actions|budget|tool_operations|pipeline_settings)\.py|domain/(commands|routing|ui_routing|budget|tool_operations)\.py"
 ```

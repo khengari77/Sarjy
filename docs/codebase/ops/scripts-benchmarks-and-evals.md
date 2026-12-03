@@ -105,7 +105,9 @@ None is part of CI.
   keyword floor) with `expected`. Output is the same `MISS ...` lines and
   `correct N/M latency ms: ...` summary as `jev_memory_eval.py`.
 - **Results**: 2 Dec, 13/19 with the old fact question (every fact about another person
-  missed), 19/19 after it was widened to people in the speaker's life; median 189 ms.
+  missed), 19/19 after it was widened to people in the speaker's life; median 189 ms. Still
+  19/19 after R1 narrowed the negation question (a correction that states the new value is
+  saved, not skipped); median 252 ms.
 - **Env vars**: `JEV_API_KEY`. **Money**: metered/quota Jev calls.
 
 | Symbol | What it does |
@@ -135,6 +137,27 @@ None is part of CI.
 | `_post` | One timed Jev request; any transport or JSON error is `None`. |
 | `latency` | Paired with/without-answer timings, p50 and p90 each. |
 | `main` | Key guard, loop, report file (written even when interrupted) and summary. |
+
+## `scripts/jev_contradiction_eval.py`
+
+- **Purpose**: live evaluation of the background save's contradiction decision over
+  `tests/fixtures/jev_contradiction_live_cases.json` (22 labelled pairs of a saved fact and a
+  new one: tea/espresso, sister doctor/pregnant, city moves, job changes, name, age, diet,
+  allergies, other people). Manual, never run in CI, makes quota calls.
+- **Usage**: `PYTHONPATH=apps/api JEV_API_KEY=... uv run python scripts/jev_contradiction_eval.py`.
+- **What it does**: for each pair it reports "before" (the pre-R1 regex subject-slot rule) and
+  "after" (Jev's replacement question, `build_replacement_request` with one saved fact), prints
+  each pair either gets wrong, and the Jev latency.
+- **Results**: 2 Dec, before (subject slots) 11/22, after (Jev) 22/22; Jev median 236 ms, p90
+  281 ms. The slots missed every replacement worded as a change ("I moved to Dubai") and
+  replaced "My sister is a doctor" with "My sister is pregnant".
+- **Env vars**: `JEV_API_KEY`. **Money**: metered/quota Jev calls (22 per run).
+
+| Symbol | What it does |
+|---|---|
+| `slot_replaces` | The pre-R1 rule: both parse, share `resolve_subject`, and the saved value or negation differs. |
+| `jev_replaces` | One Jev replacement request; the verdict (`None` on any error) and the round trip in ms. |
+| `main` | Key guard, loop over the fixture, before/after accuracy and latency summary. |
 
 ## `scripts/jev_ui_eval.py`
 
@@ -240,97 +263,3 @@ None is part of CI.
 | `instrument` | Installs the phase timers on the turn-start handler functions that exist, on `jsonable_encoder`, and on a `ModelRequest` subclass that times validation. |
 | `worker_cost` | Measures, 25 times each, JSON decoding, `snapshot_request` validate-and-hash, and the bounds-check serialisation of the last response. |
 | `main` | Async driver: optional instrumentation, temp database, seed, warm-up, timed runs, cProfile tables, worker cost. The argparse block lives under `if __name__ == "__main__"`. |
-
-## `scripts/day2_routing_benchmark.py`
-
-- **Purpose**: resumable benchmark comparing local/exact routing, Jev-assisted routing and
-  a direct primary classifier over a frozen 24-case fixture (8 tuning, 16 holdout). The
-  default is an offline dry run that validates fixtures and report shape; `--scripted`
-  replays recorded responses through the real validators; `--live` requires an injected
-  client module because the repository ships no live provider adapter and the script never
-  creates a spending ledger (docstring).
-- **Usage**:
-  - `uv run python scripts/day2_routing_benchmark.py` — dry run (same as `--dry-run`);
-  - `--scripted PATH` — replay recorded JSON responses;
-  - `--live --live-module PATH` — live mode; `--live` without `--live-module` exits with
-    `--live requires --live-module; no unreviewed live adapter is built in`;
-  - `--cases PATH` (default `tests/fixtures/day2_routing_cases.json`), `--cache PATH`,
-    `--report PATH`, `--live-module PATH`,
-    `--direct-input-price FLOAT` / `--direct-output-price FLOAT` (must be given together).
-  - `--dry-run`, `--scripted` and `--live` are mutually exclusive.
-- **Caching**: `ResultCache` is one JSON file per mode (`--cache`, else
-  `artifacts/day2-routing-benchmark/cache-scripted.json` or `.../cache-live.json`), keyed
-  by mode, case id, router id, model, provenance and prompt hash. Entries carry their
-  provenance and a mismatch raises rather than silently reusing a result; writes go to a
-  temp file and replace. Failures are cached too, never dropped.
-  `DEFAULT_REPORT_PATH` is defined in the module but not wired to argparse: a report file is
-  written only when `--report` is passed.
-- **Gates and limits**: `GATE_INTENT_AGREEMENT = 0.90`,
-  `GATE_MAX_MEDIAN_OVERHEAD_MS = 250`, `HOLDOUT_SIZE = 16`, `TUNING_SIZE = 8`. The report
-  always sets `automatic_routing_enabled: False` and lists its limitations.
-- **Inputs/outputs**: the fixture (and script/live module) -> a JSON report on stdout and
-  optionally to `--report`.
-- **Env vars**: none read directly. Live providers come from the injected module.
-- **Money / hosted services**: dry run and scripted mode are offline. `--live` can spend
-  money through whatever the operator's module does; the script itself has no provider
-  client and no ledger.
-- **Who runs it**: a human (`docs/day2-routing-benchmark.md`); pinned by
-  `tests/test_day2_routing_benchmark.py`.
-- **Symbols**:
-
-| Symbol | What it does |
-|---|---|
-| `Case` | Frozen fixture case: id, split, text, expected intent/tier/complexity/action/effect/clarification, tags, rationale. |
-| `Fixture` | Versioned fixture: freeze metadata, holdout digest, approved voices, allowed operation ids, cases. |
-| `Price` | Input/output USD per million tokens (`None` means unpriced). |
-| `UsageRecord` | One provider/model/purpose token usage record. |
-| `RouterOutput` | One router's answer: intent, tier, complexity, action, authorised, request count, usage, reason, error, raw payload. |
-| `CaseResult` | Serialisable result row: case, router, model, prompt hash, mode, answer fields, elapsed ms, error. |
-| `Router` | `Protocol` for a router: `id`, `model`, `provenance`, `prompt_hash`, `route`. |
-| `_canonical` | Sorted, compact JSON for hashing. |
-| `holdout_digest` | SHA-256 over the canonical holdout cases. |
-| `load_fixture` | Parses the fixture JSON into `Fixture` and validates it. |
-| `validate_fixture` | 24 cases with 8 tuning/16 holdout, unique ids, all eight intents, all five tiers, required tags, per-case validation and an unchanged holdout digest. |
-| `_validate_case` | Split, intent, tier, complexity, action name, clarification/action exclusivity, effect presence and non-empty text. |
-| `_validate_effect` | Allowed effect keys and the required effect key per action kind. |
-| `_prompt_hash` | SHA-256 of a text. |
-| `_local_output` | Exact-command output as tier 1, simple, authorised, zero requests. |
-| `LocalRouter` | `id="local_exact"`, `provenance="local"`: `parse_exact_command` only. |
-| `LocalRouter.prompt_hash` | Hash of `local-exact:` + the text. |
-| `LocalRouter.route` | Exact parse -> `_local_output`, else an empty output. |
-| `JevAssistedRouter` | Exact first, then one Jev classification and at most one extraction. |
-| `JevAssistedRouter.prompt_hash` | Hash of the classification request, the extraction prompt and the generation config. |
-| `JevAssistedRouter.route` | Exact shortcut; classify; extract when `automatic_action_eligible`; returns `authorize_automatic_action(...)` as `authorized`. |
-| `ScriptedJevRouter` | Replays a recorded classification/extraction script through the real validators. |
-| `ScriptedJevRouter._allow_reservation` | Static "reservation always allowed" stub used by the real clients. |
-| `ScriptedJevRouter._scripted_classify` | Serves the recorded payload/status through `httpx.MockTransport` into a real `JevClient`. |
-| `ScriptedJevRouter._scripted_extract` | Serves the recorded extraction through the real `extract_action`; a missing entry becomes a `clarification` with reason `MISSING_SCRIPTED_EXTRACTION`. |
-| `ScriptedDirectRouter` | Replays the direct classifier's recorded answer (`id="direct"`, model `deepseek-flash`). |
-| `ScriptedDirectRouter.prompt_hash` | Hash of the router name and the text. |
-| `ScriptedDirectRouter.route` | Validates the recorded action with `parse_action` and returns usage, or a labelled error. |
-| `ResultCache` | Mode-specific JSON result cache with provenance checks and atomic writes. |
-| `ResultCache.key` | SHA-256 of mode, case, router id/model/provenance and prompt hash. |
-| `ResultCache.get` | Cached entry after a field-by-field provenance check; raises on mismatch. |
-| `ResultCache.put` | Stores one entry with its provenance fields and rewrites the file. |
-| `IsolatedActionState` | Per-case state: settings apply locally, external effects are mocked. |
-| `IsolatedActionState.apply` | Applies a typed action and returns the observable effect (settings change, navigation, mocked memory read, proposal, restore). |
-| `_effect_matches` | Compares an expected effect object with the actual one. |
-| `_settings_match` | Every expected setting key equals the actual value. |
-| `_terms_match` | All expected terms appear case-insensitively in the text. |
-| `_proposal_match` | Same term check over a proposal's query and keep list. |
-| `evaluate_result` | Per-case agreement flags plus `unsafe_proposal`, `unsafe_authorization`, `invalid_action`, and the applied effect. |
-| `_median` | Rounded median or `None`. |
-| `_cost` | Token cost from a `Price`, `None` when unpriced. |
-| `aggregate_results` | Per-router agreement rates, action/safety counts, request counts, usage and cost by model, latency list, failures. |
-| `holdout_gate` | Gate result for the holdout split with an explicit list of failure reasons (not live, non-live provenance, incomplete holdout/direct/pairs, intent agreement below threshold, unsafe authorisation, no paired latency, median overhead above the cap). |
-| `_case_result_from_cache` | Rebuilds a `CaseResult` from a cache entry using its dataclass fields. |
-| `_result_from_output` | Builds a `CaseResult` from a router output, prompt hash, mode and elapsed ms. |
-| `run_benchmark` | Cache-first loops over routers x cases, preserves exceptions as `EXCEPTION:<Class>`, writes every result to the cache, returns results and the report. |
-| `build_report` | Full report: fixture metadata, pricing, per-router aggregates, holdout gate, `automatic_routing_enabled: False`, limitations and per-case results. |
-| `dry_run_report` | Validation-only report: fixture metadata, empty routers, gate `NOT_EVALUATED`. |
-| `load_script` | Reads a script file, using its `responses` object when present. |
-| `extraction_generation_config` | `GenerationConfig` for the extraction model with optional prices. |
-| `scripted_routers` | The three scripted routers in comparison order. |
-| `_build_live_routers` | Imports an operator module and requires `build_routers(fixture, cache)`. |
-| `parse_args` | The flag set above. |
-| `main` | Mode dispatch, price wiring, cache choice, run, print and optional report write. |
