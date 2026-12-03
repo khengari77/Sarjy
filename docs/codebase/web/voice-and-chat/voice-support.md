@@ -578,7 +578,6 @@ down meters and runs the page cleanup.
 | `DevOverlay` | Dev-only overlay selector. | — | `'none'`, `'memory_work'`, `'confirming'`, `'muted'`, `'error'`. |
 | `StudioBoot` | Page state and callbacks. | — | `voice`, `catalog`, `conversation`, `restoreLanguage`, `setArabic`, `hydrateSettings`, `applyCommand`, `newConversation`, `setDevOverlay`, `run`, `getLanguage`, `onVoiceError`. |
 | `bootStudio(options)` | Wires every store and returns them. | options -> `{runtime, connection, conversations, catalogStore, cleanup}` | One runtime per page; cleanup is idempotent through its parts. |
-| `StudioBootResult` | Return type. | — | `ReturnType<typeof bootStudio>`. |
 
 ## voice/commandEffects.ts
 

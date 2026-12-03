@@ -40,14 +40,6 @@ function secure(response: Response): Response {
   return response;
 }
 
-/** Drop a `token` query parameter (old shared-token links) before it reaches a visible URL. */
-function nextPath(pathname: string, search: string): string {
-  const params = new URLSearchParams(search);
-  params.delete('token');
-  const query = params.toString();
-  return query ? `${pathname}?${query}` : pathname;
-}
-
 const refused = (status: number, message: string) =>
   new Response(message, { status, headers: { 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' } });
 
@@ -70,7 +62,7 @@ const accountGate: Handle = async ({ event, resolve }) => {
   if (session === 'valid') return secure(await resolve(event));
   // Not knowing is not the same as signed out: keep the cookie and say so.
   if (session === 'unavailable') return refused(503, 'Sarjy is not available right now. Try again shortly.');
-  const next = nextPath(pathname, search);
+  const next = `${pathname}${search}`;
   const door = next === '/' ? '/sign-in' : `/sign-in?next=${encodeURIComponent(next)}`;
   // A navigation inside the app: SvelteKit turns this into one its router follows.
   if (event.isDataRequest) throw redirect(303, door);
