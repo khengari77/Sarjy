@@ -19,16 +19,24 @@ def test_the_hint_names_an_untried_letter_and_a_fitting_word_that_is_not_the_ans
 
 def test_the_hint_never_offers_the_answer_a_guessed_word_or_one_too_close():
     found = hint("CRANE", ["BRACE"], WORDS)
-    assert found is not None and found.word not in {"CRANE", "BRACE"}
+    assert found is None or found.word not in {"CRANE", "BRACE"}
     for word in ("CRATE",):  # four positions shared with CRANE: too close to suggest
         assert sum(a == b for a, b in zip(word, "CRANE", strict=True)) > HINT_MAX_SHARED
-    assert hint("CRANE", [], ["CRATE", "CRANE"]) == WordleHint(letter="C", word=None)
+    # Only CRATE holds C and it is too close, so neither the letter nor a word can be offered.
+    assert hint("CRANE", [], ["CRATE", "CRANE"]) is None
 
 
-def test_without_a_fitting_word_for_the_letter_any_fitting_word_is_offered():
+def test_without_a_fitting_word_for_the_letter_the_letter_is_not_named():
     found = hint("QUART", ["CRANE", "MOIST"], hint_words())
-    assert found is not None and found.letter == "Q"
+    assert found is not None and found.letter is None
     assert found.word is not None and found.word != "QUART"
+
+
+def test_four_greens_never_give_the_answer_away():
+    # Review of #439: the one untried letter spelled the answer ("You haven't tried P." after SLANT for PLANT).
+    for answer, guesses in (("PLANT", ["SLANT"]), ("MIGHT", ["LIGHT", "RIGHT"]), ("CRANE", ["CRATE"])):
+        found = hint(answer, guesses, hint_words())
+        assert found is None or found.letter is None, found
 
 
 def test_every_hint_word_is_an_allowed_guess():

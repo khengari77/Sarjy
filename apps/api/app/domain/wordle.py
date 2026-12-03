@@ -139,8 +139,8 @@ def hint(answer: str, guesses: Sequence[str], allowed: Iterable[str]) -> WordleH
     The letter is the first letter of the answer that no guess has used. The word is a listed word that is not the
     answer and not already guessed, contains that letter, would have given every past guess exactly the marks it got
     (so it fits everything the player knows), and shares the most positions with the answer up to ``HINT_MAX_SHARED``.
-    When no such word has the letter, any fitting word is offered instead. Ties go to the alphabetically first word,
-    so the same game always gets the same hint.
+    When no such word has the letter, the letter is not named (it could single out the answer) and any fitting word
+    is offered instead. Ties go to the alphabetically first word, so the same game always gets the same hint.
     """
     solution = validate_answer(answer)
     tried = [normalize_guess(guess) for guess in guesses]
@@ -165,8 +165,12 @@ def hint(answer: str, guesses: Sequence[str], allowed: Iterable[str]) -> WordleH
                 best = (overlap, word)
         return best[1] if best is not None else None
 
-    # A fitting word with the untried letter; failing that, any fitting word (the letter is still named).
-    word = pick(letter) or (pick(None) if letter is not None else None)
+    # The letter is named only together with a fitting word that also holds it, so it never singles out the answer:
+    # with four greens the one untried letter would spell it (SLANT guessed, PLANT the answer: "You haven't tried P").
+    word = pick(letter) if letter is not None else None
+    if word is None:
+        letter = None
+        word = pick(None)
     if letter is None and word is None:
         return None
     return WordleHint(letter=letter, word=word)
