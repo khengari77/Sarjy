@@ -205,7 +205,7 @@ export function createWordleClient(send: RequestFn = request) {
     },
     /** What giving up says: a hint mid-game (never the answer), the answer once the game is over. */
     async hint(): Promise<string> {
-      const spoken = (await send('wordle/hint') as { spoken?: unknown } | null)?.spoken;
+      const spoken = ((await send('wordle/hint')) as { spoken?: unknown } | null)?.spoken;
       if (typeof spoken !== 'string' || !spoken) throw invalid();
       return spoken;
     },
