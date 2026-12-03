@@ -159,12 +159,25 @@ def turn_in_wordle(turn: Turn) -> bool:
 
 
 async def turn_has_memory_tool_call(db: AsyncSession, turn_id: str) -> bool:
-    """Whether the reply path already recorded a memory tool call for this user turn."""
-    return (
-        await db.scalar(
-            select(ToolCall.id).where(ToolCall.turn_id == turn_id, ToolCall.name.in_(MEMORY_TOOL_NAMES)).limit(1)
+    """Whether the reply path already handled memory for this user turn.
+
+    A save the tool refused (``rejected``: already saved, not rememberable, sensitive) changed nothing, so it does not
+    count: the model may have re-sent an older fact ("I live in Dubai" on the turn "I also really like espresso",
+    hosted 3 Dec), and the observer is then the only thing that keeps the new one. Its own Jev and credential checks
+    still apply. Every other memory tool call (a save in progress, a forget, a recall) still skips the turn.
+    """
+    rows = (
+        await db.execute(
+            select(ToolCall.name, ToolCall.result).where(
+                ToolCall.turn_id == turn_id, ToolCall.name.in_(MEMORY_TOOL_NAMES)
+            )
         )
-    ) is not None
+    ).all()
+    return any(not _refused_save(name, result) for name, result in rows)
+
+
+def _refused_save(name: str, result: object) -> bool:
+    return name == "memory_propose" and isinstance(result, dict) and result.get("status") == "rejected"
 
 
 async def _reply_status(db: AsyncSession, conversation_id: str, turn_id: str) -> str | None:

@@ -91,7 +91,9 @@ still calls it for an explicit "remember …" and for a change to a stored fact.
      `_reply_allows_observation`. `failed` never counts: it is also how the
      worker closes an early turn it did not adopt;
    - the reply did not already make a memory tool call
-     (`turn_has_memory_tool_call`);
+     (`turn_has_memory_tool_call`). A `memory_propose` the tool refused
+     (`status: rejected`, e.g. "already saved" when the model re-sent an older
+     fact) changed nothing and does not count (`_refused_save`);
    - the key is not already in `context_operations` or `memory_write_requests`;
    - the effective memory mode is `auto`.
 3. **Keyword floor.** `_observe` computes
@@ -218,7 +220,8 @@ path, behind a default-off flag.
 | `reply_key` | `"reply:" + turn_id`, the request id `turn/finalize` gives the assistant reply. | turn id → `str` |
 | `turn_armed_memory_proposal` | True when the turn snapshot holds a `memory_proposal` dict, i.e. turn start armed a spoken proposal (`ask` mode); the observer then never writes, so a spoken "no" always wins. | turn → `bool` |
 | `turn_in_wordle` | True only when the snapshot's `wordle_open` is `True`; Wordle mode forces memory off. | turn → `bool` |
-| `turn_has_memory_tool_call` | True when any `tool_calls` row for this turn has a name in `MEMORY_TOOL_NAMES`. | db, turn id → `bool` |
+| `turn_has_memory_tool_call` | True when any `tool_calls` row for this turn has a name in `MEMORY_TOOL_NAMES`, apart from a refused save. | db, turn id → `bool` |
+| `_refused_save` | True for a `memory_propose` row whose result status is `rejected` (nothing was saved). | name, result → `bool` |
 | `_reply_status` | Status of the reply turn `reply:<turn_id>` in this conversation, or `None`. | db, conversation id, turn id → `str \| None` |
 | `_reply_allows_observation` | True when the reply has status `completed`, or `interrupted` for a turn whose prompt left facts to the observer; never `failed`. |
 | `_forget_asked_since` | True when a later turn in this chat recorded a `memory_forget` tool call. `_write` checks it for an interrupted reply after the Jev and DeepSeek wait, so a barge-in "no, forget that" is not followed by a late save. | db, conversation id, user turn → `bool` | db, conversation id, user turn → `bool` |
