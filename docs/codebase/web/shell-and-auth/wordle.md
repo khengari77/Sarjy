@@ -159,7 +159,9 @@ constants `INVALID_GUESS_SPOKEN`, `CONVERSATIONAL`, `GUESS_PATTERNS`, `SPELLED`,
 `QUIT_ACTIVE` (contract `quit_active`) adds the looser closes that count only
 while the game is open: "close word" / "close word on" / "close world"
 (speech-to-text for "close Wordle"), polite lead-ins, "stop playing", "I'm done",
-"end the game" and a bare "quit". Spelled letters that come with other words
+"end the game", a bare "quit" and a bare "close" / "close it". `CONFIRM` and
+`CANCEL` accept a yes or no followed by a short acknowledgement ("Yes, great.",
+"Yeah, right.", "No, that's wrong."). Spelled letters that come with other words
 ("Source, s a u c e.") are left to the worker, which records them itself
 (fixture field `workerGuess`), so exactly one side acts on each utterance.
 
