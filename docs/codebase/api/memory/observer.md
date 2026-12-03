@@ -49,7 +49,8 @@ still calls it for an explicit "remember …" and for a change to a stored fact.
   so the worker only reports which turn finished. It imports
   `build_observer_request`, `parse_observer_response`, `observer_plan`,
   `MAX_OBSERVER_CHARS` and `ObserverAnswers` from `domain/memory_observer.py`;
-  `parse_exact_command` and `unsupported_command` from `domain/commands.py`;
+  `is_app_command` from `domain/commands.py` (an exact command, a known-but-unwired one or a chat rename is never
+  observed: "rename this chat to my sister's wedding" is not news about a sister);
   `classify_sensitivity`,
   `combine`, `has_long_number` and `Decision` from `domain/memory_policy.py`;
   `reserve` from `services/budget.py`; `load_effective_memory_mode` from

@@ -22,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.domain.budget import DEEPSEEK_DAILY_MICRO_USD, DEEPSEEK_REQUEST_MICRO_USD
 from app.infrastructure.database import Conversation, Turn
+from app.services.authorization import owned_conversation
 from app.services.budget import reserve
 
 SENTINEL_TITLE: Final = "New conversation"
@@ -260,3 +261,19 @@ async def generate_conversation_title(
         return await _generate_title(sessions, conversation_id, **options)
     finally:
         _IN_FLIGHT.discard(conversation_id)
+
+
+async def rename_conversation(
+    db: AsyncSession, *, owner_id: str, conversation_id: str, title: str
+) -> tuple[Conversation, bool]:
+    """Give the owner's chat a new title (#42); ``changed`` is False when it already had it.
+
+    The revision is left alone: the title is never part of the model's context, so a rename during a call must not
+    make the call's frozen turn look stale. Auto-titling writes only over the sentinel, so a rename always wins.
+    """
+    conversation = await owned_conversation(db, owner_id, conversation_id, lock=True)
+    changed = conversation.title != title
+    conversation.title = title
+    # Commit either way: it releases the row lock taken above.
+    await db.commit()
+    return conversation, changed

@@ -666,6 +666,54 @@
         }
       }
     },
+    "/v1/conversations/{conversation_id}/title": {
+      "put": {
+        "summary": "Rename",
+        "description": "Rename one of the caller's chats (#42); a live call in it keeps running.",
+        "operationId": "rename_v1_conversations__conversation_id__title_put",
+        "parameters": [
+          {
+            "name": "conversation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Conversation Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConversationRename"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/account/reset": {
       "post": {
         "summary": "Reset",
@@ -2501,6 +2549,23 @@
           "blocks"
         ],
         "title": "ContextBlocks"
+      },
+      "ConversationRename": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Title"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "title"
+        ],
+        "title": "ConversationRename",
+        "description": "A new chat title from the sidebar; it is trimmed to one line of at most 120 characters."
       },
       "CurrentMemoryProposal": {
         "properties": {

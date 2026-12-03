@@ -612,7 +612,7 @@ def test_worker_returns_call_commands_even_with_wordle_enabled(tmp_path, text, k
 
 HELP_GENERAL = (
     "You can say: end the call, mute, start a new conversation, change the theme, speed, or captions, "
-    "show my conversations, or open the memory explorer. Say help memory for memory commands."
+    "show my conversations, rename this chat, or open the memory explorer. Say help memory for memory commands."
 )
 HELP_MEMORY = (
     "You can say: turn memory off, ask before remembering, remember automatically, go back to your "

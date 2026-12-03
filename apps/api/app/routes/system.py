@@ -8,12 +8,13 @@ from uuid import uuid4
 
 from fastapi import Depends, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings
 from app.dependencies import ACCOUNT_COOKIE, COOKIE
+from app.domain.commands import clean_chat_title
 from app.domain.contracts import MemoryMode
 from app.infrastructure.database import Conversation, Identity, ToolCall, Turn, UserSetting
 from app.services.account_reset import reset_account
@@ -21,6 +22,7 @@ from app.services.accounts import AccountSessionRequired, authorize_account
 from app.services.authorization import owned_conversation
 from app.services.conversation_delete import delete_conversation
 from app.services.memory_mode import effective_memory_mode
+from app.services.titles import rename_conversation
 from app.services.voices import VoiceCatalog, VoiceCatalogError, VoiceProvider
 
 
@@ -85,6 +87,13 @@ class MemoryModeUpdate(BaseModel):
     mode: MemoryMode | None
 
 
+class ConversationRename(BaseModel):
+    """A new chat title from the sidebar; it is trimmed to one line of at most 120 characters."""
+
+    model_config = ConfigDict(extra="forbid")
+    title: str = Field(min_length=1, max_length=500)
+
+
 class AccountReset(BaseModel):
     """The typed confirmation: a bare POST must never wipe an account."""
 
@@ -135,6 +144,21 @@ def _register_conversation_routes(app, *, database, identity, owned):
             conversation.memory_mode = body.mode
             conversation.revision += 1
             await db.commit()
+        setting = await db.get(UserSetting, user.id)
+        return _conversation_payload(conversation, setting.memory_mode if setting is not None else None)
+
+    @app.put("/v1/conversations/{conversation_id}/title")
+    async def rename(
+        conversation_id: str,
+        body: ConversationRename,
+        user=Depends(identity),
+        db: AsyncSession = Depends(database),
+    ):
+        """Rename one of the caller's chats (#42); a live call in it keeps running."""
+        title = clean_chat_title(body.title)
+        if not title:
+            raise HTTPException(422, detail={"code": "CHAT_TITLE_REQUIRED"})
+        conversation, _ = await rename_conversation(db, owner_id=user.id, conversation_id=conversation_id, title=title)
         setting = await db.get(UserSetting, user.id)
         return _conversation_payload(conversation, setting.memory_mode if setting is not None else None)
 

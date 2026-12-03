@@ -193,6 +193,10 @@ spoken settings commands through the command service.
   newest first; reads `user_settings` for the account default. Cold.
 - `POST /v1/conversations` — `new_conversation` (201): inserts a conversation
   with the default title and revision. No idempotency; each call creates one.
+- `PUT /v1/conversations/{conversation_id}/title` — `rename` (#42): body `ConversationRename` (`title`, 1-500
+  characters, no other field). `clean_chat_title` makes it one line of at most 120 characters; a blank result is 422
+  `CHAT_TITLE_REQUIRED`. `rename_conversation` locks the owner's chat (404 for another user's or a deleted one) and
+  answers the conversation payload. The revision does not change, so a call in that chat keeps running.
 - `PUT /v1/conversations/{conversation_id}/memory-mode` — `set_memory_mode`:
   body `MemoryModeUpdate` (`mode` `off|ask|auto|null`; null clears the override).
   Takes the conversation row lock, and only on a change writes the mode and
@@ -266,6 +270,7 @@ spoken settings commands through the command service.
 | `SettingsActionResult` | response | the settings write outcome |
 | `register_system_routes`, `_register_identity_routes`, `_register_conversation_routes`, `_register_catalog_routes` | system composition | app, config, catalog, approved voice ids, db, identity, `owned`, clock → health/identity, conversation and catalog routes |
 | `AccountReset` | the reset body: `confirm: Literal["RESET"]`, extra fields forbidden | a bare or mistyped POST never wipes an account |
+| `ConversationRename` | rename body | `title` (1-500 characters) → trimmed by `clean_chat_title` |
 | `MemoryModeUpdate`, `_conversation_payload` | memory-mode body and conversation DTO | mode override; conversation + account default → payload |
 
 ## Tests

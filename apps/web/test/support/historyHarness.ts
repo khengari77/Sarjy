@@ -11,10 +11,15 @@ export async function mockHistory(page: Page, chats = CHATS) {
   let created = 0;
   const turns: string[] = [];
   const deleted = new Set<string>();
+  const renamed = new Map<string, string>();
   await page.route('**/api/v1/conversations', async (route) => {
     if (route.request().method() === 'GET') {
       listCalls += 1;
-      await route.fulfill({ json: chats.filter((chat) => !deleted.has(chat.id)) });
+      await route.fulfill({
+        json: chats
+          .filter((chat) => !deleted.has(chat.id))
+          .map((chat) => ({ ...chat, title: renamed.get(chat.id) ?? chat.title })),
+      });
     } else {
       created += 1;
       await route.fulfill({ json: { id: 'c-new', title: 'New conversation', revision: 0 } });
@@ -29,6 +34,12 @@ export async function mockHistory(page: Page, chats = CHATS) {
     deleted.add(id);
     await route.fulfill({ status: 204 });
   });
+  await page.route('**/api/v1/conversations/*/title', async (route) => {
+    const id = new URL(route.request().url()).pathname.split('/').at(-2)!;
+    const title = String((route.request().postDataJSON() as { title: string }).title).trim();
+    renamed.set(id, title);
+    await route.fulfill({ json: { id, title, revision: 0 } });
+  });
   await page.route('**/api/v1/conversations/*/turns', async (route) => {
     turns.push(route.request().url());
     await route.fulfill({ json: [] });
@@ -39,7 +50,15 @@ export async function mockHistory(page: Page, chats = CHATS) {
   await page.route('**/api/v1/demo-session', async (route) => {
     await route.fulfill({ json: { id: 'owner' } });
   });
-  return { listCalls: () => listCalls, created: () => created, deleted: () => [...deleted], turns };
+  return {
+    listCalls: () => listCalls,
+    created: () => created,
+    deleted: () => [...deleted],
+    renamed: () => Object.fromEntries(renamed),
+    /** A rename the server made on its own (a voice command), seen by the next list request. */
+    renameOnServer: (id: string, title: string) => void renamed.set(id, title),
+    turns,
+  };
 }
 
 export async function allowMicrophone(page: Page) {

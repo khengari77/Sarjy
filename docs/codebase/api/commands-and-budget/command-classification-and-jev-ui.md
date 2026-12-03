@@ -43,7 +43,7 @@ locally). Otherwise it calls `ClassificationStore.start` with
 `should_classify_early` is a pure-text mirror of the `/command` grammar: it returns true
 only when the text is Jev-eligible and neither `parse_exact_command`,
 `parse_exclusion_confirmation`, `memory_restore_requested`,
-`parse_voice_gender` nor `parse_voice_selection` claims it. A bare "undo" is classified (R2): `/command` decides it
+`parse_voice_gender`, `parse_voice_selection` nor `parse_chat_rename` claims it. A bare "undo" is classified (R2): `/command` decides it
 after Jev's answers, so "undo that" after a theme change is not taken as a memory undo. A text that passes this
 filter but is later answered by a database-backed path (a voice-catalog lookup) wastes
 one request; the docstring accepts that.

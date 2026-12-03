@@ -17,7 +17,7 @@ import httpx
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.domain.commands import parse_exact_command, unsupported_command
+from app.domain.commands import is_app_command
 from app.domain.memory_observer import (
     MAX_OBSERVER_CHARS,
     ObserverAnswers,
@@ -252,7 +252,7 @@ async def _eligible_text(
             return None
         if turn_armed_memory_proposal(turn) or turn_in_wordle(turn):
             return None
-        if parse_exact_command(turn.text) is not None or unsupported_command(turn.text) is not None:
+        if is_app_command(turn.text):
             return None
         if not await _reply_allows_observation(db, conversation_id, turn):
             return None

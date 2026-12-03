@@ -14,6 +14,7 @@
     oncreate,
     onretry,
     ondelete,
+    onrename,
   }: {
     conversations: Conversation[];
     current: string | null;
@@ -26,6 +27,7 @@
     oncreate: () => void;
     onretry: () => void;
     ondelete: (id: string) => Promise<string>;
+    onrename: (id: string, title: string) => Promise<string>;
   } = $props();
 </script>
 
@@ -41,4 +43,5 @@
   {oncreate}
   {onretry}
   {ondelete}
+  {onrename}
 />

@@ -27,4 +27,5 @@
   oncreate={selection.create}
   onretry={onreload}
   ondelete={selection.remove}
+  onrename={selection.rename}
 />
