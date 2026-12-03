@@ -70,6 +70,7 @@ from app.infrastructure.database import ContextOperation, SettingWriteRequest, T
 from app.infrastructure.timing import timing_logger
 from app.services.actions import dispatch_action, dispatch_setting
 from app.services.call_confirmations import (
+    CALL_CONTROL_PROPOSAL,
     HeardAnswer,
     answer_question,
     ask_first,
@@ -81,6 +82,8 @@ from app.services.context_operations import ContextOperationError, MemorySearche
 from app.services.jev_ui import UiClassifier
 from app.services.memory_visibility import HIDE_OPERATION
 from app.services.voice_exclusions import (
+    PENDING,
+    PROPOSAL_TYPES,
     discard_pending,
     global_retraction_refusal,
     propose_restore,
@@ -327,6 +330,10 @@ async def _answer_pending(
     yes/no words miss ("yeah sure", "nah") is Jev's to decide, from the turn's one classification.
     """
     heard = classification.heard if classification is not None and classification.available else None
+    if heard is not None and not await _question_in_play(
+        db, owner_id=owner_id, conversation_id=conversation_id, request_id=request_id
+    ):
+        heard = None  # no question to answer: an ordinary turn reads nothing more than it did before Jev answered
     answered = await answer_question(
         db, owner_id=owner_id, conversation_id=conversation_id, request_id=request_id, text=text, heard=heard
     )
@@ -554,6 +561,35 @@ async def _handle_memory_mutation(
     return None
 
 
+# How many recent question rows the gate reads: the open question, or the one this turn answered on a retry.
+_QUESTION_LOOKBACK = 10
+
+
+async def _question_in_play(db, *, owner_id: str, conversation_id: str, request_id: str) -> bool:
+    """One read: is a call or memory question open here, or did this very turn already answer one (a retry)?
+
+    Only then can Jev's answer matter, so only then do the call and memory paths read their rows and wait for Jev.
+    """
+    rows = (
+        await db.scalars(
+            select(ContextOperation)
+            .where(
+                ContextOperation.owner_id == owner_id,
+                ContextOperation.conversation_id == conversation_id,
+                ContextOperation.command_type.in_((CALL_CONTROL_PROPOSAL, *PROPOSAL_TYPES)),
+            )
+            .order_by(ContextOperation.created_at.desc(), ContextOperation.id.desc())
+            .limit(_QUESTION_LOOKBACK)
+        )
+    ).all()
+    return any(
+        row.outcome == PENDING
+        or (row.payload or {}).get("answered_by") == request_id
+        or (row.payload or {}).get("confirmation_request_id") == request_id
+        for row in rows
+    )
+
+
 UNDO_NOT_MEMORY_DETAIL = "UNDO_NOT_A_MEMORY_CHANGE"
 UNDO_NOT_MEMORY_SPOKEN = (
     "I can only undo a memory change by voice. To change a setting back, just say what you want, like dark mode."
@@ -567,18 +603,14 @@ _UNDO_LOOKBACK_TURNS = 5
 async def _undo_means_a_memory_change(
     db, *, owner_id: str, conversation_id: str, asked_at: str | None, classification: _TurnClassification | None
 ) -> bool:
-    """Whether a bare "undo that" takes back the newest memory hide, decided after Jev.
+    """Whether a bare "undo that" takes back the newest memory hide.
 
-    Jev decides first: it heard a memory undo or restore, or it heard some other request. Jev sees only the words, and
-    "undo that" alone names nothing, so when Jev is unsure or unavailable the state decides: the hide is "that" unless
-    a change came after it, either a stored settings write or a user turn since the hide that was itself a command
-    ("dark mode": a theme lives only in the browser, so only the turn records it).
+    Only bare phrases reach here ("undo", "undo that", "bring it back"): they name nothing, and Jev sees only the
+    words, so the chat's own record decides first. A change after the hide, either a user turn that was a command
+    ("dark mode": a theme lives only in the browser, so only the turn records it) or a stored settings write, is what
+    "that" means, whatever Jev heard. Otherwise Jev decides (a memory undo, or some other request), and with no clear
+    answer the newest hide is "that".
     """
-    result = await classification.get() if classification is not None else None
-    if memory_undo_heard(result):
-        return True
-    if answered_family(result) is not None:
-        return False
     newest_hide = await db.scalar(
         select(func.max(ContextOperation.created_at)).where(
             ContextOperation.conversation_id == conversation_id,
@@ -594,14 +626,16 @@ async def _undo_means_a_memory_change(
     texts = (await db.scalars(later.order_by(Turn.created_at.desc()).limit(_UNDO_LOOKBACK_TURNS))).all()
     if any(parse_exact_command(text or "") is not None for text in texts):
         return False
-    if newest_hide is None:
-        return True  # nothing hidden here: undo_last_hide says so (or finds an owner-wide hide visible here)
-    newer_setting = await db.scalar(
+    if newest_hide is not None and await db.scalar(
         select(func.count(SettingWriteRequest.id)).where(
             SettingWriteRequest.owner_id == owner_id, SettingWriteRequest.created_at > newest_hide
         )
-    )
-    return not newer_setting
+    ):
+        return False
+    result = await classification.get() if classification is not None else None
+    if memory_undo_heard(result):
+        return True
+    return answered_family(result) is None  # Jev heard some other request: not a memory undo
 
 
 async def _run_memory_command(operation, *, request_id: str) -> CommandResult:

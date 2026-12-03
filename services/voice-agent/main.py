@@ -16,7 +16,7 @@ from uuid import uuid4
 import httpx
 from app.domain.app_state import stored_app_state
 from app.domain.budget import DEEPSEEK_MAX_REQUEST_BYTES
-from app.domain.commands import CALL_CONFIRMATION_DETAILS, parse_exact_command
+from app.domain.commands import CALL_CONFIRMATION_DETAILS, parse_call_confirmation, parse_exact_command
 from app.domain.contracts import AssistantContinuation, ModelRequest, ModelToolItem, SetMemoryMode, ToolSpec
 from app.domain.memory_capture import is_referential, parse_capture
 from app.domain.tool_operations import operation_key
@@ -676,10 +676,10 @@ class SarjyAgent(WordleTools, Agent):
     def _note_call_answer(self, message) -> None:
         """The utterance after a call-control question may answer it; close the question.
 
-        Any utterance may: Jev, at /command, decides "yeah sure" or "nah" as well as the exact words, so no reply
-        starts early for it.
+        Only the exact words skip the early reply. Jev may still decide "yeah sure" or "nah" at /command; an early
+        reply started for that turn is dropped when /command returns the call action, so it costs nothing to start.
         """
-        if self.call_question_open:
+        if self.call_question_open and parse_call_confirmation(message.text_content or "") is not None:
             self.call_answer = message.id
         self.call_question_open = False
 
@@ -1405,7 +1405,7 @@ class SarjyAgent(WordleTools, Agent):
             or self._question_due()
             or self.wordle_active()
             or self.is_command(text)
-            or self.call_question_open
+            or (self.call_question_open and parse_call_confirmation(text) is not None)
             or self.forced_speech is not None
             or self.memory_outcome is not None
         ):

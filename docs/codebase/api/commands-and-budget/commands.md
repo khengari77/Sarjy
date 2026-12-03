@@ -55,10 +55,11 @@ most once and only for texts `should_classify_early` sends to Jev anyway, so rea
    `navigation="memory_explorer"` that opens the memory window and speaks
    `GLOBAL_RETRACTION_OPENED_SPOKEN` (#314). It then checks `memory_restore_requested` and
    `memory_undo_requested`, and runs `propose_restore` or `undo_last_hide` through
-   `_run_memory_command`. A bare undo ("undo that") is decided after Jev by `_undo_means_a_memory_change`: Jev's
-   memory undo/restore runs it, another request Jev heard refuses it, and otherwise state decides: it undoes a hide
-   only when a hide in this chat is at least as new as the user's previous turn. Otherwise ("undo that" after "dark
-   mode") it returns `UNDO_NOT_A_MEMORY_CHANGE` with `UNDO_NOT_MEMORY_SPOKEN`.
+   `_run_memory_command`. A bare undo ("undo that") is decided by `_undo_means_a_memory_change`. The chat's
+   record decides first: a user turn since the newest hide that was a command, or a settings write after it, means
+   "that" is not the hide ("undo that" after "dark mode" returns `UNDO_NOT_A_MEMORY_CHANGE` with
+   `UNDO_NOT_MEMORY_SPOKEN`, whatever Jev heard, since Jev sees only the words). Otherwise Jev's memory undo/restore
+   runs it, another request Jev heard refuses it, and with no clear answer the newest hide is undone.
 3. `_retire_questions` runs `discard_pending` unconditionally, so a consent proposal or
    call-control question answers only the next turn (the code comment calls this one-shot
    consent). It passes `keep_key=call_question_key(...)` for this turn: a replayed ask turn keeps
@@ -118,6 +119,7 @@ Purpose: orchestrate interpretation and effect routing; make no provider call.
 | `_AskFirst` | Frozen dataclass: Jev heard a call control; carries the `EndCall`/`MuteMicrophone`/`NewConversation` to ask about. | — |
 | `_MemoryUndo` | Frozen dataclass: Jev heard "undo the last memory change". | — |
 | `_answer_pending` | Steps 0-3: the call-question answer, memory consent, memory wording, then `_retire_questions`. | db, ids, `expected_revision`, text, catalog, handlers, `secret`, `classification`, `asked_at` → `CommandResult \| None` |
+| `_question_in_play` | One read of the newest call and memory question rows: is one open here, or did this turn already answer one (a retry)? Only then do the answer paths read their rows and wait for Jev, so an ordinary turn with Jev configured reads one row more than without. | db, `owner_id`, `conversation_id`, `request_id` → `bool` |
 | `_TurnClassification` | The turn's one Jev classification, memoized per call: `get` (only for `should_classify_early` texts; any error is `None`), `heard` (Jev's yes/no and the family it heard), `peek` (never starts one), `available`. | classifier, text, request id → — |
 | `_undo_means_a_memory_change` | Whether a bare "undo" takes back a memory hide: Jev's undo/restore, else no when Jev heard another request, else a hide at least as new as the previous user turn. | db, `conversation_id`, `asked_at`, classification → `bool` |
 | `handle_finalized_utterance` | Ordered pipeline described above; one effect at most. | keyword args: `db`, `owner_id`, `conversation_id`, `request_id`, `expected_revision`, `settings_revision`, `text`, `catalog`, `approved_voice_ids`, `handlers`, `secret`, `search`, `ui_classifier`, `wordle_enabled`, `temporary_memory_producer`, `asked_at` → `CommandResult \| None` |

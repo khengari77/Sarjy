@@ -213,8 +213,14 @@ def test_undo_after_a_theme_change_does_not_touch_memories(call):
     assert "setting" in undone["spoken"]
 
 
-def test_undo_jev_hears_as_a_memory_undo_runs_the_undo(call):
+def test_after_a_setting_change_even_a_jev_memory_undo_does_not_touch_memories(call):
+    # Review of #437: Jev sees only "undo that", so the chat's record of the later theme change decides.
     assert call.say("dark mode")["kind"] == "executed"
+    call.classifier.answers["undo that"] = heard(family="memory_undo")
+    assert call.say("undo that")["detail"] == "UNDO_NOT_A_MEMORY_CHANGE"
+
+
+def test_with_nothing_after_the_hide_a_jev_memory_undo_runs_the_undo(call):
     call.classifier.answers["undo that"] = heard(family="memory_undo")
     assert call.say("undo that")["detail"] != "UNDO_NOT_A_MEMORY_CHANGE"
 
