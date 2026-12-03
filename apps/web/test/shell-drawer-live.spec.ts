@@ -215,6 +215,8 @@ test.describe('mobile overlay drawer during a live call', () => {
   test('creating a conversation from the drawer keeps the confirmation reachable', async ({ page }) => {
     const api = await mockApi(page);
     await startCall(page);
+    // Sarjy opens on a new conversation, so the first call already created one; count only what the button adds.
+    const createdBefore = api.created();
     await openLeftDrawer(page);
 
     await page.locator('#shell-left .new-chat').click();
@@ -226,7 +228,7 @@ test.describe('mobile overlay drawer during a live call', () => {
     await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
 
     await dialog.getByRole('button', { name: 'End & start' }).click();
-    await expect.poll(() => api.created()).toBe(1);
+    await expect.poll(() => api.created()).toBe(createdBefore + 1);
     await expect(page.locator('.orb-button')).toBeVisible();
   });
 

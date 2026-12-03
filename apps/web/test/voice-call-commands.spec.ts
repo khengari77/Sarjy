@@ -87,6 +87,8 @@ test('NewConversation ends the live call, creates a chat, and reconnects', async
   await installFakeRuntime(page);
   await startCall(page);
   expect(sessions).toHaveLength(1);
+  // Sarjy opens on a new conversation, so the first call already created one; count only what the command adds.
+  const createdBefore = history.created();
 
   await emitCommand(page, 'NewConversation', 'Starting a new conversation.');
   await simulate(page, { type: 'status', source: 'agent', text: 'speaking' });
@@ -96,7 +98,7 @@ test('NewConversation ends the live call, creates a chat, and reconnects', async
   await simulate(page, { type: 'status', source: 'agent', text: 'listening' });
 
   await expect.poll(() => ends.length).toBe(1);
-  await expect.poll(() => history.created()).toBe(1);
+  await expect.poll(() => history.created()).toBe(createdBefore + 1);
   await expect.poll(() => sessions.length).toBe(2);
   await expect.poll(async () => (await runtimeState(page))?.connects).toBe(2);
   await expect(page.getByRole('button', { name: 'End call', exact: true })).toBeVisible();
