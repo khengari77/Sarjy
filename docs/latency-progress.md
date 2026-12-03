@@ -1,0 +1,72 @@
+# Voice latency progress, 19 November to 3 December 2026
+
+How Sarjy's time to first audio (TTFA) came down, what moved it, and what did not work. Tracks #264. It replaces the December plan draft (#382), whose fixes have since shipped.
+
+**Where it ended:** the 2 December benchmark measured **p50 1,190 ms and p95 1,817 ms**. The first benchmark, on 24 November, measured p50 4,678 ms and p95 6,634 ms. The aim set in #264 was p50 ≤ 1.5 s and p95 ≤ 2.5 s, revised on 29 November from an earlier p95 ≤ 2.0 s. These were the owner's own aims, not requirements. The 2 December run is the first inside them, in one network window only.
+
+![TTFA over time](img/latency-history.svg)
+
+## How it was measured
+
+- **Benchmark:** `scripts/voice_latency_probe.py --live --rounds 6`. It makes 6 calls of 20 scripted turns on a throwaway production account. From 1 December the probe account is used, and TTFA is taken from the server's `turn_metrics` rows (server clock). Earlier runs were taken by the probe itself or by the worker, so they are not exactly comparable with the December numbers.
+- **Stages:** `scripts/turn_latency_report.py` gives p50/p95 per stage. `docs/latency-profile.md` has the before/after protocol.
+- **The raw numbers** are in `docs/data/latency-history.json`, and `scripts/latency_charts.py` draws the charts.
+- **Run-to-run noise is large.** A CranL redeploy can land the API on a faster or slower network path, worth about 250 ms of median TTFA. DeepSeek's first-chunk time also swings by about 150 ms between hours with no code change. A fix is credited below only when the stage it targets moved, not from the headline median alone.
+
+## Timeline
+
+| Date (UTC) | Run | TTFA p50 | TTFA p95 | Turns | What changed before it |
+|---|---|---|---|---|---|
+| 23 Nov | none | none | none | none | Per-turn latency stages recorded for the first time (#202). Nothing was measured before this. |
+| 24 Nov 08:12 | first probe | 4,678 | 6,634 | 20 | Accounts and login deploy; streaming reply text to TTS (#203); the probe itself (#213) |
+| 24 Nov 09:32 | probe | 3,244 | 5,313 | 40 | Three latency costs removed (#215) |
+| 24 Nov 18:28 | probe | 2,802 | 5,196 | 40 | Connections warmed when the user starts speaking (#256); ElevenLabs removed, Deepgram Aura-2 only (#257); faster tool turns (#262); one reassurance line for slow replies (#263) |
+| 25 Nov 02:17 | probe | 2,903 | 3,926 | 553 | Preemptive generation made opt-in and kept off (#252, #267) |
+| 29 Nov 14:40 | benchmark (#363) | 1,769 | 3,376 | 118 | Faster call start: greeting clips played by the browser (#328, #329, #331, #358); worker bootstrap in parallel (#359); fewer API writes per session (#356); warm database pool (#361) |
+| 30 Nov 22:51 | benchmark (#382 baseline) | 2,171 | 4,819 | 114 | Slower: the new per-user usage limit added a database statement to every turn start (#369). The model's own first chunk was also slower that night. |
+| 1 Dec 06:00 | benchmark | 1,738 | 3,536 | 113 | Round 1 (#383, #384, #385): a hidden memory no longer slows every later turn (7 statements → 4); the usage check costs no round trip; tool turns get the "One moment" filler instead of 4 s of silence |
+| 1 Dec 09:49 | benchmark | 1,737 | 3,265 | 113 | Automatic memory saves finish after the reply (#387, #388); one joined read for tool calls (#389); exact "remember that X" skips the model (#390) |
+| 1 Dec 11:51 | benchmark | 1,638 | 2,869 | 113 | Deepgram's EU host for speech to text and text to speech (#392); the forced memory call starts during the end-of-turn wait (#394) |
+| 1 Dec 15:45 | benchmark | 1,346 | 2,665 | 113 | **Speculative start** (#393, #395–#398): the worker starts the model from the predicted request while `turn/start` runs, and uses the reply only if the API confirms the same request hash. Live calls are told when an app change alters the next prompt (#397). |
+| 1 Dec 18:27 | benchmark | 1,331 | 2,361 | 109 | livekit-agents 1.8.13, so the hosted turn detector also sees the agent's last message (#401) |
+| 2 Dec 08:57 | benchmark | 1,319 | 2,051 | 105 | App database moved to CranL Netherlands, next to the API; speculation used on 50 of 65 eligible turns |
+| 2 Dec 13:58 | benchmark | **1,190** | **1,817** | 115 | Batch 2 (#423–#427): speculation kept exact when UI state is in the prompt, so it was used on 65 of 65 eligible turns with 0 timeouts |
+
+Every TTFA figure is in milliseconds.
+
+## What made the difference
+
+Ranked by measured effect on the stage each change targeted:
+
+1. **Speculative model start (1 Dec).** It hides most of `turn/start` (about 400–750 ms of API and database time) behind the model call. It was proven in shadow mode before going live: the corrected prediction was exact on 220 of 220 eligible turns. The median dropped about 290 ms in the next run, and making the prediction exact on every eligible turn (batch 2) took another ~130 ms off the median and ~230 ms off p95.
+2. **Call start in the browser (29 Nov).** Pre-rendered greeting clips per voice, the greeting played by the browser while the room connects, and setup in parallel. This changes how soon the first sound comes, not per-turn TTFA.
+3. **Fewer database round trips (24 Nov to 2 Dec).** One authorization per request, a warm pool, no stored-prompt read after a hidden memory, no usage-limit statement on turn start, joined reads, and finally the database next to the API. Each statement cost about 80 ms through the old pooler.
+4. **Memory turns off the critical path (1 Dec).** An automatic save used to take 3.7–10.5 s inline: about 74 sequential database round trips plus an embedding. Now it finishes after the reply with a fixed spoken line.
+5. **Network placement.** Deepgram's EU host and the database move put each hop in the same region as the worker and the API.
+
+## What did not work or was dropped
+
+- **Preemptive generation** (LiveKit's own early-reply feature): it was turned on by accident through the endpointing settings (fixed in #252) and is kept off by default (#267); its early replies were often incomplete (#269).
+- **Shorter end-of-turn wait:** a maximum of 1.0 s improved p95 in one run (1 Dec 16:49: 1,346 / 2,272 ms). The same afternoon, the owner's own call was cut off mid-sentence three times at exactly 1.0 s (natural, hesitant pauses), so it went back to 1.2 s.
+- **Prompt-cache work:** DeepSeek never caches the last 128–255 tokens of a request, and at our prompt sizes the cache hit rate showed no relation to first-chunk time. The owner decided to skip this work (26 Nov).
+- **Sending only the first clause to TTS early:** measured and dropped.
+- **Deepgram Flux for speech to text:** approved for a trial on 1 December, but not built. Speculative start closed the gap first.
+- **A per-chat SQLite copy in the worker:** the owner's idea, replaced by speculative start, because a copy would make the worker a second authority over erasure, saves and limits.
+
+## Where the time goes now
+
+Compared stage by stage with the published LiveKit/Hugging Face voice pipeline playbook (published figures, not re-measured by us):
+
+| Stage (p50, ms) | Sarjy | Published |
+|---|---|---|
+| End of turn | 391 | 554 |
+| Model first chunk | 481 | 566 |
+| TTS first byte | 212 | 243 |
+
+These are the 29 November stage numbers. The block the playbook does not have is our own `turn/start` (server-compiled context, about 584 ms on 29 November). Speculative start now overlaps most of it with the model call.
+
+## Still open
+
+- **One window only.** The 2 December result comes from one network window. A repeat in a few windows would show whether it holds.
+- **Tool turns are the tail.** Weather and recall turns need a second model call after the tool result, and the filler covers only part of that wait.
+- **CranL free hosting** has no cold-start prevention, so the first call after an idle period is slower than these numbers.
