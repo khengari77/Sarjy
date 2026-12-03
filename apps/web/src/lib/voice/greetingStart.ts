@@ -155,6 +155,8 @@ export function createGreetingHold(deps: GreetingHoldDeps): GreetingHold {
         // swap to the server's clip once the old playback settles, so the greeting never uses an old voice.
         if (!greeting) return;
         if (serverIntro && serverIntro.kind === greeting.kind && serverIntro.asset === greeting.asset) return;
+        // The same greeting already finished in another voice: never say it twice.
+        if (outcome === 'ended' && serverIntro && serverIntro.kind === greeting.kind) return;
         const previous = promise;
         const owned = deps.state.greeting?.attempt === deps.attempt;
         if (owned) {

@@ -61,7 +61,8 @@ is ignored. `readLastIntro()` parses that value and returns it only when
 
 `retargetLastIntro()` (voice id) rewrites the stored intro's `asset` to
 `<voice>/<kind>.mp3` for the owner's saved voice (the default voice when none is
-saved). `catalog.ts` calls it whenever settings load or a voice is saved, so a
+saved). `catalog.ts` calls it whenever settings load or a voice is saved, and
+`commandSession.svelte.ts` when a voice command changes the voice, so a
 slow-start replay greets in the current voice, not the one from the last call
 (owner, 3 Dec: a changed voice greeted in the old voice and answered in the new).
 

@@ -54,6 +54,24 @@ describe('greeting voice follows the saved voice', () => {
     await connecting;
   });
 
+  it('never replays a finished greeting just because the late response names another voice', async () => {
+    vi.useFakeTimers();
+    rememberedStore({ asset: 'voice-9/short.mp3', kind: 'short', text: 'Welcome back.' });
+    const session = deferred<SessionConfig>();
+    mocks.start.mockReturnValueOnce(session.promise);
+    const { player, connection } = harness();
+
+    const connecting = connection.connect(true);
+    await vi.advanceTimersByTimeAsync(GREETING_MAX_HOLD_MS);
+    player.finish('ended');
+    await vi.advanceTimersByTimeAsync(0);
+    session.resolve(short);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(player.play).toHaveBeenCalledTimes(1);
+
+    await connecting;
+  });
+
   it('a saved voice retargets the remembered clip to that voice', async () => {
     const stored = rememberedStore({ asset: 'voice-9/short.mp3', kind: 'short', text: 'Welcome back.' });
     const { retargetLastIntro, readLastIntro } = await import('./greeting');
