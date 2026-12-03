@@ -135,7 +135,12 @@ fi
 if [[ ${#selected[@]} -gt 0 ]]; then
   echo 'Selected tests:'
   printf '  %s\n' "${selected[@]}"
-  uv run --locked pytest -q -p no:cacheprovider "${selected[@]}"
+  # Parallel workers pay off once the selection is large; starting them costs a few seconds.
+  parallel=()
+  if [[ ${#selected[@]} -gt 8 ]]; then
+    parallel=(-n auto)
+  fi
+  uv run --locked pytest -q -p no:cacheprovider "${parallel[@]}" "${selected[@]}"
 else
   echo 'No Python tests selected.'
 fi

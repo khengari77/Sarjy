@@ -11,25 +11,38 @@ exist in the repository.
 ## The workflow
 
 `.github/workflows/checks.yml` is the only file under `.github/workflows/`. Its name is
-`checks` and it triggers on `[push, pull_request]`. It has two independent jobs on
-`ubuntu-24.04`: `checks` with `timeout-minutes: 25` (passing runs take 9–14 minutes; the
-earlier 15 cancelled about one run in three just before the end, 2 Dec) and `postgres` with
-`timeout-minutes: 15`.
+`checks`. It runs on `pull_request` and on `push` to `main` only, so a PR commit is checked
+once, not twice. A `concurrency` group per PR (or ref) cancels a branch's older run when a
+newer commit arrives; runs on `main` are never cancelled. Three independent jobs run in
+parallel on `ubuntu-24.04`: `python` and `web` (`timeout-minutes: 25` each) and `postgres`
+(`timeout-minutes: 15`). Until 3 Dec `python` and `web` were one `checks` job of 9–14
+minutes whose 15-minute limit cancelled about one run in three.
 
-### Job `checks`
+### Jobs `python` and `web`
 
-Runs inside the `mcr.microsoft.com/playwright:v1.65.0-noble` container (so the browser
-binaries are present), `shell: bash`.
+Both run inside the `mcr.microsoft.com/playwright:v1.65.0-noble` container, `shell: bash`,
+with the same toolchain: `actions/checkout@v4`, `astral-sh/setup-uv@v6` with cache,
+`actions/setup-node@v4` Node 22, `uv sync --locked`, `pnpm/action-setup@v4` (10.32.1),
+`pnpm --dir apps/web install --frozen-lockfile`. `python` needs Node because
+`tests/test_web_accounts.py` drives the built web server; `web` needs Python because the
+Playwright configs start the API (`uvicorn`) or `scripts/fake_api.py` from `.venv`.
+
+`python`:
 
 | Step | Command | What it gates |
 |---|---|---|
-| Toolchain | `actions/checkout@v4`, `astral-sh/setup-uv@v6` with cache, `actions/setup-node@v4` Node 22, `uv sync --locked`, `pnpm/action-setup@v4` (10.32.1), `pnpm --dir apps/web install --frozen-lockfile` | A locked Python and frontend environment. |
-| Lint/format | `uv run ruff check .`, `uv run ruff format --check .` | Python lint and formatting at the `pyproject.toml` settings. |
+| Lint/format | `uv run ruff check .`, `uv run ruff format --check .` | Python lint (including `ANN` in ty's scope) and formatting at the `pyproject.toml` settings. |
 | Dead code | `uv run vulture apps/api/app/domain --min-confidence 90` | Unused domain code. |
-| Types | `bash scripts/check_types.sh` | Strict mypy without incremental cache; warning output fails even at exit 0. |
+| Types | `bash scripts/check_types.sh` | ty on `[tool.ty.src]`; warning output fails even at exit 0. |
 | Import layers | `uv run lint-imports` with `PYTHONPATH=apps/api` | The `import-linter` contracts from `pyproject.toml`: domain is pure, services do not import routes, and the route/service/domain layering. |
+| Web build | `pnpm --dir apps/web build` | The build `tests/test_web_accounts.py` needs. |
+| Python tests | `uv run pytest -q -n auto` with `CI=true` | The whole default suite (SQLite settings, external boundaries mocked) on one pytest-xdist worker per core. |
+
+`web`:
+
+| Step | Command | What it gates |
+|---|---|---|
 | Web | `pnpm --dir apps/web lint`, `format:check`, `test:unit`, `check`, `build` | ESLint, Prettier, Vitest, `svelte-check`, production build. |
-| Python tests | `uv run pytest -q` with `CI=true` | The whole default suite (SQLite settings, external boundaries mocked). |
 | Browser | `pnpm --dir apps/web test:browser` | Default Playwright suite. |
 | Doors and proxy | `test:account`, `test:proxy`, then `test:deadline` | Account pages, the built-server proxy boundary, proxy deadlines. |
 | Smoke options | `pnpm --dir apps/web test:smoke-setup` | Offline validation of the live smoke script's options. |
@@ -89,8 +102,8 @@ setting also applies to linked worktrees.
 
 `scripts/check_quality.sh` is Ruff check, Ruff format check, then
 `scripts/check_types.sh`. `scripts/check_types.sh` runs
-`uv run --locked mypy --no-incremental "$@"`, preserves mypy's exit code and fails on any
-`warning:` line. The per-flag detail and the full selector rules are in
+`uv run --locked ty check "$@"`, preserves ty's exit code and fails on any
+warning line. The per-flag detail and the full selector rules are in
 [scripts-quality.md](scripts-quality.md).
 
 Hooks are bypassable: `CONTRIBUTING.md` says so explicitly ("Local hooks are bypassable

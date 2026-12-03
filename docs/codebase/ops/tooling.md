@@ -26,17 +26,19 @@ There is no root `package.json`, `Makefile`, `justfile` or npm workspace: Python
 - Runtime dependencies: FastAPI, uvicorn, pydantic-settings, httpx, SQLAlchemy asyncio,
   asyncpg, Alembic, aiosqlite, livekit-api, `livekit-agents[deepgram,openai,silero]`,
   pgvector and tzdata.
-- Dev group: Hypothesis, import-linter, mypy, pyyaml, pytest, `ruff==0.17.5`, vulture.
+- Dev group: Hypothesis, import-linter, pyyaml, pytest, pytest-xdist, `ruff==0.17.5`, `ty==1.0.0`,
+  vulture.
 - `[tool.pytest.ini_options]`: `pythonpath = ["apps/api", "services/voice-agent"]`,
   `testpaths = ["tests"]`, `filterwarnings = ["error"]`, and a `norecursedirs` list that
   skips `artifacts`, `.hypothesis`, `node_modules`, `build` and similar.
 - `[tool.ruff]`: `target-version = "py312"`, `line-length = 120`;
-  lint select `E9,F,I,UP,SIM,B,C90`; mccabe `max-complexity = 12`; `B008` ignored for
-  `apps/api/app/**` (FastAPI dependency defaults).
-- `[tool.mypy]`: `python_version = "3.12"`, `mypy_path = "apps/api:services/voice-agent"`,
-  `files = ["apps/api/app/domain", "services/voice-agent/generation.py"]`, `strict = true`,
-  `warn_unused_configs = true`, `ignore_missing_imports = true`, plus a scoped
-  `prop-decorator` exemption for `app.domain.pipeline`.
+  lint select `E9,F,I,UP,SIM,B,C90,ANN` with `ANN204`/`ANN401` ignored; `ANN` applies only to
+  ty's scope (`apps/api/app/domain/**`, `services/voice-agent/generation.py`); mccabe
+  `max-complexity = 12`; `B008` ignored for `apps/api/app/**` (FastAPI dependency defaults).
+- `[tool.ty]`: `environment.python-version = "3.12"`, `environment.extra-paths =
+  ["apps/api", "services/voice-agent"]`, `src.include = ["apps/api/app/domain",
+  "services/voice-agent/generation.py"]`, `terminal.error-on-warning = true`. ty replaced
+  strict mypy on 3 Dec (about 1 s instead of 8 s on the same files).
 - `[tool.importlinter]`: root package `app`; contracts "The domain is pure" (domain may not
   import services/infrastructure/routes/fastapi/sqlalchemy/httpx/livekit), "Services do not
   import routes", and the layer contract `routes > services > domain`. CI runs
@@ -94,11 +96,11 @@ ports are in [tests.md](tests.md).
 [`STYLE.md`](../../../STYLE.md):
 
 - Python 3.12, Ruff formatting at 120 characters, Ruff import ordering and correctness;
-- strict mypy covers `app.domain` and the generation boundary; use
+- ty covers `app.domain` and the generation boundary; use
   `bash scripts/check_types.sh` for the enforced gate;
 - domain decisions pure and immutable, services own I/O and explicit transactions;
 - do not disable checks or lower thresholds; warnings are failures
-  (`filterwarnings = ["error"]`, mypy strict);
+  (`filterwarnings = ["error"]`, ty `error-on-warning`);
 - the same hook, pre-push and final-SHA expectations as `CONTRIBUTING.md`, plus the note
   that GitHub cannot require status checks for this private repository under its plan.
 
