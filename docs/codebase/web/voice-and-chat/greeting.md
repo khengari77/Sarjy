@@ -59,7 +59,7 @@ removes the `src` attribute and calls `load()`. The `playing` getter is
 is ignored. `readLastIntro()` parses that value and returns it only when
 `asset` and `text` are strings and `kind` is `full` or `short`.
 
-`retargetLastIntro(voiceId)` rewrites the stored intro's `asset` to
+`retargetLastIntro()` (voice id) rewrites the stored intro's `asset` to
 `<voice>/<kind>.mp3` for the owner's saved voice (the default voice when none is
 saved). `catalog.ts` calls it whenever settings load or a voice is saved, so a
 slow-start replay greets in the current voice, not the one from the last call
