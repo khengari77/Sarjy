@@ -44,15 +44,20 @@ async def server_app_state(
     conversation_mode: str | None,
     account_mode: str | None,
     wordle_open: bool,
+    default_voice_id: str | None = None,
 ) -> ServerState:
-    """The server's own records for this turn, validated like any other input."""
+    """The server's own records for this turn, validated like any other input.
+
+    ``saved_voice_id`` is the voice the user will hear: the saved choice, or the server default when none is saved
+    ("Server default voice"). The worker switches the live voice to it before the reply (#112).
+    """
     tts = pipeline.get("tts")
     return server_state(
         {
             "captions_visible": settings.captions_visible,
             "speaking_speed": settings.speaking_speed,
             "call_voice_id": tts.get("voice_id") if isinstance(tts, Mapping) else None,
-            "saved_voice_id": settings.approved_voice_id,
+            "saved_voice_id": settings.approved_voice_id or default_voice_id,
             "memory_mode": effective_memory_mode(conversation_mode, account_mode),
             "memory_default": effective_memory_mode(None, account_mode),
             **(await wordle_progress(db, owner_id) if wordle_open else {}),

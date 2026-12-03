@@ -784,7 +784,7 @@ def spoken_outcome(
     if navigation_outcome is not None:
         return navigation_outcome
     if isinstance(action, SelectApprovedVoice):
-        return "Voice preference saved for the next call."
+        return "Voice saved."
     return "Done."
 
 

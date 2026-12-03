@@ -10,7 +10,7 @@ Current app state (from the application, authoritative):
 - Theme: dark
 - Captions: on
 - Speaking speed: 1.0x
-- Voice: Thalia (female); from the next call: Zeus (male)
+- Voice: Zeus (male)
 - Memory for this chat: automatic (account default: automatic)
 - Wordle: open, in progress, 4 guesses left
 - Wordle guess waiting for a yes or no: no
@@ -50,7 +50,9 @@ API and the voice worker (the worker build copies `app/domain`).
 
 [`apps/api/app/services/app_state.py`](../../../../apps/api/app/services/app_state.py):
 `server_app_state` (`db`, `owner_id`, `settings`, `pipeline`, `conversation_mode`, `account_mode`,
-`wordle_open`) builds the server part from what the locked turn-start statement already read. Only while the
+`wordle_open`, `default_voice_id`) builds the server part from what the locked turn-start statement already read.
+Its `saved_voice_id` is the voice the user will hear: the saved choice, or `config.default_voice_id` when none is
+saved. The worker switches the live voice to it before the reply (#112), so the voice line names it alone. Only while the
 worker reports the popup open does `wordle_progress` run one extra statement (the owner's most recently updated game
 and its guess count), so an ordinary turn keeps its statement budget.
 

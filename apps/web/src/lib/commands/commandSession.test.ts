@@ -141,7 +141,7 @@ describe('voice change by command', () => {
       navigation: null,
       theme: null,
       changed: true,
-      spoken: 'Voice set to B for the next call.',
+      spoken: 'Voice set to B.',
       detail: null,
     });
 

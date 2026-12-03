@@ -169,7 +169,8 @@
       </small>
     {/if}
     <small class="muted-text">
-      Voice changes apply to the next call. Language labels do not guarantee pronunciation quality.
+      A new voice takes over from Sarjy's next reply, during a call too. Language labels do not guarantee pronunciation
+      quality.
     </small>
   </section>
 

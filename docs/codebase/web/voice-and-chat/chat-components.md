@@ -340,7 +340,7 @@ A `.sidebar-inner` with four `.panel-block` sections:
   with a "Server default voice" empty option, an extra option when a saved voice
   is not in the loaded list and one option per voice with its languages, a Load
   more button when `nextVoicePage` is set, saving/error messages through
-  `friendlyVoiceError`, and the note that voice changes apply to the next call.
+  `friendlyVoiceError`, and the note that a new voice takes over from Sarjy's next reply, during a call too.
 - Speed: a select over `SPEEDS = [0.8, 0.9, 1, 1.1, 1.2]`; `changeSpeed` calls
   `onspeed` and shows a local error when it resolves false.
 - Memory: a segmented control over off/ask/auto, disabled while
@@ -362,8 +362,10 @@ A `.sidebar-inner` with four `.panel-block` sections:
   (comment on `SPEEDS`).
 - Speed applies to the next turn of a live call; the worker reads it from the
   frozen turn snapshot.
-- The status text distinguishes "selected for next call" from "voice for this
-  call"; there is no confirmation state while `confirmedVoice` is null.
+- The status text (`voiceStatusText()` in `voice-state.ts`) distinguishes the saved voice, the voice the call
+  started with, a voice chosen mid-call ("Switching to X at Sarjy's next reply.") and the voice the worker
+  confirmed ("Active voice: X"). "Active" is shown only after the worker's `active_voice_id` message (#112);
+  `confirmedVoice` comes from `voice.activeVoiceId`, which every new call clears.
 
 ## chat/ChangeToast.svelte
 

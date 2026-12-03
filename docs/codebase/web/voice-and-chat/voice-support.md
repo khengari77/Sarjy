@@ -333,14 +333,14 @@ the error. Any other failure reverts to the same value and writes the error.
 `save(voiceId)` builds the request id `voice:<revision>:<voiceId|default>`,
 calls `saveVoiceSelection`, applies the returned settings, and emits a synthetic
 `CommandResult` through `onVoiceSaved`: action `SelectApprovedVoice`, kind
-`executed` or `unchanged`, with spoken copy for the next call.
+`executed` or `unchanged`, with the spoken copy "Voice set to X." or "X is already your voice."
 
 ### Invariants and gotchas
 
 - "Load the authoritative server settings. Never fall back to localStorage."
   (code comment).
-- A picker change applies to the next call; the running call keeps the voice
-  the server already resolved.
+- A picker change during a call takes over at Sarjy's next reply: the worker reads the saved voice from each
+  turn's settings and switches the live voice (#112).
 - The conflict retry exists so another tab's committed revision is adopted
   instead of leaving the picker stale until reload.
 

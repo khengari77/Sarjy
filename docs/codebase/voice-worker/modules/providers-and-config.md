@@ -127,8 +127,9 @@ applies the worker-side speaking-speed clamp.
 ### Where it sits
 
 `main.entrypoint` calls `build_providers` once per call and passes the mapping to `AgentSession`.
-`SarjyAgent.__init__` calls `speed_controller_for(pipeline)` and `tts_budget_provider(pipeline)`;
-`_apply_speaking_speed` calls `DeepgramSpeedController.apply` on the TTS object. The module calls
+`SarjyAgent.__init__` calls `speed_controller_for(pipeline)`, `voice_controller_for(pipeline)` and
+`tts_budget_provider(pipeline)`; `_apply_voice_settings` calls `DeepgramVoiceController.apply` (through
+`apply_saved_voice`) and `DeepgramSpeedController.apply` on the TTS object. The module calls
 `stream_completion.ObservedTransport`, `KEEPALIVE_LIMITS` and `HttpWarmup` for the DeepSeek client.
 It has no API or database access; provider construction is the whole job.
 
@@ -175,6 +176,9 @@ plugin default is already 1.0. Any other speed change calls `update_options` and
 | `DeepgramSpeedController` | `DeepgramSpeedController(voice_id: str = "")` | Holds the voice id, the last TTS object and the last applied speed. |
 | `DeepgramSpeedController.supports_speed` | static `(voice_id: str) -> bool` | `voice_id.endswith(("-en", "-es"))`. |
 | `DeepgramSpeedController.apply` | `(tts: Any, value: object) -> float \| None` | Unsupported voice -> `None` and nothing sent; otherwise clamp and return the speed. Calls `tts.update_options(speed=...)` only when the TTS object or the speed changed; a default speed on a fresh TTS is recorded without the call. |
+| `DeepgramVoiceController` | `DeepgramVoiceController(voice_id: str)`; `apply(tts, voice_id) -> str \| None` | Live voice switch (#112). Holds the voice speaking now. `apply` returns `None` for a missing or unknown voice and sends nothing; a known voice different from the current one calls `tts.update_options(model=...)` (audio already being spoken finishes in the old voice; the plugin keeps the speed). Returns the voice speaking. |
+| `built_voice_id` | `(pipeline: dict) -> str` | The voice `build_tts` really uses: the configured Aura-2 voice, or `DEFAULT_DEEPGRAM_VOICE_ID` for an unknown one. |
+| `voice_controller_for` | `(pipeline: dict) -> DeepgramVoiceController` | Starts the controller from `built_voice_id(pipeline)`. |
 | `speed_controller_for` | `(pipeline: dict) -> DeepgramSpeedController` | Builds a controller from `pipeline["tts"]["voice_id"]`, treating a missing or `None` TTS mapping or voice as `""`. |
 | `tts_budget_provider` | `(pipeline: dict) -> str` | Always `"deepgram_tts"`, the shared-ledger key. |
 | `build_tts` | `(config: dict, credentials: dict[str, str])` | Reads `config["tts"]`; an unknown provider or voice falls back to `DEFAULT_DEEPGRAM_VOICE_ID`; a non-`en` language raises `TTS_LANGUAGE_UNSUPPORTED`; returns `deepgram.TTS(model=voice_id, encoding="linear16", sample_rate=24000, api_key=...)`. |
@@ -187,7 +191,7 @@ plugin default is already 1.0. Any other speed change calls `update_options` and
 - `entrypoint` calls `build_providers(config, provider_credentials(values, config["llm"]["provider"]))`
   and passes the mapping to `AgentSession`.
 - `SarjyAgent.__init__` calls `speed_controller_for(pipeline)` and `tts_budget_provider(pipeline)`.
-- `_apply_speaking_speed` calls `self.speaking_speed_control.apply(tts, speed)` with the compiled
+- `_apply_voice_settings` calls `self.speaking_speed_control.apply(tts, speed)` with the compiled
   settings value.
 - `main.py` never calls `build_tts`, `build_llm`, `ObservedTransport` or
   `HttpWarmup` directly; it reaches them through `build_providers`.

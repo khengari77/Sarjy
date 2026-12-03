@@ -121,7 +121,7 @@ def test_captions_and_voice_use_the_one_settings_path(tmp_path):
         voice_result = spoken.json()["result"]
         assert voice_result["settings"]["approved_voice_id"] == "approved"
         assert voice_result["settings"]["revision"] == 2
-        assert voice_result["spoken"] == "Voice set to Approved Narrator for the next call."
+        assert voice_result["spoken"] == "Voice set to Approved Narrator."
         assert counts(path) == (2, 0, 2)
         assert client.get("/v1/settings").json()["approved_voice_id"] == "approved"
 

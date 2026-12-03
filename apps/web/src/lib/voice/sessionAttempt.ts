@@ -170,6 +170,7 @@ export async function startSessionAttempt(state: VoiceState, deps: ConnectionDep
     hold?.connected();
     state.live = config;
     state.activeVoiceName = voice.name;
+    state.activeVoiceId = '';
     // Keep the microphone marked muted while the greeting plays, even live.
     state.muted = !context.microphone || hold?.greeting != null;
     // A live room does not open the microphone while the greeting still plays.
@@ -232,6 +233,7 @@ export async function startSessionAttempt(state: VoiceState, deps: ConnectionDep
       context.clearOwnedLive(config.id);
       state.muted = true;
       state.activeVoiceName = '';
+      state.activeVoiceId = '';
       state.connectionLost = false;
       state.provisional = null;
       state.transportStatus = 'disconnected';

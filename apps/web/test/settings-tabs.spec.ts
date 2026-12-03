@@ -45,7 +45,7 @@ test('controls keeps voice, speed and captions together without memory search', 
   await expect(controls.getByLabel('Choose voice')).toBeVisible();
   await expect(controls.getByLabel('Speaking speed')).toBeVisible();
   await expect(controls.getByRole('checkbox', { name: 'Show captions' })).toBeVisible();
-  await expect(controls).toContainText('Voice changes apply to the next call.');
+  await expect(controls).toContainText("A new voice takes over from Sarjy's next reply, during a call too.");
   await expect(controls).toContainText('Speed applies to the next turn in the call.');
   await expect(controls).not.toContainText('Memory & context');
   await expect(controls).not.toContainText('Search saved facts');

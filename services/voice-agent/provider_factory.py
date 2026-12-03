@@ -72,6 +72,41 @@ class DeepgramSpeedController:
         return speed
 
 
+class DeepgramVoiceController:
+    """Switch the live Aura-2 voice to the saved one at the next reply (#112, owner 3 Dec).
+
+    The voice comes from the server-compiled turn settings, never from a client or the model, and only a voice in
+    the Deepgram catalogue is applied. ``update_options(model=...)`` changes the model for the next synthesis; audio
+    already being spoken finishes in the old voice. It is called only when the voice changes, since it refreshes the
+    connection pool. Returns the voice now speaking, or ``None`` when the request was not a known voice.
+    """
+
+    def __init__(self, voice_id: str) -> None:
+        self.voice_id = voice_id
+
+    def apply(self, tts: Any, voice_id: object) -> str | None:
+        voice = deepgram_voice(voice_id) if isinstance(voice_id, str) and voice_id else None
+        if voice is None:
+            return None
+        if voice.id != self.voice_id:
+            tts.update_options(model=voice.id)
+            self.voice_id = voice.id
+        return voice.id
+
+
+def built_voice_id(pipeline: dict) -> str:
+    """The voice ``build_tts`` actually speaks with: the configured one, or the default when it is unknown."""
+    choice = pipeline.get("tts") or {}
+    voice_id = choice.get("voice_id")
+    if choice.get("provider") != "deepgram_direct" or deepgram_voice(voice_id) is None:
+        return DEFAULT_DEEPGRAM_VOICE_ID
+    return voice_id
+
+
+def voice_controller_for(pipeline: dict) -> DeepgramVoiceController:
+    return DeepgramVoiceController(built_voice_id(pipeline))
+
+
 def speed_controller_for(pipeline: dict) -> DeepgramSpeedController:
     return DeepgramSpeedController((pipeline.get("tts") or {}).get("voice_id") or "")
 

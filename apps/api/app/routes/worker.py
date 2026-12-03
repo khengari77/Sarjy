@@ -957,6 +957,7 @@ def _register_turn_routes(app, *, config: Settings, database, guard, sessions, e
             conversation_mode=conversation.memory_mode,
             account_mode=settings_row.memory_mode if settings_row is not None else None,
             wordle_open=client.wordle_open is True,
+            default_voice_id=config.default_voice_id,
         )
         compiled = _compile_turn_context(
             revision=conversation.revision,

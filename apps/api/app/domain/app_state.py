@@ -53,7 +53,8 @@ class ServerState:
 
     captions_visible: bool | None = None
     speaking_speed: float | None = None
-    # The voice speaking in this call, and the saved choice (a change applies from the next call).
+    # The voice the call started with, and the saved choice. The worker switches to the saved voice before each
+    # reply (#112), so the saved one is the voice speaking.
     call_voice_id: str | None = None
     saved_voice_id: str | None = None
     # This chat's effective mode, and the account default it falls back to.
@@ -127,12 +128,8 @@ def state_json(state: ClientState | ServerState) -> dict[str, Any]:
 def _voice_line(server: ServerState) -> str | None:
     call = deepgram_voice(server.call_voice_id) if server.call_voice_id else None
     saved = deepgram_voice(server.saved_voice_id) if server.saved_voice_id else None
-    if call is None:
-        return f"- Voice: {saved.name} ({saved.gender})" if saved is not None else None
-    line = f"- Voice: {call.name} ({call.gender})"
-    if saved is not None and saved.id != call.id:
-        line += f"; from the next call: {saved.name} ({saved.gender})"
-    return line
+    voice = saved or call
+    return f"- Voice: {voice.name} ({voice.gender})" if voice is not None else None
 
 
 def _memory_line(server: ServerState) -> str | None:

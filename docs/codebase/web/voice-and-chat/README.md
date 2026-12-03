@@ -88,7 +88,8 @@ transport during the clip, the attempt calls `runtime.startMicrophone`, sets
 `setupMeters`. The meters feed `micLevel` and `outputLevel` into the orb.
 
 **9. Data channel.** The agent publishes control messages that `controlEvent`
-parses: `sarjy.command` becomes a `CommandResult` or a `resync`, `sarjy.wordle`
+parses: `sarjy.command` becomes a `CommandResult`, a `resync`, or an `active-voice` event (the worker switched
+the live voice, #112; stored as `VoiceState.activeVoiceId`), `sarjy.wordle`
 becomes a board signal, and `sarjy.error` is accepted only for the two budget
 codes. `handleEvent` sends commands to `createVoiceCommandEffects`. `MuteMicrophone`
 mutes a live call immediately (and replies that there is no call when none is
