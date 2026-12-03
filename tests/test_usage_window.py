@@ -9,7 +9,7 @@ from app.domain.usage import sarjy_tokens, window_state
 from app.infrastructure.database import Base, DevelopmentBudget, UsageWindow
 from app.main import create_app
 from app.services import budget
-from app.services.usage import USAGE_LIMIT_REACHED, charge, check
+from app.services.usage import USAGE_LIMIT_REACHED, charge, refusal
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -63,11 +63,11 @@ def test_charges_add_up_then_the_window_restarts_after_six_hours(tmp_path):
                 assert await charge(db, "owner", 600, config, now=10_000) == 600
                 assert await charge(db, "owner", 500, config, now=10_000 + HOUR) == 1_100
                 await db.commit()
-                refused = await check(db, "owner", config, now=10_000 + 2 * HOUR)
+                refused = refusal(await db.get(UsageWindow, "owner"), config, now=10_000 + 2 * HOUR)
                 assert refused is not None and refused["code"] == USAGE_LIMIT_REACHED
                 assert refused["resets_in_seconds"] == 4 * HOUR
                 # The window opened at the first charge; six hours later the next charge starts a new one.
-                assert await check(db, "owner", config, now=10_000 + 6 * HOUR) is None
+                assert refusal(await db.get(UsageWindow, "owner"), config, now=10_000 + 6 * HOUR) is None
                 assert await charge(db, "owner", 70, config, now=10_000 + 6 * HOUR) == 70
                 await db.commit()
                 row = await db.get(UsageWindow, "owner")
@@ -88,7 +88,7 @@ def test_the_limit_switch_off_never_refuses(tmp_path):
             async with sessions() as db:
                 await charge(db, "owner", 5_000, config, now=10)
                 await db.commit()
-                assert await check(db, "owner", config, now=20) is None
+                assert refusal(await db.get(UsageWindow, "owner"), config, now=20) is None
         finally:
             await engine.dispose()
 

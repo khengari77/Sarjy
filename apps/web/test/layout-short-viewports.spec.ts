@@ -11,26 +11,16 @@ import {
   startLive,
 } from './support/layoutHarness';
 
-// UX-6A round 2: short viewports, RTL placement and toast clamping.
+// UX-6A round 2: short viewports and toast clamping.
 
-test.describe('toast horizontal bounds in LTR and RTL', () => {
+test.describe('toast horizontal bounds', () => {
   test.describe.configure({ timeout: 120_000 });
 
-  for (const config of [
-    { width: 390, rtl: false },
-    { width: 390, rtl: true },
-    { width: 320, rtl: true },
-  ]) {
-    test(`${config.width}px ${config.rtl ? 'RTL' : 'LTR'}`, async ({ page }) => {
-      await page.setViewportSize({ width: config.width, height: 844 });
+  for (const width of [390, 320]) {
+    test(`${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 });
       await installRuntime(page);
       await boot(page);
-      if (config.rtl) {
-        // Production only sets `dir` on the shell; the toast is mounted
-        // outside it and must still be centred over the main column.
-        await page.locator('.shell').evaluate((el) => el.setAttribute('dir', 'rtl'));
-        expect(await page.evaluate(() => document.documentElement.dir)).not.toBe('rtl');
-      }
       await startLive(page);
       await showChangeToast(page);
 
@@ -38,42 +28,6 @@ test.describe('toast horizontal bounds in LTR and RTL', () => {
       await expectToastClearsDock(page);
     });
   }
-});
-
-test('the toast layer follows the shell dir', async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await installRuntime(page);
-  await boot(page);
-  await startLive(page);
-  await showChangeToast(page);
-
-  const centres = () =>
-    page.evaluate(() => {
-      const toast = document.querySelector('.change-toast')!.getBoundingClientRect();
-      const column = document.querySelector('.main-column')!.getBoundingClientRect();
-      return {
-        toast: toast.x + toast.width / 2,
-        column: column.x + column.width / 2,
-      };
-    });
-
-  const before = await centres();
-  expect(Math.abs(before.toast - before.column)).toBeLessThanOrEqual(1);
-
-  await page.locator('.shell').evaluate((el) => el.setAttribute('dir', 'rtl'));
-  // The release UI is fixed to English, so the test cannot flip the AppShell
-  // `dir` prop; a resize schedules the same measurement pass the prop change
-  // triggers in production. Without it the toast keeps the stale centre.
-  await page.evaluate(() => window.dispatchEvent(new Event('resize')));
-  await expect
-    .poll(async () => {
-      const now = await centres();
-      return Math.abs(now.toast - now.column);
-    })
-    .toBeLessThanOrEqual(1);
-
-  const after = await centres();
-  expect(Math.abs(after.column - before.column), 'the rail swap moves the main column').toBeGreaterThan(50);
 });
 
 test.describe('short viewports keep the stage reachable', () => {

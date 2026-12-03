@@ -4,7 +4,7 @@ This file covers everything that can trigger work outside the ordinary "model an
 path: the model-facing tools (weather, three memory tools, the five inherited Wordle tools), the
 memory consent state machine that decides whether a lasting fact is saved or hidden, the command
 lookup that lets the API replace the model's answer, the Wordle hooks that keep game speech
-deterministic, and the `RevealState` plus data/RPC surface shared with the web client.
+deterministic, and the `WordleClientState` plus data/RPC surface shared with the web client.
 
 Source: [`services/voice-agent/main.py`](../../../../services/voice-agent/main.py). Inherited
 Wordle tools: [`services/voice-agent/wordle_tools.py`](../../../../services/voice-agent/wordle_tools.py).
@@ -388,7 +388,7 @@ game is finished, so no line asks for a guess after a win or loss.
 ### Suppression and shared state
 
 - `is_command` is the closure in `entrypoint`:
-  `is_wordle_command(text, reveal_pending=reveal.pending, wordle_active=reveal.active)`. A message
+  `is_wordle_command(text, answer_pending=wordle_state.pending, wordle_active=wordle_state.active)`. A message
   it accepts is added to `suppressed` at the hook and never reaches the model.
 - `_wordle_tool` (inherited) adds the turn to `wordle_calls` and appends the server's `spoken`
   lines to `wordle_spoken[turn]`. `_wordle_direct` runs the tool with a synthetic call id and pops
@@ -397,18 +397,18 @@ game is finished, so no line asks for a guess after a win or loss.
   `confirm_guess`); the payload never carries game state, only the action (and a word for
   `confirm_guess`).
 
-## `RevealState` and client controls
+## `WordleClientState` and client controls
 
-`RevealState` is the per-call flag holder shared with the web client. The client tells the worker
+`WordleClientState` is the per-call flag holder shared with the web client. The client tells the worker
 whether the popup is open and whether it is waiting for a spoken yes/no; the worker uses that to
 classify Wordle commands and to decide whether an exact command is suppressed.
 
 | Member | Behaviour | Why it matters |
 |---|---|---|
-| `RevealState` | Holds `_pending`, `_kind`, `_active`, `_cleared_at`, `_finished`. | One instance is created in `entrypoint` and closed over by `wordle_active`, `wordle_finished` and `is_command`. |
+| `WordleClientState` | Holds `_pending`, `_kind`, `_active`, `_cleared_at`, `_finished`. | One instance is created in `entrypoint` and closed over by `wordle_active`, `wordle_finished` and `is_command`. |
 | `finished` (getter/setter) | True only while the popup is open and the client reported today's game won or lost. | The worker then offers to close instead of asking for a guess. |
 | `active` (getter/setter) | Reads or writes the popup flag. Setting false clears `_pending`, `_kind` and `_cleared_at`. | "A closed popup ends every Wordle yes/no at once, grace included." |
-| `pending` (getter) | With `_pending` true, returns `_active or _kind != "guess"`. With `_pending` false, returns true only while the popup is open and `monotonic() - _cleared_at < 1.5`. | A spoken-guess confirmation only exists inside the open game; reveal/reset may be asked without it. |
+| `pending` (getter) | With `_pending` true, returns `_active or _kind != "guess"`. With `_pending` false, returns true only while the popup is open and `monotonic() - _cleared_at < 1.5`. | A spoken-guess confirmation only exists inside the open game; a reset may be asked without it. |
 | `pending` (setter) | On true→false records `_cleared_at`; assigns; clears `_kind` when false. | The grace window starts when the client clears its pending flag. |
 | `pending_guess` (getter) | True while the popup is open and a spoken guess awaits yes or no. | Shown in the app-state block. |
 | `pending_kind` | A `"guess"` while the popup is closed is dropped. Sets `pending = kind is not None`, then stores the kind. | A stale guess flag cannot revive when the popup reopens. |
@@ -425,8 +425,9 @@ Accepts a data packet only when the topic is `sarjy.control`, a participant is a
 participant's kind is not `PARTICIPANT_KIND_AGENT`. It parses JSON and requires a dict. Supported
 types:
 
-- `wordle.reveal_pending`: `pending_kind("reveal" if value is True else None)`.
-- `wordle.pending`: the value when it is one of `reveal`, `reset` or `guess`, otherwise `None`.
+- `wordle.pending`: the value when it is `reset` or `guess`, otherwise `None` (giving up is answered with a
+  hint since 3 Dec, so `reveal` is no longer a yes/no the client waits on; the old `wordle.answer_pending`
+  message is ignored).
 - `wordle.active`: `active = value is True`.
 - `wordle.finished`: `finished = value is True`.
 - `wordle.guessed`: when an `on_guessed` callback was passed (the entrypoint passes

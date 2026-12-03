@@ -488,7 +488,7 @@ friendly copy for picker and settings errors.
 `disconnected` to disconnected, and anything else to null.
 `phaseFromAgentState(state)` maps `initializing`/`connecting` to connecting,
 `listening` to listening, `thinking` to thinking, `speaking` to speaking, `idle`
-to listening, and anything else to null. `friendlyVoiceError(code, arabic)`
+to listening, and anything else to null. `friendlyVoiceError(code)`
 looks the code up in a fixed copy table and returns a generic
 "Something went wrong. Try again or end the session." fallback.
 
@@ -507,7 +507,7 @@ looks the code up in a fixed copy table and returns a generic
 | --- | --- | --- | --- |
 | `phaseFromTransportStatus(status)` | Map a transport status. | string -> `VoicePhase \| null` | Unknown is null. |
 | `phaseFromAgentState(state)` | Map an agent state. | string or null -> `VoicePhase \| null` | `idle` is listening. |
-| `friendlyVoiceError(code, arabic)` | Bilingual error copy. | code, boolean -> `string` | Fixed table plus a generic fallback. |
+| `friendlyVoiceError(code)` | Plain-language error copy. | code -> `string` | Fixed table plus a generic fallback. |
 
 ## Tests
 

@@ -16,10 +16,10 @@ describe('publishControlFlag', () => {
       expect(publishData).not.toHaveBeenCalled();
     }
     const { room, publishData } = fakeRoom('connected');
-    await publishControlFlag(room, { type: 'wordle.reveal_pending', value: true });
+    await publishControlFlag(room, { type: 'wordle.pending', value: 'guess' });
     expect(publishData).toHaveBeenCalledOnce();
     const [data, options] = publishData.mock.calls[0];
-    expect(JSON.parse(new TextDecoder().decode(data))).toEqual({ type: 'wordle.reveal_pending', value: true });
+    expect(JSON.parse(new TextDecoder().decode(data))).toEqual({ type: 'wordle.pending', value: 'guess' });
     expect(options).toEqual({ reliable: true, topic: 'sarjy.control' });
   });
 

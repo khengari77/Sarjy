@@ -8,12 +8,12 @@
    * header toggle already owns closing. The shell supplies the one close
    * implementation, so this renders only inside the shell.
    */
-  let { arabic = false, panel }: { arabic?: boolean; panel: 'left' | 'right' } = $props();
+  let { panel }: { panel: 'left' | 'right' } = $props();
   const closePanel = getContext<ClosePanel | undefined>(DRAWER_CLOSE_CONTEXT);
 </script>
 
 {#if closePanel}
-  <button type="button" class="drawer-close" aria-label={arabic ? 'إغلاق' : 'Close'} onclick={() => closePanel(panel)}>
+  <button type="button" class="drawer-close" aria-label="Close" onclick={() => closePanel(panel)}>
     <span aria-hidden="true">✕</span>
   </button>
 {/if}

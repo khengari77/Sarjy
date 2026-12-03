@@ -379,24 +379,3 @@ def test_a_memory_proposal_asked_after_the_call_question_owns_the_next_yes(call)
     # The memory consent path answered (this seeded proposal has no token, so it is refused as stale).
     assert answered["detail"] == "PROPOSAL_INVALID"
     assert dispatched_kinds(call) == []
-
-
-def test_the_transcript_adapter_asks_first_too(tmp_path):
-    classifier = ScriptedClassifier({END: classified("end_call")})
-    settings = Settings(database_url=f"sqlite+aiosqlite:///{tmp_path}/adapter.db", _env_file=None)
-    with TestClient(create_app(settings, ui_classifier=classifier)) as client:
-        client.post("/v1/demo-session")
-        conversation = client.post("/v1/conversations").json()["id"]
-
-        def say(text, request):
-            body = {
-                "conversation_id": conversation,
-                "request_id": request,
-                "expected_revision": 0,
-                "source": "transcript",
-                "transcript": text,
-            }
-            return client.post("/v1/actions", json=body).json()
-
-        assert say(END, "r1")["result"]["detail"] == "CONFIRM_END_CALL"
-        assert say("yes", "r2")["result"]["action"] == "EndCall"

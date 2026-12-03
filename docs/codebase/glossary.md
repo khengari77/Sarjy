@@ -175,7 +175,7 @@ stage, used as the portal target for stage dialogs.
 ([app-shell.md](web/shell-and-auth/app-shell.md))
 
 **dispatch action** — `dispatch_action`, the live effect layer used by
-`handle_finalized_utterance` and `POST /v1/actions`; `dispatch_setting` is its
+`handle_finalized_utterance` (the worker command path); `dispatch_setting` is its
 owner-scoped settings counterpart. ([routing-and-dispatch.md](api/commands-and-budget/routing-and-dispatch.md))
 
 **dock breakpoint** — The `min-width: 1200px` threshold at which the left and

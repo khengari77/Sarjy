@@ -40,7 +40,10 @@ async def current(db: AsyncSession, owner_id: str, config: Settings, *, now: int
 
 
 def refusal(row: UsageWindow | None, config: Settings, *, now: int | None = None) -> dict | None:
-    """``check`` for a window row the caller already read (``None``: the owner has no window yet)."""
+    """``None`` when the owner may start a turn, else the refusal detail with the reset time.
+
+    Takes the window row the caller already read (``None``: the owner has no window yet).
+    """
     if not config.usage_limit_enabled:
         return None
     moment = _now(now)
@@ -58,13 +61,6 @@ def refusal(row: UsageWindow | None, config: Settings, *, now: int | None = None
         "resets_at": datetime.fromtimestamp(state.resets_at, UTC).isoformat(),
         "resets_in_seconds": max(0, state.resets_at - moment),
     }
-
-
-async def check(db: AsyncSession, owner_id: str, config: Settings, *, now: int | None = None) -> dict | None:
-    """``None`` when the owner may start a turn, else the refusal detail with the reset time."""
-    if not config.usage_limit_enabled:
-        return None
-    return refusal(await db.get(UsageWindow, owner_id), config, now=now)
 
 
 async def charge(db: AsyncSession, owner_id: str, tokens: int, config: Settings, *, now: int | None = None) -> int:
@@ -88,4 +84,4 @@ async def charge(db: AsyncSession, owner_id: str, tokens: int, config: Settings,
     return int(await db.scalar(statement) or 0)
 
 
-__all__ = ["USAGE_LIMIT_REACHED", "charge", "check", "current", "refusal"]
+__all__ = ["USAGE_LIMIT_REACHED", "charge", "current", "refusal"]

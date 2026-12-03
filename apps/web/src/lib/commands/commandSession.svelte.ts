@@ -2,6 +2,7 @@
 
 import { fetchSettings, saveCaptionSelection, saveMemoryMode, saveSpeakingSpeed } from '../chat/session';
 import type { CatalogState } from '../voice/catalog';
+import { retargetLastIntro } from '../voice/greeting';
 import type { ThemePreference } from '../ui/theme';
 import { performUndo } from './changeUndo';
 import {
@@ -147,6 +148,8 @@ export function createCommandSession(
     if (catalog && result.settings) {
       catalog.revision = result.settings.revision;
       catalog.savedVoiceId = result.settings.approved_voice_id ?? '';
+      // A voice changed by voice command must greet in that voice on the next call too.
+      retargetLastIntro(catalog.savedVoiceId);
       if (result.action === 'SelectApprovedVoice') catalog.voiceId = catalog.savedVoiceId;
     }
     return true;

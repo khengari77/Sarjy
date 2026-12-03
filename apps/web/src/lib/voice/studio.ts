@@ -19,8 +19,6 @@ export interface StudioBoot {
   voice: VoiceState;
   catalog: CatalogState;
   conversation: ConversationState;
-  restoreLanguage: boolean;
-  setArabic(value: boolean): void;
   hydrateSettings(settings: Partial<SettingsSnapshot>): void;
   applyCommand(result: CommandResult): boolean | void;
   /** The sidebar's New conversation flow; false means creation failed. */
@@ -45,7 +43,6 @@ export function bootStudio(options: StudioBoot) {
   // Blocked storage must not abort mount: these are presentation preferences
   // and every default below matches the missing-storage behaviour.
   const storage = browserStorage();
-  if (options.restoreLanguage) options.setArabic(storage?.getItem('sarjy-language') === 'ar');
   // Voice selection is server-owned; the retired local-only key is ignored.
   storage?.removeItem('sarjy-voice-id');
 
@@ -115,5 +112,3 @@ export function bootStudio(options: StudioBoot) {
     },
   };
 }
-
-export type StudioBootResult = ReturnType<typeof bootStudio>;

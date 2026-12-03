@@ -205,7 +205,7 @@ text is neither an exact command nor an unsupported command.
 `config.memory_producer_daily_units` defaults to `MEMORY_PRODUCER_DAILY_UNITS`.
 
 With the observer on as well, the producer usually writes first. Its temporary
-row then does not block the permanent save: `proposal_conflicts` ignores this
+row then does not block the permanent save: the conflict check ignores this
 chat's temporary rows, so the auto save promotes the same row in place (same
 value) or replaces it in place (different value; undo restores the temporary
 text). One "Remembered" change, no Save / Not now card. A later producer pass

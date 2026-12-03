@@ -6,6 +6,7 @@ import sqlite3
 from contextlib import closing
 
 import pytest
+from action_harness import auto_commit
 from app.domain.context_operations import sign_proposal
 from app.domain.memory_capture import parse_capture
 from app.services.memory_capture import proposal_for_capture
@@ -13,13 +14,12 @@ from fastapi.testclient import TestClient
 from test_memory_capture import ask_mode, memory_rows, turn
 from test_memory_mode_routes import set_mode, started
 
-AUTO = "/internal/agent/memory/auto"
 PROPOSE = "/internal/agent/tool/memory-propose"
 PENDING = "memory candidate is pending"
 
 
 def auto(client, headers, token):
-    return client.post(AUTO, headers=headers, json={"token": token})
+    return auto_commit(client, headers, token)
 
 
 def operations(file):

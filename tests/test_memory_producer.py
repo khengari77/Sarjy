@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
+from action_harness import say as worker_say
 from app.config import Settings
 from app.domain.contracts import SCOPE_CONVERSATION, SCOPE_GLOBAL
 from app.infrastructure.database import Base, Conversation, Identity, Memory, Turn, now
@@ -399,21 +400,13 @@ def test_memory_off_copy_is_flag_aware(tmp_path, monkeypatch):
         settings = Settings(
             database_url=f"sqlite+aiosqlite:///{tmp_path / f'copy-{enabled}.db'}",
             temporary_memory_producer_enabled=enabled,
+            agent_service_secret="test-service-secret",
             _env_file=None,
         )
         with TestClient(create_app(settings)) as client:
             client.post("/v1/demo-session")
             chat = client.post("/v1/conversations").json()["id"]
-            response = client.post(
-                "/v1/actions",
-                json={
-                    "conversation_id": chat,
-                    "request_id": "r1",
-                    "expected_revision": 0,
-                    "source": "transcript",
-                    "transcript": "Turn memory off.",
-                },
-            )
+            response = worker_say(client, chat, "Turn memory off.", request="r1")
             assert response.status_code == 200, response.text
             return response.json()["result"]["spoken"]
 

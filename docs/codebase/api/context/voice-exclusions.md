@@ -20,10 +20,10 @@ was armed. The state-changing functions run only for a memory command:
 - `services/memory_tools.py` — `hide_target` for the `forget` model tool with
   `scope="topic"` or `scope="chat"`, plus `discard_pending` and
   `GLOBAL_RETRACTION_SPOKEN` for `scope="everything"`.
-- `services/context_operations.py` supplies `confirm_proposal`,
-  `create_exclusion_proposal`, `undo_operation`, `keyword_search`,
-  `has_content_words`, `MemorySearcher`, `budget_removal_authorized`, `EXCLUDE`
-  and `ContextOperationError`. The dependency points from this module to the
+- `services/context_operations.py` supplies `undo_operation`,
+  `keyword_search`, `has_content_words`, `MemorySearcher`, `EXCLUDE` and
+  `ContextOperationError`; `budget_removal_authorized` comes from
+  `domain/context_operations.py`. The dependency points from this module to the
   operations service, never the reverse.
 
 Callees: `domain.commands` (`CommandKind`, `CommandResult`),
@@ -118,8 +118,7 @@ no active conversation-scoped memories.
    the per-owner memory lock, re-reads the pending row `FOR UPDATE` with
    `populate_existing`, hides the exact ids in chunks, and marks the row through
    a compare-and-set `UPDATE ... WHERE outcome='proposed'`.
-5. `_apply_exclusion` delegates to `confirm_proposal`; `_apply_restore` delegates
-   to `undo_operation`. Both map a stale refusal to `superseded` and mark the
+5. `_apply_restore` delegates to `undo_operation`. It maps a stale refusal to `superseded` and mark the
    pending row applied with the stored response.
 6. `undo_last_hide` replays by request id, disarms a pending proposal, pages
    owner-wide applied hide rows newest first, restores the ids still hidden and
@@ -143,7 +142,6 @@ no active conversation-scoped memories.
 | `_failed` | `FAILED` result. | request_id, detail -> `CommandResult` | Fixed spoken text: "I couldn't apply that. Nothing was changed." |
 | `_response` | Stored response from a row. | `ContextOperation` -> `CommandResult` or `None` | Non-dict payload response returns `None`. |
 | `_number_word` | 1-3 as words, else digits. | int -> str | Speech helper. |
-| `_ambiguity_spoken` | Lists up to three ambiguous matches. | candidates -> str | Asks which one. |
 
 ### Pending-proposal store
 
@@ -163,7 +161,6 @@ no active conversation-scoped memories.
 
 | `name` | Does | Inputs -> outputs | Invariants and errors |
 |---|---|---|---|
-| `propose_exclusion` | Single-fact exclusion preview. | db, owner, conversation, target, request_id, secret, search -> `CommandResult` | No secret is `UNSUPPORTED`; replay; disarm; search `MATCH_LIMIT`; zero matches is unchanged `MEMORY_TARGET_NOT_FOUND`; more than one is `MEMORY_TARGET_AMBIGUOUS` with nothing armed; one match signs an expiring exact-id proposal. It has **no production caller**: the production forget grammar uses `hide_target`, and tests route a test-only sentence here to exercise the retained propose/confirm machinery. |
 | `_preview_spoken` | Speech for a hide preview. | target, scope, count, hideable, budget_kept -> str | Chat scope says conversation-scoped memories; topic scope names the snippet; budget notes are announced as kept. |
 | `_hidden_spoken` | Speech for a hide result. | target, scope, hidden, total -> str | Covers all hidden, partial and none. |
 | `_payload_memory_ids` | Ids from a pending payload. | payload -> `list[str]` | Supports the bulk `memory_ids` list and the legacy single `memory_id`. |
@@ -187,7 +184,6 @@ no active conversation-scoped memories.
 
 | `name` | Does | Inputs -> outputs | Invariants and errors |
 |---|---|---|---|
-| `_apply_exclusion` | Applies a single-fact exclusion. | db, pending, owner, conversation, token, request_id, secret -> `CommandResult` | Calls `confirm_proposal` with the fresh conversation revision and `_token_key(token)`; a `STALE_CODES` refusal marks the proposal superseded with an unchanged answer; another service error marks it superseded and failed; success speaks the fact from the pending payload and marks the row applied. |
 | `_apply_restore` | Applies a restore token. | db, pending, owner, conversation, token, verified, request_id -> `CommandResult` | The signed revision must equal the conversation revision; a missing or non-string `operation_id` is stale; calls `undo_operation` with the token key; maps stale and failed the same way; speaks "Restored the memory..." or "Restored N memories..." and marks the row applied. |
 | `_apply_hide_topic` | Applies a bulk hide. | db, pending, owner, conversation, request_id, verified -> `CommandResult` | The token `operation_id` must equal the pending row id. Locks the conversation (`key_share=True`) then the owner memories, re-reads the pending row `FOR UPDATE`, hides chunks, and compare-and-sets the row. A missing row rolls back; an already resolved row returns its stored response; exceptions roll back to `FAILED`; a lost compare-and-set returns the winner's response. |
 | `_apply_pending` | Token verification and kind dispatch. | db, pending, owner, conversation, request_id, secret -> `CommandResult` | A non-string token or missing secret is stale; a `ValueError` from `verify_proposal` is stale; owner or conversation mismatch is stale; a signed `exp` in the past is stale `PROPOSAL_EXPIRED`; dispatches `exclude`, `restore` or `hide_topic`; anything else is stale. |
@@ -203,10 +199,8 @@ unexpired token
 `test_expired_proposal_is_refused_without_applying`).
 
 **The token is the authority, and its contents differ by kind.** A client
-cannot substitute what the token signs. The exclusion token
-(`create_exclusion_proposal`) carries `v`, `owner_id`, `conversation_id`,
-`revision`, `query`, `keep`, `exclude`, `excluded_ids`, `kept_ids` and an
-optional `exp`; it has no operation id and no count. The hide token carries
+cannot substitute what the token signs. (The voice exclusion proposal and its
+token were removed on 3 Dec; forgetting hides instead.) The hide token carries
 `v`, `kind: "hide_topic"`, `owner_id`, `conversation_id`, `operation_id`,
 `revision`, `count` and `exp`; it has no ids, because the pending
 `ContextOperation` row owns them. The restore token carries `v`,
@@ -230,8 +224,7 @@ update, so two concurrent confirmations keep the first response
 `test_double_yes_keeps_the_first_response`,
 `test_finish_pending_never_overwrites_an_already_resolved_row`).
 
-**Missing secret fails closed, but the guard order differs.** `propose_exclusion`
-and `propose_restore` check the secret first and always return `UNSUPPORTED`
+**Missing secret fails closed, but the guard order differs.** `propose_restore` checks the secret first and always return `UNSUPPORTED`
 without it. `hide_target` instead runs the target guard, replay, candidate gather
 and budget/candidate guard before it checks the secret, so it returns
 `MEMORY_TARGET_UNSPECIFIED` or `MEMORY_TARGET_NOT_FOUND` before reaching

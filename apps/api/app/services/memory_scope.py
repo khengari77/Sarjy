@@ -24,10 +24,3 @@ def visible_in(conversation_id: str | None) -> ColumnElement[bool]:
         Memory.scope == SCOPE_GLOBAL,
         and_(Memory.scope == SCOPE_CONVERSATION, Memory.source_conversation_id == conversation_id),
     )
-
-
-def is_visible(scope: str, source_conversation_id: str, conversation_id: str | None) -> bool:
-    """The same rule for a row already in memory (tests and defensive re-checks; never a substitute for the SQL)."""
-    if scope == SCOPE_GLOBAL:
-        return True
-    return scope == SCOPE_CONVERSATION and conversation_id is not None and source_conversation_id == conversation_id

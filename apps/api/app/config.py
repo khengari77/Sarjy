@@ -1,5 +1,4 @@
 import logging
-from typing import Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import Field, field_validator, model_validator
@@ -38,7 +37,6 @@ class Settings(BaseSettings):
     deepgram_api_key: str = ""
     deepseek_api_key: str = ""
     openai_api_key: str = ""
-    default_llm_provider: Literal["deepseek_direct"] = "deepseek_direct"
     deepseek_budget_enabled: bool = True
     deepseek_daily_micro_usd: int = 250_000
     deepseek_request_micro_usd: int = 7_000
@@ -69,7 +67,6 @@ class Settings(BaseSettings):
     db_pool_size: int = Field(default=15, ge=1, le=100)
     approved_voice_ids: str = ""
     default_voice_id: str = Field(default="", pattern=r"^$|^[A-Za-z0-9_-]{1,100}$")
-    default_voice_language: Literal["ar", "en"] = "en"
     livekit_url: str = ""
     # Worker name the API dispatches to; a local test worker uses its own so it never takes hosted calls.
     livekit_agent_name: str = "sarjy"

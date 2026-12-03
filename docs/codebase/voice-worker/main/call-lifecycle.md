@@ -46,7 +46,7 @@ sequenceDiagram
     LK->>EP: job accepted (ctx)
     EP->>EP: record job_accepted_epoch_ms, call_started
     EP->>EP: read_worker_environment, require API_INTERNAL_URL + AGENT_SERVICE_SECRET
-    EP->>EP: parse session_id, build headers, create RevealState
+    EP->>EP: parse session_id, build headers, create WordleClientState
     EP->>EP: backend_client(...)
     EP->>API: POST /internal/agent/bootstrap (task)
     EP->>Room: ctx.connect()
@@ -76,7 +76,7 @@ The numbered steps in prose:
    `API_INTERNAL_URL` and `AGENT_SERVICE_SECRET` through `require_values`.
 3. It parses `session_id` from `ctx.job.metadata` and builds three headers: `x-agent-secret`,
    `x-session-id` and `x-room-name`.
-4. It creates `RevealState` before anything can receive a control message, then opens
+4. It creates `WordleClientState` before anything can receive a control message, then opens
    `backend_client` as an async context.
 5. `bootstrap_with_connection` starts `POST /internal/agent/bootstrap` as a task and awaits
    `ctx.connect()`. Whichever finishes first does not wait for the other; the bootstrap response

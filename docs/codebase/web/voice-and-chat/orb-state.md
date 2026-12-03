@@ -144,7 +144,7 @@ stateDiagram-v2
 | `deriveOrbPresentation(state, theme)` | Full pure derivation. | state, theme -> `OrbPresentation` | Theme changes colours only; never mutates the input. |
 | `PaletteWeight` (re-export) | Palette slot and weight. | — | Re-exported from `palette.ts`. |
 | `ThemeName` (re-export) | `'light' \| 'dark'`. | — | — |
-| `LocalizedText` (re-export) | `{en, ar}`. | — | — |
+| `LocalizedText` (re-export) | `{en}`. | — | — |
 | `OrbAction` (re-export) | Action name. | — | — |
 | `OrbOverlay` (re-export) | Overlay name. | — | — |
 | `VoicePhase` (re-export) | Phase name. | — | — |
@@ -176,7 +176,7 @@ thinking and speaking `interrupt` and `end`; disconnected `reconnect`; error
 
 `advertisedAction(actions)` returns the first present action in the priority
 `unmute`, `mute`, `interrupt`, `cancel`, `retry`, `reconnect`, `start`, or null.
-`joinAria(parts)` space-joins the English parts and the Arabic parts separately.
+`joinAria(parts)` space-joins the parts' English text.
 
 ### Invariants and gotchas
 
@@ -194,7 +194,7 @@ thinking and speaking `interrupt` and `end`; disconnected `reconnect`; error
 | `VoicePhase` | Phase union. | — | Six phases only. |
 | `OrbOverlay` | Overlay union. | — | Five overlays including `none`. |
 | `OrbAction` | Action union. | — | Eight actions. |
-| `LocalizedText` | Bilingual string. | — | `en` and `ar`. |
+| `LocalizedText` | A label's text. | — | `en`. |
 | `PHASE_LABELS` | Labels per phase. | — | Complete for all six phases. |
 | `RECONNECTING_LABEL` | Label for a reconnecting live call. | — | Separate from the connecting phase. |
 | `OVERLAY_LABELS` | Labels for overlays. | — | Partial by design. |
@@ -261,8 +261,7 @@ lavender and white-pink. `orbPalette(theme)` returns the phase palette.
 `PHASE_PALETTE_WEIGHTS` maps each theme and living phase to palette slots and
 weights (each phase sums to 1), `orbPhaseWeights` looks one pair up.
 `ORB_STATE_COLORS` holds the non-phase colours (memory, confirmation, error,
-muted, disconnected) per theme, `orbStateColors` looks them up, and
-`THEME_BACKGROUND` holds the page background per theme.
+muted, disconnected) per theme, and `orbStateColors` looks them up.
 
 ### Invariants and gotchas
 
@@ -273,8 +272,6 @@ muted, disconnected) per theme, `orbStateColors` looks them up, and
 - `palette.test.ts` parses `ui/tokens.css` and fails if the two drift.
 - The dark cloud has its own hues because "a cloud built only from it reads
   near-monochrome" (comment on `ORB_CLOUD_HUES`).
-- The light background is deliberately deeper than the design kit's value
-  because the orb washed out against it (comment on `THEME_BACKGROUND`).
 
 ### Symbol table
 
@@ -291,7 +288,6 @@ muted, disconnected) per theme, `orbStateColors` looks them up, and
 | `OrbStateColors` | Non-phase colours. | — | Memory, confirmation, error, muted, disconnected. |
 | `ORB_STATE_COLORS` | Non-phase table. | — | Literal hex, mirroring shell tokens. |
 | `orbStateColors(theme)` | Non-phase lookup. | theme -> `OrbStateColors` | — |
-| `THEME_BACKGROUND` | Page background per theme. | — | Literal hex. |
 
 ## orb/rendererTier.ts
 

@@ -238,7 +238,7 @@ The same module's second half is in
 - the **decision claim** and fenced lease (`_claim_decision`, `_require_lease`,
   `_record_decision`, `_fenced_receipt`, `_release_claim`);
 - **contradiction** detection and the legacy NULL-subject paged scan
-  (`_contradictions`, `_indexed_contradictions`, `proposal_conflicts`);
+  (`_contradictions`, `_indexed_contradictions`);
 - the **save** decision tree and **replacement** / retraction paths
   (`_write_consented`, `_promote_or_create`, `_replace_target`,
   `_retract_target`, `_clarify`);

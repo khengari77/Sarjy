@@ -5,7 +5,7 @@ import httpx
 import openai as sdk
 import pytest
 from app.domain.contracts import ContextSelection, ModelRequest, ResponsePolicy, UserSettings
-from generation import GenerationFailure, adapter_for
+from generation import DeepSeekAdapter, GenerationFailure
 from livekit.agents import function_tool, llm
 from provider_factory import build_llm
 from stream_completion import ObservedTransport
@@ -104,7 +104,7 @@ async def run_stream(transport, req, tools=()):
             client=client,
         )
         try:
-            return [event async for event in adapter_for(provider, "deepseek_direct").stream(req, tools)]
+            return [event async for event in DeepSeekAdapter(provider).stream(req, tools)]
         finally:
             await provider.aclose()
 

@@ -172,11 +172,11 @@ Arabic titles therefore match without diacritics or hamza variants.
 
 | Component | Props and callbacks | What it renders and which module it uses |
 | --- | --- | --- |
-| `HistoryPanel.svelte` | `conversation: ConversationState`, `voice: VoiceState`, `arabic`, `busy`, `selection`, `onreload` | Forwards the list, loading, error and retrying flags to `ConversationList`; passes `callConversation` only while the voice is live or connecting; wires select, create, delete and retry to the selection controller and `onreload`. |
-| `ChatHistorySidebar.svelte` | `conversations`, `current`, `arabic`, `busy`, `loading`, `error`, `retrying`, `callConversation`; callbacks `onselect(id)`, `oncreate()`, `onretry()`, `ondelete(id) => Promise<string>` | Renders the drawer close button, New conversation, the Wordle quick entry, the search input, the RECENT label, the error/loading/empty/no-match/list states and the footer. Uses `filterConversations`, `deleteFocusIndex`, `focusAfterDelete`, `focusConfirmAction`, `focusMenuItem`, `moveMenuFocus`, `wordsFor` and `history.css`. |
-| `HistorySearch.svelte` | `arabic`, `query` (bindable, default `''`) | Accessible search input with an icon and a clear button when the query is non-empty. |
-| `HistoryEmpty.svelte` | `arabic`, `mode: 'empty' \| 'noMatches'`, `onclear` | The empty-list hint with a voice or message-box prompt, or the no-match message with Clear search. |
-| `HistoryFooter.svelte` | `arabic` | A workspace row with an avatar, "Your workspace", the Open-Meteo weather-data credit and "Voice Context Studio". |
+| `HistoryPanel.svelte` | `conversation: ConversationState`, `voice: VoiceState`, `busy`, `selection`, `onreload` | Forwards the list, loading, error and retrying flags to `ConversationList`; passes `callConversation` only while the voice is live or connecting; wires select, create, delete and retry to the selection controller and `onreload`. |
+| `ChatHistorySidebar.svelte` | `conversations`, `current`, `busy`, `loading`, `error`, `retrying`, `callConversation`; callbacks `onselect(id)`, `oncreate()`, `onretry()`, `ondelete(id) => Promise<string>` | Renders the drawer close button, New conversation, the Wordle quick entry, the search input, the RECENT label, the error/loading/empty/no-match/list states and the footer. Uses `filterConversations`, `deleteFocusIndex`, `focusAfterDelete`, `focusConfirmAction`, `focusMenuItem`, `moveMenuFocus`, `wordsFor` and `history.css`. |
+| `HistorySearch.svelte` | `query` (bindable, default `''`) | Accessible search input with an icon and a clear button when the query is non-empty. |
+| `HistoryEmpty.svelte` | `mode: 'empty' \| 'noMatches'`, `onclear` | The empty-list hint with a voice or message-box prompt, or the no-match message with Clear search. |
+| `HistoryFooter.svelte` | none | A workspace row with an avatar, "Your workspace", the Open-Meteo weather-data credit and "Voice Context Studio". |
 | `DeleteConfirm.svelte` | `words: Words`, `busy`, `deleting`, `error`, `oncancel`, `onconfirm` | An inline confirmation group with the title and warning, a soft-disabled Cancel, a Delete button disabled while busy or deleting (label "Deleting…") and an error alert. |
 | `history.css` | none | Left-rail styling for geometry, actions, search, rows, menus, delete confirmation, empty state, footer and responsive states. |
 

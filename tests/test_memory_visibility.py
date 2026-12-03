@@ -6,6 +6,8 @@ import sqlite3
 from contextlib import closing
 
 import pytest
+from action_harness import correct_memory, create_memory
+from action_harness import say as worker_say
 from app.config import Settings
 from app.main import create_app
 from app.services.context_operations import keyword_search
@@ -31,7 +33,7 @@ def configured(tmp_path):
 
 
 def create(client, chat, content, key):
-    response = client.post(f"/v1/conversations/{chat}/memories", json={"content": content, "idempotency_key": key})
+    response = create_memory(client, chat, content, key)
     assert response.status_code == 201, response.text
     return response.json()["id"]
 
@@ -103,10 +105,7 @@ def test_delete_is_a_permanent_tombstone_that_wipes_content_and_embedding(tmp_pa
         client.post("/v1/demo-session")
         chat = client.post("/v1/conversations").json()["id"]
         memory = create(client, chat, "I prefer green tea", "k1")
-        corrected = client.post(
-            f"/v1/memories/{memory}/correct",
-            json={"content": "I prefer black tea", "expected_version": 1, "idempotency_key": "c1"},
-        ).json()["id"]
+        corrected = correct_memory(client, memory, "I prefer black tea", expected_version=1, key="c1").json()["id"]
         with closing(sqlite3.connect(file)) as db:
             assert (
                 db.execute(
@@ -168,9 +167,7 @@ def test_a_hidden_or_deleted_memory_surfaces_nowhere(tmp_path, how):
 
         assert memory not in search_ids(client, chat)
         assert keep in search_ids(client, chat, "cat")
-        correction = client.post(
-            f"/v1/memories/{memory}/correct", json={"content": "x", "expected_version": 1, "idempotency_key": "c"}
-        )
+        correction = correct_memory(client, memory, "x", expected_version=1, key="c")
         assert correction.status_code == 409
 
         headers, started = start_turn(client, chat, owner, file, memories=(), text="Tell me about tea")
@@ -222,16 +219,7 @@ def test_forget_tool_hides_everywhere_and_delete_by_voice_is_refused(tmp_path):
             ).json()
 
         def say(text, request):
-            return client.post(
-                "/v1/actions",
-                json={
-                    "conversation_id": chat,
-                    "request_id": request,
-                    "expected_revision": 0,
-                    "source": "transcript",
-                    "transcript": text,
-                },
-            ).json()
+            return worker_say(client, chat, text, request=request).json()
 
         refusal = say("Delete the memory of the green tea.", "d1")["result"]
         assert refusal["kind"] == "unsupported" and "trash icon" in refusal["spoken"]

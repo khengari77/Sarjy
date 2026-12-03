@@ -7,10 +7,10 @@ export interface HelpSection {
 }
 
 /** The help pop-up's sections, in contract order. Only the spoken text is shown. */
-export function helpSections(arabic: boolean): HelpSection[] {
+export function helpSections(): HelpSection[] {
   return spec.sections.map((section) => ({
     id: section.id,
-    label: arabic ? section.label.ar : section.label.en,
+    label: section.label.en,
     phrases: section.phrases.map((phrase) => phrase.text),
   }));
 }

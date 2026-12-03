@@ -6,6 +6,7 @@ import sqlite3
 from contextlib import closing
 from datetime import UTC, datetime
 
+from action_harness import correct_memory, create_memory
 from app.config import Settings
 from app.infrastructure.database import Base, Conversation, Memory
 from app.main import create_app
@@ -169,10 +170,7 @@ def test_a_global_memory_from_the_chat_survives_and_stays_readable(tmp_path):
     with TestClient(create_app(settings, embedding_adapter=FakeEmbedder())) as client:
         client.post("/v1/demo-session")
         chat = client.post("/v1/conversations").json()["id"]
-        created = client.post(
-            f"/v1/conversations/{chat}/memories",
-            json={"content": "I prefer green tea", "idempotency_key": "global-1"},
-        )
+        created = create_memory(client, chat, "I prefer green tea", "global-1")
         assert created.status_code == 201, created.text
         memory = created.json()["id"]
 
@@ -446,21 +444,16 @@ def test_a_global_memory_can_still_be_corrected_after_its_source_chat_is_deleted
     with TestClient(create_app(settings, embedding_adapter=FakeEmbedder())) as client:
         client.post("/v1/demo-session")
         chat = client.post("/v1/conversations").json()["id"]
-        created = client.post(
-            f"/v1/conversations/{chat}/memories", json={"content": "I prefer green tea", "idempotency_key": "g-1"}
-        ).json()
+        created = create_memory(client, chat, "I prefer green tea", "g-1").json()
         assert client.delete(f"/v1/conversations/{chat}").status_code == 204
 
-        corrected = client.post(
-            f"/v1/memories/{created['id']}/correct",
-            json={"expected_version": created["version"], "content": "I prefer black tea", "idempotency_key": "g-2"},
+        corrected = correct_memory(
+            client, created["id"], "I prefer black tea", expected_version=created["version"], key="g-2"
         )
         assert corrected.status_code in (200, 201), corrected.text
         assert corrected.json()["content"] == "I prefer black tea"
         # The deleted chat itself stays closed to new writes.
-        again = client.post(
-            f"/v1/conversations/{chat}/memories", json={"content": "I like rain", "idempotency_key": "g-3"}
-        )
+        again = create_memory(client, chat, "I like rain", "g-3")
         assert again.status_code == 404
 
 

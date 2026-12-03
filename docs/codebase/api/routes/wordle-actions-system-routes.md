@@ -80,14 +80,6 @@ compare against today's answer, so it cannot be used to probe it; a real guess
 always accepts the answer even when the answer is not in the allowed list.
 Records nothing. Cold.
 
-### `POST /internal/wordle/refresh` — `refresh`
-
-Auth: `x-agent-secret` (401 `WORKER_AUTH_REQUIRED`). Disabled → 503
-`WORDLE_DISABLED`; `ensure_today` failure keeps its status. Response
-`{"date","available":true,"source"}`. The in-process refresh loop calls the
-service directly, so this route is an operator/worker trigger; whether an
-external scheduler uses it is unverified here. Tables: `wordle_puzzles`.
-
 ## Wordle tools
 
 `register_wordle_tool_routes` builds five routes from `ROUTES` with `make`; the
@@ -174,44 +166,6 @@ same fingerprint replays, a different one is 409 `IDEMPOTENCY_CONFLICT`, and a
 stale revision is 409 `SETTINGS_REVISION_CONFLICT`. Cold (UI), also reached by
 spoken settings commands through the command service.
 
-### `POST /v1/actions` — `submit` (response `ActionResponse`)
-
-Request `ActionSubmission` (`extra="forbid"`): `conversation_id` 1–100,
-`request_id` 1–100, `expected_revision` ≥0, `source` `ui|transcript`, optional
-`action`, optional `transcript` 1–500, `finalized: true`. `validate_action`
-parses an action (422 `INVALID_ACTION`), and `one_input` enforces exactly one
-input: `ui` needs an action and no transcript, `transcript` needs a transcript
-and no action.
-
-- `source="transcript"`: goes through the same `handle_finalized_utterance` as the
-  worker, using `expected_revision` for both the setting and context revisions,
-  the app's UI classifier and the context-proposal secret. `None` →
-  `{"handled": false}`; otherwise `{"handled": true, "result": CommandResult}`.
-- `source="ui"`: `SetTheme` returns a `CommandResult` with no write;
-  `SelectApprovedVoice` goes through `dispatch_setting` (preferences have exactly
-  one writer); everything else goes through `dispatch_action`, and `EndCall`,
-  `MuteMicrophone`, `NewConversation`, `ShowHelp` are then normalised to a
-  deterministic `CommandResult`.
-
-`ActionResponse` is the discriminated union `HandledAction | UnhandledAction`;
-`HandledAction` carries `SettingsActionResult | NavigationActionResult |
-CommandResult | dict`, `UnhandledAction` is `{"handled": false}`.
-`NavigationActionResult` is `{"kind","navigation"}` for
-`ShowConversationHistory`/`OpenMemoryExplorer`.
-
-Idempotency: `dispatch_action` uses
-`sha256("dispatch:"+owner+":"+request_id)` in `context_operations` (unique); the
-same fingerprint replays, a different one is 409 `IDEMPOTENCY_CONFLICT`; setting
-actions use `setting_write_requests`. Other errors: 401, 404 from `owned`, 409
-`REVISION_CONFLICT`/`SETTINGS_REVISION_CONFLICT`/`ACTION_LEASE_LOST`, 503
-`ACTION_HANDLER_UNAVAILABLE`/`ACTION_REQUEST_UNKNOWN`, and voice/context errors
-with their own status.
-
-`HandledAction` and `UnhandledAction` are the two response shapes; the rest of
-the file's models (`ActionSubmission`, `SettingsSubmission`,
-`SettingsActionResult`, `NavigationActionResult`, `ActionResponse`) only exist to
-type them.
-
 ## System, identity and catalog
 
 `register_system_routes` calls three helpers: `_register_identity_routes`,
@@ -268,10 +222,6 @@ type them.
   (`{"voices":[…],"next_page_token"}`) from the provider catalog, filtered to
   the shared approved set so the picker offers exactly what a save accepts; a
   `VoiceCatalogError` keeps its status (default 503). Cold.
-- `GET /v1/weather` — `weather`: `identity`; `city` required, `country`
-  optional. A blank city or one over 120 chars is 422 `CITY_REQUIRED`;
-  `get_current_weather` errors become 422 with their code, except
-  `WEATHER_UNAVAILABLE` which is 503. Cold.
 
 ## Invariants and gotchas
 
@@ -311,9 +261,9 @@ type them.
 | `_register_refresh_route` | internal refresh | app, config, db, source → registers `refresh` |
 | `WordleToolInput`, `ROUTES` | tool body and path→action map | turn/request/word/confirm; six path keys (`wordle-hint` → `hint`, the worker's give-up line) |
 | `register_wordle_tool_routes`, `make`, `route` | tool registration and shared handler | app, config, db, `run_tool`, source → six routes; `make` closes over one action, `route` delegates to `run_tool` |
-| `register_action_routes` | settings/action composition | app, db, identity, `owned`, catalog, approved ids → registers `get_settings`, `update_settings`, `submit`; initialises `app.state.action_handlers` |
-| `ActionSubmission`, `SettingsSubmission` | request bodies | fields + `validate_action`/`one_input` → validated models |
-| `SettingsActionResult`, `NavigationActionResult`, `HandledAction`, `UnhandledAction`, `ActionResponse` | response union | dispatch outcome → discriminated response |
+| `register_action_routes` | settings composition | app, db, identity, catalog, approved ids → registers `get_settings`, `update_settings`; initialises `app.state.action_handlers` |
+| `SettingsSubmission` | request body | fields + `validate_action` → validated model |
+| `SettingsActionResult` | response | the settings write outcome |
 | `register_system_routes`, `_register_identity_routes`, `_register_conversation_routes`, `_register_catalog_routes` | system composition | app, config, catalog, approved voice ids, db, identity, `owned`, clock → health/identity, conversation and catalog routes |
 | `AccountReset` | the reset body: `confirm: Literal["RESET"]`, extra fields forbidden | a bare or mistyped POST never wipes an account |
 | `MemoryModeUpdate`, `_conversation_payload` | memory-mode body and conversation DTO | mode override; conversation + account default → payload |

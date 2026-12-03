@@ -23,7 +23,7 @@ controls.
   and the worker.
 
 Providers: Deepgram for speech-to-text and Aura-2 text-to-speech; DeepSeek for
-generation (the only generation model, `DEFAULT_LLM_PROVIDER=deepseek_direct`);
+generation (the only generation model);
 OpenAI for memory embeddings only; Jev for UI-command
 classification when `JEV_API_KEY` is set and `JEV_COMMANDS_ENABLED` is not
 `false`; Open-Meteo for weather; Supabase Auth

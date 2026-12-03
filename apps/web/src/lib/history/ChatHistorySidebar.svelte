@@ -17,7 +17,6 @@
   interface Props {
     conversations: Conversation[];
     current: string | null;
-    arabic: boolean;
     busy: boolean;
     loading: boolean;
     error: string;
@@ -34,7 +33,6 @@
   let {
     conversations,
     current,
-    arabic,
     busy,
     loading,
     error,
@@ -55,7 +53,7 @@
     deletingId = $state<string | null>(null);
   let deleteError = $state('');
 
-  const words = $derived(wordsFor(arabic));
+  const words = $derived(wordsFor());
 
   const filtered = $derived(filterConversations(conversations, query));
   const hasConversations = $derived(conversations.length > 0);
@@ -178,39 +176,39 @@
   });
 </script>
 
-<div class="sidebar-inner chat-history" dir={arabic ? 'rtl' : 'ltr'} bind:this={listElement}>
-  <DrawerCloseButton {arabic} panel="left" />
+<div class="sidebar-inner chat-history" bind:this={listElement}>
+  <DrawerCloseButton panel="left" />
 
   <button class="new-chat" disabled={busy} onclick={oncreate}>
     <svg class="new-chat-icon" aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none">
       <path d="M12 5.5v13M5.5 12h13" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
     </svg>
-    <span>{arabic ? 'محادثة جديدة' : 'New conversation'}</span>
+    <span>New conversation</span>
   </button>
 
   <div class="wordle-quick-entry"><WordleEntry onopen={requestWordleOpen} /></div>
 
-  <HistorySearch {arabic} bind:query />
+  <HistorySearch bind:query />
 
   <div class="history-head">
-    <p class="sidebar-label">{arabic ? 'الأخيرة' : 'RECENT'}</p>
+    <p class="sidebar-label">RECENT</p>
   </div>
 
   {#if error}
     <div class="panel-error" role="alert" data-code={error}>
       <p>{retrying ? words.listRetrying : words.listError}</p>
-      <button class="ghost-button" onclick={onretry}>{arabic ? 'إعادة المحاولة' : 'Retry'}</button>
+      <button class="ghost-button" onclick={onretry}>Retry</button>
     </div>
   {:else if loading}
-    <div class="skeleton" aria-busy="true" aria-label={arabic ? 'جارٍ تحميل المحادثات' : 'Loading conversations'}>
+    <div class="skeleton" aria-busy="true" aria-label="Loading conversations">
       <span></span><span></span><span></span>
     </div>
   {:else if !hasConversations}
-    <HistoryEmpty {arabic} mode="empty" onclear={() => (query = '')} />
+    <HistoryEmpty mode="empty" onclear={() => (query = '')} />
   {:else if noMatches}
-    <HistoryEmpty {arabic} mode="noMatches" onclear={() => (query = '')} />
+    <HistoryEmpty mode="noMatches" onclear={() => (query = '')} />
   {:else}
-    <nav class="chat-list" aria-label={arabic ? 'قائمة المحادثات' : 'Conversation list'}>
+    <nav class="chat-list" aria-label="Conversation list">
       {#each filtered as chat (chat.id)}
         <div class="chat-row" class:chosen={current === chat.id}>
           <button
@@ -235,7 +233,7 @@
             type="button"
             aria-haspopup="menu"
             aria-expanded={menuOpenFor === chat.id}
-            aria-label={(arabic ? 'خيارات المحادثة ' : 'Conversation actions for ') + chat.title}
+            aria-label={'Conversation actions for ' + chat.title}
             onclick={(event) => toggleMenu(chat.id, event)}
             onkeydown={(event) => onTriggerKeydown(chat.id, event)}
           >
@@ -273,5 +271,5 @@
     </nav>
   {/if}
 
-  <HistoryFooter {arabic} />
+  <HistoryFooter />
 </div>

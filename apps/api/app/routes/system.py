@@ -22,7 +22,6 @@ from app.services.authorization import owned_conversation
 from app.services.conversation_delete import delete_conversation
 from app.services.memory_mode import effective_memory_mode
 from app.services.voices import VoiceCatalog, VoiceCatalogError, VoiceProvider
-from app.services.weather import WeatherError, get_current_weather
 
 
 def register_system_routes(
@@ -184,12 +183,3 @@ def _register_catalog_routes(app, *, config: Settings, catalog: VoiceProvider, a
             raise HTTPException(exc.status, detail={"code": exc.code}) from exc
         # The picker offers exactly the voices a save would accept: the shared allow-list.
         return listed.model_copy(update={"voices": tuple(voice for voice in listed.voices if voice.id in approved)})
-
-    @app.get("/v1/weather")
-    async def weather(city: str, country: str | None = None, user=Depends(identity)):
-        if not city.strip() or len(city) > 120:
-            raise HTTPException(422, detail={"code": "CITY_REQUIRED"})
-        try:
-            return await get_current_weather(city, country)
-        except WeatherError as exc:
-            raise HTTPException(422 if str(exc) != "WEATHER_UNAVAILABLE" else 503, detail={"code": str(exc)}) from exc

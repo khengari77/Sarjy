@@ -81,31 +81,11 @@ describe('greeting hold deadline', () => {
     await vi.advanceTimersByTimeAsync(GREETING_MAX_HOLD_MS);
     expect(player.play).toHaveBeenCalledWith('/greetings/voice-9/short.mp3', expect.any(Function));
 
-    // Same kind, different asset: the clip already playing stays.
+    // Same kind but another voice (the owner changed voice): never greet in the old voice (owner, 3 Dec).
     session.resolve(short);
     await vi.advanceTimersByTimeAsync(0);
-    expect(player.stop).not.toHaveBeenCalled();
-    expect(player.play).toHaveBeenCalledTimes(1);
-
-    player.finish('ended');
-    await connecting;
-  });
-
-  it('swaps to the server clip when the late response has a different kind', async () => {
-    vi.useFakeTimers();
-    rememberedStore({ asset: 'voice-9/short.mp3', kind: 'short', text: 'Welcome back.' });
-    const session = deferred<SessionConfig>();
-    mocks.start.mockReturnValueOnce(session.promise);
-    const { player, connection } = harness();
-
-    const connecting = connection.connect(true);
-    await vi.advanceTimersByTimeAsync(GREETING_MAX_HOLD_MS);
-    expect(player.play).toHaveBeenCalledTimes(1);
-
-    session.resolve(full);
-    await vi.advanceTimersByTimeAsync(0);
     expect(player.stop).toHaveBeenCalled();
-    expect(player.play).toHaveBeenLastCalledWith('/greetings/voice-1/full.mp3', expect.any(Function));
+    expect(player.play).toHaveBeenLastCalledWith('/greetings/voice-1/short.mp3', expect.any(Function));
 
     player.finish('ended');
     await connecting;

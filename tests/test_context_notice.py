@@ -5,6 +5,7 @@ from contextlib import closing
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from action_harness import create_memory
 from app.config import Settings
 from app.main import create_app
 from app.services import context_notice
@@ -22,7 +23,7 @@ from test_memory_capture import add_turn_session
         ("POST", "/v1/changes/c1/undo", 200, True),
         ("POST", "/v1/conversations/c/memory-mode", 200, True),
         ("POST", "/v1/settings/actions", 200, True),
-        ("POST", "/v1/actions", 200, True),
+        ("POST", "/v1/actions", 200, False),
         ("POST", "/v1/memories/search", 200, False),
         ("POST", "/v1/wordle/guesses/check", 200, False),
         ("POST", "/v1/wordle/guesses", 200, True),
@@ -59,6 +60,13 @@ def expire_session(file, identifier):
         )
 
 
+def hide_new_memory(client, chat):
+    """Save a fact through the service (no request), then hide it through the browser route, which notifies."""
+    saved = create_memory(client, chat, "I prefer tea", "save-tea")
+    assert saved.status_code == 201, saved.text
+    assert client.post(f"/v1/memories/{saved.json()['id']}/hide").status_code == 200
+
+
 @pytest.fixture
 def sent(monkeypatch):
     rooms: list[list[str]] = []
@@ -71,7 +79,7 @@ def sent(monkeypatch):
     return rooms
 
 
-def test_a_memory_saved_in_the_app_notifies_only_the_owners_live_call(tmp_path, sent):
+def test_a_memory_hidden_in_the_app_notifies_only_the_owners_live_call(tmp_path, sent):
     config, file = settings(tmp_path, livekit_url="wss://lk", livekit_api_key="k", livekit_api_secret="s")
     with TestClient(create_app(config, embedding_adapter=FakeEmbedder())) as client:
         owner = client.post("/v1/demo-session").json()["id"]
@@ -80,10 +88,9 @@ def test_a_memory_saved_in_the_app_notifies_only_the_owners_live_call(tmp_path, 
         add_turn_session(file, chat, owner, "ended")
         end_session(file, "ended")
         add_turn_session(file, chat, "someone-else", "other")
-        saved = client.post(
-            f"/v1/conversations/{chat}/memories", json={"content": "I prefer tea", "idempotency_key": "save-tea"}
-        )
+        saved = create_memory(client, chat, "I prefer tea", "save-tea")  # a service write: no request, no notice
         assert saved.status_code == 201, saved.text
+        assert client.post(f"/v1/memories/{saved.json()['id']}/hide").status_code == 200
         # A read sends nothing.
         client.post("/v1/memories/search", json={"query": "tea"})
     assert sent == [["room-live"]]
@@ -96,12 +103,7 @@ def test_no_live_call_and_no_livekit_send_nothing(tmp_path, sent):
         chat = client.post("/v1/conversations").json()["id"]
         add_turn_session(file, chat, owner, "old")
         expire_session(file, "old")
-        assert (
-            client.post(
-                f"/v1/conversations/{chat}/memories", json={"content": "I prefer tea", "idempotency_key": "save-tea"}
-            ).status_code
-            == 201
-        )
+        hide_new_memory(client, chat)
     assert sent == [[]]
 
     unconfigured, file2 = settings(tmp_path / "x" if (tmp_path / "x").mkdir() is None else tmp_path)
@@ -109,12 +111,7 @@ def test_no_live_call_and_no_livekit_send_nothing(tmp_path, sent):
         owner = client.post("/v1/demo-session").json()["id"]
         chat = client.post("/v1/conversations").json()["id"]
         add_turn_session(file2, chat, owner, "live")
-        assert (
-            client.post(
-                f"/v1/conversations/{chat}/memories", json={"content": "I prefer tea", "idempotency_key": "save-tea"}
-            ).status_code
-            == 201
-        )
+        hide_new_memory(client, chat)
     assert sent == [[]]  # no LiveKit configured: nothing was even looked up
 
 
@@ -128,9 +125,4 @@ def test_a_failed_notice_never_fails_the_request(tmp_path, monkeypatch):
         owner = client.post("/v1/demo-session").json()["id"]
         chat = client.post("/v1/conversations").json()["id"]
         add_turn_session(file, chat, owner, "live")
-        assert (
-            client.post(
-                f"/v1/conversations/{chat}/memories", json={"content": "I prefer tea", "idempotency_key": "save-tea"}
-            ).status_code
-            == 201
-        )
+        hide_new_memory(client, chat)

@@ -100,13 +100,13 @@ again." otherwise.
 | `ChatMemoryChoice` | A `MemoryMode` or the pseudo-choice `'default'`. |
 | `ChatMemoryState` | `{memory_mode: MemoryMode \| null, effective_memory_mode: MemoryMode}`. |
 | `normalizeChatMemory(payload)` | Normalises a conversation payload; unknown modes become a null override and effective `auto`. |
-| `modeLabel(mode, arabic)` | Localised mode name. |
-| `modeDescription(mode, arabic)` | Localised mode description. |
-| `chatMemoryCopy(arabic)` | The module's copy object: title, scope note, follow label and hint, load/save/session lines, saving label, current prefix and per-mode copy. |
+| `modeLabel(mode)` | Mode name. |
+| `modeDescription(mode)` | Mode description. |
+| `chatMemoryCopy()` | The module's copy object: title, scope note, follow label and hint, load/save/session lines, saving label, current prefix and per-mode copy. |
 | `choiceFor(state)` | The selected segmented option: the override or `default`. |
 | `followsDefault(state)` | True when the override is `null`. |
-| `effectiveModeText(state, arabic)` | "Mode — this chat only" or "Mode — account default (all chats)". |
-| `chatMemoryFailureText(error, arabic)` | Session-expired line for auth codes, else the calm save-failure line. |
+| `effectiveModeText(state)` | "Mode — this chat only" or "Mode — account default (all chats)". |
+| `chatMemoryFailureText(error)` | Session-expired line for auth codes, else the calm save-failure line. |
 | `loadChatMemory(conversationId)` | GETs the conversation list, finds the id and normalises it; `null` when absent. |
 | `saveChatMemory(conversationId, choice)` | PUTs `{mode: null}` for `default` or the mode otherwise and returns the normalised response. |
 
@@ -119,9 +119,9 @@ again." otherwise.
 | `MemoryProposal` | `{confirmation_id, text, kind, created_at}`. |
 | `ProposalEnvelope` | `{proposal: MemoryProposal \| null}`. |
 | `normalizeProposal(value)` | Returns a proposal only for a non-empty confirmation id and text; unknown kinds become `save`. |
-| `proposalHeading(kind, arabic)` | Localised heading for saving or updating a fact. |
-| `proposalCopy(arabic)` | Localised Save, Not now, Saving…, Dismissing…, error, expired and session-expired lines. |
-| `proposalFailureText(error, arabic)` | Session-expired, "no longer pending" for expiry-family codes, else the generic line. |
+| `proposalHeading(kind)` | Heading for saving or updating a fact. |
+| `proposalCopy()` | Save, Not now, Saving…, Dismissing…, error, expired and session-expired lines. |
+| `proposalFailureText(error)` | Session-expired, "no longer pending" for expiry-family codes, else the generic line. |
 | `loadProposal(conversationId)` | GETs the pending proposal and normalises it. |
 | `decideProposal(conversationId, confirmationId, decision)` | POSTs the decision and accepts an empty body. |
 
@@ -129,8 +129,8 @@ again." otherwise.
 
 | Component | Props | What it renders and which module it uses |
 | --- | --- | --- |
-| `ChatMemoryMode.svelte` | `conversationId: string \| null`, `revision = ''`, `arabic = false` | Shows "Right now: <effective mode> — <scope>", the mode description, a segmented control (Follow my default, Off, Ask first, Automatic) and the scope note. The current line carries `data-override`; errors carry a test id. Uses `loadChatMemory`, `saveChatMemory`, `choiceFor`, `followsDefault`, `effectiveModeText`, `modeLabel`, `modeDescription`, `chatMemoryCopy` and `chatMemoryFailureText`. Renders nothing without a conversation. |
-| `ProposalCard.svelte` | `conversationId: string \| null`, `revision = ''`, `arabic = false` | An always-present polite live region containing, when a proposal exists, the heading, text, Save and Not now buttons and an optional error. Uses `loadProposal`, `decideProposal`, `proposalHeading`, `proposalCopy` and `proposalFailureText`. |
+| `ChatMemoryMode.svelte` | `conversationId: string \| null`, `revision = ''` | Shows "Right now: <effective mode> — <scope>", the mode description, a segmented control (Follow my default, Off, Ask first, Automatic) and the scope note. The current line carries `data-override`; errors carry a test id. Uses `loadChatMemory`, `saveChatMemory`, `choiceFor`, `followsDefault`, `effectiveModeText`, `modeLabel`, `modeDescription`, `chatMemoryCopy` and `chatMemoryFailureText`. Renders nothing without a conversation. |
+| `ProposalCard.svelte` | `conversationId: string \| null`, `revision = ''` | An always-present polite live region containing, when a proposal exists, the heading, text, Save and Not now buttons and an optional error. Uses `loadProposal`, `decideProposal`, `proposalHeading`, `proposalCopy` and `proposalFailureText`. |
 
 ## Source files
 
@@ -162,11 +162,11 @@ again." otherwise.
 ## Tests
 
 - [`apps/web/src/lib/memory/chatMemoryMode.test.ts`](../../../../apps/web/src/lib/memory/chatMemoryMode.test.ts) pins default and override
-  normalisation, the unknown-mode fallback, Arabic copy, GET/PUT routes, the
+  normalisation, the unknown-mode fallback, the mode copy, GET/PUT routes, the
   null mode for clearing an override, and both failure lines.
 - [`apps/web/src/lib/memory/proposal.test.ts`](../../../../apps/web/src/lib/memory/proposal.test.ts) pins proposal normalisation, the
   read and decision routes, acceptance of an empty response body, expiry copy,
-  unknown-failure copy and Arabic headings and actions.
+  unknown-failure copy and the headings and actions.
 - [`apps/web/test/memory-control.spec.ts`](../../../../apps/web/test/memory-control.spec.ts) covers the rendered mode control
   putting a per-chat override and clearing it, scope badges on facts, and the
   proposal card appearing in a live region, saving and declining through the

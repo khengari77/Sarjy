@@ -6,12 +6,10 @@
   import '../memory/memory.css';
   import './help.css';
 
-  let { dir = 'ltr' }: { dir?: 'ltr' | 'rtl' } = $props();
   const open = $derived(helpOpen());
   const onclose = () => setHelpOpen(false);
 
-  const arabic = $derived(dir === 'rtl');
-  const sections = $derived(helpSections(arabic));
+  const sections = $derived(helpSections());
   let dialog = $state<HTMLElement | null>(null);
   let closeButton = $state<HTMLButtonElement | null>(null);
 
@@ -57,17 +55,16 @@
       aria-modal="true"
       aria-labelledby="help-popup-title"
       id="help-popup"
-      {dir}
       tabindex="-1"
       bind:this={dialog}
       {onkeydown}
     >
       <div class="memory-popup-head">
-        <h2 id="help-popup-title">{arabic ? 'ماذا يمكنك أن تقول' : 'What you can say'}</h2>
+        <h2 id="help-popup-title">What you can say</h2>
         <button
           type="button"
           class="memory-popup-close"
-          aria-label={arabic ? 'إغلاق المساعدة' : 'Close help'}
+          aria-label="Close help"
           bind:this={closeButton}
           onclick={onclose}
         >

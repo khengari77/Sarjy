@@ -122,7 +122,7 @@ describe('startup failure after the greeting', () => {
 
     expect(state.voiceErrorCode).toBe('GREETING_UNCONNECTED');
     expect(mocks.mark).not.toHaveBeenCalled();
-    expect(friendlyVoiceError('GREETING_UNCONNECTED', false)).toBe(
+    expect(friendlyVoiceError('GREETING_UNCONNECTED')).toBe(
       'You heard the introduction, but the call did not connect. Try again.',
     );
   });

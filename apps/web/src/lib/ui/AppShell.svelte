@@ -16,9 +16,6 @@
   import './shell.css';
 
   let {
-    dir = 'ltr',
-    languageLabel = 'العربية',
-    onLanguage,
     leftLabel = 'Conversations',
     rightLabel = 'Settings and transcript',
     left,
@@ -34,11 +31,6 @@
     onthemechange,
     onthemeready,
   }: ShellProps = $props();
-
-  // The document ships as English; follow the UI language on the client.
-  $effect(() => {
-    document.documentElement.lang = dir === 'rtl' ? 'ar' : 'en';
-  });
 
   // SSR renders both panels closed. The saved theme was already stamped on
   // <html> by the inline boot script, so hydration never reads storage.
@@ -64,9 +56,6 @@
   // stage when the rail is docked. The toast stays hidden until the first valid
   // measurement, so it never appears at the stale 96px fallback.
   $effect(() => {
-    // Read `dir` so a language flip re-measures the column even though its
-    // width (and therefore the ResizeObserver) does not change.
-    void dir;
     const dock = controlsRegion;
     const column = mainColumn;
     if (!dock || !column) return;
@@ -204,7 +193,7 @@
   });
 </script>
 
-<div class="shell" {dir}>
+<div class="shell">
   <div class="body">
     {#if left}
       <aside
@@ -236,7 +225,7 @@
             <button
               bind:this={leftButton}
               class="icon-button menu-button"
-              aria-label={dir === 'rtl' ? 'إظهار المحادثات' : 'Show conversations'}
+              aria-label="Show conversations"
               aria-expanded={leftOpen}
               aria-controls="shell-left"
               onclick={() => toggle('left')}
@@ -253,20 +242,15 @@
             <SignOut />
           {/if}
           <ThemeSwitch {theme} />
-          {#if onLanguage}
-            <button class="ghost-button" onclick={onLanguage} lang={dir === 'rtl' ? 'en' : 'ar'}>
-              {languageLabel}
-            </button>
-          {/if}
           {#if memory}
-            <MemoryLauncher bind:open={memoryOpen} bind:element={memoryButton} {dir} />
+            <MemoryLauncher bind:open={memoryOpen} bind:element={memoryButton} />
           {/if}
-          <HelpButton {dir} />
+          <HelpButton />
           {#if right}
             <button
               bind:this={rightButton}
               class="icon-button"
-              aria-label={dir === 'rtl' ? 'إظهار الإعدادات والنص' : 'Show settings and transcript'}
+              aria-label="Show settings and transcript"
               aria-expanded={rightOpen}
               aria-controls="shell-right"
               onclick={() => toggle('right')}
@@ -312,7 +296,7 @@
     {/if}
   </div>
 
-  <MemoryDialog open={memoryOpen} {dir} returnFocus={memoryReturn} onclose={() => (memoryOpen = false)}>
+  <MemoryDialog open={memoryOpen} returnFocus={memoryReturn} onclose={() => (memoryOpen = false)}>
     {@render memory?.()}
   </MemoryDialog>
 

@@ -1,12 +1,11 @@
 <script lang="ts">
   interface Props {
     open?: boolean;
-    dir?: 'ltr' | 'rtl';
     /** Exposes the button so the dialog can restore focus to it. */
     element?: HTMLButtonElement | null;
   }
 
-  let { open = $bindable(false), dir = 'ltr', element = $bindable<HTMLButtonElement | null>(null) }: Props = $props();
+  let { open = $bindable(false), element = $bindable<HTMLButtonElement | null>(null) }: Props = $props();
 
   function activate() {
     open = true;
@@ -16,7 +15,7 @@
 <button
   bind:this={element}
   class="icon-button memory-button"
-  aria-label={dir === 'rtl' ? 'الذاكرة' : 'Memory'}
+  aria-label="Memory"
   aria-haspopup="dialog"
   aria-expanded={open}
   onclick={activate}

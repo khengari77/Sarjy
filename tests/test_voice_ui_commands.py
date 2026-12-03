@@ -13,6 +13,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
+from action_harness import say as worker_say
 from app.config import Settings
 from app.domain.commands import parse_exact_command, parse_voice_gender, parse_voice_selection
 from app.domain.contracts import (
@@ -57,6 +58,7 @@ def app_for(tmp_path, name="voice-ui"):
     app = create_app(
         Settings(
             database_url=f"sqlite+aiosqlite:///{path}",
+            agent_service_secret="test-service-secret",
             approved_voice_ids="approved,woman-1",
             _env_file=None,
         ),
@@ -71,16 +73,8 @@ def chat(client):
 
 
 def voice(client, conversation, text, *, request="r1", revision=0):
-    return client.post(
-        "/v1/actions",
-        json={
-            "conversation_id": conversation,
-            "request_id": request,
-            "expected_revision": revision,
-            "source": "transcript",
-            "transcript": text,
-        },
-    )
+    del revision  # the worker path reads the revision from the stored turn
+    return worker_say(client, conversation, text, request=request)
 
 
 def counts(path):
@@ -413,7 +407,13 @@ def test_gender_voice_command_refuses_honestly_without_a_match(tmp_path):
 def catalogue_app_for(tmp_path, **settings):
     # The real static Deepgram catalogue, not the fake above.
     path = tmp_path / "catalogue.db"
-    return create_app(Settings(database_url=f"sqlite+aiosqlite:///{path}", _env_file=None, **settings)), path
+    return create_app(
+        Settings(
+            database_url=f"sqlite+aiosqlite:///{path}",
+            _env_file=None,
+            **{"agent_service_secret": "test-service-secret", **settings},
+        )
+    ), path
 
 
 def test_unrestricted_catalogue_selects_by_gender_and_by_name(tmp_path):

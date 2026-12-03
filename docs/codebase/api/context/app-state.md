@@ -26,7 +26,7 @@ Current app state (from the application, authoritative):
 | Captions, speaking speed | `user_settings` (locked turn-start read) | server |
 | Voice name and gender | the call's TTS voice (session pipeline) and the saved choice, looked up in the Deepgram table | server |
 | Memory mode for this chat and the account default | `effective_memory_mode` of the conversation and account modes | server |
-| Wordle popup open or closed, a guess awaiting yes or no | the worker's `RevealState` (the existing `wordle.*` control flags) | client |
+| Wordle popup open or closed, a guess awaiting yes or no | the worker's `WordleClientState` (the existing `wordle.*` control flags) | client |
 | Wordle status and guesses left | `wordle_games`/`wordle_guesses`, read only while the popup is open | server |
 | Microphone muted, open panel (help, Memories, conversation history, none) | `ui.state` from the web | client |
 

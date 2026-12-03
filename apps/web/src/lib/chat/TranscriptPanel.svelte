@@ -9,30 +9,29 @@
     conversationId: string | null;
     turns: Turn[];
     tools: { id: string; name: string; result: unknown }[];
-    arabic: boolean;
     provisional?: ProvisionalTranscript | null;
   }
 
-  let { conversationId, turns, tools, arabic, provisional = null }: Props = $props();
+  let { conversationId, turns, tools, provisional = null }: Props = $props();
 
   const receipts = createTurnContextReceipts({ conversationId: () => conversationId });
 
   function speaker(role: string): string {
-    if (role === 'assistant') return arabic ? 'سَرْجي' : 'Sarjy';
-    return arabic ? 'أنت' : 'You';
+    if (role === 'assistant') return 'Sarjy';
+    return 'You';
   }
 
   /** Only a turn that did not complete normally earns a status. */
   function status(turn: Turn): string | null {
-    if (turn.status === 'interrupted') return arabic ? 'مقاطَع' : 'Interrupted';
-    if (turn.status === 'failed') return arabic ? 'فشل' : 'Failed';
+    if (turn.status === 'interrupted') return 'Interrupted';
+    if (turn.status === 'failed') return 'Failed';
     return null;
   }
 </script>
 
-<section class="transcript" aria-label={arabic ? 'سجل المحادثة' : 'Conversation transcript'}>
+<section class="transcript" aria-label="Conversation transcript">
   {#if turns.length === 0 && !provisional}
-    <p class="empty">{arabic ? 'لا توجد رسائل بعد.' : 'No messages yet.'}</p>
+    <p class="empty">No messages yet.</p>
   {/if}
   {#each turns as turn (turn.id)}
     {@const note = status(turn)}
@@ -42,12 +41,12 @@
       </small>
       <p>{turn.text}</p>
       {#if turn.role === 'assistant' && conversationId}
-        <TurnContextReceipt turnId={turn.id} {arabic} {receipts} />
+        <TurnContextReceipt turnId={turn.id} {receipts} />
       {/if}
     </article>
   {/each}
   {#if provisional}
-    <article class="turn provisional" dir="auto" aria-label={arabic ? 'نص مؤقت' : 'Provisional transcript'}>
+    <article class="turn provisional" dir="auto" aria-label="Provisional transcript">
       <small>{speaker(provisional.speaker)}</small>
       <p>{provisional.text}…</p>
     </article>
@@ -55,7 +54,7 @@
   {#if tools.length}
     <div class="traces">
       {#each tools as tool (tool.id)}
-        <ToolTraceChip name={tool.name} result={tool.result} {arabic} />
+        <ToolTraceChip name={tool.name} result={tool.result} />
       {/each}
     </div>
   {/if}

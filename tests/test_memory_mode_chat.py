@@ -3,6 +3,7 @@
 import sqlite3
 from contextlib import closing
 
+from action_harness import auto_commit
 from app.main import create_app
 from app.services.memory_mode import effective_memory_mode
 from fastapi.testclient import TestClient
@@ -10,13 +11,12 @@ from test_memory import FakeEmbedder
 from test_memory_capture import add_turn_session, ask_mode, configured, memory_rows, turn
 from test_memory_mode_routes import started
 
-AUTO = "/internal/agent/memory/auto"
 PROPOSE = "/internal/agent/tool/memory-propose"
 CONFIRM = "/internal/agent/memory/confirm"
 
 
 def auto(client, headers, token):
-    return client.post(AUTO, headers=headers, json={"token": token})
+    return auto_commit(client, headers, token)
 
 
 def only_chat(client):

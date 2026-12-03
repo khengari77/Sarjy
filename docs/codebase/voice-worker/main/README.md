@@ -41,7 +41,7 @@ Source: [`services/voice-agent/main.py`](../../../../services/voice-agent/main.p
 | [`call-lifecycle.md`](call-lifecycle.md) | module import, `prewarm`, `entrypoint`, bootstrap and room connect, provider and session construction, greeting, watchdog, expiry and shutdown. |
 | [`turn-lifecycle.md`](turn-lifecycle.md) | the ordered per-turn path: transcript notes, the turn hook, `compile` and `/turn/start`, command lookup, reply selection, playout persistence, finalize and metrics. |
 | [`reply-pipeline.md`](reply-pipeline.md) | `llm_node`, preemptive early turns, `_serve`, `_start_reply_early`, `_reply`, request bounds, `_stream_attempt`, the failure line, `tts_node`, speech budget reservations and reassurance. |
-| [`tools-memory-and-commands.md`](tools-memory-and-commands.md) | model tools (weather, memory, Wordle), the memory consent state machine, command lookup and publication, Wordle hooks, `RevealState`, control data and the RPC handlers. |
+| [`tools-memory-and-commands.md`](tools-memory-and-commands.md) | model tools (weather, memory, Wordle), the memory consent state machine, command lookup and publication, Wordle hooks, `WordleClientState`, control data and the RPC handlers. |
 
 The four files split the module along the questions a reader asks. Start with the call lifecycle
 for "how does a call exist?", then the turn lifecycle for "what runs when the user stops
@@ -66,7 +66,7 @@ repository `.env` without mutating the process environment.
 
 **Two classes.** `SarjyAgent` mixes `WordleTools` into the SDK's `Agent` and is the per-call
 brain: it overrides `on_user_turn_completed`, `llm_node` and `tts_node`, owns all per-turn maps,
-budget state and memory consent state, and exposes the model-facing tools. `RevealState` is a
+budget state and memory consent state, and exposes the model-facing tools. `WordleClientState` is a
 small mutable flag holder shared with the web client through data messages; it decides whether the
 client is waiting for a spoken yes/no and whether the Wordle popup is open.
 
@@ -120,7 +120,7 @@ Grouped by where the symbol lives; each row points at the file that explains it.
 | `SarjyAgent.propose_forget` | method | Model tool that previews a forget and arms the server's spoken question. | [`tools-memory-and-commands.md`](tools-memory-and-commands.md) |
 | `SarjyAgent.recall` | method | Model tool that returns saved facts as JSON. | [`tools-memory-and-commands.md`](tools-memory-and-commands.md) |
 | `publish_command` | function | Publish one committed command result on `sarjy.command`. | [`tools-memory-and-commands.md`](tools-memory-and-commands.md) |
-| `RevealState` | class | Popup-open flag plus the pending spoken yes/no and its grace window. | [`tools-memory-and-commands.md`](tools-memory-and-commands.md) |
+| `WordleClientState` | class | Popup-open flag plus the pending spoken yes/no and its grace window. | [`tools-memory-and-commands.md`](tools-memory-and-commands.md) |
 | `resolve_say_request` | function | Authenticate the `sarjy.say` caller and validate its payload. | [`tools-memory-and-commands.md`](tools-memory-and-commands.md) |
 | `perform_say` | function | Speak validated client-owned text without adding it to chat history. | [`tools-memory-and-commands.md`](tools-memory-and-commands.md) |
 | `register_voice_controls` | function | Register the `sarjy.say` RPC and the control data callback. | [`tools-memory-and-commands.md`](tools-memory-and-commands.md) |

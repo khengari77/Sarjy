@@ -1,14 +1,13 @@
 # Context routes
 
-Eight routes expose what the conversation compiler would send: the current
-exclusion state, two exclusion previews (the search-driven
-`/context/proposals` and the exact-id `/context/exclusions`), the commit of a
-signed proposal, the operation history, an undo, and two read-only views (one
-turn's actual receipt and the full block inventory). They are UI-facing (cold)
+Two read-only routes expose what the conversation compiler sends: one turn's
+actual receipt and the full block inventory. The exclusion preview, confirm,
+undo, state and history routes were removed on 3 Dec (nothing called them);
+stored exclusions still filter context and are restored by voice. They are UI-facing (cold)
 except for the semantic search they trigger, which can spend embedding budget.
 
 Source: [`apps/api/app/routes/context.py`](../../../../apps/api/app/routes/context.py),
-registered by `register_context_routes` and `register_exclusion_routes` (split to
+registered by `register_context_routes` (split to
 keep each registration function small). All handlers use `identity` and
 `database`, and every service call re-checks conversation ownership (404
 `CONVERSATION_NOT_FOUND`). `_context_error` maps a `ContextOperationError` to
@@ -68,80 +67,7 @@ Response helpers:
 `TurnContextReceipt.prompt_sha256` is documented on the model itself as the
 digest of the receipt's own content, **not** of the compiled prompt.
 
-## Inspection
 
-### `GET /v1/conversations/{conversation_id}/context` — `get_context`
-
-`context_state` returns `{"conversation_id","revision","excluded_ids"}` with the
-ids sorted. Tables: `conversations`, `context_exclusions`. Cold.
-
-### `GET /v1/conversations/{conversation_id}/context/operations` — `get_context_operations`
-
-`list_operations` returns only `command_type in ("exclude","restore")`, newest
-first, each as a `ContextOperationItem` with its recorded `diff`. Cold.
-
-## Proposing and committing
-
-### `POST /v1/conversations/{conversation_id}/context/proposals` — `propose_context`
-
-Search-driven preview. The route passes the app's `semantic_search` adapter
-(built in `main.py` over `MemoryService.search_memories`, mapping
-`DAILY_BUDGET_EXHAUSTED` to 429 and other `ValueError`s to 422).
-`create_proposal` verifies ownership, retrieves candidate memories (which may
-reserve one embedding request), classifies them into `matches`, `preserved` and
-`ambiguous`, and signs a proposal token with the owner, conversation and
-revision. The token carries no expiry: `create_proposal` has no expiry input and
-the route passes none. **It writes no context state** — the preview cannot hide
-anything. A missing signing secret is 503 `CONTEXT_PROPOSALS_NOT_CONFIGURED`.
-
-Every call can spend an embedding request, so the preview has no idempotency and
-may return 429. Cold (UI).
-
-### `POST /v1/conversations/{conversation_id}/context/confirm` — `confirm_context`
-
-`confirm_proposal` applies a signed proposal:
-
-1. `session_gate` serializes the write; the conversation row is locked.
-2. The token's signature, owner and conversation are verified.
-3. The derived idempotency key is looked up; a committed operation with the same
-   request hash replays its stored response.
-4. Revision, expiry (checked only when the token carries `exp`) and the signed
-   exclusion authority are validated and re-authorized.
-5. A proposal whose ids are already excluded replays its operation marked
-   `idempotent=true`.
-6. Otherwise the conversation `revision` is bumped, and one
-   `context_operations`, one `context_revisions` and one `context_exclusions`
-   row per excluded id are written.
-
-Expiry is optional: neither HTTP preview route signs an `exp`, so it is only
-enforced for a token that carries one (the voice path's exact-id proposal);
-otherwise the revision compare-and-set is the staleness guard.
-
-Idempotency: the key is derived from `(owner, conversation, "exclude",
-idempotency_key)` and stored uniquely in `context_operations.idempotency_key`.
-The same request hash replays; a different hash is 409 `IDEMPOTENCY_KEY_REUSED`.
-Other errors: 400 `PROPOSAL_INVALID`, 409 `REVISION_CONFLICT`,
-`NO_CONTEXT_CHANGE`, 422 body, 503 missing secret, 404 unknown conversation.
-
-### `POST /v1/conversations/{conversation_id}/context/undo` — `undo_context`
-
-`undo_operation` restores a restorable exclude operation: it deactivates the
-operation's exclusions, writes a matching restore operation and revision, and
-returns the restored ids plus the diff. Errors: 404 `OPERATION_NOT_FOUND`, 409
-`OPERATION_NOT_RESTORABLE`, `REVISION_CONFLICT`, `OPERATION_ALREADY_RESTORED`,
-and the idempotency conflict. The restore key is derived the same way with the
-kind `"restore"`, so a repeated undo returns the recorded outcome.
-
-### `POST /v1/conversations/{conversation_id}/context/exclusions` — `propose_exclusion`
-
-Exact-id preview for the memory explorer. `create_exclusion_proposal` requires
-every id to be an active, owner-visible memory (404 `MEMORY_NOT_FOUND`
-otherwise), performs **no search and no write**, and signs the ids plus the
-current revision. This route passes no `expires_at`, so its token has no
-deadline; the voice path calls the same service with one. The body is a
-`ContextProposal` with `query=""` and score-0 matches; 422
-`INVALID_MEMORY_SELECTION` for a bad selection, 503 when the secret is missing.
-Registered by `register_exclusion_routes`.
 
 ## Receipts and blocks
 
@@ -187,7 +113,6 @@ response is `ContextBlocks` with per-state counts and `has_more`.
 | Symbol | Role | Inputs → outputs |
 |---|---|---|
 | `register_context_routes` | inspection/proposal/confirm/undo | app, config, db, identity, semantic search → registers five handlers |
-| `register_exclusion_routes` | exact-id preview, receipt, blocks | app, config, db, identity → registers three handlers |
 | `_context_error` | service error adapter | `ContextOperationError` → `HTTPException` |
 | `ContextProposalInput`, `ContextExclusionProposalInput`, `ContextConfirmInput`, `ContextUndoInput` | request bodies | user input → validated models |
 | `ContextDiff`, `ContextMatch`, `ContextPreserved`, `ContextAmbiguity`, `ContextProposal` | preview response | classification + signed token → proposal payload |
@@ -198,9 +123,3 @@ response is `ContextBlocks` with per-state counts and `has_more`.
 | `TurnContextIncluded`, `TurnContextExcluded`, `TurnContextBudget`, `TurnContextDiff`, `TurnContextReceipt` | one-turn receipt | snapshot + live policy → redacted receipt |
 
 ## Tests
-
-`tests/test_context_workflow.py`, `tests/test_context_blocks.py`,
-`tests/test_turn_context_receipt.py`, `tests/test_context_transaction_fixes.py`,
-`tests/test_context_exclusion_policy.py`,
-`tests/test_voice_memory_exclusion.py`, `tests/test_forget_leak.py`,
-`tests/test_turn_start_statements.py` (seeded revision parity).

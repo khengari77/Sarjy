@@ -5,11 +5,10 @@
 
   interface Props {
     data: TurnContext;
-    arabic?: boolean;
   }
 
-  let { data, arabic = false }: Props = $props();
-  const words = $derived(contextWords(arabic));
+  let { data }: Props = $props();
+  const words = $derived(contextWords());
   const segments = $derived(barSegments(data));
   const names = $derived({ memories: words.memories, history: words.historyBlock, tools: words.tools });
   const colors = { memories: 'var(--orb-memory)', history: 'var(--orb-listening)', tools: 'var(--orb-amber)' };
