@@ -19,6 +19,7 @@ Files covered in this doc:
 - `../../../../apps/web/src/lib/chat/usage.ts`
 - `../../../../apps/web/src/lib/chat/ChangeToast.svelte`
 - `../../../../apps/web/src/lib/chat/learnedPulse.ts`
+- `../../../../apps/web/src/lib/chat/ToneSetting.svelte`
 - `../../../../apps/web/src/lib/chat/chat.css`
 
 ## chat/VoiceStage.svelte
@@ -99,6 +100,16 @@ change id when Sarjy has just saved a new memory (`kind === "memory_saved"`)
 and `null` otherwise (an update, a dismissed toast, nothing). `+page.svelte`
 passes `learnedPulseKey(commands.change)` to `VoiceStage` as `learnedKey`.
 Tests: `learnedPulse.test.ts`, `apps/web/test/orb-learned.spec.ts`.
+
+## chat/ToneSetting.svelte
+
+The Settings tone control, rendered by `AppRightDrawer` after `VoiceSettings`
+(whose wrapper fills the drawer). Props: `tone: ToneControl`, `arabic`. On mount it
+loads `GET /v1/tones`; it renders nothing until the server says tones are on. A
+`select` ("How Sarjy talks") offers "Sarjy's own (playful)" (empty value, `null`)
+and one `optgroup` per wheel sector; a change calls `tone.set`. Saving and error
+states use the shared `.muted-text` and `.voice-error` styles. Tests:
+`apps/web/test/tone-setting.spec.ts`.
 
 ## chat/CaptionBubble.svelte
 

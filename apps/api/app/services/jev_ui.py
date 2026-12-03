@@ -56,6 +56,7 @@ class JevUiClient:
         deadline_seconds: float = UI_DEADLINE_SECONDS,
         circuit: JevCircuitBreaker | None = None,
         endpoint: str = JEV_ENDPOINT,
+        tones: bool = False,
     ):
         if not callable(reserve):
             raise TypeError("reserve must be an injected async callback")
@@ -68,6 +69,8 @@ class JevUiClient:
         self._circuit = circuit or JevCircuitBreaker(clock=clock)
         self._endpoint = endpoint
         self._client: httpx.AsyncClient | None = None
+        # Tones (PERSONA_ENABLED) are fixed for the process, so every request of this client asks the same questions.
+        self._tones = tones
 
     @property
     def circuit(self) -> JevCircuitBreaker:
@@ -78,12 +81,12 @@ class JevUiClient:
     ) -> UiClassification | None:
         if not instruction.strip():
             return None
-        request = build_ui_request(instruction, wordle_open=wordle_open)
+        request = build_ui_request(instruction, wordle_open=wordle_open, tones=self._tones)
         body = await self._request(request_id, request, label="jev ui classification")
         if body is None:
             return None
         try:
-            result = parse_ui_response(body, wordle_open=wordle_open)
+            result = parse_ui_response(body, wordle_open=wordle_open, tones=self._tones)
         except ValueError:
             result = None
         if result is None:

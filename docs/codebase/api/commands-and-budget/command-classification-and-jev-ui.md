@@ -13,7 +13,8 @@ that with the returned decision.
   early call from `_start_early_classification` on `POST /internal/agent/turn/start` and
   wraps the classifier for `/internal/agent/command`.
 - `app/main.py` constructs one `ClassificationStore` per app and one `JevUiClient` when
-  `jev_commands_enabled` is true and `jev_api_key` is non-empty.
+  `jev_commands_enabled` is true and `jev_api_key` is non-empty. Both get `tones=config.persona_enabled`
+  (tones ride on the persona), so every request of the process asks the same questions.
 - `services/commands.py` receives the classifier as `UiClassifier` and calls it only
   after every deterministic path missed.
 - `services/memory_observer.py` calls `JevUiClient.ask` with its own observer body; that
@@ -43,7 +44,8 @@ locally). Otherwise it calls `ClassificationStore.start` with
 `should_classify_early` is a pure-text mirror of the `/command` grammar: it returns true
 only when the text is Jev-eligible and neither `parse_exact_command`,
 `parse_exclusion_confirmation`, `memory_restore_requested`,
-`parse_voice_gender`, `parse_voice_selection` nor `parse_chat_rename` claims it. A bare "undo" is classified (R2): `/command` decides it
+`parse_voice_gender`, `parse_voice_selection` nor `parse_chat_rename` claims it, nor, with `tones` on,
+`parse_tone_command` (the tone rows are answered without Jev). A bare "undo" is classified (R2): `/command` decides it
 after Jev's answers, so "undo that" after a theme change is not taken as a memory undo. A text that passes this
 filter but is later answered by a database-backed path (a voice-catalog lookup) wastes
 one request; the docstring accepts that.
@@ -114,6 +116,18 @@ before any of this and still act at once. `StoredClassifier` skips the early cla
 start starts none in Wordle mode). The keyword is passed only when true, so a classifier without it keeps working
 outside the game. Live set: `tests/fixtures/jev_wordle_live_cases.json`, scored by `scripts/jev_wordle_eval.py`
 (2 Dec: grammar on main 21/50 with 5/30 game actions; Jev 49/50 with 29/30 and no false actions; p50 268 ms).
+**Tones (`PERSONA_ENABLED`, owner 3 Dec: no tone regexes).** With tones on, `build_ui_request(..., tones=True)`
+(`_add_tone_questions`) offers a `tone` option on `family` (`TONE_FAMILY_CRITERION`, placed before `none`), names
+"how the assistant talks" in the `family` instructions and the `route` `ui_command` criterion, and asks
+`TONE_QUESTION`: the 12 kept wheel tones (`emotion_wheel.TONES`), `default` (Sarjy's own character),
+`unsupported` (a negative tone, refused honestly) and `none` (`TONE_OPTIONS`). The criteria name the near misses:
+the user's own feelings, someone else's behaviour, questions such as "are you serious?", "be honest with me", the
+sound or speed of the voice, and edits to the user's own text. `parse_ui_response(..., tones=True)` then accepts the
+`tone` family and requires the tone answer (`UiClassification.tone`; `None` when not asked). With tones off the
+request body is byte-identical to the one before tones existed. The exact rows (`parse_tone_command`, in
+[commands.md](commands.md)) answer the common phrasings first and are the fallback when Jev is unavailable; Jev
+decides every other wording ("could you cheer up a bit?").
+
 `parse_ui_response` requires the exact model, an `answers` mapping and one valid answer
 per question. `evaluate_ui_classification` then walks the answers:
 
@@ -132,6 +146,9 @@ per question. `evaluate_ui_classification` then walks the answers:
   applied: the command service asks first ("End the call?") and acts only on the next "yes"
   (owner decision, 1 Dec; see [commands.md](commands.md));
 - a confident `memory_undo` family → `UiMemoryUndoDecision` (the exact "undo" path);
+- a confident `tone` family → `_tone_decision`: a confident tone → `UiActionDecision` with `SetTone`, `default` →
+  `SetTone(tone=None)`, `unsupported` → `UiToneRefusedDecision` (spoken as `tone_refusal_spoken()`), anything else
+  or an unsure answer → `None`;
 - a confident `help`, `memory_panel` or `history` family → `UiActionDecision` with
   `ShowHelp`, `OpenMemoryExplorer` or `ShowConversationHistory` (`PANEL_FAMILIES`; no
   detail question, since opening a panel changes nothing);
@@ -249,7 +266,10 @@ provider I/O.
 | `evaluate_wordle_game` | `UiWordleGameDecision` for a confident game action; `None` for no answer, guess, other or an unsure answer. | `UiClassification` → decision or `None` |
 | `UiConfirmDecision` | A call control Jev heard (`CallControl`: `EndCall`, `MuteMicrophone` or `NewConversation`); the application asks first and acts only on "yes". | — |
 | `UiMemoryUndoDecision` | Undo the last memory change through the exact "undo" path. | — |
-| `build_ui_request` | Returns a fresh deep copy of the questions in the `{model, state, questions}` body. | `instruction` → `dict` |
+| `UiToneRefusedDecision` | A negative tone Jev heard (tones on); `_jev_ui_action` answers with `TONE_UNSUPPORTED` and `tone_refusal_spoken()`. | — |
+| `_add_tone_questions` | Tones on: the `tone` family option before `none`, the family and route wording, and `TONE_QUESTION`, on a copy. | questions `dict` → `None` |
+| `_tone_decision` | A confident tone answer → `SetTone` (`default` → `None`) or `UiToneRefusedDecision`; anything else `None`. | `UiAnswer \| None` → `UiDecision \| None` |
+| `build_ui_request` | Returns a fresh deep copy of the questions in the `{model, state, questions}` body; `wordle_open` adds the game question and `tones` the tone family and question. | `instruction`, `wordle_open`, `tones` → `dict` |
 | `ui_text_is_eligible` | Non-empty, at most 160 characters and at most 25 words. | `text` → `bool` |
 | `parse_ui_response` | Rejects a non-mapping, wrong model or missing `answers`; every expected question must parse, while extra answer keys are ignored. | `body` → `UiClassification \| None` |
 | `_parse_answer` | Requires `type == "choice"`, a known option, a `probabilities` map keyed only by options that includes the choice (or a flat `confidence`), and a finite value in `[0, 1]`; booleans are rejected. | raw answer, options → `UiAnswer \| None` |

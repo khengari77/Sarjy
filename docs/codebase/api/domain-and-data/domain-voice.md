@@ -11,6 +11,7 @@ booleans; routes and services perform the I/O.
 |---|---|---|---|
 | [`apps/api/app/domain/deepgram_voices.py`](../../../../apps/api/app/domain/deepgram_voices.py) | `config.py`, `services/voices.py`, `services/voice-agent/provider_factory.py`, `scripts/generate_greetings.py` | Voice selection at call start | none |
 | [`apps/api/app/domain/intro.py`](../../../../apps/api/app/domain/intro.py) | `routes/voice.py` (`_plan_intro`), `routes/worker.py`, `scripts/generate_greetings.py` | Call start | none; `services/intro.py` writes `user_settings.intro_seen_at` |
+| [`apps/api/app/domain/emotion_wheel.py`](../../../../apps/api/app/domain/emotion_wheel.py) | `domain/contracts.py`, `domain/commands.py`, `domain/persona.py` (by name), `services/actions.py`, `routes/worker.py`, `routes/tones.py` | A tone command; every turn start reads the stored tone | none |
 | [`apps/api/app/domain/persona.py`](../../../../apps/api/app/domain/persona.py) | `domain/policy.py`, `routes/worker.py` | Every turn start (when `PERSONA_ENABLED`) | none |
 | [`apps/api/app/domain/pipeline.py`](../../../../apps/api/app/domain/pipeline.py) | `routes/voice.py`, `routes/system.py`, `services/pipeline_settings.py` | Call start | none |
 | [`apps/api/app/domain/policy.py`](../../../../apps/api/app/domain/policy.py) | `routes/worker.py`, `services/voice-agent/snapshot_request.py` | Every turn start | none |
@@ -77,6 +78,37 @@ acknowledgement later; the scripts render assets from the same two dictionaries.
 `test_intro_for_full_short_and_unspeakable_cases`), `tests/test_intro_delivery.py`
 and `tests/test_greeting_assets.py`.
 
+## emotion_wheel.py — the wheel of emotions and Sarjy's tones
+
+**Purpose.** The ISU "Wheel of Emotions" handout as data (`WHEEL`: six cores, 36
+second-ring emotions, two outer words each) and which words Sarjy can take on as a
+speaking tone. Owner decision (2026-12-01): tones are the second ring, keeping the
+positive and neutral emotions judged one by one (so `critical` stays although its
+core is Anger), plus `serious`, the one tone not on the wheel. `Tone`/`TONES`:
+serious, joyful, interested, proud, accepted, powerful, peaceful, intimate,
+optimistic, excited, amazed, critical.
+
+**Symbols.**
+
+| Symbol | What it does | Inputs -> outputs | Invariants |
+|---|---|---|---|
+| `resolve` | One spoken word to a `ToneResolution` | `str -> ToneResolution \| None` | A kept second-ring word is its tone, a rejected one is refused; `ALIASES` map a few unambiguous everyday words ("calm", "curious", "happy", "sceptical"); `DEFAULT_SELF_WORDS` ("playful", "yourself", "normal") go back to Sarjy's own character; `REFUSED_ALIASES` ("angry", "sarcastic", "grumpy") are refused. Outer-ring words ("open", "confident", "hopeful") and anything else are `None`: people say "be open with me" or "be honest" as a preface, which must never change a setting |
+| `ToneResolution` | `tone`, `default_self` or `refused` | — | Exactly one is set for every second-ring word (test) |
+| `_second_ring_parent` | Second-ring word for a second-ring or outer word | `str -> str \| None` | — |
+| `spoken_tone_words` | Every single word `resolve` answers, sorted | `-> tuple[str, ...]` | The tones, `ALIASES`, `DEFAULT_SELF_WORDS`, `REFUSED_ALIASES` and every second-ring word; `commands._tone_rows` builds the exact tone rows from it |
+| `all_wheel_words` | Every word printed on the handout | `-> frozenset[str]` | The four words printed twice all sit under refused parents |
+
+**Constants.** `WHEEL`, `TONES`, `ALIASES`, `REFUSED_ALIASES`, `DEFAULT_SELF_WORDS`,
+`OFFERED` (the tones a refusal suggests).
+
+**Worker compatibility.** `UserSettings.tone` uses `exclude_if` so an empty tone is left
+out of every dump, and the turn-start route never puts a tone into the worker-bound
+`model_request` (the tone only shapes the instructions, which the API builds). A worker
+with the older strict contracts (`extra="forbid"`) therefore accepts every snapshot, and
+worker and API can deploy in either order (`tests/test_tones.py`).
+
+**Tests.** `tests/test_emotion_wheel.py`, `tests/test_tones.py`.
+
 ## persona.py — Sarjy's character and the automatic-memory reply rule
 
 **Purpose.** Two static English passages behind `PERSONA_ENABLED` (default
@@ -101,7 +133,7 @@ cached prompt prefix and the worker's next-request prediction stays exact.
 
 | Symbol | What it does | Inputs -> outputs | Invariants, errors, side effects |
 |---|---|---|---|
-| `persona_text` | Character for a language | `str -> str \| None` | English only; any other language returns `None`, which leaves the prompt as it was |
+| `persona_text` | Character for a language and `TONE_COMMAND_RULE` (the application, not the model, changes the tone; a tone request that reaches the model as chat is never claimed as done), plus the chosen tone: `TONE_PREFIX` (which names the tone, so "what tone are you using?" is answered truthfully) + `TONE_MANNER[tone]` + `TONE_SUFFIX` (the tone wins where it differs from the character; it changes only how Sarjy speaks, never what it may do or claim; an unknown stored tone is ignored) | `str -> str \| None` | English only; any other language returns `None`, which leaves the prompt as it was |
 | `automatic_memory_rule` | Automatic-memory reply rule | `str -> str \| None` | English only, as above |
 
 **Constants.** `PERSONA`, `AUTOMATIC_MEMORY_RULE` (both keyed by language).
@@ -186,7 +218,7 @@ calls `pipeline_policy` directly for the snapshot request.
 | `pipeline_language` | Reply language of a stored pipeline | `Mapping -> str` | `pipeline["llm"]["language"]` through `normalize_language` |
 | `pipeline_policy` | Policy from a stored pipeline | `Mapping -> ResponsePolicy` | Invalid preference falls back to automatic; a stored tier is preserved even when it contradicts the preference |
 | `_stored_tier` | Repair a stored tier | `Mapping -> int` | Missing tier is inferred from legacy `max_output_tokens` (96 maps to tier 2); non-numeric becomes 2; out-of-range clamps to 1–5; an unknown token count becomes `LEGACY_TIER` |
-| `pipeline_instructions` | System text for a stored pipeline | `(Mapping, wordle_open, persona, web_search) -> str` | Language comes from `pipeline["llm"]["language"]` and defaults to English; `persona=True` adds `persona.persona_text`; `web_search=True` adds `web_search.search_rule` after it ([web-search.md](../platform/web-search.md)) |
+| `pipeline_instructions` | System text for a stored pipeline | `(Mapping, wordle_open, persona, tone, web_search) -> str` | Language comes from `pipeline["llm"]["language"]` and defaults to English; `persona=True` adds `persona.persona_text` with the user's `tone`; `web_search=True` adds `web_search.search_rule` after it ([web-search.md](../platform/web-search.md)) |
 | `normalize_pipeline` | Effective config for the worker | `Mapping -> dict` | Copies the mapping, drops `SESSION_FLAG_KEYS`, writes resolved `response_tier`, `max_output_tokens` and `response_preference`; does not mutate its input |
 
 **Constants.** `LEGACY_OUTPUT_TOKENS` is 96, `LEGACY_TIER` is 2 and
