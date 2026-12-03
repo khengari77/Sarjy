@@ -8,7 +8,6 @@ from app.domain.commands import (
     collapse_repetition,
     normalize_utterance,
     parse_exact_command,
-    parse_memory_exclusion_target,
     parse_voice_gender,
     parse_voice_selection,
     unsupported_command,
@@ -184,7 +183,6 @@ def test_every_exact_row_survives_being_said_twice():
 def test_normalizer_strips_only_the_wrapper():
     assert normalize_utterance("Okay, can you change to light mode, please?") == "change to light mode"
     assert normalize_utterance("Forget My Name.", fold=False) == "Forget My Name"
-    assert parse_memory_exclusion_target("Could you forget my name?") == "my name"
 
 
 @pytest.mark.parametrize(
@@ -283,16 +281,7 @@ def test_extra_words_never_leave_an_exact_command(phrase, prefix, suffix):
     ],
 )
 def test_forget_idioms_and_clause_breaks_are_not_memory_commands(text):
-    assert parse_memory_exclusion_target(text) is None
     assert unsupported_command(text) is None
-
-
-@pytest.mark.parametrize(
-    ("text", "target"),
-    [("Forget my favorite color", "my favorite color"), ("forget my favorite show", "my favorite show")],
-)
-def test_plain_forget_still_names_a_target(text, target):
-    assert parse_memory_exclusion_target(text) == target
 
 
 def test_compound_forget_keeps_its_honest_refusal():
@@ -312,7 +301,6 @@ def test_compound_forget_keeps_its_honest_refusal():
 )
 def test_keep_clauses_are_compound_whatever_the_case_or_subject(text):
     assert unsupported_command(text) is not None
-    assert parse_memory_exclusion_target(text) is None
 
 
 @pytest.mark.parametrize(
@@ -328,7 +316,6 @@ def test_keep_clauses_are_compound_whatever_the_case_or_subject(text):
 )
 def test_possessive_keep_is_a_fact_not_a_keep_clause(text, target):
     assert unsupported_command(text) is None
-    assert parse_memory_exclusion_target(text) == target
 
 
 @pytest.mark.parametrize(

@@ -90,6 +90,7 @@ def payload(**choices):
         "voice": "none",
         "memory_op": "none",
         "memory_mode": "none",
+        "answer": "other",
     }
     base.update(choices)
     answers = {}
@@ -252,6 +253,8 @@ def test_decision_record_has_choices_and_probabilities_but_no_text():
         "detail_p": 0.9,
         "memory_op": "recall",
         "memory_op_p": 0.9,
+        "answer": "other",
+        "answer_p": 0.0,
         "decision": "SetTheme",
     }
     panel = classification(family="memory_panel")
@@ -847,15 +850,16 @@ def test_live_fixture_is_valid_and_has_no_duplicate_texts():
 
 
 def test_wordle_open_is_a_worker_command_only_when_wordle_is_enabled():
-    from app.services.commands import _jev_ui_action
+    from app.services.commands import _jev_ui_action, _TurnClassification
 
     fake = FakeClassifier(classification(family="wordle"))
     text = "could we do today's wordle together"
-    enabled = asyncio.run(_jev_ui_action(fake, text, "command:1", None, None, True))
+    turn = _TurnClassification(fake, text, "command:1")
+    enabled = asyncio.run(_jev_ui_action(turn, text, "command:1", None, None, True))
     assert enabled.detail == WORDLE_OPEN_DETAIL and enabled.kind == "unsupported"
     # An older worker that does not intercept WORDLE_OPEN still speaks an honest hint.
     assert "play Wordle" in enabled.spoken
-    assert asyncio.run(_jev_ui_action(fake, text, "command:1", None, None, False)) is None
+    assert asyncio.run(_jev_ui_action(turn, text, "command:1", None, None, False)) is None
 
 
 def test_a_confident_panel_family_opens_the_panel_through_the_command_seam(tmp_path):
@@ -876,10 +880,18 @@ def test_each_jev_turn_logs_its_decision_without_the_users_words(caplog):
     try:
         opened = asyncio.run(
             commands._jev_ui_action(
-                FakeClassifier(classification(family="memory_panel")), text, "command:a", None, None
+                commands._TurnClassification(FakeClassifier(classification(family="memory_panel")), text, "command:a"),
+                text,
+                "command:a",
+                None,
+                None,
             )
         )
-        missed = asyncio.run(commands._jev_ui_action(FakeClassifier(None), text, "command:b", None, None))
+        missed = asyncio.run(
+            commands._jev_ui_action(
+                commands._TurnClassification(FakeClassifier(None), text, "command:b"), text, "command:b", None, None
+            )
+        )
     finally:
         commands.ui_decision_logger.removeHandler(caplog.handler)
     assert opened == (OpenMemoryExplorer(), None) and missed is None

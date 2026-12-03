@@ -92,6 +92,10 @@ Grouped by where the symbol lives; each row points at the file that explains it.
 | `GENERATION_FAILED_LINE` | constant | The line spoken when the model fails before any word. | [`reply-pipeline.md`](reply-pipeline.md) |
 | `_memory_decision` | function | Exact-match save/discard answer for a pending save question. | [`tools-memory-and-commands.md`](tools-memory-and-commands.md) |
 | `_clarify_decision` | function | Exact-match replace/discard answer for a replacement question. | [`tools-memory-and-commands.md`](tools-memory-and-commands.md) |
+| `_jev_memory_decision` | function | Jev's confident yes/no (from the peek) as save/replace/discard; else `None`. | [`tools-memory-and-commands.md`](tools-memory-and-commands.md) |
+| `SarjyAgent._decide_memory` | method | Answers the pending memory question once per message: exact words, then Jev. | [`turn-lifecycle.md`](turn-lifecycle.md) |
+| `SarjyAgent._drop_memory_question` | method | Disarms the one-shot memory question with `not_saved`. | [`turn-lifecycle.md`](turn-lifecycle.md) |
+| `SarjyAgent._jev_memory_answer` | method | Reads Jev's answer for the turn from `/internal/agent/command/peek`. | [`tools-memory-and-commands.md`](tools-memory-and-commands.md) |
 | `_user_message` | function | Last user `ChatMessage` in a chat context, or `None`. | [`reply-pipeline.md`](reply-pipeline.md) |
 | `_without_leading_filler` | function | Strip the turn's reassurance phrase from assistant text. | [`reply-pipeline.md`](reply-pipeline.md) |
 | `_continuation` | function | Rebuild the tool/assistant history after the user message. | [`reply-pipeline.md`](reply-pipeline.md) |

@@ -393,12 +393,14 @@ def test_worker_confirms_pending_memory_only_on_explicit_affirmative():
     assert remaining is None
     assert paths[-1] == ("/internal/agent/memory/confirm", {"token": "signed", "decision": "save"})
 
+    # The exact words miss: Jev's answer is read from the turn's classification (here it has none), nothing confirmed.
     paths, remaining, outcome = asyncio.run(exchange("maybe later"))
     assert paths == [
         (
             "/internal/agent/turn/start",
             {"request_id": "message", "text": "maybe later", "wordle_open": False, "ui_state": IDLE_UI},
-        )
+        ),
+        ("/internal/agent/command/peek", {"turn_id": "turn"}),
     ]
     assert remaining is None and outcome == "not_saved"
 
@@ -407,13 +409,65 @@ def test_worker_confirms_pending_memory_only_on_explicit_affirmative():
         (
             "/internal/agent/turn/start",
             {"request_id": "message", "text": "okay what's the weather", "wordle_open": False, "ui_state": IDLE_UI},
-        )
+        ),
+        ("/internal/agent/command/peek", {"turn_id": "turn"}),
     ]
     assert remaining is None and outcome == "not_saved"
 
     paths, remaining, _ = asyncio.run(exchange("No thanks."))
     assert remaining is None
     assert paths[-1] == ("/internal/agent/memory/confirm", {"token": "signed", "decision": "discard"})
+
+
+@pytest.mark.parametrize(
+    ("text", "answer", "decision"),
+    [
+        ("yeah sure", {"choice": "yes", "probability": 0.99}, "save"),
+        ("uh yeah go ahead", {"choice": "yes", "probability": 0.97}, "save"),
+        ("nah", {"choice": "no", "probability": 0.99}, "discard"),
+        ("hmm not now", {"choice": "no", "probability": 0.95}, "discard"),
+        ("yeah sure", {"choice": "yes", "probability": 0.6}, None),  # unsure: the exact words decide, and miss
+        ("tell me a joke", {"choice": "other", "probability": 0.99}, None),
+        ("yeah sure", None, None),  # Jev missing, or it also heard a request
+        ("yeah sure", "error", None),  # the peek failed
+    ],
+)
+def test_worker_takes_jevs_answer_when_the_exact_words_miss(text, answer, decision):
+    import asyncio
+    from types import SimpleNamespace
+
+    import httpx
+    from main import SarjyAgent
+
+    async def exchange(clarify):
+        paths = []
+
+        def backend(request):
+            paths.append((request.url.path, json.loads(request.content or b"{}")))
+            if request.url.path.endswith("/command/peek"):
+                if answer == "error":
+                    return httpx.Response(503)
+                return httpx.Response(200, json={"memory_op": None, "answer": answer})
+            return httpx.Response(200, json={"turn_id": "turn", "context": {}, "memory_proposal": None})
+
+        async with httpx.AsyncClient(base_url="http://test", transport=httpx.MockTransport(backend)) as client:
+            agent = SarjyAgent(client, {"llm": {"provider": "deepseek_direct"}}, "Rules")
+            agent.memory_proposal = {"token": "signed", "text": "I prefer tea", "confirmation_id": "cid"}
+            agent.memory_proposal["confirmation_revision"] = 1
+            agent.memory_prompted_key = ("cid", 1)
+            agent.memory_clarify = clarify
+            await agent.compile(SimpleNamespace(id="message", text_content=text))
+            return paths, agent.memory_outcome
+
+    for clarify in (False, True):
+        paths, outcome = asyncio.run(exchange(clarify))
+        assert ("/internal/agent/command/peek", {"turn_id": "turn"}) in paths
+        confirms = [body for path, body in paths if path.endswith("/memory/confirm")]
+        if decision is None:
+            assert confirms == [] and outcome == "not_saved"
+        else:
+            expected = "replace" if clarify and decision == "save" else decision
+            assert confirms == [{"token": "signed", "decision": expected}]
 
 
 def test_worker_decides_once_when_a_message_is_compiled_twice():

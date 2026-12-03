@@ -30,6 +30,7 @@ money or touches a hosted service.
 | `scripts/turn_timeline.py` | ASCII/HTML per-turn latency timelines from JSONL. | No | [scripts-data-and-operations.md](scripts-data-and-operations.md) |
 | `scripts/latency_charts.py` | Self-contained SVG latency charts from the history JSON. | No | [scripts-data-and-operations.md](scripts-data-and-operations.md) |
 | `scripts/generate_greetings.py` | Pre-renders greeting MP3s; dry run by default. | **Spends money** with `--live` | [scripts-benchmarks-and-evals.md](scripts-benchmarks-and-evals.md) |
+| `scripts/jev_answer_eval.py` | Live Jev yes/no/other answer evaluation, before (exact words) and after, plus paired latency. | **Quota** Jev calls | [scripts-benchmarks-and-evals.md](scripts-benchmarks-and-evals.md) |
 | `scripts/jev_memory_eval.py` | Live Jev `memory_op` evaluation. | **Quota** Jev calls | [scripts-benchmarks-and-evals.md](scripts-benchmarks-and-evals.md) |
 | `scripts/jev_observer_eval.py` | Live Jev background-observer evaluation (save/skip). | **Quota** Jev calls | [scripts-benchmarks-and-evals.md](scripts-benchmarks-and-evals.md) |
 | `scripts/jev_ui_eval.py` | Live Jev UI-command evaluation with a JSON report. | **Quota** Jev calls | [scripts-benchmarks-and-evals.md](scripts-benchmarks-and-evals.md) |

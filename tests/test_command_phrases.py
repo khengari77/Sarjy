@@ -7,7 +7,6 @@ import pytest
 from app.domain.commands import (
     memory_undo_requested,
     parse_exact_command,
-    parse_memory_exclusion_target,
     parse_voice_gender,
     unsupported_command,
 )
@@ -47,13 +46,13 @@ def test_each_listed_phrase_does_what_the_pop_up_promises(phrase):
     elif kind == "remember":
         assert parse_capture(text) is not None
     elif kind == "forget":
-        assert parse_memory_exclusion_target(text)
+        # Forget reaches the model's forget tool (Jev's memory_op); no deterministic parser may catch it.
+        assert parse_exact_command(text) is None
     elif kind == "undo":
         assert memory_undo_requested(text)
     else:
         # Conversational phrases reach the model (weather, Wordle, recall): no deterministic parser may catch them.
         assert parse_exact_command(text) is None
-        assert parse_memory_exclusion_target(text) is None
         assert not memory_undo_requested(text)
         assert parse_voice_gender(text) is None
 

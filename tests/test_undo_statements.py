@@ -7,6 +7,9 @@ from test_memory_mode_routes import started
 
 # Measured on this fixture before the change: every one of the five history pages was read up front.
 UNDO_NOTHING_STATEMENTS = 4
+# R2: a bare "undo" is decided after Jev; with no Jev here the chat's state decides it: one read for the newest hide
+# and one for the recent turns, so "undo that" after "dark mode" says undo is for memory changes.
+UNDO_NOTHING_STATEMENTS += 2
 
 
 def test_undo_with_nothing_to_undo_reads_one_history_page(tmp_path):

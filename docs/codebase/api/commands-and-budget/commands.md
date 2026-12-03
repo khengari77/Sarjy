@@ -31,16 +31,21 @@ Source: [`services/commands.py`](../../../../apps/api/app/services/commands.py),
 
 `handle_finalized_utterance` runs these steps in order. Each can return a
 `CommandResult` and end the call. Steps 0-3 live in `_answer_pending` (turns another flow owns).
+Every step shares one `_TurnClassification`: the turn's single Jev request (the one turn/start started), asked for at
+most once and only for texts `should_classify_early` sends to Jev anyway, so reading Jev's answer adds no request (R2).
 
 0. `answer_question` (`services/call_confirmations.py`) answers an open call-control question.
-   It reads the table only for a yes/no utterance (`parse_call_confirmation`). A "yes" returns the
+   The exact words (`parse_call_confirmation`) decide first; when they miss ("yeah sure", "nah") and a question is
+   actually open, Jev's confident `answer` decides, unless Jev also heard a different call control ("yeah, mute
+   me" to "End the call?"), which supersedes the question. Without Jev the exact words are the whole fallback. A "yes" returns the
    stored action, which runs through `_run_navigation` exactly like the exact phrase (dispatch,
    fixed line, client effect); a "no" returns `CONFIRM_DECLINED`; a timed-out question returns
    `CONFIRM_EXPIRED`. With no open question it returns `None` and memory consent goes next. This
    is the precedence rule: the call question is checked before memory consent, and only one of
    the two can be pending (see below).
 1. `_handle_memory_confirmation` parses a whole-utterance yes/no with
-   `parse_exclusion_confirmation`. A decision is applied by `resolve_confirmation`; a
+   `parse_exclusion_confirmation`; on a miss `resolve_confirmation` asks Jev's answer (`decide`) only when a change
+   is pending, and drops an answer that also names a request ("yes, dark mode"). A decision is applied by `resolve_confirmation`; a
    `ContextOperationError` becomes `failed_result` with its code, any other exception
    becomes `unknown_result` with `MEMORY_DECISION_DELIVERY_UNKNOWN`.
 2. `_handle_memory_mutation` first checks `memory_forget_everything_requested`, a whole-utterance
@@ -50,7 +55,10 @@ Source: [`services/commands.py`](../../../../apps/api/app/services/commands.py),
    `navigation="memory_explorer"` that opens the memory window and speaks
    `GLOBAL_RETRACTION_OPENED_SPOKEN` (#314). It then checks `memory_restore_requested` and
    `memory_undo_requested`, and runs `propose_restore` or `undo_last_hide` through
-   `_run_memory_command`.
+   `_run_memory_command`. A bare undo ("undo that") is decided after Jev by `_undo_means_a_memory_change`: Jev's
+   memory undo/restore runs it, another request Jev heard refuses it, and otherwise state decides: it undoes a hide
+   only when a hide in this chat is at least as new as the user's previous turn. Otherwise ("undo that" after "dark
+   mode") it returns `UNDO_NOT_A_MEMORY_CHANGE` with `UNDO_NOT_MEMORY_SPOKEN`.
 3. `_retire_questions` runs `discard_pending` unconditionally, so a consent proposal or
    call-control question answers only the next turn (the code comment calls this one-shot
    consent). It passes `keep_key=call_question_key(...)` for this turn: a replayed ask turn keeps
@@ -62,7 +70,9 @@ Source: [`services/commands.py`](../../../../apps/api/app/services/commands.py),
    `ask_first` (the spoken question, `needs_confirmation`, no action, so no client effect); a
    Jev memory undo comes back as `_MemoryUndo` and runs `undo_last_hide` like the exact "undo".
 5. `action is None` delegates to `_unsupported_result`, which asks
-   `unsupported_command` for a known-but-unwired row. A `MEMORY_*` detail also discards
+   `unsupported_command` for a known-but-unwired row, after Jev: a memory refusal (`_MEMORY_REFUSALS`) is skipped when
+   Jev's `memory_op` forces a memory tool ("what do you remember about me" goes to recall) or Jev is sure the turn is
+   not about memory ("remove the onions from that recipe" goes to the model); it stays when Jev is unsure or missing. A `MEMORY_*` detail also discards
    a pending proposal. If no row matches, the function returns `None`.
 6. The action is routed by type: `SetTheme` returns a hint without a write; speed,
    captions, voice and account-scope memory mode go through `_run_setting`; chat-scope
@@ -107,14 +117,16 @@ Purpose: orchestrate interpretation and effect routing; make no provider call.
 | `_retire_questions` | Calls `discard_pending` with this turn's `call_question_key`; returns the kept question for a replayed ask turn, else `None`. | db, ids → `CommandResult \| None` |
 | `_AskFirst` | Frozen dataclass: Jev heard a call control; carries the `EndCall`/`MuteMicrophone`/`NewConversation` to ask about. | — |
 | `_MemoryUndo` | Frozen dataclass: Jev heard "undo the last memory change". | — |
-| `_answer_pending` | Steps 0-3: the call-question answer, memory consent, memory wording, then `_retire_questions`. | db, ids, `expected_revision`, text, catalog, handlers, `secret` → `CommandResult \| None` |
+| `_answer_pending` | Steps 0-3: the call-question answer, memory consent, memory wording, then `_retire_questions`. | db, ids, `expected_revision`, text, catalog, handlers, `secret`, `classification`, `asked_at` → `CommandResult \| None` |
+| `_TurnClassification` | The turn's one Jev classification, memoized per call: `get` (only for `should_classify_early` texts; any error is `None`), `heard` (Jev's yes/no and the family it heard), `peek` (never starts one), `available`. | classifier, text, request id → — |
+| `_undo_means_a_memory_change` | Whether a bare "undo" takes back a memory hide: Jev's undo/restore, else no when Jev heard another request, else a hide at least as new as the previous user turn. | db, `conversation_id`, `asked_at`, classification → `bool` |
 | `handle_finalized_utterance` | Ordered pipeline described above; one effect at most. | keyword args: `db`, `owner_id`, `conversation_id`, `request_id`, `expected_revision`, `settings_revision`, `text`, `catalog`, `approved_voice_ids`, `handlers`, `secret`, `search`, `ui_classifier`, `wordle_enabled`, `temporary_memory_producer`, `asked_at` → `CommandResult \| None` |
-| `_resolve_action` | Exact grammar first, then voice gender/name, then the Jev UI classifier only on a full miss. | `text`, `request_id`, `catalog`, `approved`, `ui_classifier`, `wordle_enabled` → `(Action, spoken_name) \| CommandResult \| _AskFirst \| _MemoryUndo \| (None, None)` |
-| `_jev_ui_action` | Rejects ineligible text and yes/no words, calls `classify`, logs the decision, maps it to an action (including the help, Memories and history panels and chat-scope memory mode), `_AskFirst` for a call control, `_MemoryUndo`, a gendered-voice result, a Wordle-open refusal, or a clarification refusal. Any exception is a miss. | classifier, text, ids, catalog, approved, `wordle_enabled` → action tuple `\| CommandResult \| _AskFirst \| _MemoryUndo \| None` |
+| `_resolve_action` | Exact grammar first, then voice gender/name, then the Jev UI classifier only on a full miss. | `text`, `request_id`, `catalog`, `approved`, `classification`, `wordle_enabled` → `(Action, spoken_name) \| CommandResult \| _AskFirst \| _MemoryUndo \| (None, None)` |
+| `_jev_ui_action` | Rejects ineligible text and yes/no words, reads the turn's shared classification, logs the decision, maps it to an action (including the help, Memories and history panels and chat-scope memory mode), `_AskFirst` for a call control, `_MemoryUndo`, a gendered-voice result, a Wordle-open refusal, or a clarification refusal. Any exception is a miss. | classification, text, ids, catalog, approved, `wordle_enabled` → action tuple `\| CommandResult \| _AskFirst \| _MemoryUndo \| None` |
 | `_log_ui_decision` | Writes one `jev_ui_decision` INFO line (compact JSON: request id, choices, probabilities, decision; never text) to `ui_decision_logger` (`sarjy.jev_ui`); a logging failure is swallowed. | fields → `None` |
-| `_unsupported_result` | Recognises a known-but-unwired row; a `MEMORY_*` detail discards a pending proposal. | `db`, ids, text → `CommandResult \| None` |
-| `_handle_memory_confirmation` | Applies a one-shot yes/no through `resolve_confirmation` with typed error mapping. | db, ids, text, `secret` → `CommandResult \| None` |
-| `_handle_memory_mutation` | Refuses a global "forget everything" with `global_retraction_refusal`, else dispatches restore or undo wording through `_run_memory_command`. | db, ids, text, `secret` → `CommandResult \| None` |
+| `_unsupported_result` | Recognises a known-but-unwired row after Jev: memory refusals step aside for a forced memory tool or a confident `memory_op` of none; a `MEMORY_*` detail discards a pending proposal. | `db`, ids, text, classification → `CommandResult \| None` |
+| `_handle_memory_confirmation` | Applies a one-shot yes/no through `resolve_confirmation` with typed error mapping; Jev's answer (`heard`) decides when the exact words miss. | db, ids, text, `secret`, `heard` → `CommandResult \| None` |
+| `_handle_memory_mutation` | Refuses a global "forget everything" with `global_retraction_refusal`, else dispatches restore or undo wording through `_run_memory_command`; a bare undo goes through `_undo_means_a_memory_change` first. | db, ids, text, `secret`, classification, `asked_at` → `CommandResult \| None` |
 | `_run_memory_command` | Awaits a memory operation; `ContextOperationError` → failed with its code, else unknown with `MEMORY_COMMAND_DELIVERY_UNKNOWN`. | awaitable, `request_id` → `CommandResult` |
 | `_run_setting` | Calls `dispatch_setting` with typed error mapping, then `_describe`. | db, ids, `settings_revision`, action, catalog, approved, `spoken` → `CommandResult` |
 | `_run_conversation_memory_mode` | Calls `dispatch_action`; when the temporary producer is on and the mode is `off`, adds `TEMPORARY_MEMORY_OFF_COPY`. | db, ids, `expected_revision`, action, handlers, flag → `CommandResult` |
@@ -153,8 +165,6 @@ otherwise different speech is never parsed here.
 | `_clamp_speed` | Rounds to the 0.1 step and clamps into `SPEAKING_SPEED_MIN..SPEAKING_SPEED_MAX` (0.8-1.2). | `float` → `float` |
 | `parse_voice_gender` | Matches whole-utterance gender patterns and returns `"male"` or `"female"`. | `text` → `Literal["male","female"] \| None` |
 | `parse_voice_selection` | Matches `(use\|switch to\|...) the <name> voice` and returns the user's capitalisation of `<name>`. | `text` → `str \| None` |
-| `parse_memory_exclusion_target` | Parses a simple `forget/exclude <target>`; rejects empty, referential/idiom targets, clause breaks, compounds and global scope. | `text` → `str \| None` |
-| `memory_request_is_global` | True only for forget/exclude/delete/remove plus a global marker. | `text` → `bool` |
 | `memory_forget_everything_requested` | True only when the whole normalized utterance asks to erase every memory, with no topic or scope (`_FORGET_EVERYTHING`). | `text` → `bool` |
 | `memory_restore_requested` | Regex match for restore / bring-back / undo-exclusion wording. | `text` → `bool` |
 | `memory_undo_requested` | Regex match for bare undo / bring-it-back / unhide. | `text` → `bool` |
@@ -190,8 +200,8 @@ panel?" is conversation. `_REPEAT_SEPARATORS` splits copies for `collapse_repeti
 `(compiled pattern, detail, spoken)` rows for memory search, memory mutation, unscoped
 memory clearing and response-length preferences. The regexes are `_THEME_SETTING`,
 `_SPEED_STEP`, `_CAPTIONS_SETTING`, `_SPEED_SETTING`, `_VOICE_SELECTION`,
-`_MEMORY_EXCLUDE`, `_MEMORY_GLOBAL`, `_MEMORY_COMPOUND`, `_MEMORY_RESTORE`,
-`_MEMORY_UNDO` and `_CLAUSE_BREAK`; the small lookup tables are `_THEME_NAMES`,
+`_MEMORY_RESTORE`, `_MEMORY_UNDO` and `_CLAUSE_BREAK` (with `_FORGET_IDIOM_TARGETS`, unused since the old
+forget parser was deleted, kept as code first on main after 23 Nov); the small lookup tables are `_THEME_NAMES`,
 `_MEMORY_MODE_ACCOUNT_QUALIFIERS`, `_GENDER_WORDS`, `_YES` and `_NO`. Copy is held in
 `TEMPORARY_MEMORY_OFF_COPY`, `_NAVIGATION_OUTCOMES` and `_HELP_OUTCOMES`; the memory help
 sentence ends "To clear every memory, open the memory explorer."
@@ -232,7 +242,7 @@ the very next "yes".
 |---|---|---|
 | `call_question_key` | `call:<sha256(owner, conversation, request_id)>`, at most 100 characters. | ids → `str` |
 | `ask_first` | Replays an existing question for this request id, else records the pending row (with `asked_at`) and returns `call_question_result`. | db, ids, action, `asked_at` → `CommandResult` |
-| `answer_question` | `None` unless the text is a yes/no. Reads the five newest answerable rows: an `answered_by` match replays (the action for `applied`, the stored result otherwise); with no pending row → `None`. A mismatched "yes, <other control>" or a question a later turn moved past is superseded → `None`. "No" → declined; expired → expired; "yes" claims the row (`applied`) and returns the action, or `None` if a concurrent answer claimed it first. | db, ids, text → `CommandResult \| Action \| None` |
+| `answer_question` | `None` unless the text is an exact yes/no or a Jev answer (`heard`) is available. Reads the five newest answerable rows: an `answered_by` match replays (the action for `applied`, the stored result otherwise); with no pending row → `None`. A mismatched "yes, <other control>" or a question a later turn moved past is superseded → `None`. With no exact word, Jev's confident yes/no decides, awaited only now that a question is open. "No" → declined; expired → expired; "yes" claims the row (`applied`) and returns the action, or `None` if a concurrent answer claimed it first. | db, ids, text → `CommandResult \| Action \| None` |
 | `replayed_question` | The `question` stored in a still-pending row's payload, as a `CommandResult`. | payload → `CommandResult \| None` |
 | `_next_user_turn` | Counts user turns stored after the ask turn (`asked_at`, else the row's time); true when at most one. | db, row → `bool` |
 | `_finish` | Conditional `UPDATE ... WHERE outcome = 'proposed'` with `answered_by` and the response, then commit; true when this call won. | db, row, outcome, request id, response → `bool` |

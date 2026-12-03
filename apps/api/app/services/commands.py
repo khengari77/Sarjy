@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from fastapi import HTTPException
+from sqlalchemy import func, select
 
 from app.domain.commands import (
     TEMPORARY_MEMORY_OFF_COPY,
@@ -51,19 +52,34 @@ from app.domain.ui_routing import (
     WORDLE_OPEN_SPOKEN,
     UiActionDecision,
     UiClarificationDecision,
+    UiClassification,
     UiConfirmDecision,
     UiMemoryUndoDecision,
     UiVoiceGenderDecision,
     UiWordleOpenDecision,
+    answer_decision,
+    answered_family,
     evaluate_ui_classification,
+    memory_op_is_none,
+    memory_tool_wanted,
+    memory_undo_heard,
     ui_decision_record,
     ui_text_is_eligible,
 )
+from app.infrastructure.database import ContextOperation, SettingWriteRequest, Turn
 from app.infrastructure.timing import timing_logger
 from app.services.actions import dispatch_action, dispatch_setting
-from app.services.call_confirmations import answer_question, ask_first, call_question_key, replayed_question
+from app.services.call_confirmations import (
+    HeardAnswer,
+    answer_question,
+    ask_first,
+    call_question_key,
+    replayed_question,
+)
+from app.services.command_classification import should_classify_early
 from app.services.context_operations import ContextOperationError, MemorySearcher
 from app.services.jev_ui import UiClassifier
+from app.services.memory_visibility import HIDE_OPERATION
 from app.services.voice_exclusions import (
     discard_pending,
     global_retraction_refusal,
@@ -87,6 +103,44 @@ class _AskFirst:
 @dataclass(frozen=True)
 class _MemoryUndo:
     """Jev heard "undo the last memory change": the exact "undo" path."""
+
+
+class _TurnClassification:
+    """The turn's one Jev classification, asked for at most once per call and shared by every step that reads it.
+
+    Only texts the turn sends to Jev anyway (``should_classify_early``) are classified, so reading Jev's answer to an
+    open question never adds a Jev request: it awaits the classification ``turn/start`` already started.
+    """
+
+    def __init__(self, classifier: UiClassifier | None, text: str, request_id: str) -> None:
+        self._classifier = classifier
+        self._text = text
+        self._request_id = request_id
+        self._asked = False
+        self._result: UiClassification | None = None
+
+    @property
+    def available(self) -> bool:
+        return self._classifier is not None
+
+    async def get(self) -> UiClassification | None:
+        if not self._asked:
+            self._asked = True
+            if self._classifier is not None and should_classify_early(self._text):
+                try:
+                    self._result = await self._classifier.classify(request_id=self._request_id, instruction=self._text)
+                except Exception:
+                    self._result = None
+        return self._result
+
+    async def heard(self) -> tuple[bool | None, str | None]:
+        """Jev's yes/no to an open question and the request family it also heard (see ``answer_decision``)."""
+        result = await self.get()
+        return answer_decision(result), answered_family(result)
+
+    def peek(self) -> UiClassification | None:
+        """The classification if it was already asked for; never starts one."""
+        return self._result
 
 
 def command_request_id(turn_id: str) -> str:
@@ -125,6 +179,7 @@ async def handle_finalized_utterance(
     the action grammar. Only one question can be open at a time (see ``services/call_confirmations.py``).
     ``asked_at`` is the source turn's stored time: a call question counts its "next turn" from it.
     """
+    classification = _TurnClassification(ui_classifier, text, request_id)
     answered = await _answer_pending(
         db,
         owner_id=owner_id,
@@ -135,11 +190,13 @@ async def handle_finalized_utterance(
         catalog=catalog,
         handlers=handlers,
         secret=secret,
+        classification=classification,
+        asked_at=asked_at,
     )
     if answered is not None:
         return answered
 
-    resolved = await _resolve_action(text, request_id, catalog, approved_voice_ids, ui_classifier, wordle_enabled)
+    resolved = await _resolve_action(text, request_id, catalog, approved_voice_ids, classification, wordle_enabled)
     if isinstance(resolved, CommandResult):
         return resolved
     if isinstance(resolved, _AskFirst):
@@ -164,6 +221,7 @@ async def handle_finalized_utterance(
             conversation_id=conversation_id,
             request_id=request_id,
             text=text,
+            classification=classification.peek(),
         )
 
     # Theme is presentation-only and belongs to one browser, so there is nothing
@@ -260,13 +318,17 @@ async def _answer_pending(
     catalog,
     handlers,
     secret: str,
+    classification: _TurnClassification | None = None,
+    asked_at: str | None = None,
 ) -> CommandResult | None:
     """Turns another flow owns: the answer to a call question, memory consent, memory wording, a replayed ask.
 
-    Anything else retires every pending question here, before the action grammar and Jev run.
+    Anything else retires every pending question here, before the action grammar and Jev run. An answer the exact
+    yes/no words miss ("yeah sure", "nah") is Jev's to decide, from the turn's one classification.
     """
+    heard = classification.heard if classification is not None and classification.available else None
     answered = await answer_question(
-        db, owner_id=owner_id, conversation_id=conversation_id, request_id=request_id, text=text
+        db, owner_id=owner_id, conversation_id=conversation_id, request_id=request_id, text=text, heard=heard
     )
     if isinstance(answered, CommandResult):
         return answered
@@ -283,12 +345,25 @@ async def _answer_pending(
             handlers=handlers,
         )
     memory_result = await _handle_memory_confirmation(
-        db, owner_id=owner_id, conversation_id=conversation_id, request_id=request_id, text=text, secret=secret
+        db,
+        owner_id=owner_id,
+        conversation_id=conversation_id,
+        request_id=request_id,
+        text=text,
+        secret=secret,
+        heard=heard,
     )
     if memory_result is not None:
         return memory_result
     memory_result = await _handle_memory_mutation(
-        db, owner_id=owner_id, conversation_id=conversation_id, request_id=request_id, text=text, secret=secret
+        db,
+        owner_id=owner_id,
+        conversation_id=conversation_id,
+        request_id=request_id,
+        text=text,
+        secret=secret,
+        classification=classification,
+        asked_at=asked_at,
     )
     if memory_result is not None:
         return memory_result
@@ -316,7 +391,7 @@ async def _resolve_action(
     request_id: str,
     catalog,
     approved: frozenset[str] | None,
-    ui_classifier: UiClassifier | None,
+    classification: _TurnClassification,
     wordle_enabled: bool = False,
 ) -> tuple[Action | None, str | None] | CommandResult | _AskFirst | _MemoryUndo:
     """Exact grammar first, then voice names, then Jev (only on a full miss)."""
@@ -324,15 +399,15 @@ async def _resolve_action(
     if action is not None:
         return action, None
     voice = await _voice_selection(text, request_id, catalog, approved)
-    if voice is None and ui_classifier is not None:
-        voice = await _jev_ui_action(ui_classifier, text, request_id, catalog, approved, wordle_enabled)
+    if voice is None and classification.available:
+        voice = await _jev_ui_action(classification, text, request_id, catalog, approved, wordle_enabled)
     if voice is None:
         return None, None
     return voice
 
 
 async def _jev_ui_action(
-    classifier: UiClassifier,
+    classification: _TurnClassification,
     text: str,
     request_id: str,
     catalog,
@@ -342,15 +417,12 @@ async def _jev_ui_action(
     """Ask Jev only after every deterministic path missed; any failure is a miss."""
     if not ui_text_is_eligible(text) or parse_exclusion_confirmation(text) is not None:
         return None
-    try:
-        classification = await classifier.classify(request_id=request_id, instruction=text)
-    except Exception:
-        classification = None
-    if classification is None:
+    result = await classification.get()
+    if result is None:
         _log_ui_decision({"request_id": request_id, "decision": "unavailable"})
         return None
-    decision = evaluate_ui_classification(classification)
-    _log_ui_decision({"request_id": request_id, **ui_decision_record(classification, decision)})
+    decision = evaluate_ui_classification(result)
+    _log_ui_decision({"request_id": request_id, **ui_decision_record(result, decision)})
     if isinstance(decision, UiClarificationDecision):
         return unsupported_result(request_id=request_id, detail="UI_MULTIPLE_COMMANDS", spoken=decision.spoken)
     if isinstance(decision, UiActionDecision):
@@ -374,24 +446,60 @@ def _log_ui_decision(fields: dict[str, str | float]) -> None:
         ui_decision_logger.info("jev_ui_decision %s", json.dumps(fields, sort_keys=True, separators=(",", ":")))
 
 
+# Refusals the memory grammar would speak; Jev's memory_op answer decides whether they apply at all.
+_MEMORY_REFUSALS = frozenset({"MEMORY_SEARCH_UNSUPPORTED", "MEMORY_MUTATION_UNSUPPORTED"})
+
+
 async def _unsupported_result(
-    db, *, owner_id: str, conversation_id: str, request_id: str, text: str
+    db,
+    *,
+    owner_id: str,
+    conversation_id: str,
+    request_id: str,
+    text: str,
+    classification: UiClassification | None = None,
 ) -> CommandResult | None:
+    """A fixed refusal for a known-but-unwired request, run only after Jev's answers.
+
+    The memory refusals are the grammar's guess that a turn is about memory. Jev decides first: a turn Jev hears as a
+    memory request ("what do you remember about me") goes to the forced memory tool the worker runs, and a turn Jev is
+    sure is not about memory ("remove the onions from that recipe") goes to the model. The refusal stays only when
+    Jev is unsure or unavailable.
+    """
     unsupported = unsupported_command(text)
     if unsupported is None:
         return None
     detail, spoken = unsupported
+    if detail in _MEMORY_REFUSALS and (memory_tool_wanted(classification) or memory_op_is_none(classification)):
+        return None
     if detail.startswith("MEMORY_"):
         await discard_pending(db, owner_id=owner_id, conversation_id=conversation_id)
     return unsupported_result(request_id=request_id, detail=detail, spoken=spoken)
 
 
 async def _handle_memory_confirmation(
-    db, *, owner_id: str, conversation_id: str, request_id: str, text: str, secret: str
+    db,
+    *,
+    owner_id: str,
+    conversation_id: str,
+    request_id: str,
+    text: str,
+    secret: str,
+    heard: HeardAnswer | None = None,
 ) -> CommandResult | None:
+    """The answer to an open memory change ("Hide that memory?"): exact yes/no words first, then Jev's answer.
+
+    Jev is asked only when a change is actually pending. A Jev answer that also names some request ("yes, dark mode")
+    is not an answer here. With nothing pending, ``resolve_confirmation`` returns ``None`` and the turn goes on.
+    """
     confirmation = parse_exclusion_confirmation(text)
-    if confirmation is None:
+    if confirmation is None and heard is None:
         return None
+
+    async def decide() -> bool | None:
+        answer, family = await heard() if heard is not None else (None, None)
+        return None if family is not None else answer
+
     try:
         return await resolve_confirmation(
             db,
@@ -400,6 +508,7 @@ async def _handle_memory_confirmation(
             confirmed=confirmation,
             request_id=request_id,
             secret=secret,
+            decide=decide,
         )
     except ContextOperationError as exc:
         return failed_result(request_id=request_id, detail=exc.code)
@@ -415,6 +524,8 @@ async def _handle_memory_mutation(
     request_id: str,
     text: str,
     secret: str,
+    classification: _TurnClassification | None = None,
+    asked_at: str | None = None,
 ) -> CommandResult | None:
     if memory_forget_everything_requested(text):
         return global_retraction_refusal(request_id)
@@ -430,11 +541,67 @@ async def _handle_memory_mutation(
             request_id=request_id,
         )
     if memory_undo_requested(text):
+        if not await _undo_means_a_memory_change(
+            db, owner_id=owner_id, conversation_id=conversation_id, asked_at=asked_at, classification=classification
+        ):
+            return unsupported_result(
+                request_id=request_id, detail=UNDO_NOT_MEMORY_DETAIL, spoken=UNDO_NOT_MEMORY_SPOKEN
+            )
         return await _run_memory_command(
             undo_last_hide(db, owner_id=owner_id, conversation_id=conversation_id, request_id=request_id),
             request_id=request_id,
         )
     return None
+
+
+UNDO_NOT_MEMORY_DETAIL = "UNDO_NOT_A_MEMORY_CHANGE"
+UNDO_NOT_MEMORY_SPOKEN = (
+    "I can only undo a memory change by voice. To change a setting back, just say what you want, like dark mode."
+)
+
+
+# How many user turns since the newest hide are read to see whether a later change came after it.
+_UNDO_LOOKBACK_TURNS = 5
+
+
+async def _undo_means_a_memory_change(
+    db, *, owner_id: str, conversation_id: str, asked_at: str | None, classification: _TurnClassification | None
+) -> bool:
+    """Whether a bare "undo that" takes back the newest memory hide, decided after Jev.
+
+    Jev decides first: it heard a memory undo or restore, or it heard some other request. Jev sees only the words, and
+    "undo that" alone names nothing, so when Jev is unsure or unavailable the state decides: the hide is "that" unless
+    a change came after it, either a stored settings write or a user turn since the hide that was itself a command
+    ("dark mode": a theme lives only in the browser, so only the turn records it).
+    """
+    result = await classification.get() if classification is not None else None
+    if memory_undo_heard(result):
+        return True
+    if answered_family(result) is not None:
+        return False
+    newest_hide = await db.scalar(
+        select(func.max(ContextOperation.created_at)).where(
+            ContextOperation.conversation_id == conversation_id,
+            ContextOperation.command_type == HIDE_OPERATION,
+            ContextOperation.outcome == "applied",
+        )
+    )
+    later = select(Turn.text).where(Turn.conversation_id == conversation_id, Turn.role == "user")
+    if newest_hide is not None:
+        later = later.where(Turn.created_at > newest_hide)
+    if asked_at is not None:
+        later = later.where(Turn.created_at < asked_at)
+    texts = (await db.scalars(later.order_by(Turn.created_at.desc()).limit(_UNDO_LOOKBACK_TURNS))).all()
+    if any(parse_exact_command(text or "") is not None for text in texts):
+        return False
+    if newest_hide is None:
+        return True  # nothing hidden here: undo_last_hide says so (or finds an owner-wide hide visible here)
+    newer_setting = await db.scalar(
+        select(func.count(SettingWriteRequest.id)).where(
+            SettingWriteRequest.owner_id == owner_id, SettingWriteRequest.created_at > newest_hide
+        )
+    )
+    return not newer_setting
 
 
 async def _run_memory_command(operation, *, request_id: str) -> CommandResult:

@@ -1496,7 +1496,7 @@
     "/internal/agent/command/peek": {
       "post": {
         "summary": "Peek Command",
-        "description": "Read-only: Jev's memory choice for a turn whose classification turn/start already started.\n\nApplies nothing and starts nothing. ``/internal/agent/command`` stays the one place a command is applied and\nthe authority on ``memory_op`` (it drops it when the turn is a command); the worker uses this answer only to\nstart a held model call early, and keeps it only when ``/command`` later names the same tool. A turn with no\nearly classification, or one that takes longer than ``PEEK_WAIT_SECONDS``, answers no choice.",
+        "description": "Read-only: Jev's memory choice for a turn whose classification turn/start already started.\n\nApplies nothing and starts nothing. ``/internal/agent/command`` stays the one place a command is applied and\nthe authority on ``memory_op`` (it drops it when the turn is a command); the worker uses this answer only to\nstart a held model call early, and keeps it only when ``/command`` later names the same tool. A turn with no\nearly classification, or one that takes longer than ``PEEK_WAIT_SECONDS``, answers no choice.\n\n``answer`` is Jev's yes/no/other from the same classification, for the worker's own memory question (consent,\nclarify) when its exact words miss (\"yeah sure\"). It answers nothing when Jev also heard a specific request.",
         "operationId": "peek_command_internal_agent_command_peek_post",
         "requestBody": {
           "content": {
@@ -2895,6 +2895,16 @@
       "CommandPeekResponse": {
         "properties": {
           "memory_op": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MemoryOpAnswer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "answer": {
             "anyOf": [
               {
                 "$ref": "#/components/schemas/MemoryOpAnswer"

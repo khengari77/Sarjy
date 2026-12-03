@@ -22,7 +22,6 @@ from typing import Final
 
 from app.domain.commands import (
     memory_restore_requested,
-    memory_undo_requested,
     parse_exact_command,
     parse_exclusion_confirmation,
     parse_voice_gender,
@@ -51,7 +50,6 @@ def should_classify_early(text: str) -> bool:
         and parse_exact_command(text) is None
         and parse_exclusion_confirmation(text) is None
         and not memory_restore_requested(text)
-        and not memory_undo_requested(text)
         and parse_voice_gender(text) is None
         and parse_voice_selection(text) is None
     )

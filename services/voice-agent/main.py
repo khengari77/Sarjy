@@ -16,11 +16,11 @@ from uuid import uuid4
 import httpx
 from app.domain.app_state import stored_app_state
 from app.domain.budget import DEEPSEEK_MAX_REQUEST_BYTES
-from app.domain.commands import CALL_CONFIRMATION_DETAILS, parse_call_confirmation, parse_exact_command
+from app.domain.commands import CALL_CONFIRMATION_DETAILS, parse_exact_command
 from app.domain.contracts import AssistantContinuation, ModelRequest, ModelToolItem, SetMemoryMode, ToolSpec
 from app.domain.memory_capture import is_referential, parse_capture
 from app.domain.tool_operations import operation_key
-from app.domain.ui_routing import FORCED_MEMORY_THRESHOLDS, FORCED_MEMORY_TOOLS
+from app.domain.ui_routing import CONFIDENCE_THRESHOLD, FORCED_MEMORY_THRESHOLDS, FORCED_MEMORY_TOOLS
 from config import (
     background_memory_save,
     early_memory_tool,
@@ -337,6 +337,20 @@ def _clarify_decision(text: str) -> str | None:
         "no keep the old one",
         "decline",
     }:
+        return "discard"
+    return None
+
+
+def _jev_memory_decision(answer, *, clarify: bool) -> str | None:
+    """Map Jev's confident yes/no to the worker's memory decision: save/replace on yes, discard on no."""
+    if not isinstance(answer, Mapping):
+        return None
+    probability = answer.get("probability")
+    if not isinstance(probability, int | float) or probability < CONFIDENCE_THRESHOLD:
+        return None
+    if answer.get("choice") == "yes":
+        return "replace" if clarify else "save"
+    if answer.get("choice") == "no":
         return "discard"
     return None
 
@@ -660,8 +674,12 @@ class SarjyAgent(WordleTools, Agent):
         return started is not None and (self.context_changed_at is None or self.context_changed_at < started)
 
     def _note_call_answer(self, message) -> None:
-        """The utterance after a call-control question: remember it when it answers yes or no; close the question."""
-        if self.call_question_open and parse_call_confirmation(message.text_content or "") is not None:
+        """The utterance after a call-control question may answer it; close the question.
+
+        Any utterance may: Jev, at /command, decides "yeah sure" or "nah" as well as the exact words, so no reply
+        starts early for it.
+        """
+        if self.call_question_open:
             self.call_answer = message.id
         self.call_question_open = False
 
@@ -863,39 +881,10 @@ class SarjyAgent(WordleTools, Agent):
         )
         if message.id != self.memory_message:
             # The SDK compiles a user message twice (turn hook + llm_node); decide once.
-            self.memory_message = message.id
-            self.memory_outcome = None
-            if self.memory_proposal is not None:
-                if self._proposal_key(self.memory_proposal) != self.memory_prompted_key:
-                    # The specific question for this proposal was never
-                    # delivered; the utterance cannot be consent for it.
-                    self.memory_proposal = None
-                    self.memory_clarify = False
-                    self.memory_prompted_key = None
-                    self.memory_question_key = None
-                    self.memory_outcome = "not_saved"
-                else:
-                    decision = (
-                        _clarify_decision(message.text_content)
-                        if self.memory_clarify
-                        else _memory_decision(message.text_content)
-                    )
-                    if decision is not None:
-                        await self._resolve_memory(decision)
-                        # One turn, one decision: the utterance that resolved the
-                        # pending proposal must not also be enqueued as a new
-                        # capture candidate, nor reclassified as a command.
-                        decided = True
-                        self.command_blocked_turn = message.id
-                        self.decision_turn = result["turn_id"]
-                    else:
-                        # A proposal is a one-shot for the next user turn; never stay armed
-                        # across unrelated acknowledgements.
-                        self.memory_proposal = None
-                        self.memory_clarify = False
-                        self.memory_prompted_key = None
-                        self.memory_question_key = None
-                        self.memory_outcome = "not_saved"
+            decided_now = await self._decide_memory(message, result["turn_id"], live)
+            if decided_now is None:
+                return None
+            decided = decided_now
         proposal = result.get("memory_proposal")
         if (
             not decided
@@ -1416,7 +1405,7 @@ class SarjyAgent(WordleTools, Agent):
             or self._question_due()
             or self.wordle_active()
             or self.is_command(text)
-            or (self.call_question_open and parse_call_confirmation(text) is not None)
+            or self.call_question_open
             or self.forced_speech is not None
             or self.memory_outcome is not None
         ):
@@ -1552,6 +1541,67 @@ class SarjyAgent(WordleTools, Agent):
         held = self.forced_early.pop(user.id, None)
         if held is not None:
             await held[1].discard()
+
+    async def _decide_memory(self, message, turn_id: str, live) -> bool | None:
+        """Answer the pending memory question with this message, once per message.
+
+        Returns whether the message decided it, or ``None`` when an early compile was abandoned while Jev's answer
+        was read (the live compile then decides afresh).
+        """
+        self.memory_message = message.id
+        self.memory_outcome = None
+        if self.memory_proposal is None:
+            return False
+        if self._proposal_key(self.memory_proposal) != self.memory_prompted_key:
+            # The specific question for this proposal was never
+            # delivered; the utterance cannot be consent for it.
+            self._drop_memory_question()
+            return False
+        decision = (
+            _clarify_decision(message.text_content) if self.memory_clarify else _memory_decision(message.text_content)
+        )
+        if decision is None:
+            # The exact words missed ("yeah sure", "nah"): Jev's answer from the turn's one classification
+            # decides. The words above stay the fallback when Jev is missing or slow.
+            decision = await self._jev_memory_answer(turn_id, clarify=self.memory_clarify)
+            if live is not None and not live():
+                self.memory_message = None
+                return None
+        if decision is None:
+            # A proposal is a one-shot for the next user turn; never stay armed
+            # across unrelated acknowledgements.
+            self._drop_memory_question()
+            return False
+        await self._resolve_memory(decision)
+        # One turn, one decision: the utterance that resolved the
+        # pending proposal must not also be enqueued as a new
+        # capture candidate, nor reclassified as a command.
+        self.command_blocked_turn = message.id
+        self.decision_turn = turn_id
+        return True
+
+    def _drop_memory_question(self) -> None:
+        self.memory_proposal = None
+        self.memory_clarify = False
+        self.memory_prompted_key = None
+        self.memory_question_key = None
+        self.memory_outcome = "not_saved"
+
+    async def _jev_memory_answer(self, turn_id: str, *, clarify: bool) -> str | None:
+        """Jev's yes or no to the worker's pending memory question, read from the turn's classification (no new call).
+
+        The read-only peek returns the answer the turn/start classification already holds; ``None`` (no confident plain
+        answer, Jev missing or slow) keeps the exact-word result.
+        """
+        try:
+            response = await self.backend.post(
+                "/internal/agent/command/peek", json={"turn_id": turn_id}, timeout=PEEK_TIMEOUT_SECONDS
+            )
+            response.raise_for_status()
+            answer = response.json().get("answer")
+        except (httpx.HTTPError, ValueError, AttributeError):
+            return None
+        return _jev_memory_decision(answer, clarify=clarify)
 
     def _start_forced_peek(self, user, snapshot, chat_ctx, tools) -> asyncio.Task | None:
         """While the end of turn is decided, ask which memory tool Jev would force, and hold that call already.

@@ -154,7 +154,11 @@ classifiers, not model calls.
   `use the new one`, `update it`; and `"discard"` for `no`, `cancel`, `keep`, `keep it`,
   `keep the old one`, `decline`. Anything else is `None`.
 
-Because the sets are exact, a paraphrase is not consent: it disarms the one-shot proposal with
+The sets are the fast path and the fallback. On a miss ("yeah sure", "nah", "hmm not now"),
+`SarjyAgent._jev_memory_answer` reads Jev's answer for the turn from the read-only `/internal/agent/command/peek`
+(the classification turn/start already started, so no new Jev request), and `_jev_memory_decision` maps a confident
+(`CONFIDENCE_THRESHOLD`) yes to `"save"` (`"replace"` for a replacement question) and no to `"discard"`. No confident
+answer, a peek failure or an answer that also named a request leaves `None`: the one-shot proposal is disarmed with
 `not_saved` instead of guessing.
 
 ### Resolution: `_resolve_memory`
@@ -279,9 +283,10 @@ conversationally and no success is spoken.
 
 ### `_note_call_answer`
 
-`compile` calls it for a new message before `_start_speculation`. When `call_question_open` is set
-and `parse_call_confirmation(text)` reads a yes or no, it records the message id in `call_answer`;
-either way it closes the question, because only the very next utterance can answer it. A turn whose
+`compile` calls it for a new message before `_start_speculation`. When `call_question_open` is set it
+records the message id in `call_answer`, whatever the words: Jev's answer at `/command` decides "yeah sure" or "nah"
+as well as the exact words (R2). Either way it closes the question, because only the very next utterance can answer
+it. A turn whose
 id is `call_answer` gets no speculative start and no held early reply, and `_open_early_turn` waits
 for the turn hook: `/command` answers it, running the stored control on "yes" (published and
 spoken through `_command_speech` like the exact phrase) or saying nothing changed on "no". The API

@@ -112,6 +112,30 @@ None is part of CI.
 |---|---|
 | `main` | Key guard, loop over the fixture, accuracy and latency summary. |
 
+## `scripts/jev_answer_eval.py`
+
+- **Purpose**: live evaluation of Jev's `answer` question (yes / no / other to an open question) over
+  `tests/fixtures/jev_answer_live_cases.json`; manual, never in CI, paid-quota calls. Results:
+  [`docs/jev-answer-eval.md`](../../jev-answer-eval.md).
+- **Usage**: `PYTHONPATH=apps/api JEV_API_KEY=... uv run python scripts/jev_answer_eval.py [--limit N] [--latency N]
+  [--out PATH]`.
+- **What it does**: validates the fixture before any call, sends the production UI request per reply, and scores
+  "before" (the exact word sets) against "after" (exact words, then Jev's confident answer, dropped when Jev heard
+  another request) for a call question and a memory question. `--latency N` times N paired requests with and
+  without the answer question, alternating order.
+
+| Symbol | What it does |
+|---|---|
+| `label` | `True`/`False`/`None` → `yes`/`no`/`other`. |
+| `exact_labels` | The exact word sets' answer for a call question (`parse_call_confirmation`, asked `EndCall`) and a memory question (`parse_exclusion_confirmation`). |
+| `jev_labels` | What the command path decides now: exact words first, then Jev's answer unless Jev heard another request (an end-call request still answers "End the call?"). |
+| `percentile` | Nearest-rank percentile of a sorted list. |
+| `build_report` | Correct, per-label and wrong-action counts for each of the four scorings, errors and latency. |
+| `load_cases` | Reads and validates the fixture before the first paid call. |
+| `_post` | One timed Jev request; any transport or JSON error is `None`. |
+| `latency` | Paired with/without-answer timings, p50 and p90 each. |
+| `main` | Key guard, loop, report file (written even when interrupted) and summary. |
+
 ## `scripts/jev_ui_eval.py`
 
 - **Purpose**: live evaluation of Jev UI-command classification over
