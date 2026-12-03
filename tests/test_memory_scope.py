@@ -2,9 +2,8 @@
 
 import asyncio
 
-import pytest
 from app.infrastructure.database import Base, Conversation, Memory
-from app.services.memory_scope import is_visible, visible_in
+from app.services.memory_scope import visible_in
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
@@ -52,18 +51,3 @@ def test_the_sql_predicate_shows_global_everywhere_and_temporary_only_in_its_own
             await engine.dispose()
 
     asyncio.run(main())
-
-
-@pytest.mark.parametrize(
-    ("scope", "source", "chat", "expected"),
-    [
-        ("global", "a", "b", True),
-        ("global", "a", None, True),
-        ("conversation", "a", "a", True),
-        ("conversation", "a", "b", False),
-        ("conversation", "a", None, False),
-        ("unknown", "a", "a", False),
-    ],
-)
-def test_the_python_rule_matches_the_sql_rule(scope, source, chat, expected):
-    assert is_visible(scope, source, chat) is expected

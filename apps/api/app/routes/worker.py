@@ -60,7 +60,6 @@ from app.services.commands import command_request_id, handle_finalized_utterance
 from app.services.context_assembly import location_evidence, read_context_inputs
 from app.services.intro import mark_intro_seen
 from app.services.memory import MemoryService
-from app.services.memory_auto import auto_commit_memory
 from app.services.memory_capture import (
     MemoryCaptureError,
     confirm_memory,
@@ -118,10 +117,6 @@ class AgentInput(BaseModel):
 class MemoryConfirm(BaseModel):
     token: str = Field(min_length=1, max_length=20000)
     decision: Literal["save", "discard", "replace"]
-
-
-class MemoryAuto(BaseModel):
-    token: str = Field(min_length=1, max_length=20000)
 
 
 class MemorySave(BaseModel):
@@ -295,7 +290,7 @@ async def _live_conversation(db: AsyncSession, conversation_id: str, *, share: b
     ``share`` takes a shared row lock held to the end of the request: a delete (which locks the row for update) either
     finished first, so this 404s, or waits until this write has committed and then erases it. Writers may overlap each
     other; only a delete is held off. Only valid where the request session itself commits the write (``finalize``).
-    ``memory/confirm``, ``memory/auto`` and ``memory-propose`` commit the request session early and write through
+    ``memory/confirm`` and ``memory-propose`` commit the request session early and write through
     separate sessions, so a lock here would be released too soon: they only get this check. A delete that lands in that
     instant can leave a proposal, decision, ledger or tool-call row holding the fact text (also for a fact that never
     becomes a memory), which no later delete cleans. Nothing is exposed (the conversation is invisible and read-only),
@@ -357,7 +352,6 @@ def register_worker_routes(
     _register_tool_routes(app, config=config, database=database, guard=guard)
     _register_memory_tool_routes(app, config=config, database=database, guard=guard, embedder=embedder)
     _register_memory_routes(app, config=config, database=database, guard=guard, embedder=embedder)
-    _register_auto_memory_route(app, config=config, database=database, guard=guard, embedder=embedder)
     _register_background_save_route(app, config=config, database=database, guard=guard, embedder=embedder)
     _register_observe_route(app, config=config, database=database, guard=guard, sessions=sessions, embedder=embedder)
     if wordle_source is not None:
@@ -516,33 +510,6 @@ def _register_memory_routes(app, *, config: Settings, database, guard, embedder)
                 conversation_id=voice.conversation_id,
                 source_turn_id=None,
                 secret=_memory_secret(config),
-            )
-        except MemoryCaptureError as exc:
-            raise HTTPException(exc.status, detail={"code": exc.code, **exc.details}) from exc
-        except ValueError as exc:
-            raise HTTPException(
-                429 if str(exc) == "DAILY_BUDGET_EXHAUSTED" else 422, detail={"code": str(exc)}
-            ) from exc
-
-
-def _register_auto_memory_route(app, *, config: Settings, database, guard, embedder):
-    @app.post("/internal/agent/memory/auto")
-    async def auto_memory_route(body: MemoryAuto, request: Request, db: AsyncSession = Depends(database)):
-        """Commit a proposal without a spoken question. Only valid in ``auto`` mode and only when the policy says save."""
-        voice = await guard(request, db, allow_ended=True)
-        conversation = await _live_conversation(db, voice.conversation_id)
-        mode = await load_effective_memory_mode(db, voice.conversation_id)
-        if mode == "off":
-            raise HTTPException(409, detail={"code": "MEMORY_OFF"})
-        try:
-            return await auto_commit_memory(
-                db,
-                MemoryService(db, embedder),
-                token=body.token,
-                owner_id=conversation.owner_id,
-                conversation_id=voice.conversation_id,
-                secret=_memory_secret(config),
-                mode=mode,
             )
         except MemoryCaptureError as exc:
             raise HTTPException(exc.status, detail={"code": exc.code, **exc.details}) from exc

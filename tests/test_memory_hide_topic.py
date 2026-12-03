@@ -7,6 +7,7 @@ from contextlib import closing
 
 import app.services.voice_exclusions as voice_exclusions
 import pytest
+from action_harness import say as worker_say
 from app.config import Settings
 from app.domain.commands import CommandKind, CommandResult
 from app.infrastructure.database import ContextOperation, Conversation, Memory
@@ -497,16 +498,7 @@ def seed_sql(file, chat, rows, *, scope="global"):
 
 
 def voice(client, conversation, text, request):
-    return client.post(
-        "/v1/actions",
-        json={
-            "conversation_id": conversation,
-            "request_id": request,
-            "expected_revision": 0,
-            "source": "transcript",
-            "transcript": text,
-        },
-    ).json()["result"]
+    return worker_say(client, conversation, text, request=request).json()["result"]
 
 
 def preview_forget(file, chat, topic, request_id, *, scope="topic"):

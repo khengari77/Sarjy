@@ -20,7 +20,6 @@ subsystem stores it.
 | Symbol | Behaviour |
 |---|---|
 | `visible_in` (`:15`) | `visible_in(conversation_id: str \| None) -> ColumnElement[bool]`. `None` → `Memory.scope == SCOPE_GLOBAL`. Otherwise `scope == global OR (scope == conversation AND source_conversation_id == conversation_id)`. |
-| `is_visible` (`:29`) | `is_visible(scope: str, source_conversation_id: str, conversation_id: str \| None) -> bool`. The same rule in Python for an already-loaded row (tests and defensive re-checks; never a substitute for the SQL). |
 
 `SCOPE_GLOBAL = "global"` and `SCOPE_CONVERSATION = "conversation"`
 (`domain/contracts.py:207-208`).

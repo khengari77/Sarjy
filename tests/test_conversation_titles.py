@@ -501,7 +501,6 @@ def test_finalize_titles_with_the_deepseek_key_not_the_openai_key(tmp_path, monk
     settings = Settings(
         database_url=f"sqlite+aiosqlite:///{file}",
         agent_service_secret="test-service-secret",
-        default_llm_provider="deepseek_direct",
         openai_api_key="openai-key",
         deepseek_api_key="deepseek-key",
         _env_file=None,

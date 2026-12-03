@@ -1246,24 +1246,6 @@ async def _contradictions(
     return matches
 
 
-async def proposal_conflicts(db: AsyncSession, *, token: str, secret: str, owner_id: str, conversation_id: str) -> bool:
-    """Whether a verified proposal contradicts a fact the owner already has saved.
-
-    A contradiction changes what is stored (the old fact is replaced, kept as past, or both stay), which only the user
-    can decide, so every mode asks. A scan that could not finish counts as a conflict: fail closed, ask.
-
-    A temporary fact of this chat is not one the owner saved: the background producer kept it without asking, and a
-    permanent save wins over it (the same value is promoted in place, a different value replaces it in place and undo
-    restores it). So it never counts here; temporary facts of other chats are not visible in this one.
-    """
-    capture, _ = _verified(token, secret, owner_id, conversation_id)
-    try:
-        rows = await _contradictions(db, owner_id=owner_id, conversation_id=conversation_id, capture=capture)
-    except MemoryCaptureError:
-        return True
-    return any(_temporary_in_chat(row, conversation_id) is None for row in rows)
-
-
 async def _discard(
     db: AsyncSession,
     *,

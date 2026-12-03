@@ -62,7 +62,6 @@ def build(tmp_path, monkeypatch, **overrides):
         database_url=f"sqlite+aiosqlite:///{tmp_path}/lifecycle.db",
         openai_api_key="test-openai",
         deepseek_api_key=overrides.pop("deepseek_api_key", "test-deepseek"),
-        default_llm_provider=overrides.pop("default_llm_provider", "deepseek_direct"),
         deepgram_api_key="test-deepgram",
         approved_voice_ids="test-voice",
         livekit_url="https://fake.livekit",
@@ -501,10 +500,7 @@ def test_hung_provider_is_cancelled_by_total_cleanup_deadline(tmp_path, monkeypa
 
 
 def test_funded_default_is_persisted_in_new_session_and_bootstrap(tmp_path, monkeypatch):
-    assert Settings(_env_file=None).default_llm_provider == "deepseek_direct"
-    app, client, state, db_path = build(
-        tmp_path, monkeypatch, default_llm_provider="deepseek_direct", deepseek_api_key="test-deepseek"
-    )
+    app, client, state, db_path = build(tmp_path, monkeypatch, deepseek_api_key="test-deepseek")
     with client:
         chat = conversation(client)
         created = start(client, chat)
@@ -522,9 +518,7 @@ def test_funded_default_is_persisted_in_new_session_and_bootstrap(tmp_path, monk
 
 
 def test_missing_deepseek_key_does_not_silently_select_openai(tmp_path, monkeypatch):
-    app, client, state, db_path = build(
-        tmp_path, monkeypatch, default_llm_provider="deepseek_direct", deepseek_api_key=""
-    )
+    app, client, state, db_path = build(tmp_path, monkeypatch, deepseek_api_key="")
     with client:
         chat = conversation(client)
         response = start(client, chat)

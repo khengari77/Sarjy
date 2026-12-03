@@ -45,7 +45,7 @@ by boundary.
 - **Worker to API.** `/internal/*` is outside the `/v1` gates and authenticates
   every request itself with `x-agent-secret`. Routes that act on a live call
   also require `x-session-id` and `x-room-name` to match an active
-  `VoiceSession`. `finalize`, `turn/metrics`, `memory/confirm` and `memory/auto`
+  `VoiceSession`. `finalize`, `turn/metrics`, `memory/confirm`
   also accept an ended session during a 60-second grace window. See
   [api/routes/worker-routes.md](api/routes/worker-routes.md).
 - **API and worker to providers.** Provider keys are server-side environment

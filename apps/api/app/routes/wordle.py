@@ -9,12 +9,11 @@ import time
 from collections import deque
 from datetime import UTC, date, datetime
 
-from fastapi import Depends, HTTPException, Request
+from fastapi import Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings
-from app.domain.secrets import secret_matches
 from app.domain.wordle import WordleValidationError, resolve_puzzle_date
 from app.services.wordle import (
     WordleServiceError,
@@ -130,7 +129,6 @@ def register_wordle_routes(app, *, config: Settings, database, identity, source:
     _register_player_routes(app, config=config, database=database, identity=identity, source=source, limiter=limiter)
     _register_check_route(app, config=config, database=database, identity=identity, source=source)
     _register_hint_route(app, config=config, database=database, identity=identity, source=source)
-    _register_refresh_route(app, config=config, database=database, source=source)
     return limiter
 
 
@@ -213,17 +211,3 @@ def _register_check_route(app, *, config: Settings, database, identity, source: 
         # List membership only: comparing against today's answer here would let a caller probe for it.
         # A real guess still always accepts the answer (submit_guess).
         return {"word": word, "allowed": word in allowed_words()}
-
-
-def _register_refresh_route(app, *, config: Settings, database, source: WordleSource):
-    @app.post("/internal/wordle/refresh")
-    async def refresh(request: Request, db: AsyncSession = Depends(database)):
-        if not secret_matches(request.headers.get("x-agent-secret", ""), config.agent_service_secret):
-            raise HTTPException(401, detail={"code": "WORKER_AUTH_REQUIRED"})
-        if not config.wordle_enabled:
-            raise HTTPException(503, detail={"code": "WORDLE_DISABLED"})
-        try:
-            puzzle = await ensure_today(db, source=source, timezone=config.wordle_timezone)
-        except WordleServiceError as exc:
-            raise HTTPException(exc.status, detail={"code": exc.code}) from exc
-        return {"date": puzzle.puzzle_date, "available": True, "source": puzzle.source}

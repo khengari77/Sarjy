@@ -56,41 +56,6 @@ handler runs. The service's own `INVALID_MEMORY_QUERY` guard in
 validation rejects the same values first, so it is not reachable from this
 path. Cold (UI).
 
-### `POST /v1/conversations/{conversation_id}/memories` — `create` (201, response `MemoryResult`)
-
-Request `MemoryWrite` (`extra="forbid"`): `content` 1–4000,
-`source_turn_id` ≤100 optional, `idempotency_key` 1–100.
-
-`MemoryService.create_memory` claims the idempotency key in
-`memory_write_requests`, reserves one OpenAI embedding request in
-`development_budgets`, embeds the content, and inserts the `memories` row. It
-does not commit for the caller — but the route passes the request session, so
-pending caller work on SQLite can surface as 409
-`MEMORY_CALLER_TRANSACTION_ACTIVE`.
-
-Response `MemoryResult`: `id, owner_id, content, version,
-source_conversation_id, source_turn_id, status, supersedes_id, distance`.
-
-Errors: 404 `CONVERSATION_NOT_FOUND` / `SOURCE_TURN_NOT_FOUND`; 409
-`IDEMPOTENCY_CONFLICT` (same key, different fingerprint),
-`MEMORY_CALLER_TRANSACTION_ACTIVE`; 422 `INVALID_MEMORY_REQUEST`,
-`INVALID_MEMORY_SCOPE`, `REFERENTIAL_MEMORY_CONTENT`; 429
-`DAILY_BUDGET_EXHAUSTED`; 503 `EMBEDDINGS_NOT_CONFIGURED`,
-`EMBEDDINGS_UNAVAILABLE`, `EMBEDDING_DELIVERY_UNKNOWN`, `MEMORY_REQUEST_UNKNOWN`,
-`EMBEDDING_RESPONSE_INVALID`.
-
-### `POST /v1/memories/{memory_id}/correct` — `correct` (response `MemoryResult`)
-
-Request `MemoryCorrection` (`extra="forbid"`): `content` 1–4000,
-`expected_version` ≥1, `source_turn_id` optional, `idempotency_key` 1–100.
-
-`MemoryService.correct_memory` reads the previous row, keeps its scope unless
-overridden, writes a new version and supersedes the old one. The route maps a
-`ValueError` to 429 (`DAILY_BUDGET_EXHAUSTED`) or 422; a version mismatch is 409
-`MEMORY_VERSION_CONFLICT`, an unknown row 404 `MEMORY_NOT_FOUND`, and a reused
-idempotency key with a different body 409 `IDEMPOTENCY_CONFLICT`. Embedding and
-budget errors are the same as `create`.
-
 ### `POST /v1/memories/search` — `search` (response `tuple[MemoryResult, ...]`)
 
 Request `MemoryQuery`: `conversation_id`, `query` 1–4000, `limit` 1–20 default 5.
@@ -127,32 +92,6 @@ Two generations of the proposal API coexist. Both read the same pending row with
 `pending_proposal`, which looks for the newest unexpired
 `memory_write_requests.state="proposed"` row, verifies its signed token, and
 skips invalid/expired tokens (returning "nothing pending" rather than an error).
-
-### `GET /v1/conversations/{conversation_id}/memory-proposal` — `get_memory_proposal`
-
-Response `MemoryProposalPending`: `{"pending": PendingMemoryProposal|null}`
-where `PendingMemoryProposal` is `{id, fact, expires_at,
-replaces: MemoryProposalReplacement|null}` and `MemoryProposalReplacement` is
-`{id, version, content}`. This is the only browser route that reveals the
-proposal id used by the id-based decision route. Owner check first.
-503 `MEMORY_CAPTURE_NOT_CONFIGURED` when the capture secret is missing.
-
-### `POST /v1/conversations/{conversation_id}/memory-proposal/decision` — `decide_memory_proposal`
-
-Request `MemoryProposalDecision`: `proposal_id` 1–100, `decision`
-`save|decline|replace`, `target_id` 1–100 and `target_version` ≥1 (required for
-`replace`: the exact visible fact the user was shown). The route reads the
-effective memory mode and calls `resolve_proposal`. Response
-`MemoryProposalDecisionResult`: `status`, `memory: MemoryResult|null`, optional
-`idempotent`, `promoted`, `previous_content`, `previous_subject` (`promoted`
-means the temporary row became permanent in place).
-
-Errors: 400 `PROPOSAL_INVALID`; 404 `MEMORY_PROPOSAL_NOT_FOUND` for an unknown
-`proposal_id`; 409 `MEMORY_OFF`, `MEMORY_SENSITIVE`, `MEMORY_PROPOSAL_STALE`,
-`DECISION_ALREADY_FINAL`, `MEMORY_DECISION_IN_PROGRESS`, `MEMORY_LEASE_LOST`,
-`CONFIRMATION_STALE`; 422 `INVALID_DECISION`; 429; 503. Decisions are recorded per
-`(confirmation_id, revision)`, so a replay returns the stored result with
-`idempotent=true`.
 
 ### `GET /v1/conversations/{conversation_id}/memory/proposal` — `get_current_memory_proposal`
 

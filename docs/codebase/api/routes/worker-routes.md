@@ -83,7 +83,7 @@ Failure is 403 `SESSION_NOT_ACTIVE`.
 tombstoned. With `share=True` it takes a shared row lock
 (`with_for_update(read=True)`) held to the end of the request; only `finalize`
 uses that, because it is the only route that commits the request session after
-the check. The docstring records that `memory/confirm`, `memory/auto` and
+the check. The docstring records that `memory/confirm` and
 `memory-propose` commit early and write through separate sessions, so they only
 get the check and a delete racing them can leave a row holding the fact text —
 an accepted erasure gap tracked in the source comment.
@@ -116,7 +116,6 @@ session join.
 | `MemoryQueryInput` | base + `query` 1–500 | memory-recall |
 | `MemoryForgetInput` | base + `topic` ≤500, `scope` `topic`/`this_chat`/`everything`, legacy `query` ≤500 | memory-forget |
 | `MemoryConfirm` | `token` 1–20000, `decision` `save`/`discard`/`replace` | memory/confirm |
-| `MemoryAuto` | `token` 1–20000 | memory/auto |
 | `MemorySave` | `token` 1–20000 | memory/save |
 | `MemoryOpAnswer` | `choice`, `probability` | nested in command response |
 
@@ -463,21 +462,6 @@ otherwise.
 - Critical path: warm (only turns with a spoken confirmation).
 - Registered by `_register_memory_routes`.
 
-### `POST /internal/agent/memory/auto` — `auto_memory_route`
-
-Guard with ended grace, live conversation, mode `off` → 409 `MEMORY_OFF`, then
-`auto_commit_memory`, which re-checks the pure policy and refuses anything that
-needs consent with 409 `MEMORY_NEEDS_CONSENT`. Response
-`{"status":"saved","change":{…}}` or `{"status":…,"change":null}`; the journal
-key `memauto:<confirmation_id>` makes a replay return the same change.
-
-- Tables: `memories`, `memory_capture_decisions`, `memory_write_requests`,
-  `context_operations`.
-- Registered by `_register_auto_memory_route`.
-- **Caller note:** no production caller exists in this repository outside tests
-  and the generated contracts; the route is a complete API contract for an
-  external worker. Whether a deployed worker calls it is unverified here.
-
 ### `POST /internal/agent/memory/save` — `background_save_route`
 
 The second half of an automatic save the propose tool answered `saving` for
@@ -500,7 +484,7 @@ grace and live conversation, then `finish_background_save`
 
 An invalid or foreign token is the `MemoryCaptureError` status (4xx).
 
-- Tables: as `memory/auto`.
+- Tables: `memory_write_requests`, `memories`, `memory_terms`, `context_operations`.
 - Critical path: none. The worker calls it after the reply (#264).
 - Registered by `_register_background_save_route`.
 
@@ -669,7 +653,7 @@ Hot-path statement and replay behaviour:
 Commands and tools: `tests/test_worker_commands.py`,
 `tests/test_worker_command_followups.py`, `tests/test_tool_operation_routes.py`,
 `tests/test_memory_tool_routes.py`, `tests/test_memory_forced_tool.py`,
-`tests/test_weather_undo_acceptance.py`, `tests/test_wordle_tool_routes.py`.
+`tests/test_wordle_tool_routes.py`.
 
 Memory consent and background work: `tests/test_memory_proposal_api.py`,
 `tests/test_memory_capture.py`, `tests/test_memory_auto.py`,

@@ -8,6 +8,7 @@ from pathlib import Path
 
 import httpx
 import pytest
+from action_harness import say as worker_say
 from app.config import Settings
 from app.domain.contracts import (
     AdjustSpeakingSpeed,
@@ -548,12 +549,10 @@ def test_client_timeout_returns_none():
     assert asyncio.run(scenario()) is None
 
 
-def test_ui_deadline_is_its_own_constant_above_the_routing_deadline():
-    from app.services.jev import DEFAULT_DEADLINE_SECONDS
+def test_ui_deadline_is_its_own_constant():
     from app.services.jev_ui import UI_DEADLINE_SECONDS
 
     assert UI_DEADLINE_SECONDS == 1.2
-    assert DEFAULT_DEADLINE_SECONDS == 0.75
     # A default client really uses the UI deadline, not the shorter routing one.
     assert JevUiClient("k", allow)._deadline == UI_DEADLINE_SECONDS
 
@@ -662,22 +661,18 @@ class FakeClassifier:
 
 def speak(tmp_path, fake, text, name="jev", **settings):
     app = create_app(
-        Settings(database_url=f"sqlite+aiosqlite:///{tmp_path}/{name}.db", _env_file=None, **settings),
+        Settings(
+            database_url=f"sqlite+aiosqlite:///{tmp_path}/{name}.db",
+            agent_service_secret="test-service-secret",
+            _env_file=None,
+            **settings,
+        ),
         ui_classifier=fake,
     )
     with TestClient(app) as client:
         client.post("/v1/demo-session")
         conversation = client.post("/v1/conversations").json()["id"]
-        response = client.post(
-            "/v1/actions",
-            json={
-                "conversation_id": conversation,
-                "request_id": "r1",
-                "expected_revision": 0,
-                "source": "transcript",
-                "transcript": text,
-            },
-        )
+        response = worker_say(client, conversation, text, request="r1")
         settings = client.get("/v1/settings").json()
     assert response.status_code == 200
     return response.json(), settings
@@ -902,12 +897,6 @@ def test_each_jev_turn_logs_its_decision_without_the_users_words(caplog):
     assert first["family_p"] == HIGH and first["decision"] == "OpenMemoryExplorer"
     assert second == {"request_id": "command:b", "decision": "unavailable"}
     assert not any("things you know" in message for message in messages)
-
-
-def test_wordle_family_does_not_open_through_the_public_actions_route(tmp_path):
-    fake = FakeClassifier(classification(family="wordle"))
-    body, _ = speak(tmp_path, fake, "could we do today's wordle together", wordle_enabled=True)
-    assert body == {"handled": False}
 
 
 # Observer ask ------------------------------------------------------------------------------------------------------

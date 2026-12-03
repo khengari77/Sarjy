@@ -4,6 +4,7 @@ from contextlib import closing, contextmanager
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from action_harness import create_memory
 from app.config import Settings
 from app.domain.budget import OPENAI_DAILY_MICRO_USD, budget_day
 from app.domain.memory_capture import parse_capture
@@ -1264,10 +1265,7 @@ def test_spoken_replace_refuses_a_permanent_fact_saved_in_another_chat(tmp_path)
         assert detail["code"] == "MEMORY_CLARIFICATION_REQUIRED"
 
         # Chat B saves a different permanent fact of the same subject while the question is open.
-        created = client.post(
-            f"/v1/conversations/{chat_b}/memories",
-            json={"content": "I live in Tripoli", "idempotency_key": "spoken-two-chat-tripoli"},
-        )
+        created = create_memory(client, chat_b, "I live in Tripoli", "spoken-two-chat-tripoli")
         assert created.status_code == 201, created.text
 
         refused = client.post(
@@ -1972,10 +1970,7 @@ def test_new_memories_always_carry_a_resolved_subject(tmp_path):
             assert saved.status_code == 200, saved.text
 
         # The REST adapter can store arbitrary content that the recognizer ignores.
-        arbitrary = client.post(
-            f"/v1/conversations/{chat}/memories",
-            json={"content": "a plain note without a first-person slot", "idempotency_key": "arbitrary-note"},
-        )
+        arbitrary = create_memory(client, chat, "a plain note without a first-person slot", "arbitrary-note")
         assert arbitrary.status_code == 201, arbitrary.text
 
     with closing(sqlite3.connect(file)) as db, db:
@@ -2266,10 +2261,7 @@ def test_referential_content_is_never_stored(tmp_path):
         assert refused.json()["detail"]["code"] == "MEMORY_REFERENTIAL_CAPTURE"
 
         # The REST write path refuses the same bare reference.
-        direct = client.post(
-            f"/v1/conversations/{chat}/memories",
-            json={"content": "it", "idempotency_key": "referential-2"},
-        )
+        direct = create_memory(client, chat, "it", "referential-2")
         assert direct.status_code == 422
         assert direct.json()["detail"]["code"] == "REFERENTIAL_MEMORY_CONTENT"
 
@@ -2620,11 +2612,10 @@ def test_a_retry_of_a_deleted_memory_request_is_refused_not_a_500(tmp_path):
         owner = client.post("/v1/demo-session").json()["id"]
         chat = client.post("/v1/conversations").json()["id"]
         add_turn_session(file, chat, owner)
-        body = {"content": "I prefer green tea", "idempotency_key": "k1"}
-        created = client.post(f"/v1/conversations/{chat}/memories", json=body)
+        created = create_memory(client, chat, "I prefer green tea", "k1")
         assert created.status_code == 201
         assert client.delete(f"/v1/memories/{created.json()['id']}").status_code == 200
-        retry = client.post(f"/v1/conversations/{chat}/memories", json=body)
+        retry = create_memory(client, chat, "I prefer green tea", "k1")
         assert retry.status_code == 409
 
 

@@ -5,6 +5,8 @@ import sqlite3
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
 
+from action_harness import create_memory as save_memory
+from action_harness import exclude
 from app.config import Settings
 from app.domain.restatement import content_tokens
 from app.main import create_app
@@ -64,10 +66,7 @@ def seed_history(file, chat, suffix=""):
 
 
 def create_memory(client, chat, content, key, *, source_turn_id=None):
-    payload = {"content": content, "idempotency_key": key}
-    if source_turn_id is not None:
-        payload["source_turn_id"] = source_turn_id
-    response = client.post(f"/v1/conversations/{chat}/memories", json=payload)
+    response = save_memory(client, chat, content, key, source_turn_id=source_turn_id)
     assert response.status_code == 201, response.text
     return response.json()["id"]
 
@@ -97,15 +96,7 @@ def start_turn(client, chat, owner, file, *, request_id, text="What else do I re
 
 
 def exclude_in_conversation(client, chat, memory_id, key):
-    proposal = client.post(f"/v1/conversations/{chat}/context/exclusions", json={"memory_ids": [memory_id]})
-    assert proposal.status_code == 200, proposal.text
-    body = proposal.json()
-    applied = client.post(
-        f"/v1/conversations/{chat}/context/confirm",
-        json={"proposal": body["proposal"], "expected_revision": body["revision"], "idempotency_key": key},
-    )
-    assert applied.status_code == 200, applied.text
-    return applied.json()
+    exclude(client, chat, [memory_id], operation=key)
 
 
 def rendered(context):
@@ -171,8 +162,7 @@ def test_a_conversation_exclusion_blocks_restating_turns_only_in_that_conversati
         other_user, other_echo, other_weather = seed_history(file, other, suffix="-other")
         memory = create_memory(client, chat, FACT, "favorite")
 
-        applied = exclude_in_conversation(client, chat, memory, "exclude-favorite")
-        assert applied["excluded_ids"] == [memory]
+        exclude_in_conversation(client, chat, memory, "exclude-favorite")
 
         excluded = start_turn(client, chat, owner, file, request_id="excluded")
         assert blue_user not in excluded["included_record_ids"]

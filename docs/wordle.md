@@ -45,7 +45,6 @@ masking the outage with a stale playable puzzle.
 
 Refresh paths:
 
-- `POST /internal/wordle/refresh` with `x-agent-secret` (daily scheduler).
 - Lazy `ensure_today()` on the first game request.
 - Optional `WORDLE_REFRESH_HOUR` in-process pre-warm.
 

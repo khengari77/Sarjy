@@ -124,6 +124,12 @@ jobs:
         run: uv run pytest -q tests/test_migrations.py
         env:
           TEST_POSTGRES_URL: postgresql+asyncpg://postgres:test-only@localhost/migration_tests
+      - name: Memory terms backfill
+        # The backfill script's batched UPSERT runs only on PostgreSQL; the test upgrades its own database.
+        run: uv run pytest -q tests/test_backfill_memory_terms_postgres.py
+        env:
+          REQUIRE_DAY2_INTEGRATION: "1"
+          TEST_POSTGRES_URL: postgresql+asyncpg://postgres:test-only@localhost/migration_tests
       - name: Prepare service databases
         run: |
           DATABASE_URL=postgresql+asyncpg://postgres:test-only@localhost/memory_tests uv run python -m alembic upgrade head

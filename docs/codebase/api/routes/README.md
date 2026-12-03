@@ -90,7 +90,6 @@ secret plus a live `VoiceSession` matched to `x-session-id`/`x-room-name`.
 | GET | `/v1/conversations/{conversation_id}/turns` | identity +owned | transcript of one chat | `turns` |
 | GET | `/v1/conversations/{conversation_id}/tool-calls` | identity +owned | completed tool results of one chat | `tool_calls` |
 | GET | `/v1/voices` | identity | one page of the voice catalog | `voices` |
-| GET | `/v1/weather` | identity | current weather for a city | `weather` |
 
 ### `routes/voice.py` — call start, end, browser intro
 
@@ -118,7 +117,6 @@ secret plus a live `VoiceSession` matched to `x-session-id`/`x-room-name`.
 | POST | `/internal/agent/tool/memory-forget` | worker+session | arm a hide preview | `agent_memory_forget` |
 | POST | `/internal/agent/tool/memory-recall` | worker+session | lexical recall of saved facts | `agent_memory_recall` |
 | POST | `/internal/agent/memory/confirm` | worker+session (ended grace) | apply a spoken save/discard/replace decision | `confirm_memory_route` |
-| POST | `/internal/agent/memory/auto` | worker+session (ended grace) | commit a proposal without asking (auto mode) | `auto_memory_route` |
 | POST | `/internal/agent/memory/save` | worker+session (ended grace) | finish a save the propose tool answered `saving` for | `background_save_route` |
 
 ### `routes/usage.py` — usage meter
@@ -150,14 +148,10 @@ retried call replays one result.
 | Method | Path | Auth | Purpose | Handler |
 |---|---|---|---|---|
 | GET | `/v1/memories` | identity | page the owner's memories | `list_memories` |
-| POST | `/v1/conversations/{conversation_id}/memories` | identity | write a memory explicitly (201) | `create` |
-| POST | `/v1/memories/{memory_id}/correct` | identity | write a new version of a memory | `correct` |
 | POST | `/v1/memories/search` | identity | semantic search inside one chat | `search` |
 | POST | `/v1/memories/{memory_id}/hide` | identity | hide a memory from prompts | `hide` |
 | POST | `/v1/memories/{memory_id}/unhide` | identity | make a hidden memory usable again | `unhide` |
 | DELETE | `/v1/memories/{memory_id}` | identity | tombstone a memory and scrub copies | `delete` |
-| GET | `/v1/conversations/{conversation_id}/memory-proposal` | identity | the pending proposal metadata (no token or request key) | `get_memory_proposal` |
-| POST | `/v1/conversations/{conversation_id}/memory-proposal/decision` | identity | decide an armed proposal by id | `decide_memory_proposal` |
 | GET | `/v1/conversations/{conversation_id}/memory/proposal` | identity | the armed proposal as a browser card (no token) | `get_current_memory_proposal` |
 | POST | `/v1/conversations/{conversation_id}/memory/proposal/decision` | identity | confirm/decline the card proposal | `decide_current_memory_proposal` |
 | POST | `/v1/changes/{change_id}/undo` | identity | undo one auto-saved change | `undo` |
@@ -167,11 +161,6 @@ retried call replays one result.
 | Method | Path | Auth | Purpose | Handler |
 |---|---|---|---|---|
 | GET | `/v1/conversations/{conversation_id}/context` | identity | current revision and excluded ids | `get_context` |
-| GET | `/v1/conversations/{conversation_id}/context/operations` | identity | exclude/restore history | `get_context_operations` |
-| POST | `/v1/conversations/{conversation_id}/context/proposals` | identity | preview a search-driven exclusion (writes nothing) | `propose_context` |
-| POST | `/v1/conversations/{conversation_id}/context/confirm` | identity | commit a signed exclusion proposal | `confirm_context` |
-| POST | `/v1/conversations/{conversation_id}/context/undo` | identity | restore a previous exclusion operation | `undo_context` |
-| POST | `/v1/conversations/{conversation_id}/context/exclusions` | identity | preview excluding exact memory ids | `propose_exclusion` |
 | GET | `/v1/conversations/{conversation_id}/turns/{turn_id}/context` | identity | what one turn actually sent, after live redaction | `get_turn_context` |
 | GET | `/v1/conversations/{conversation_id}/context/blocks` | identity | every context block with its state and token estimate | `get_context_blocks` |
 
@@ -184,7 +173,6 @@ retried call replays one result.
 | POST | `/v1/wordle/guesses` | identity | submit one guess | `guess` |
 | GET | `/v1/wordle/stats` | identity | played/won/streak counters | `stats` |
 | POST | `/v1/wordle/guesses/check` | identity | list membership of a word (records nothing) | `check` |
-| POST | `/internal/wordle/refresh` | worker | ingest/refresh today's puzzle | `refresh` |
 
 ### `routes/actions.py` — settings and typed action dispatch
 
@@ -192,7 +180,6 @@ retried call replays one result.
 |---|---|---|---|---|
 | GET | `/v1/settings` | identity | owner settings with defaults | `get_settings` |
 | POST | `/v1/settings/actions` | identity | apply one setting action | `update_settings` |
-| POST | `/v1/actions` | identity +owned | apply a UI action or a finalized transcript | `submit` |
 
 ### `routes/onboarding.py` — first-run checklist
 

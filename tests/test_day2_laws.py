@@ -1,5 +1,5 @@
 from app.domain.context import ContextCandidate, compile_turn_context
-from app.domain.context_operations import MemoryCandidate, exclusion_diff, restore_diff, select_candidates
+from app.domain.context_operations import MemoryCandidate, restore_diff, select_candidates
 from hypothesis import given
 from hypothesis import strategies as st
 
@@ -21,10 +21,9 @@ def test_exclusion_is_idempotent_and_undo_restores_visible_set(ids, revision):
     assert hidden.included_ids == ("system",)
     restored = compile_turn_context(revision=revision + 2, instructions="Rules", history=history)
     assert restored.messages == before.messages
-    removed = exclusion_diff(excluded, frozenset(), revision, revision + 1)
     added = restore_diff(excluded, frozenset(), revision + 1, revision + 2)
-    assert removed["removed"] == added["added"] == sorted(ids)
-    assert added["revision_after"] == removed["revision_before"] + 2
+    assert added["added"] == sorted(ids)
+    assert added["revision_after"] == revision + 2
 
 
 @given(st.lists(st.uuids().map(str), unique=True, max_size=20), st.data())

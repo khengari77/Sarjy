@@ -24,7 +24,6 @@ DEFAULT_MAX_CHARS = 32000
 DEFAULT_ALLOWED_ORIGINS: frozenset[str] = frozenset({"system", "history", "memory", "tool"})
 DEFAULT_PERMITTED_TOOLS: frozenset[str] = frozenset({"get_current_weather"})
 PROVIDER_ROLES = frozenset({"system", "user", "assistant"})
-LOWER_TRUST_ROLES = frozenset({"memory", "tool"})
 
 Origin = Literal["system", "history", "memory", "tool"]
 CandidateRole = Literal["system", "user", "assistant", "memory", "tool"]
@@ -478,7 +477,6 @@ __all__ = [
     "DEFAULT_MAX_CHARS",
     "DEFAULT_PERMITTED_TOOLS",
     "INTERRUPTED_PREFIX",
-    "LOWER_TRUST_ROLES",
     "PROVIDER_CAPTURE",
     "canonical_json",
     "canonical_messages",

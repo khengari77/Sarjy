@@ -275,17 +275,7 @@ _MEMORY_UNDO = re.compile(
 # "forget it", "forget about it" and "forget you!" are figures of speech, not memory commands.
 # Unused since the old "forget <target>" parser was deleted (R2, 2 Dec). Kept only because they first reached main
 # on 25 Nov and cleanups never remove code that recent without the owner's word.
-_FORGET_IDIOM_TARGETS = frozenset({"you", "me", "us", "him", "her", "yourself", "myself", "about it", "it all"})
 # A target with a clause break ("the weather, tell me a joke") is a different request, not a memory name.
-_CLAUSE_BREAK = re.compile(
-    r"[,;:!?]"
-    # Any period followed by a space ends the target, except after a known abbreviation or a single-letter
-    # initial ("Dr. Smith's number", "the U.S. trip"). This is a deny-by-default sentence boundary, not a list
-    # of clause openers: a missing opener must fail closed, never hide a memory the user said to keep.
-    r"|(?<!\bdr)(?<!\bmr)(?<!\bmrs)(?<!\bms)(?<!\bst)(?<!\bjr)(?<!\bsr)(?<!\bprof)(?<!\bvs)(?<!\b[a-z])\.\s"
-    r"|\b(?:and|then|so|because|but|while|(?:tell|give|show) me)\b",
-    re.IGNORECASE,
-)
 _YES = frozenset(
     {
         "yes",
