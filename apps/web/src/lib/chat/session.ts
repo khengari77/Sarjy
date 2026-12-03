@@ -36,6 +36,11 @@ export async function deleteConversation(id: string): Promise<void> {
   }
 }
 
+/** Rename one chat (#42). The server trims the title and answers with the stored chat. */
+export async function renameConversation(id: string, title: string): Promise<Conversation> {
+  return request<Conversation>(`conversations/${encodeURIComponent(id)}/title`, { title }, 'PUT');
+}
+
 export async function fetchConversation(id: string): Promise<{ turns: Turn[]; toolCalls: ToolCall[] }> {
   const [turns, toolCalls] = await Promise.all([
     request<Turn[]>('conversations/' + id + '/turns'),

@@ -144,7 +144,12 @@
       catalog,
       conversation,
       hydrateSettings: (settings) => commands.hydrate(settings),
-      applyCommand: commands.apply,
+      applyCommand: (result) => {
+        const applied = commands.apply(result);
+        // A chat renamed by voice (#42): the list shows the server's new title.
+        if (result.action === 'RenameConversation' && result.kind === 'executed') void conversations?.reload();
+        return applied;
+      },
       newConversation: () => selection.create(),
       setDevOverlay: (value) => (devOverlay = value),
       getLanguage: () => 'en',

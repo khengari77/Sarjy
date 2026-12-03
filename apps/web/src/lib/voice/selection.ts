@@ -83,5 +83,18 @@ export function createSelectionController(deps: SelectionDeps) {
     return failure;
   }
 
-  return { requestSelect, confirmSwitch, create, remove };
+  /** Returns an empty string on success, or the failure code. */
+  async function rename(id: string, title: string): Promise<string> {
+    let failure = '';
+    await deps.run(async () => {
+      try {
+        await deps.getConversations().rename(id, title);
+      } catch (error) {
+        failure = errorCode(error);
+      }
+    });
+    return failure;
+  }
+
+  return { requestSelect, confirmSwitch, create, remove, rename };
 }

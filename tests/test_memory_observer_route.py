@@ -311,13 +311,15 @@ def test_an_unfinished_reply_is_never_observed(tmp_path, monkeypatch, status):
     assert jev.calls == []
 
 
-def test_a_voice_command_is_never_observed(tmp_path, monkeypatch):
-    _fake_fact(monkeypatch, "I like dark mode.")
+# A chat rename names things ("my sister's wedding") but is a command, not news about the user (#42).
+@pytest.mark.parametrize("command", ["dark mode", "rename this chat to my sister's wedding"])
+def test_a_voice_command_is_never_observed(tmp_path, monkeypatch, command):
+    _fake_fact(monkeypatch, "My sister is getting married.")
     file, base = configured(tmp_path)
     jev = FakeJev(answers())
     with TestClient(app_for(enabled(base), jev)) as client:
         headers = chat_with(client, file)
-        _, change = exchange(client, headers, "dark mode")
+        _, change = exchange(client, headers, command)
 
     assert change is None
     assert jev.calls == []

@@ -133,7 +133,9 @@ test('switching chats mid-call requires an explicit end and switch', async ({ pa
   const blockedDelete = callMenu.getByRole('menuitem', { name: 'Delete' });
   await expect(blockedDelete).toHaveAttribute('aria-disabled', 'true');
   // aria-disabled keeps the item focusable, so keyboard and AT users can reach
-  // the reason instead of having Delete skipped as a native disabled control.
+  // the reason instead of having Delete skipped as a native disabled control. A live chat can still be renamed.
+  await expect(callMenu.getByRole('menuitem', { name: 'Rename' })).toBeFocused();
+  await page.keyboard.press('ArrowDown');
   await expect(blockedDelete).toBeFocused();
   await expect(blockedDelete).toHaveAccessibleDescription('End the call before deleting this chat');
   await expect(callMenu.getByText('End the call before deleting this chat')).toBeVisible();
@@ -187,8 +189,8 @@ test('delete confirms inline, removes the chat and refreshes the list', async ({
   await page.getByRole('button', { name: 'Conversation actions for Trip to Paris' }).click();
   const menu = page.getByRole('menu');
 
-  // The row menu offers delete only: no disabled or renamed leftovers.
-  await expect(menu.getByRole('menuitem')).toHaveText(['Delete']);
+  // The row menu offers Rename (#42) and Delete.
+  await expect(menu.getByRole('menuitem')).toHaveText(['Rename', 'Delete']);
   const deleteItem = menu.getByRole('menuitem', { name: 'Delete' });
   await expect(deleteItem).toBeEnabled();
 

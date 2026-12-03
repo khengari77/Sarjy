@@ -92,34 +92,43 @@ test('the row menu follows the menu button keyboard pattern', async ({ page }) =
   const trigger = page.getByRole('button', { name: 'Conversation actions for Trip to Paris' });
   const menu = page.getByRole('menu');
 
-  // ArrowDown on the trigger opens the menu and moves focus to its first item.
+  // ArrowDown on the trigger opens the menu and moves focus to its first item; ArrowUp to its last.
   await trigger.focus();
   await page.keyboard.press('ArrowDown');
   await expect(menu).toBeVisible();
+  const renameItem = menu.getByRole('menuitem', { name: 'Rename' });
   const deleteItem = menu.getByRole('menuitem', { name: 'Delete' });
-  await expect(deleteItem).toBeFocused();
+  await expect(renameItem).toBeFocused();
 
-  // Arrow/Home/End are consumed by the menu handler. With a single item focus
-  // cannot move, so assert the handler really cancels the key's default action
-  // (otherwise this passes even if focus management were removed).
-  for (const key of ['ArrowDown', 'ArrowUp', 'Home', 'End']) {
+  // Arrow keys move and wrap, Home and End jump to the ends; each key's default action is cancelled.
+  const steps: Array<[string, typeof renameItem]> = [
+    ['ArrowDown', deleteItem],
+    ['ArrowDown', renameItem],
+    ['ArrowUp', deleteItem],
+    ['Home', renameItem],
+    ['End', deleteItem],
+  ];
+  for (const [key, expected] of steps) {
     const prevented = await page.evaluate((pressed) => {
       const event = new KeyboardEvent('keydown', { key: pressed, bubbles: true, cancelable: true });
       document.activeElement?.dispatchEvent(event);
       return event.defaultPrevented;
     }, key);
     expect(prevented, `${key} must be consumed inside the menu`).toBe(true);
-    await expect(deleteItem).toBeFocused();
-    expect(await menu.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+    await expect(expected).toBeFocused();
   }
 
   await page.keyboard.press('Escape');
   await expect(menu).toHaveCount(0);
   await expect(trigger).toBeFocused();
 
+  await page.keyboard.press('ArrowUp');
+  await expect(deleteItem).toBeFocused();
+  await page.keyboard.press('Escape');
+
   // Tab closes the menu without stranding focus on <body>.
   await trigger.click();
-  await expect(deleteItem).toBeFocused();
+  await expect(renameItem).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(menu).toHaveCount(0);
   expect(await page.evaluate(() => document.activeElement === document.body)).toBe(false);

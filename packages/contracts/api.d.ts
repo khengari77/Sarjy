@@ -323,6 +323,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/conversations/{conversation_id}/title": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Rename
+         * @description Rename one of the caller's chats (#42); a live call in it keeps running.
+         */
+        put: operations["rename_v1_conversations__conversation_id__title_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/account/reset": {
         parameters: {
             query?: never;
@@ -1221,6 +1241,14 @@ export interface components {
             has_more: boolean;
             /** Blocks */
             blocks: components["schemas"]["ContextBlock"][];
+        };
+        /**
+         * ConversationRename
+         * @description A new chat title from the sidebar; it is trimmed to one line of at most 120 characters.
+         */
+        ConversationRename: {
+            /** Title */
+            title: string;
         };
         /** CurrentMemoryProposal */
         CurrentMemoryProposal: {
@@ -2653,6 +2681,41 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["MemoryModeUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    rename_v1_conversations__conversation_id__title_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConversationRename"];
             };
         };
         responses: {

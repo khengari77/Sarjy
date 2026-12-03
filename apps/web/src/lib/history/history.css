@@ -469,3 +469,22 @@
     animation: none;
   }
 }
+
+/* Rename (#42): the chat's name as a text field inside its menu. */
+.chat-history .menu .rename-form input {
+  box-sizing: border-box;
+  width: calc(100% - 16px);
+  margin: 6px 8px 0;
+  padding: 6px 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  background: var(--bg-app);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 13px;
+}
+
+.chat-history .menu .rename-form label {
+  display: block;
+  margin: 6px 8px 0;
+}

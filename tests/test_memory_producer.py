@@ -322,7 +322,9 @@ def test_repeating_the_same_pass_is_idempotent(tmp_path):
     asyncio.run(run())
 
 
-def test_a_command_turn_schedules_nothing(tmp_path, monkeypatch):
+# A chat rename names things ("my sister's wedding") but is a command, not news about the user (#42).
+@pytest.mark.parametrize("command", ["turn memory off", "rename this chat to my sister's wedding"])
+def test_a_command_turn_schedules_nothing(tmp_path, monkeypatch, command):
     calls = []
 
     async def fake_fetch(turns, **kwargs):
@@ -333,7 +335,7 @@ def test_a_command_turn_schedules_nothing(tmp_path, monkeypatch):
     file = tmp_path / "worker.db"
     with TestClient(create_app(_worker_settings(tmp_path, enabled=True))) as client:
         _, _, headers = _worker_session(client, file)
-        _, response = _finalize(client, headers, "turn memory off")
+        _, response = _finalize(client, headers, command)
         assert response.status_code == 200
 
     assert calls == []

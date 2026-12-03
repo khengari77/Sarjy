@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import Settings
 from app.domain.app_state import client_state, render_app_state, state_json
 from app.domain.budget import budget_day, deepseek_cost_micro_usd
-from app.domain.commands import CommandResult, parse_exact_command, unsupported_command
+from app.domain.commands import CommandResult, is_app_command, parse_exact_command
 from app.domain.context import ContextCandidate, compile_turn_context, validate_assembly
 from app.domain.contracts import (
     MemoryRecord,
@@ -607,7 +607,7 @@ def _schedule_temporary_memory_producer(config, background, sessions, voice, use
         return
     if turn_in_wordle(user_turn):
         return
-    if parse_exact_command(user_turn.text) is not None or unsupported_command(user_turn.text) is not None:
+    if is_app_command(user_turn.text):
         return
     background.add_task(
         run_temporary_memory_producer,

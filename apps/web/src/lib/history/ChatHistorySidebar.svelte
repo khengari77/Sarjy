@@ -3,7 +3,7 @@
   import './history.css';
   import type { Conversation } from '../api';
   import { wordsFor } from '../chat/words';
-  import DeleteConfirm from './DeleteConfirm.svelte';
+  import ChatRowMenu from './ChatRowMenu.svelte';
   import DrawerCloseButton from '../ui/DrawerCloseButton.svelte';
   import WordleEntry from '../wordle/WordleEntry.svelte';
   import { requestWordleOpen } from '../wordle/wordleOpen.svelte';
@@ -28,6 +28,8 @@
     onretry: () => void;
     /** Returns an empty string on success, or a delete failure code. */
     ondelete: (id: string) => Promise<string>;
+    /** Returns an empty string on success, or a rename failure code. */
+    onrename: (id: string, title: string) => Promise<string>;
   }
 
   let {
@@ -42,6 +44,7 @@
     oncreate,
     onretry,
     ondelete,
+    onrename,
   }: Props = $props();
 
   let query = $state(''),
@@ -52,6 +55,8 @@
   let confirmingDelete = $state<string | null>(null),
     deletingId = $state<string | null>(null);
   let deleteError = $state('');
+  let renaming = $state(false),
+    savingRename = $state(false);
 
   const words = $derived(wordsFor());
 
@@ -71,6 +76,7 @@
     menuElement = null;
     confirmingDelete = null;
     deleteError = '';
+    renaming = false;
     if (restoreFocus) void tick().then(() => trigger?.focus());
   }
 
@@ -101,6 +107,8 @@
   }
 
   function onMenuKeydown(event: KeyboardEvent) {
+    // While the name is being edited, Tab and the arrow keys belong to the text field and its buttons.
+    if (renaming) return;
     if (event.key === 'Tab') {
       // An in-flight delete owns the menu: neither Tab nor Escape may drop it.
       if (deletingId) {
@@ -154,7 +162,7 @@
   $effect(() => {
     if (!menuOpenFor) return;
     const onPointerDown = (event: PointerEvent) => {
-      if (deletingId) return;
+      if (deletingId || savingRename) return;
       const target = event.target;
       if (!(target instanceof Node)) return;
       if (menuElement?.contains(target) || menuTrigger?.contains(target)) return;
@@ -165,7 +173,7 @@
       // The menu always consumes Escape: the shell would otherwise close the whole dock that holds focus.
       event.preventDefault();
       event.stopPropagation();
-      if (!deletingId) closeMenu(true);
+      if (!deletingId && !savingRename) closeMenu(true);
     };
     document.addEventListener('pointerdown', onPointerDown, true);
     document.addEventListener('keydown', onKeyDown);
@@ -241,29 +249,22 @@
           </button>
           {#if menuOpenFor === chat.id}
             <div class="menu" role="menu" tabindex="-1" bind:this={menuElement} onkeydown={onMenuKeydown}>
-              {#if confirmingDelete === chat.id}
-                <DeleteConfirm
-                  {words}
-                  {busy}
-                  deleting={deletingId === chat.id}
-                  error={deleteError}
-                  oncancel={cancelDelete}
-                  onconfirm={() => void confirmDelete()}
-                />
-              {:else}
-                <button
-                  role="menuitem"
-                  disabled={busy}
-                  aria-disabled={callConversation === chat.id ? 'true' : undefined}
-                  aria-describedby={callConversation === chat.id ? `delete-active-${chat.id}` : undefined}
-                  onclick={() => askDelete(chat.id)}
-                >
-                  {words.delete}
-                </button>
-                {#if callConversation === chat.id}
-                  <p id={`delete-active-${chat.id}`} role="none">{words.deleteActive}</p>
-                {/if}
-              {/if}
+              <ChatRowMenu
+                {chat}
+                {words}
+                {busy}
+                live={callConversation === chat.id}
+                confirmingDelete={confirmingDelete === chat.id}
+                deleting={deletingId === chat.id}
+                {deleteError}
+                bind:editing={renaming}
+                bind:saving={savingRename}
+                onaskdelete={() => askDelete(chat.id)}
+                oncanceldelete={cancelDelete}
+                onconfirmdelete={() => void confirmDelete()}
+                onrename={(title) => onrename(chat.id, title)}
+                onclose={() => closeMenu(true)}
+              />
             </div>
           {/if}
         </div>

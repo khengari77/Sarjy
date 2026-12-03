@@ -22,6 +22,7 @@ from typing import Final
 
 from app.domain.commands import (
     memory_restore_requested,
+    parse_chat_rename,
     parse_exact_command,
     parse_exclusion_confirmation,
     parse_voice_gender,
@@ -40,7 +41,8 @@ def classification_key(conversation_id: str, request_id: str) -> str:
 
 
 def should_classify_early(text: str) -> bool:
-    """Texts every deterministic path in ``/command`` (exact grammar, memory commands, voice names) leaves to Jev.
+    """Texts every deterministic path in ``/command`` (exact grammar, memory commands, voice names, a chat rename)
+    leaves to Jev.
 
     Pure text checks only, so a turn that ``/command`` answers without Jev does not spend a Jev request here. A text
     these checks pass but a database-backed path still answers is the only waste; it costs one request.
@@ -52,6 +54,7 @@ def should_classify_early(text: str) -> bool:
         and not memory_restore_requested(text)
         and parse_voice_gender(text) is None
         and parse_voice_selection(text) is None
+        and parse_chat_rename(text) is None
     )
 
 

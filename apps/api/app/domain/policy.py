@@ -53,7 +53,8 @@ BASE_INSTRUCTIONS: Final[dict[str, str]] = {
         "what was forgotten. "
         "The application, not you, performs spoken settings commands: dark or light "
         "mode, speaking speed, captions on or off, and a man's or woman's voice; it also opens "
-        "the help panel, the Memories panel and the conversation history, ends the call, mutes and starts a new chat. "
+        "the help panel, the Memories panel and the conversation history, ends the call, mutes, starts or renames a "
+        "chat. "
         "If one reaches you as ordinary chat, do not say it is impossible, do not claim it is done and never say "
         'goodbye: say you did not catch it as a command and suggest a phrase such as "dark mode", "speak slower", '
         '"hide captions", "show my memories", "show my conversations", "end the call", "new chat", "mute" or "help".'

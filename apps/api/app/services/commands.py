@@ -18,6 +18,7 @@ from fastapi import HTTPException
 from sqlalchemy import func, select
 
 from app.domain.commands import (
+    RENAME_CHAT_ACTION,
     TEMPORARY_MEMORY_OFF_COPY,
     CommandKind,
     CommandResult,
@@ -26,6 +27,7 @@ from app.domain.commands import (
     memory_forget_everything_requested,
     memory_restore_requested,
     memory_undo_requested,
+    parse_chat_rename,
     parse_exact_command,
     parse_exclusion_confirmation,
     parse_voice_gender,
@@ -84,6 +86,7 @@ from app.services.command_classification import should_classify_early
 from app.services.context_operations import ContextOperationError, MemorySearcher
 from app.services.jev_ui import UiClassifier
 from app.services.memory_visibility import HIDE_OPERATION
+from app.services.titles import rename_conversation
 from app.services.voice_exclusions import (
     PENDING,
     PROPOSAL_TYPES,
@@ -205,7 +208,7 @@ async def handle_finalized_utterance(
         secret=secret,
         classification=classification,
         asked_at=asked_at,
-    )
+    ) or await _rename_chat(db, owner_id=owner_id, conversation_id=conversation_id, request_id=request_id, text=text)
     if answered is not None:
         return answered
 
@@ -777,6 +780,35 @@ def _http_failure(*, request_id: str, action: Action, exc: HTTPException) -> Com
     if exc.status_code < 500:
         return failed_result(request_id=request_id, detail=detail, action=action)
     return unknown_result(request_id=request_id, detail=detail, action=action)
+
+
+RENAME_TITLE_PROMPT = 'What should I call it? Say "rename this chat to" and then the name.'
+
+
+async def _rename_chat(db, *, owner_id: str, conversation_id: str, request_id: str, text: str) -> CommandResult | None:
+    """Rename the chat the user is talking in (#42); ``None`` when the text is not a rename request.
+
+    A rename carries free text, which Jev cannot spell, so only the exact phrase acts (like a voice name). A replay of
+    the same turn finds the title already set.
+    """
+    title = parse_chat_rename(text)
+    if title is None:
+        return None
+    if not title:
+        return unsupported_result(request_id=request_id, detail="CHAT_TITLE_REQUIRED", spoken=RENAME_TITLE_PROMPT)
+    try:
+        _, changed = await rename_conversation(db, owner_id=owner_id, conversation_id=conversation_id, title=title)
+    except HTTPException as exc:
+        return failed_result(request_id=request_id, detail=_detail_code(exc))
+    except Exception:
+        return unknown_result(request_id=request_id, detail="RENAME_DELIVERY_UNKNOWN")
+    return CommandResult(
+        request_id=request_id,
+        kind=CommandKind.EXECUTED if changed else CommandKind.UNCHANGED,
+        action=RENAME_CHAT_ACTION,
+        changed=changed,
+        spoken=f"Done. This chat is now called {title}." if changed else f"This chat is already called {title}.",
+    )
 
 
 async def _voice_selection(

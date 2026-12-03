@@ -39,6 +39,11 @@ export type Words = {
   deleteFailed: string;
   cancel: string;
   deleting: string;
+  rename: string;
+  renameLabel: string;
+  renameSave: string;
+  renameSaving: string;
+  renameFailed: string;
   listError: string;
   listRetrying: string;
 };
@@ -85,6 +90,11 @@ const EN: BaseWords = {
   deleteFailed: 'Could not delete this chat. Try again.',
   cancel: 'Cancel',
   deleting: 'Deleting…',
+  rename: 'Rename',
+  renameLabel: 'Chat name',
+  renameSave: 'Save',
+  renameSaving: 'Saving…',
+  renameFailed: 'Could not rename this chat. Try again.',
   listError: 'Could not load conversations.',
   listRetrying: 'Having trouble loading conversations. Retrying...',
 };

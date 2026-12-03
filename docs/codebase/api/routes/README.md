@@ -86,6 +86,7 @@ secret plus a live `VoiceSession` matched to `x-session-id`/`x-room-name`.
 | GET | `/v1/conversations` | identity | list the owner's live chats | `conversations` |
 | POST | `/v1/conversations` | identity | create an empty chat (201) | `new_conversation` |
 | PUT | `/v1/conversations/{conversation_id}/memory-mode` | identity +owned | set or clear the per-chat memory mode | `set_memory_mode` |
+| PUT | `/v1/conversations/{conversation_id}/title` | identity +owned | rename the chat (#42) | `rename` |
 | DELETE | `/v1/conversations/{conversation_id}` | identity +owned | erase a chat and its text (204) | `delete` |
 | GET | `/v1/conversations/{conversation_id}/turns` | identity +owned | transcript of one chat | `turns` |
 | GET | `/v1/conversations/{conversation_id}/tool-calls` | identity +owned | completed tool results of one chat | `tool_calls` |
