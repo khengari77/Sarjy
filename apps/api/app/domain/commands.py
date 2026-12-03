@@ -272,10 +272,6 @@ _MEMORY_RESTORE = re.compile(
 _MEMORY_UNDO = re.compile(
     r"^(?:please )?(?:undo(?: that| it| the hide)?|bring (?:it|that) back|unhide (?:it|that)|un-?hide)$"
 )
-# "forget it", "forget about it" and "forget you!" are figures of speech, not memory commands.
-# Unused since the old "forget <target>" parser was deleted (R2, 2 Dec). Kept only because they first reached main
-# on 25 Nov and cleanups never remove code that recent without the owner's word.
-# A target with a clause break ("the weather, tell me a joke") is a different request, not a memory name.
 _YES = frozenset(
     {
         "yes",
