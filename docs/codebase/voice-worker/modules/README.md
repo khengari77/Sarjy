@@ -13,8 +13,8 @@ then calls `compile`, which posts `/internal/agent/turn/start` through `backend_
 the API phases with `stream_completion.CompletionState`/`api_phase_state`, starts the
 `reassurance.ReassuranceTimer` clock. `llm_node` enters `_serve`,
 which optionally opens a `held_stream.EarlyReply`, rebuilds the frozen prompt with
-`snapshot_request.snapshot_request`, and streams the answer: `generation.adapter_for` picks a
-provider adapter, `generation.ProviderAdapter.stream` normalizes native chunks into
+`snapshot_request.snapshot_request`, and streams the answer: `generation.DeepSeekAdapter`
+wraps the model, `generation.DeepSeekAdapter.stream` normalizes native chunks into
 `GenerationEvent`s, a failure before any word becomes the worker's honest failure line,
 `reassurance.with_reassurance` inserts one short filler if the first real chunk is late, and
 `tts_node` charges every forwarded character to `speech_budget.SpeechBudget` before the TTS

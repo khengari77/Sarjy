@@ -95,6 +95,7 @@ optimistic, excited, amazed, critical.
 | `resolve` | One spoken word to a `ToneResolution` | `str -> ToneResolution \| None` | A kept second-ring word is its tone, a rejected one is refused; `ALIASES` map a few unambiguous everyday words ("calm", "curious", "happy", "sceptical"); `DEFAULT_SELF_WORDS` ("playful", "yourself", "normal") go back to Sarjy's own character; `REFUSED_ALIASES` ("angry", "sarcastic", "grumpy") are refused. Outer-ring words ("open", "confident", "hopeful") and anything else are `None`: people say "be open with me" or "be honest" as a preface, which must never change a setting |
 | `ToneResolution` | `tone`, `default_self` or `refused` | — | Exactly one is set for every second-ring word (test) |
 | `_second_ring_parent` | Second-ring word for a second-ring or outer word | `str -> str \| None` | — |
+| `spoken_tone_words` | Every single word `resolve` answers, sorted | `-> tuple[str, ...]` | The tones, `ALIASES`, `DEFAULT_SELF_WORDS`, `REFUSED_ALIASES` and every second-ring word; `commands._tone_rows` builds the exact tone rows from it |
 | `all_wheel_words` | Every word printed on the handout | `-> frozenset[str]` | The four words printed twice all sit under refused parents |
 
 **Constants.** `WHEEL`, `TONES`, `ALIASES`, `REFUSED_ALIASES`, `DEFAULT_SELF_WORDS`,
@@ -132,7 +133,7 @@ cached prompt prefix and the worker's next-request prediction stays exact.
 
 | Symbol | What it does | Inputs -> outputs | Invariants, errors, side effects |
 |---|---|---|---|
-| `persona_text` | Character for a language, plus the chosen tone: `TONE_PREFIX` + `TONE_MANNER[tone]` + `TONE_SUFFIX` (the tone wins where it differs from the character; it changes only how Sarjy speaks, never what it may do or claim; an unknown stored tone is ignored) | `str -> str \| None` | English only; any other language returns `None`, which leaves the prompt as it was |
+| `persona_text` | Character for a language and `TONE_COMMAND_RULE` (the application, not the model, changes the tone; a tone request that reaches the model as chat is never claimed as done), plus the chosen tone: `TONE_PREFIX` (which names the tone, so "what tone are you using?" is answered truthfully) + `TONE_MANNER[tone]` + `TONE_SUFFIX` (the tone wins where it differs from the character; it changes only how Sarjy speaks, never what it may do or claim; an unknown stored tone is ignored) | `str -> str \| None` | English only; any other language returns `None`, which leaves the prompt as it was |
 | `automatic_memory_rule` | Automatic-memory reply rule | `str -> str \| None` | English only, as above |
 
 **Constants.** `PERSONA`, `AUTOMATIC_MEMORY_RULE` (both keyed by language).
@@ -213,11 +214,11 @@ calls `pipeline_policy` directly for the snapshot request.
 | `normalize_language` | Language fallback | `str \| None -> str` | Unknown or missing values become `LANGUAGE_FALLBACK` (`"en"`); never raises |
 | `length_guidance` | Soft natural-language target | `(tier, language) -> str` | Tier outside 1–5 raises `ValueError("TIER_OUT_OF_RANGE")`; text names words, never token caps |
 | `wordle_rules` | Wordle paragraph | `(language, wordle_open) -> str` | `False` returns the closed rule; `True` or `None` returns the full rules (`None` keeps them for an older worker) |
-| `compose_system_message` | Build the exact system text | `(language, policy, wordle_open, persona) -> str` | Deterministic and total; `True` replaces the persona with `WORDLE_MODE_INSTRUCTIONS` and forces tier-1 guidance; an empty or `None` persona gives the earlier text |
+| `compose_system_message` | Build the exact system text | `(language, policy, wordle_open, persona, web_search) -> str` | Deterministic and total; `True` replaces the persona with `WORDLE_MODE_INSTRUCTIONS` and forces tier-1 guidance; an empty or `None` persona or search rule gives the earlier text; the search rule follows the persona |
 | `pipeline_language` | Reply language of a stored pipeline | `Mapping -> str` | `pipeline["llm"]["language"]` through `normalize_language` |
 | `pipeline_policy` | Policy from a stored pipeline | `Mapping -> ResponsePolicy` | Invalid preference falls back to automatic; a stored tier is preserved even when it contradicts the preference |
 | `_stored_tier` | Repair a stored tier | `Mapping -> int` | Missing tier is inferred from legacy `max_output_tokens` (96 maps to tier 2); non-numeric becomes 2; out-of-range clamps to 1–5; an unknown token count becomes `LEGACY_TIER` |
-| `pipeline_instructions` | System text for a stored pipeline | `(Mapping, wordle_open, persona) -> str` | Language comes from `pipeline["llm"]["language"]` and defaults to English; `persona=True` adds `persona.persona_text` |
+| `pipeline_instructions` | System text for a stored pipeline | `(Mapping, wordle_open, persona, tone, web_search) -> str` | Language comes from `pipeline["llm"]["language"]` and defaults to English; `persona=True` adds `persona.persona_text` with the user's `tone`; `web_search=True` adds `web_search.search_rule` after it ([web-search.md](../platform/web-search.md)) |
 | `normalize_pipeline` | Effective config for the worker | `Mapping -> dict` | Copies the mapping, drops `SESSION_FLAG_KEYS`, writes resolved `response_tier`, `max_output_tokens` and `response_preference`; does not mutate its input |
 
 **Constants.** `LEGACY_OUTPUT_TOKENS` is 96, `LEGACY_TIER` is 2 and
@@ -247,32 +248,43 @@ before its assignment; that works because `__all__` holds strings.
 
 **Purpose.** Decides whether one weather request may reach the provider, given
 the city the model asked for and the turn's included and excluded location
-memories. It is the pure half of the weather boundary; the route performs the
+memories, and builds the error body the model sees for a refusal or a failed
+lookup. It is the pure half of the weather boundary; the route performs the
 outbound call only after the decision.
 
 **Walkthrough.** `routes/worker.py` loads the turn snapshot, converts its
 location entries with `services/context_assembly.location_evidence`, and calls
-`decide_weather_request`. That function tests the current user text with
-`mentions`, then scans included and excluded evidence with `_match`; an
-explicit city wins, an included memory authorizes its city, an excluded-only
-city is denied with `LOCATION_EXCLUDED`, and no evidence at all is denied with
-`LOCATION_CONTEXT_REQUIRED`. Only an allowed decision reaches
-`claim_tool_operation` and the outbound weather request.
+`decide_weather_request`. That function refuses a blank city with
+`CITY_REQUIRED`, tests the current user text with `mentions`, then scans
+included and excluded evidence with `_match`; an explicit city wins, an included
+memory authorizes its city, an excluded-only city is denied with
+`LOCATION_EXCLUDED`, and any other city the model chose is allowed with source
+`model`. Only when the snapshot has no weather policy (`evidence_known=False`)
+does a city the user did not name fail closed with `LOCATION_CONTEXT_REQUIRED`.
+The route records every refusal in `tool_calls` and returns
+`weather_error_body(code)`; only an allowed decision reaches the outbound
+weather request.
 
 **Symbols.**
 
 | Symbol | What it does | Inputs -> outputs | Invariants, errors, side effects |
 |---|---|---|---|
 | `LocationEvidence` | One location memory as policy evidence | `memory_id`, `content` | Frozen value object |
-| `WeatherDecision` | The result of the policy | `allowed`, `city`, `country`, `source`, `memory_id`, `reason` | `source` is `explicit` or `memory`; reason is `LOCATION_EXCLUDED` or `LOCATION_CONTEXT_REQUIRED` when denied |
+| `WeatherDecision` | The result of the policy | `allowed`, `city`, `country`, `source`, `memory_id`, `reason` | `source` is `explicit`, `memory` or `model`; reason is `CITY_REQUIRED`, `LOCATION_EXCLUDED` or `LOCATION_CONTEXT_REQUIRED` when denied |
 | `mentions` | Whole-word, case-insensitive name match | `(text, name) -> bool` | Drops a `", ..."` qualifier from the name; uses `(?<!\w)...(?!\w)`; an empty needle is `False` |
 | `_match` | First evidence memory that mentions the city | `(city, evidence) -> str \| None` | Linear scan; `None` otherwise |
-| `decide_weather_request` | Allow or deny one request | keyword arguments -> `WeatherDecision` | Explicit text first; included beats excluded when both match; a city with no evidence is denied |
+| `decide_weather_request` | Allow or deny one request | keyword arguments (`evidence_known` defaults to `True`) -> `WeatherDecision` | Blank city denied; explicit text first; included beats excluded when both match; a model-chosen city with no exclusion is allowed; unknown evidence fails closed |
+| `weather_error_body` | The tool result for a refusal or failed lookup | `(code, places=()) -> {"error", "message"}` | The message says what the model should do next; up to five geocoder `places` are listed; never contains memory text; unknown codes get a generic message |
 
-**Constants.** `LOCATION_EXCLUDED` is `"LOCATION_EXCLUDED"`.
+**Constants.** `CITY_REQUIRED`, `LOCATION_EXCLUDED` and
+`LOCATION_CONTEXT_REQUIRED` are their own names; `WEATHER_ERROR_MESSAGES` maps
+each refusal and lookup code to its message; `MAX_LISTED_PLACES` is 5.
 
-**Invariants.** An explicit current-turn city always wins, so the model cannot
-invent a location but the user can name one. Included evidence wins over
+**Invariants.** An explicit current-turn city always wins, so the user can
+name a city even when a memory about it was excluded. The model chooses the
+city otherwise (it must ask when there is none), but a location the user
+excluded or hid is never looked up on the model's say-so (a deleted memory is erased, so its text
+is blank and carries no location to match). Included evidence wins over
 excluded evidence when both match; the tests pin that case.
 
 **Tests.** `tests/test_context_review_fixes.py`
@@ -307,6 +319,7 @@ answer, `normalize_guess` and `guess_allowed` before an attempt is recorded, and
 | `normalize_guess` | Canonical player guess | `object -> str` | Same shape; otherwise `WORDLE_GUESS_INVALID` |
 | `guess_allowed` | May this word be submitted? | `(word, answer, allowed) -> bool` | `False` on invalid input; allowed when in the set or equal to today's answer |
 | `score_guess` | Two-pass marks | `(answer, guess) -> tuple[WordleMark, ...]` | Greens first and removed from the answer pool; yellows then consume each remaining letter at most once; always five marks |
+| `hint`, `WordleHint`, `HINT_MAX_SHARED` | Give-up hint (owner, 3 Dec: "You haven't tried A. How about Aster?") | `(answer, guesses, allowed) -> WordleHint(letter, word) \| None` | The letter is the first answer letter no guess used. The word is a listed word, not the answer and not guessed, that holds the letter and would have given every past guess its exact marks, sharing the most positions with the answer up to `HINT_MAX_SHARED` (3). The letter is named only with such a word: otherwise it could single out the answer (four greens: SLANT guessed, PLANT the answer, "P" spells it), so it is dropped and any fitting word is offered. Ties go alphabetically, so the hint is stable. `None` only when neither exists |
 | `status_after_guess` | Status after a scored attempt | `(answer, guess, attempt) -> WordleStatus` | Attempt must be 1–6 (`WORDLE_ATTEMPT_INVALID`); exact match wins; attempt 6 loses; otherwise in progress |
 
 **Constants.** `WORDLE_LENGTH` is 5, `MAX_ATTEMPTS` is 6 and `ANSWER_PATTERN` is

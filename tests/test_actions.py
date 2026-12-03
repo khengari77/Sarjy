@@ -2,6 +2,7 @@ import sqlite3
 from contextlib import closing
 
 import pytest
+from action_harness import say as worker_say
 from app.config import Settings
 from app.domain.commands import parse_exact_command
 from app.main import create_app
@@ -23,6 +24,7 @@ def setup(tmp_path):
     app = create_app(
         Settings(
             database_url=f"sqlite+aiosqlite:///{path}",
+            agent_service_secret="test-service-secret",
             approved_voice_ids="approved",
             _env_file=None,
         ),
@@ -31,16 +33,21 @@ def setup(tmp_path):
     return app, path
 
 
+def setting(client, action, *, request="r1", revision=0, **extra):
+    """The browser's settings write (``POST /v1/settings/actions``), owner-scoped and revision-guarded."""
+    return client.post(
+        "/v1/settings/actions",
+        json={"request_id": request, "expected_revision": revision, "action": action, **extra},
+    )
+
+
+def speak(client, conversation, text, *, request="r1"):
+    return worker_say(client, conversation, text, request=request)
+
+
 def chat(client):
     client.post("/v1/demo-session")
     return client.post("/v1/conversations").json()["id"]
-
-
-def submit(client, conversation, request="r1", revision=0, **extra):
-    return client.post(
-        "/v1/actions",
-        json={"conversation_id": conversation, "request_id": request, "expected_revision": revision, **extra},
-    )
 
 
 @pytest.mark.parametrize(
@@ -63,31 +70,6 @@ def test_nonexact_commands_do_not_parse(text):
 def test_quoted_negated_and_compound_commands_never_parse(command):
     for text in ['"' + command + '"', "do not " + command, command + " and hide captions"]:
         assert parse_exact_command(text) is None
-
-
-def test_ui_settings_stay_revision_guarded_and_idempotent(tmp_path):
-    app, path = setup(tmp_path)
-    with TestClient(app) as client:
-        conversation = chat(client)
-        first = submit(client, conversation, source="ui", action={"kind": "AdjustSpeakingSpeed", "delta": -0.1})
-        assert first.status_code == 200
-        assert first.json()["result"]["settings"]["speaking_speed"] == 0.9
-        retry = submit(client, conversation, source="ui", action={"kind": "AdjustSpeakingSpeed", "delta": -0.1})
-        assert retry.json() == first.json()
-        assert client.get("/v1/settings").json()["speaking_speed"] == 0.9
-        assert (
-            submit(
-                client,
-                conversation,
-                request="stale",
-                source="ui",
-                action={"kind": "SetCaptionsVisible", "visible": False},
-            ).status_code
-            == 409
-        )
-        with closing(sqlite3.connect(path)) as db, db:
-            assert db.execute("SELECT COUNT(*) FROM setting_revisions").fetchone()[0] == 1
-            assert db.execute("SELECT COUNT(*) FROM context_operations").fetchone()[0] == 1
 
 
 def test_memory_mode_uses_the_shared_settings_path(tmp_path):
@@ -126,7 +108,7 @@ def test_final_transcript_speed_commits_for_the_next_reply(tmp_path):
     app, path = setup(tmp_path)
     with TestClient(app) as client:
         conversation = chat(client)
-        response = submit(client, conversation, source="transcript", transcript=" Speak   slower. ")
+        response = speak(client, conversation, " Speak   slower. ")
         assert response.status_code == 200
         result = response.json()["result"]
         assert result["kind"] == "executed"
@@ -137,138 +119,6 @@ def test_final_transcript_speed_commits_for_the_next_reply(tmp_path):
         assert client.get("/v1/settings").json()["speaking_speed"] == 0.9
         with closing(sqlite3.connect(path)) as db, db:
             assert db.execute("SELECT COUNT(*) FROM setting_revisions").fetchone()[0] == 1
-
-
-def test_unsafe_inputs_noops_and_invalid_actions_have_no_effects(tmp_path):
-    app, path = setup(tmp_path)
-    with TestClient(app) as client:
-        conversation = chat(client)
-        assert submit(client, conversation, source="transcript", transcript="do not hide captions").json() == {
-            "handled": False
-        }
-        assert (
-            submit(client, conversation, source="transcript", transcript="hide captions", finalized=False).status_code
-            == 422
-        )
-        assert submit(client, conversation, source="ui", action={"kind": "DeleteEverything"}).status_code == 422
-        result = submit(client, conversation, source="ui", action={"kind": "SetSpeakingSpeed", "speed": 1.0}).json()
-        assert result["result"]["changed"] is False
-        assert client.get("/v1/settings").json()["revision"] == 0
-        assert (
-            submit(
-                client, conversation, source="ui", action={"kind": "SetCaptionsVisible", "visible": False}
-            ).status_code
-            == 409
-        )
-        with closing(sqlite3.connect(path)) as db, db:
-            assert db.execute("SELECT COUNT(*) FROM setting_revisions").fetchone()[0] == 0
-
-
-def test_owner_checks_and_approved_voice_validation(tmp_path):
-    app, path = setup(tmp_path)
-    with TestClient(app) as alice:
-        conversation = chat(alice)
-        with closing(TestClient(app)) as bob:
-            chat(bob)
-            assert (
-                submit(
-                    bob, conversation, source="ui", action={"kind": "SetCaptionsVisible", "visible": False}
-                ).status_code
-                == 404
-            )
-        assert (
-            submit(
-                alice, conversation, source="ui", action={"kind": "SelectApprovedVoice", "voice_id": "missing"}
-            ).status_code
-            == 422
-        )
-        assert alice.get("/v1/settings").json()["revision"] == 0
-        result = submit(
-            alice, conversation, source="ui", action={"kind": "SelectApprovedVoice", "voice_id": "approved"}
-        )
-        assert result.json()["result"]["settings"]["approved_voice_id"] == "approved"
-
-
-def test_context_actions_only_use_registered_authorized_handler(tmp_path):
-    app, path = setup(tmp_path)
-    effects = []
-
-    async def handler(**kwargs):
-        effects.append((kwargs["owner_id"], kwargs["conversation_id"], kwargs["action"].query))
-        return {"proposal_id": "p1", "confirmed": False}
-
-    with TestClient(app) as client:
-        conversation = chat(client)
-        assert (
-            submit(
-                client, conversation, source="ui", action={"kind": "ProposeContextExclusion", "query": "Paris"}
-            ).status_code
-            == 503
-        )
-        app.state.action_handlers["ProposeContextExclusion"] = handler
-        result = submit(client, conversation, source="ui", action={"kind": "ProposeContextExclusion", "query": "Paris"})
-        assert result.json()["result"]["confirmed"] is False
-        assert (
-            submit(
-                client, conversation, source="ui", action={"kind": "ProposeContextExclusion", "query": "Paris"}
-            ).json()
-            == result.json()
-        )
-        assert len(effects) == 1
-
-
-def test_anonymous_requests_and_owner_spoofing_are_rejected(tmp_path):
-    app, path = setup(tmp_path)
-    with TestClient(app) as client:
-        assert client.get("/v1/settings").status_code == 401
-        assert submit(client, "missing", source="ui", action={"kind": "ShowConversationHistory"}).status_code == 401
-        conversation = chat(client)
-        assert (
-            submit(
-                client, conversation, owner_id="another-owner", source="ui", action={"kind": "ShowConversationHistory"}
-            ).status_code
-            == 422
-        )
-
-
-def test_concurrent_duplicate_submission_applies_setting_once(tmp_path):
-    from concurrent.futures import ThreadPoolExecutor
-
-    app, path = setup(tmp_path)
-    with TestClient(app) as client:
-        conversation = chat(client)
-
-        def action(_):
-            return submit(client, conversation, source="ui", action={"kind": "AdjustSpeakingSpeed", "delta": -0.1})
-
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            results = list(pool.map(action, range(2)))
-        assert all(result.status_code == 200 for result in results)
-        assert results[0].json() == results[1].json()
-        assert client.get("/v1/settings").json()["speaking_speed"] == 0.9
-        with closing(sqlite3.connect(path)) as db, db:
-            assert db.execute("SELECT COUNT(*) FROM setting_revisions").fetchone()[0] == 1
-
-
-def test_nonfinite_action_arguments_fail_validation_without_mutation(tmp_path):
-    import json
-
-    app, path = setup(tmp_path)
-    with TestClient(app) as client:
-        conversation = chat(client)
-        for value in [float("inf"), float("-inf"), float("nan")]:
-            payload = {
-                "conversation_id": conversation,
-                "request_id": "bad",
-                "expected_revision": 0,
-                "source": "ui",
-                "action": {"kind": "AdjustSpeakingSpeed", "delta": value},
-            }
-            response = client.post(
-                "/v1/actions", content=json.dumps(payload), headers={"content-type": "application/json"}
-            )
-            assert response.status_code == 422
-        assert client.get("/v1/settings").json()["revision"] == 0
 
 
 def test_context_action_forwards_explicit_exclude(monkeypatch):
@@ -324,3 +174,89 @@ def test_settings_path_accepts_any_catalogue_voice_without_an_allow_list(tmp_pat
         chosen = select("voice-1", "aura-2-orion-en")
         assert chosen.status_code == 200, chosen.text
         assert chosen.json()["settings"]["approved_voice_id"] == "aura-2-orion-en"
+
+
+def test_settings_writes_stay_revision_guarded_and_idempotent(tmp_path):
+    app, path = setup(tmp_path)
+    with TestClient(app) as client:
+        client.post("/v1/demo-session")
+        first = setting(client, {"kind": "AdjustSpeakingSpeed", "delta": -0.1})
+        assert first.status_code == 200
+        assert first.json()["settings"]["speaking_speed"] == 0.9
+        retry = setting(client, {"kind": "AdjustSpeakingSpeed", "delta": -0.1})
+        assert retry.json() == first.json()
+        assert client.get("/v1/settings").json()["speaking_speed"] == 0.9
+        assert setting(client, {"kind": "SetCaptionsVisible", "visible": False}, request="stale").status_code == 409
+        with closing(sqlite3.connect(path)) as db, db:
+            assert db.execute("SELECT COUNT(*) FROM setting_revisions").fetchone()[0] == 1
+
+
+def test_unsafe_inputs_noops_and_invalid_actions_have_no_effects(tmp_path):
+    app, path = setup(tmp_path)
+    with TestClient(app) as client:
+        conversation = chat(client)
+        assert speak(client, conversation, "do not hide captions").json() == {"handled": False}
+        assert setting(client, {"kind": "DeleteEverything"}).status_code == 422
+        result = setting(client, {"kind": "SetSpeakingSpeed", "speed": 1.0}, request="same").json()
+        assert result["changed"] is False
+        assert client.get("/v1/settings").json()["revision"] == 0
+        with closing(sqlite3.connect(path)) as db, db:
+            assert db.execute("SELECT COUNT(*) FROM setting_revisions").fetchone()[0] == 0
+
+
+def test_approved_voice_validation(tmp_path):
+    app, _ = setup(tmp_path)
+    with TestClient(app) as client:
+        client.post("/v1/demo-session")
+        assert setting(client, {"kind": "SelectApprovedVoice", "voice_id": "missing"}).status_code == 422
+        assert client.get("/v1/settings").json()["revision"] == 0
+        result = setting(client, {"kind": "SelectApprovedVoice", "voice_id": "approved"}, request="r2")
+        assert result.json()["settings"]["approved_voice_id"] == "approved"
+
+
+def test_anonymous_requests_and_owner_spoofing_are_rejected(tmp_path):
+    app, _ = setup(tmp_path)
+    with TestClient(app) as client:
+        assert client.get("/v1/settings").status_code == 401
+        assert setting(client, {"kind": "SetCaptionsVisible", "visible": False}).status_code == 401
+        client.post("/v1/demo-session")
+        spoofed = setting(client, {"kind": "SetCaptionsVisible", "visible": False}, owner_id="another-owner")
+        assert spoofed.status_code == 422
+
+
+def test_concurrent_duplicate_submission_applies_setting_once(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+
+    app, path = setup(tmp_path)
+    with TestClient(app) as client:
+        client.post("/v1/demo-session")
+
+        def action(_):
+            return setting(client, {"kind": "AdjustSpeakingSpeed", "delta": -0.1})
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(action, range(2)))
+        assert all(result.status_code == 200 for result in results)
+        assert results[0].json() == results[1].json()
+        assert client.get("/v1/settings").json()["speaking_speed"] == 0.9
+        with closing(sqlite3.connect(path)) as db, db:
+            assert db.execute("SELECT COUNT(*) FROM setting_revisions").fetchone()[0] == 1
+
+
+def test_nonfinite_action_arguments_fail_validation_without_mutation(tmp_path):
+    import json
+
+    app, _ = setup(tmp_path)
+    with TestClient(app) as client:
+        client.post("/v1/demo-session")
+        for value in [float("inf"), float("-inf"), float("nan")]:
+            payload = {
+                "request_id": "bad",
+                "expected_revision": 0,
+                "action": {"kind": "AdjustSpeakingSpeed", "delta": value},
+            }
+            response = client.post(
+                "/v1/settings/actions", content=json.dumps(payload), headers={"content-type": "application/json"}
+            )
+            assert response.status_code == 422
+        assert client.get("/v1/settings").json()["revision"] == 0

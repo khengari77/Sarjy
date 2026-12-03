@@ -4,6 +4,7 @@ from contextlib import closing, contextmanager
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from action_harness import create_memory
 from app.config import Settings
 from app.domain.budget import OPENAI_DAILY_MICRO_USD, budget_day
 from app.domain.memory_capture import parse_capture
@@ -349,6 +350,10 @@ def test_budget_denial_writes_nothing_and_reports_429(tmp_path):
         assert memory_rows(file) == []
 
 
+# The client part of the app-state block a worker sends with no browser report yet.
+IDLE_UI = {"wordle_open": False}
+
+
 def test_worker_confirms_pending_memory_only_on_explicit_affirmative():
     import asyncio
     from types import SimpleNamespace
@@ -378,7 +383,10 @@ def test_worker_confirms_pending_memory_only_on_explicit_affirmative():
     paths, remaining, _ = asyncio.run(exchange("save it"))
     assert remaining is None
     assert paths == [
-        ("/internal/agent/turn/start", {"request_id": "message", "text": "save it", "wordle_open": False}),
+        (
+            "/internal/agent/turn/start",
+            {"request_id": "message", "text": "save it", "wordle_open": False, "ui_state": IDLE_UI},
+        ),
         ("/internal/agent/memory/confirm", {"token": "signed", "decision": "save"}),
     ]
 
@@ -386,9 +394,14 @@ def test_worker_confirms_pending_memory_only_on_explicit_affirmative():
     assert remaining is None
     assert paths[-1] == ("/internal/agent/memory/confirm", {"token": "signed", "decision": "save"})
 
+    # The exact words miss: Jev's answer is read from the turn's classification (here it has none), nothing confirmed.
     paths, remaining, outcome = asyncio.run(exchange("maybe later"))
     assert paths == [
-        ("/internal/agent/turn/start", {"request_id": "message", "text": "maybe later", "wordle_open": False})
+        (
+            "/internal/agent/turn/start",
+            {"request_id": "message", "text": "maybe later", "wordle_open": False, "ui_state": IDLE_UI},
+        ),
+        ("/internal/agent/command/peek", {"turn_id": "turn"}),
     ]
     assert remaining is None and outcome == "not_saved"
 
@@ -396,14 +409,66 @@ def test_worker_confirms_pending_memory_only_on_explicit_affirmative():
     assert paths == [
         (
             "/internal/agent/turn/start",
-            {"request_id": "message", "text": "okay what's the weather", "wordle_open": False},
-        )
+            {"request_id": "message", "text": "okay what's the weather", "wordle_open": False, "ui_state": IDLE_UI},
+        ),
+        ("/internal/agent/command/peek", {"turn_id": "turn"}),
     ]
     assert remaining is None and outcome == "not_saved"
 
     paths, remaining, _ = asyncio.run(exchange("No thanks."))
     assert remaining is None
     assert paths[-1] == ("/internal/agent/memory/confirm", {"token": "signed", "decision": "discard"})
+
+
+@pytest.mark.parametrize(
+    ("text", "answer", "decision"),
+    [
+        ("yeah sure", {"choice": "yes", "probability": 0.99}, "save"),
+        ("uh yeah go ahead", {"choice": "yes", "probability": 0.97}, "save"),
+        ("nah", {"choice": "no", "probability": 0.99}, "discard"),
+        ("hmm not now", {"choice": "no", "probability": 0.95}, "discard"),
+        ("yeah sure", {"choice": "yes", "probability": 0.6}, None),  # unsure: the exact words decide, and miss
+        ("tell me a joke", {"choice": "other", "probability": 0.99}, None),
+        ("yeah sure", None, None),  # Jev missing, or it also heard a request
+        ("yeah sure", "error", None),  # the peek failed
+    ],
+)
+def test_worker_takes_jevs_answer_when_the_exact_words_miss(text, answer, decision):
+    import asyncio
+    from types import SimpleNamespace
+
+    import httpx
+    from main import SarjyAgent
+
+    async def exchange(clarify):
+        paths = []
+
+        def backend(request):
+            paths.append((request.url.path, json.loads(request.content or b"{}")))
+            if request.url.path.endswith("/command/peek"):
+                if answer == "error":
+                    return httpx.Response(503)
+                return httpx.Response(200, json={"memory_op": None, "answer": answer})
+            return httpx.Response(200, json={"turn_id": "turn", "context": {}, "memory_proposal": None})
+
+        async with httpx.AsyncClient(base_url="http://test", transport=httpx.MockTransport(backend)) as client:
+            agent = SarjyAgent(client, {"llm": {"provider": "deepseek_direct"}}, "Rules")
+            agent.memory_proposal = {"token": "signed", "text": "I prefer tea", "confirmation_id": "cid"}
+            agent.memory_proposal["confirmation_revision"] = 1
+            agent.memory_prompted_key = ("cid", 1)
+            agent.memory_clarify = clarify
+            await agent.compile(SimpleNamespace(id="message", text_content=text))
+            return paths, agent.memory_outcome
+
+    for clarify in (False, True):
+        paths, outcome = asyncio.run(exchange(clarify))
+        assert ("/internal/agent/command/peek", {"turn_id": "turn"}) in paths
+        confirms = [body for path, body in paths if path.endswith("/memory/confirm")]
+        if decision is None:
+            assert confirms == [] and outcome == "not_saved"
+        else:
+            expected = "replace" if clarify and decision == "save" else decision
+            assert confirms == [{"token": "signed", "decision": expected}]
 
 
 def test_worker_decides_once_when_a_message_is_compiled_twice():
@@ -1200,10 +1265,7 @@ def test_spoken_replace_refuses_a_permanent_fact_saved_in_another_chat(tmp_path)
         assert detail["code"] == "MEMORY_CLARIFICATION_REQUIRED"
 
         # Chat B saves a different permanent fact of the same subject while the question is open.
-        created = client.post(
-            f"/v1/conversations/{chat_b}/memories",
-            json={"content": "I live in Tripoli", "idempotency_key": "spoken-two-chat-tripoli"},
-        )
+        created = create_memory(client, chat_b, "I live in Tripoli", "spoken-two-chat-tripoli")
         assert created.status_code == 201, created.text
 
         refused = client.post(
@@ -1908,10 +1970,7 @@ def test_new_memories_always_carry_a_resolved_subject(tmp_path):
             assert saved.status_code == 200, saved.text
 
         # The REST adapter can store arbitrary content that the recognizer ignores.
-        arbitrary = client.post(
-            f"/v1/conversations/{chat}/memories",
-            json={"content": "a plain note without a first-person slot", "idempotency_key": "arbitrary-note"},
-        )
+        arbitrary = create_memory(client, chat, "a plain note without a first-person slot", "arbitrary-note")
         assert arbitrary.status_code == 201, arbitrary.text
 
     with closing(sqlite3.connect(file)) as db, db:
@@ -2202,10 +2261,7 @@ def test_referential_content_is_never_stored(tmp_path):
         assert refused.json()["detail"]["code"] == "MEMORY_REFERENTIAL_CAPTURE"
 
         # The REST write path refuses the same bare reference.
-        direct = client.post(
-            f"/v1/conversations/{chat}/memories",
-            json={"content": "it", "idempotency_key": "referential-2"},
-        )
+        direct = create_memory(client, chat, "it", "referential-2")
         assert direct.status_code == 422
         assert direct.json()["detail"]["code"] == "REFERENTIAL_MEMORY_CONTENT"
 
@@ -2556,11 +2612,10 @@ def test_a_retry_of_a_deleted_memory_request_is_refused_not_a_500(tmp_path):
         owner = client.post("/v1/demo-session").json()["id"]
         chat = client.post("/v1/conversations").json()["id"]
         add_turn_session(file, chat, owner)
-        body = {"content": "I prefer green tea", "idempotency_key": "k1"}
-        created = client.post(f"/v1/conversations/{chat}/memories", json=body)
+        created = create_memory(client, chat, "I prefer green tea", "k1")
         assert created.status_code == 201
         assert client.delete(f"/v1/memories/{created.json()['id']}").status_code == 200
-        retry = client.post(f"/v1/conversations/{chat}/memories", json=body)
+        retry = create_memory(client, chat, "I prefer green tea", "k1")
         assert retry.status_code == 409
 
 
@@ -2639,3 +2694,23 @@ def test_a_scrubbed_snapshot_keeps_a_consistent_prompt_digest():
     assert "tea with mint" not in json.dumps(scrubbed)
     assert scrubbed["canonical_prompt_sha256"] == digest == scrubbed["manifest"]["canonical_prompt_sha256"]
     assert digest != prompt_sha256(messages)
+
+
+def test_trailing_save_imperative_is_not_part_of_the_fact():
+    capture = parse_capture("My name is Adurman. Save this fact.")
+    assert capture is not None
+    assert capture.text == "My name is Adurman"
+    assert capture.value == "adurman"
+
+
+def test_trailing_remember_imperative_is_stripped_from_an_ordinary_fact():
+    capture = parse_capture("I live in Tripoli. Please remember it.")
+    assert capture is not None
+    assert capture.text == "I live in Tripoli"
+    assert capture.value == "tripoli"
+
+
+def test_a_save_word_inside_the_sentence_is_kept():
+    # Only a separate instruction is stripped: no punctuation or "please" before it means it is part of the fact.
+    capture = parse_capture("I like to keep it")
+    assert capture is None or capture.text == "I like to keep it"

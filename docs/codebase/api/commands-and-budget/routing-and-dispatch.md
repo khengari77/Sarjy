@@ -1,33 +1,24 @@
 # Routing and dispatch
 
-This file covers three things that are easy to confuse. `services/actions.py` is the
+This file covers two things that are easy to confuse. `services/actions.py` is the
 live authorized dispatcher that owns every effect reached from a command. `services/jev.py`
 and `domain/routing.py` are the older Jev intent/tier/complexity routing stack; only shared
-primitives from them are used at runtime. `services/action_extraction.py` is an
-LLM-based action extractor with no runtime caller.
+primitives from them are used at runtime.
 
 ## Where it sits
 
 - `services/actions.py` is imported by `services/commands.py` (`dispatch_action`,
-  `dispatch_setting`), `routes/actions.py` (`dispatch_action`, `dispatch_setting`,
-  `settings_value`) and `routes/voice.py` (`clear_saved_voice`). It is on the
-  `/command` request but makes no provider call.
+  `dispatch_setting`), `routes/actions.py` (`dispatch_setting`, `settings_value`)
+  and `routes/voice.py` (`clear_saved_voice`). It is on the `/command` request but
+  makes no provider call.
 - `services/jev.py` is imported at runtime only by `services/jev_ui.py`, which takes
-  `JEV_ENDPOINT`, `JevCircuitBreaker` and `ReservationCallback`. `JevClient` is imported
-  only by `tests/test_jev_routing.py` and `scripts/day2_routing_benchmark.py`.
-- `domain/routing.py` is live for `JEV_MODEL` and `ReservationRequest`, imported by
-  `domain/ui_routing.py`, `services/jev_ui.py`, `domain/memory_observer.py`,
-  `services/jev.py` and `services/action_extraction.py`. Its validation and decision
-  helpers have no runtime caller outside `services/jev.py`.
-- `services/action_extraction.py` is imported only by `tests/test_action_extraction.py`,
-  `tests/test_day2_routing_benchmark.py` and `scripts/day2_routing_benchmark.py`.
+  `JEV_ENDPOINT`, `JevCircuitBreaker` and `ReservationCallback`.
 - Dispatcher writes: `user_settings`, `setting_revisions`, `setting_write_requests`,
   `context_operations`, `conversations`, and `session_gate`.
 
 Source: [`services/actions.py`](../../../../apps/api/app/services/actions.py),
 [`services/jev.py`](../../../../apps/api/app/services/jev.py),
-[`domain/routing.py`](../../../../apps/api/app/domain/routing.py),
-[`services/action_extraction.py`](../../../../apps/api/app/services/action_extraction.py).
+[`domain/routing.py`](../../../../apps/api/app/domain/routing.py).
 
 ## `services/actions.py` — the live authorized dispatcher
 
@@ -153,148 +144,27 @@ Module data: `SETTING_ACTIONS` (speed, voice, captions, memory mode),
 and memory-mode cases in `tests/test_finalized_commands.py` and
 `tests/test_memory_mode_chat.py`.
 
-## `services/jev.py` — the older routing client
+## `services/jev.py` — the Jev endpoint and circuit breaker
 
-Purpose: one-request, zero-retry classification of intent, response tier and complexity,
-with reservation-first delivery, a circuit breaker and a safe bypass. The client keeps no
-cache and no ledger.
-
-### Symbols
-
-| Symbol | Behaviour | Inputs → outputs |
-|---|---|---|
-| `JevCircuitBreaker` | Three consecutive operational failures open a five-minute bypass window; local conditions do not count. | — |
-| `_classification_state` | Builds the bounded routing state, mapping `InstructionTooLong` and `ValueError` to a bypass reason. | instruction, context → `(state, error)` |
-| `JevClient` | One-request, zero-retry routing classifier; requires a callable reserve callback and a positive deadline. | — |
-| `JevClient.classify` | Guard, shape state, build payload, reserve inside the same total deadline, post, check status, validate, then success or failure. | keyword args → `RoutingOutcome` |
-| `JevClient._post` | Per-call `AsyncClient`, bearer auth, no redirects. | payload → `httpx.Response` |
-| `JevClient._status_failure` | 200 → `None`; 402 or credit wording → `CREDIT_EXHAUSTED`; else `PROVIDER_FAILURE`. | response → `str \| None` |
-| `JevClient._bypass` | Builds a `RoutingOutcome(kind="bypass", reason=...)` with elapsed time. | ids, reason, start → `RoutingOutcome` |
-
-`JevCircuitBreaker` exposes `consecutive_failures`, `open_until`, `is_open`,
-`record_failure` and `record_success`. `JevClient` also has `circuit`, `_guard`,
-`_elapsed` and `_failure`.
-
-Constants: `JEV_ENDPOINT`, `DEFAULT_DEADLINE_SECONDS = 0.75`,
-`DEFAULT_FAILURE_THRESHOLD = 3`, `DEFAULT_BYPASS_SECONDS = 300.0`,
-`MICRO_USD_PER_INPUT_TOKEN = 0.042`, and `ReservationCallback`.
-
-### Invariants and gotchas
-
-- The routing deadline is one total bound covering both reservation and network; the UI
-  classifier uses separate bounds (0.3 s reservation, 1.2 s provider).
-- `_post` creates a new client per call, so it does not reuse connections; the live UI
-  client does.
-- Missing key and an open circuit are bypasses and send nothing.
-- The circuit records only provider or validation failures; a reservation denial or an
-  oversized instruction does not count.
-- `JevClient` has no runtime importer. Only the endpoint, the breaker class and the
-  callback alias are live.
-
-### Tests
-
-`tests/test_jev_routing.py` (validation, eligibility, bounding, immutability) and
-`tests/test_day2_boundaries.py`.
-
-## `domain/routing.py` — pure routing contracts
-
-Purpose: question wording, bounded state construction, strict payload validation and the
-decision/eligibility rules for the older routing stack. It performs no I/O.
+What is left of the first routing client (removed 3 Dec with its tests): the endpoint, the breaker and the reservation
+callback type that `services/jev_ui.py` (`JevUiClient`, the only live Jev client) imports.
 
 ### Symbols
 
-| Symbol | Behaviour | Inputs → outputs |
+| Symbol | Purpose | In → out |
 |---|---|---|
-| `ClassificationError` | Carries a machine code for an unusable vendor body. | `code` → exception |
-| `InstructionTooLong` | Raised instead of truncating the current instruction. | → exception |
-| `classification_questions` | Returns a fresh deep copy of `CLASSIFICATION_QUESTIONS`. | → `dict` |
-| `_canonical_json` | Sorted, compact JSON used for size accounting. | value → `str` |
-| `build_classification_state` | Bounds the instruction (4000 chars) and adds newest-first context while it fits under `MAX_STATE_CHARS`; sets `context_truncated`. | instruction, context → `dict` |
-| `_state` | Builds the `{current_instruction, recent_context, context_truncated}` object. | instruction, context, omitted → `dict` |
-| `build_systemone_request` | `{model, state, questions}` for the routing client and benchmark. | state → `dict` |
-| `UsageMetadata` | `input_tokens` and `output_tokens`, both non-negative. | — |
-| `ReservationRequest` | `request_id`, `provider`, `model`, estimated tokens/cost, `purpose` (`classification` or `extraction`). | — |
-| `RoutingOutcome` | Immutable `kind` (`decision`, `clarification`, `bypass`) plus decision, reason, usage and elapsed time. | — |
-| `RoutingOutcome.kind_is_consistent` | Validator: finite elapsed, a decision required for decision/clarification, no decision for bypass, and a reason for bypass/clarification. | → self |
-| `RoutingOutcome.automatic_action_eligible` | Decision + supported intent + `permits_automatic_action()`. | → `bool` |
-| `authorize_automatic_action` | Adds the typed-action kind check to the eligible outcome. | outcome, action → `bool` |
-| `decision_policy` | Resolves a `ResponsePolicy` from the decision's tier. | decision, preference → `ResponsePolicy` |
-| `_choice_answer` | Validates one answer: type, option, confidence, probability sum and maximum selected choice. | answers, name, options → `(choice, probabilities, confidence)` |
-| `_confidence` | Finite number in `[0, 1]`; booleans rejected. | answer → `float` |
-| `_probabilities` | Exact option set, finite values in `[0, 1]`. | answer, options → `dict[str, float]` |
-| `_usage` | Optional usage block; malformed values yield `None`. | payload → `UsageMetadata \| None` |
-| `validate_classification_payload` | Requires the exact model and the three questions, builds a `Decision`, and turns ambiguous or low-confidence action intents into `clarification`. | payload, ids, policy version → `RoutingOutcome` |
+| `JEV_ENDPOINT` | The Jev System One URL. | — |
+| `JevCircuitBreaker` | Three consecutive operational failures open a five-minute bypass window; local conditions do not count. | `record_failure`, `record_success`, `open` |
+| `ReservationCallback` | The spending owner's approval before each call. | `ReservationRequest` → `Awaitable[bool]` |
 
-Constants and data: `JEV_MODEL = "jev-1.14.0"`, `ROUTING_POLICY_VERSION`,
-`MAX_INSTRUCTION_CHARS = 4000`, `MAX_STATE_CHARS = 6000`, `MAX_CONTEXT_ENTRIES = 12`,
-`MAX_CONTEXT_ENTRY_CHARS = 800`; question names `INTENT_QUESTION`,
-`TIER_QUESTION`, `COMPLEXITY_QUESTION`; tables `INTENT_CRITERIA`, `TIER_OPTIONS`,
-`TIER_BY_OPTION`, `COMPLEXITY_CRITERIA`, `CLASSIFICATION_QUESTIONS` and
-`ACTION_INTENTS`.
-
-### Invariants and gotchas
-
-- The current instruction is never shortened; an oversized instruction raises
-  `InstructionTooLong`.
-- Context is added newest-first while the canonical JSON fits; older entries are omitted
-  rather than pretending the context is complete.
-- Validation rejects a substituted model, unknown options, a probability sum outside
-  tolerance, and a declared choice that is not the maximum.
-- Vendor confidence is informational; the decision carries the validated distribution.
-- `JEV_MODEL` and `ReservationRequest` are the only live pieces for the UI classifier.
-  `validate_classification_payload` and `RoutingOutcome` are used only by the older
-  routing client and tests; `authorize_automatic_action` and `decision_policy` have no
-  runtime caller.
+Constants: `DEFAULT_FAILURE_THRESHOLD = 3`, `DEFAULT_BYPASS_SECONDS = 300.0`.
 
 ### Tests
 
-`tests/test_jev_routing.py` and `tests/test_day2_boundaries.py`.
+`tests/test_jev_circuit_breaker.py` and `tests/test_jev_ui_commands.py`.
 
-## `services/action_extraction.py` — unused LLM extraction
+## `domain/routing.py` — the Jev model id and the reservation request
 
-Purpose: bounded, side-effect-free extraction of one typed action from text, with a
-deterministic exact fast path, structural safety checks, reservation-before-generation and
-clarification outcomes. It never dispatches an action and never mutates state.
-
-### Symbols
-
-| Symbol | Behaviour | Inputs → outputs |
-|---|---|---|
-| `GenerationResult` | Optional wrapper for a generated payload plus usage. | — |
-| `GenerationConfig` | Provider, model, max output tokens and per-million prices; `prices_are_finite` rejects non-finite prices. | — |
-| `GenerationRequest` | Bounded prompt (max 4000 chars), model, max output tokens and `response_format="json"`. | — |
-| `ExtractionOutcome` | `action`/`clarification`, `source` (`exact`/`generated`/`none`), reason and usage. | — |
-| `ExtractionOutcome.kind_is_consistent` | Action requires an action and a non-`none` source; clarification requires a reason and forbids an action. | → self |
-| `unsafe_utterance_reason` | Returns `QUOTED_UTTERANCE`, `NEGATED_UTTERANCE` or `COMPOUND_UTTERANCE` from structural markers. | text → `str \| None` |
-| `_ordered_unique` | Sorted unique non-empty strings. | sequence → `tuple` |
-| `_bounded_context` | Keeps at most the 4 newest entries, trims each to 400 chars with an ellipsis, and returns them oldest-first. | context → `list[str]` |
-| `_action_examples` | Allowed JSON examples filtered by `allowed_kinds`. | kinds → `list[str]` |
-| `build_extraction_prompt` | Builds one JSON-only prompt; overflowing prompt first drops context, then raises `InstructionTooLong`. | text, allowed ids, context, kinds → `str` |
-| `_restriction_reason` | Returns `UNSUPPORTED_ACTION`, `UNSUPPORTED_VOICE` or `UNSUPPORTED_OPERATION`. | action, allowed lists → `str \| None` |
-| `_clarification` | Builds a clarification outcome. | reason, usage → `ExtractionOutcome` |
-| `_parse_generated_payload` | Unwraps `GenerationResult`, parses JSON strings and requires a mapping. | raw → `(mapping \| None, usage)` |
-| `extract_action` | Validates dependencies, bounds text, tries the exact path, checks structural safety, builds the prompt, reserves and generates, then parses the outcome. | text, callbacks, config, allowed ids → `ExtractionOutcome` |
-| `_validate_inputs` | Missing reserve/generate/config/request id raises immediately. | callbacks, config, id → `None` |
-| `_exact_outcome` | `parse_exact_command` plus restriction checks. | instruction, allowed lists → `ExtractionOutcome \| None` |
-| `_prompt` | Error-mapped `build_extraction_prompt`. | instruction, allowed lists → `(prompt, error)` |
-| `_generated_outcome` | NoAction / unsupported / invalid → clarification; otherwise `parse_action` plus restrictions. | payload, usage, allowed lists → `ExtractionOutcome` |
-| `_reservation` | Token estimate `ceil(len(prompt) / 4)`, cost from the configured prices, `purpose="extraction"`. | request id, prompt, config → `ReservationRequest` |
-| `_generate_payload` | Reservation denial or generation exception returns a reason, never an action. | reservation, prompt, config, callbacks → `(payload, usage, error)` |
-
-Constants: `EXTRACTION_MODEL = "deepseek-flash"`, `MAX_INSTRUCTION_CHARS = 500`,
-`MAX_PROMPT_CHARS = 4000`, `MAX_CONTEXT_ENTRIES = 4`, `MAX_CONTEXT_ENTRY_CHARS = 400`.
-Safety tables: `_NEGATION_TOKENS`, `_COMPOUND_MARKERS`, `_QUOTE_CHARS` and the sentence
-regexes.
-
-### Invariants and gotchas
-
-- Reservation denial and generation failure never produce an action.
-- Quoted, negated or compound utterances never reach generation.
-- Voice and operation ids must come from the caller's approved lists.
-- The current instruction is never shortened; context is dropped first.
-- There is no runtime importer: this is the replaced extraction stack, kept for tests and
-  the benchmark.
-
-### Tests
-
-`tests/test_action_extraction.py` and `tests/test_day2_routing_benchmark.py`.
+`JEV_MODEL` (`"jev-1.14.0"`) and `ReservationRequest`, the request a spending owner approves before each Jev call.
+Imported by `domain/ui_routing.py`, `services/jev_ui.py`, `domain/memory_observer.py` and `services/jev.py`. The
+older classification payload, validation and decision helpers were removed on 3 Dec with `JevClient`.

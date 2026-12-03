@@ -3,8 +3,9 @@
 import pytest
 from app.domain.commands import (
     CommandKind,
+    ToneRefusal,
     parse_exact_command,
-    parse_tone_request,
+    parse_tone_command,
     spoken_outcome,
     tone_refusal_spoken,
 )
@@ -18,7 +19,7 @@ from app.domain.emotion_wheel import (
     all_wheel_words,
     resolve,
 )
-from app.domain.persona import PERSONA, TONE_MANNER, persona_text
+from app.domain.persona import PERSONA, TONE_COMMAND_RULE, TONE_MANNER, persona_text
 
 KEPT_SECOND_RING = {
     "joyful", "interested", "proud", "accepted", "powerful", "peaceful", "intimate", "optimistic",  # happy
@@ -101,12 +102,12 @@ def test_aliases_only_point_at_real_tones_and_offers_are_tones():
         ("be yourself again", SetTone(tone=None)),
         ("Back to normal.", SetTone(tone=None)),
         ("be playful", SetTone(tone=None)),
-        ("be scared", "scared"),
-        ("be sarcastic with me", "sarcastic"),
+        ("be scared", ToneRefusal(word="scared")),
+        ("be sarcastic with me", ToneRefusal(word="sarcastic")),
     ],
 )
 def test_whole_utterance_tone_requests(text, expected):
-    assert parse_tone_request(text) == expected
+    assert parse_tone_command(text) == expected
 
 
 @pytest.mark.parametrize(
@@ -130,7 +131,7 @@ def test_whole_utterance_tone_requests(text, expected):
     ],
 )
 def test_ordinary_sentences_are_never_tone_requests(text):
-    assert parse_tone_request(text) is None
+    assert parse_tone_command(text) is None
 
 
 def test_tone_phrases_are_not_part_of_the_exact_grammar():
@@ -158,7 +159,8 @@ def test_every_tone_has_its_own_manner_and_the_persona_carries_it():
 
 
 def test_no_tone_or_an_unknown_one_leaves_the_persona_unchanged():
-    assert persona_text("en") == PERSONA["en"]
-    assert persona_text("en", None) == PERSONA["en"]
-    assert persona_text("en", "grumpy") == PERSONA["en"]
+    own = f"{PERSONA['en']} {TONE_COMMAND_RULE['en']}"
+    assert persona_text("en") == own
+    assert persona_text("en", None) == own
+    assert persona_text("en", "grumpy") == own
     assert persona_text("ar", "critical") is None

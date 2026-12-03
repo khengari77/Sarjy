@@ -41,7 +41,7 @@ Source: [`services/voice-agent/main.py`](../../../../services/voice-agent/main.p
 | [`call-lifecycle.md`](call-lifecycle.md) | module import, `prewarm`, `entrypoint`, bootstrap and room connect, provider and session construction, greeting, watchdog, expiry and shutdown. |
 | [`turn-lifecycle.md`](turn-lifecycle.md) | the ordered per-turn path: transcript notes, the turn hook, `compile` and `/turn/start`, command lookup, reply selection, playout persistence, finalize and metrics. |
 | [`reply-pipeline.md`](reply-pipeline.md) | `llm_node`, preemptive early turns, `_serve`, `_start_reply_early`, `_reply`, request bounds, `_stream_attempt`, the failure line, `tts_node`, speech budget reservations and reassurance. |
-| [`tools-memory-and-commands.md`](tools-memory-and-commands.md) | model tools (weather, memory, Wordle), the memory consent state machine, command lookup and publication, Wordle hooks, `RevealState`, control data and the RPC handlers. |
+| [`tools-memory-and-commands.md`](tools-memory-and-commands.md) | model tools (weather, memory, Wordle), the memory consent state machine, command lookup and publication, Wordle hooks, `WordleClientState`, control data and the RPC handlers. |
 
 The four files split the module along the questions a reader asks. Start with the call lifecycle
 for "how does a call exist?", then the turn lifecycle for "what runs when the user stops
@@ -66,7 +66,7 @@ repository `.env` without mutating the process environment.
 
 **Two classes.** `SarjyAgent` mixes `WordleTools` into the SDK's `Agent` and is the per-call
 brain: it overrides `on_user_turn_completed`, `llm_node` and `tts_node`, owns all per-turn maps,
-budget state and memory consent state, and exposes the model-facing tools. `RevealState` is a
+budget state and memory consent state, and exposes the model-facing tools. `WordleClientState` is a
 small mutable flag holder shared with the web client through data messages; it decides whether the
 client is waiting for a spoken yes/no and whether the Wordle popup is open.
 
@@ -92,6 +92,10 @@ Grouped by where the symbol lives; each row points at the file that explains it.
 | `GENERATION_FAILED_LINE` | constant | The line spoken when the model fails before any word. | [`reply-pipeline.md`](reply-pipeline.md) |
 | `_memory_decision` | function | Exact-match save/discard answer for a pending save question. | [`tools-memory-and-commands.md`](tools-memory-and-commands.md) |
 | `_clarify_decision` | function | Exact-match replace/discard answer for a replacement question. | [`tools-memory-and-commands.md`](tools-memory-and-commands.md) |
+| `_jev_memory_decision` | function | Jev's confident yes/no (from the peek) as save/replace/discard; else `None`. | [`tools-memory-and-commands.md`](tools-memory-and-commands.md) |
+| `SarjyAgent._decide_memory` | method | Answers the pending memory question once per message: exact words, then Jev. | [`turn-lifecycle.md`](turn-lifecycle.md) |
+| `SarjyAgent._drop_memory_question` | method | Disarms the one-shot memory question with `not_saved`. | [`turn-lifecycle.md`](turn-lifecycle.md) |
+| `SarjyAgent._jev_memory_answer` | method | Reads Jev's answer for the turn from `/internal/agent/command/peek`. | [`tools-memory-and-commands.md`](tools-memory-and-commands.md) |
 | `_user_message` | function | Last user `ChatMessage` in a chat context, or `None`. | [`reply-pipeline.md`](reply-pipeline.md) |
 | `_without_leading_filler` | function | Strip the turn's reassurance phrase from assistant text. | [`reply-pipeline.md`](reply-pipeline.md) |
 | `_continuation` | function | Rebuild the tool/assistant history after the user message. | [`reply-pipeline.md`](reply-pipeline.md) |
@@ -112,15 +116,16 @@ Grouped by where the symbol lives; each row points at the file that explains it.
 | `SarjyAgent.command_for` | method | One `/command` lookup per turn, with a single transient retry. | [`tools-memory-and-commands.md`](tools-memory-and-commands.md) |
 | `SarjyAgent._schedule_persistence` | method | Start the background finalize and metrics task for one speech handle. | [`turn-lifecycle.md`](turn-lifecycle.md) |
 | `SarjyAgent.get_current_weather` | method | Model tool that proxies the weather route. | [`tools-memory-and-commands.md`](tools-memory-and-commands.md) |
+| `SarjyAgent.web_search` | method | Model tool that proxies the web search route (`WEB_SEARCH_ENABLED`). | [`tools-memory-and-commands.md`](tools-memory-and-commands.md) |
 | `SarjyAgent.propose_memory` | method | Model tool that proposes a memory: arms its confirmation question, or publishes the change when `auto` mode saved it at once. | [`tools-memory-and-commands.md`](tools-memory-and-commands.md) |
 | `SarjyAgent.propose_forget` | method | Model tool that previews a forget and arms the server's spoken question. | [`tools-memory-and-commands.md`](tools-memory-and-commands.md) |
 | `SarjyAgent.recall` | method | Model tool that returns saved facts as JSON. | [`tools-memory-and-commands.md`](tools-memory-and-commands.md) |
 | `publish_command` | function | Publish one committed command result on `sarjy.command`. | [`tools-memory-and-commands.md`](tools-memory-and-commands.md) |
-| `RevealState` | class | Popup-open flag plus the pending spoken yes/no and its grace window. | [`tools-memory-and-commands.md`](tools-memory-and-commands.md) |
+| `WordleClientState` | class | Popup-open flag plus the pending spoken yes/no and its grace window. | [`tools-memory-and-commands.md`](tools-memory-and-commands.md) |
 | `resolve_say_request` | function | Authenticate the `sarjy.say` caller and validate its payload. | [`tools-memory-and-commands.md`](tools-memory-and-commands.md) |
 | `perform_say` | function | Speak validated client-owned text without adding it to chat history. | [`tools-memory-and-commands.md`](tools-memory-and-commands.md) |
 | `register_voice_controls` | function | Register the `sarjy.say` RPC and the control data callback. | [`tools-memory-and-commands.md`](tools-memory-and-commands.md) |
-| `apply_control` | function | Accept supported Wordle flags only from non-agent participants. | [`tools-memory-and-commands.md`](tools-memory-and-commands.md) |
+| `apply_control` | function | Accept supported Wordle flags, and the `wordle.guessed` notice, only from non-agent participants. | [`tools-memory-and-commands.md`](tools-memory-and-commands.md) |
 | `_record_call_stage` | function | Add one call-start timing relative to the accepted job. | [`call-lifecycle.md`](call-lifecycle.md) |
 | `_log_call_start_stages` | function | Emit the one structured call-start stage line. | [`call-lifecycle.md`](call-lifecycle.md) |
 | `play_greeting` | function | Wait for a participant, speak the intro, mark a full intro only if it played out. | [`call-lifecycle.md`](call-lifecycle.md) |
@@ -181,6 +186,7 @@ These hold across the whole module; the detail files explain and cite each one.
 | `POST /internal/agent/intro-played` | `play_greeting` | Mark a full introduction as heard. |
 | `POST /internal/agent/warm` | `ConnectionWarmup` | Best-effort connection warm-up. |
 | `POST /internal/agent/tool/weather` | `get_current_weather` | Weather data for the model. |
+| `POST /internal/agent/tool/web_search` | `web_search` | Web results for the model (only when switched on). |
 | `POST /internal/agent/tool/memory-*` | `_memory_tool` | Propose, forget and recall memory records. |
 | `POST /internal/agent/tool/wordle-*` | `WordleTools._wordle_tool` | Play, guess, status, reset and close. |
 

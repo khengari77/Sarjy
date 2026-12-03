@@ -83,7 +83,7 @@ def test_closing_a_reply_mid_stream_closes_the_attempt_in_the_same_context():
     state: contextvars.ContextVar[str] = contextvars.ContextVar("state", default="idle")
     events: list[str] = []
 
-    async def attempt(provider, provider_kind, request, tools, tool_choice):
+    async def attempt(provider, request, tools, tool_choice):
         token = state.set("streaming")
         try:
             yield GenerationEvent("text", turn_id="t1", attempt_id="a1", text="Hel")

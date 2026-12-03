@@ -59,10 +59,19 @@ flowchart TD
    `prepared[user.id]`.
 2. `reassurance.begin_if_missing(turn_id, now)` gives a typed-input turn a start time; `started` is
    read back for the first-answer metric.
-3. `_wordle_turn_speech(user)` may return deterministic Wordle speech. If so, the memory proposal
-   is disarmed (the comment: "The application owns Wordle speech; an armed memory question must not
-   follow it"), `first_answer_ms` is recorded, one chunk with the exact text is yielded, and
-   persistence is scheduled. There is no command lookup and no model call.
+3. `_wordle_reply_text(user, snapshot, chat_ctx, tools)` may return the application's Wordle reply.
+   A read-back, a close, a nudge or any other fixed line comes from `_wordle_turn_speech(user)` as it
+   is. A guess recorded this turn (the server's result is in `wordle_recorded[turn_id]`, or the user
+   message is an application turn for a board guess in `wordle_typed`) is worded by
+   `_worded_guess_reply`: one model call through `_stream_reply` with `tool_choice="none"`, the
+   snapshot request plus a trailing system note (`wordle_reply.reply_note`) holding the stored
+   result. The reply is collected whole and checked with `wordle_reply.reply_contradicts`; a
+   `GenerationFailure` or `ValueError` (timeout, provider error, size bound), a tool call or a
+   contradiction speaks the server's `spoken` line instead. If a reply is returned, the memory
+   proposal is disarmed (the comment: "The application owns Wordle speech; an armed memory question
+   must not follow it"), `first_answer_ms` is recorded, one chunk with the text is yielded, and
+   persistence is scheduled. There is no command lookup; the only model call is the worded guess
+   reply, whose usage is recorded against the turn like any reply.
 4. `_direct_fact` picks out an exact "remember that X" (`MEMORY_BACKGROUND_SAVE` on, a recognised kind
    of fact from `parse_capture`, explicit and not negated, not a memory-mode command, and no consent
    flow, decision, outcome, forced line or Wordle owning the turn). For such a turn no held model reply
@@ -95,6 +104,8 @@ flowchart TD
 
 - the command answer is already cached for this message (`user.id in self.commands`);
 - the turn is a consent decision (`command_blocked_turn == user.id`);
+- the turn answers a spoken call-control question (`call_answer == user.id`): `/command` runs or
+  drops the control, so a model call would only be thrown away;
 - a memory outcome is waiting to be spoken (`memory_outcome is not None`);
 - a forced deterministic line exists for the current turn;
 - a memory question is due;
@@ -153,7 +164,7 @@ Branch by branch:
    `release_wait_ms`, yield the deterministic line, and schedule persistence. Nothing the model
    says is heard on a command turn; TTS remains budgeted and the deterministic spoken line is the
    whole assistant turn.
-2. **Fixed reply.** `_fixed_reply` can return a forced question once, or the Wordle-mode nudge.
+2. **Fixed reply.** `_fixed_reply` can return a forced question once, or the Wordle-mode answer to a stray yes/no.
    Record `release_wait_ms`, yield it, persist.
 3. **Memory question.** When a proposal exists and `_question_due()` is true, the exact question is
    `proposal["question"]` or `Should I remember this: <text>?`. Set `memory_question_key`
@@ -211,10 +222,10 @@ closed with nothing charged.
 
 ## Streaming one attempt
 
-`_stream_attempt(provider, provider_kind, request, tools, tool_choice)` is the only place a
+`_stream_attempt(provider, request, tools, tool_choice)` is the only place a
 provider stream is read.
 
-1. `adapter_for(provider, provider_kind)` selects the DeepSeek adapter.
+1. `DeepSeekAdapter(provider)` wraps the native plugin (DeepSeek is the only generation model).
 2. `buffered_usage = None`, `emitted = False`.
 3. `overall_deadline = loop.time() + GENERATION_ATTEMPT_SECONDS` (30 s).
 4. `asyncio.timeout(min(FIRST_EVENT_SECONDS, 30))` opens the first-event window. The local
@@ -272,8 +283,7 @@ sequenceDiagram
     end
 ```
 
-- The kind is `pipeline["llm"]["provider"]`. `deepseek_direct` enforces the DeepSeek bound; any other
-  value raises `ValueError("UNSUPPORTED_GENERATION_PROVIDER")` before any I/O. Nothing is reserved: the
+- `_require_deepseek_bounds` enforces the DeepSeek request bound before any I/O. Nothing is reserved: the
   API counts the model's daily spend from the turn's reported usage and refuses the next `/turn/start`
   at the cap (see "Budget reservations").
 - The attempt is wrapped in `aclosing`, and `_stream_attempt` wraps `adapter.stream` the same way,

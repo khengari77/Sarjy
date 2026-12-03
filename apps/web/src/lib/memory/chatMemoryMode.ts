@@ -46,7 +46,10 @@ const EN: Copy = {
   saving: 'Saving…',
   current: 'Right now: ',
   modes: {
-    off: { label: 'Off', description: 'Nothing new is saved from this chat.' },
+    off: {
+      label: 'Off',
+      description: 'Nothing new is saved to your memory. Sarjy still keeps facts from this chat until you delete it.',
+    },
     ask: { label: 'Ask first', description: 'Sarjy suggests a fact and saves it only after you approve it.' },
     auto: { label: 'Automatic', description: 'New facts are saved without asking.' },
   },
@@ -54,27 +57,8 @@ const EN: Copy = {
   defaultScope: 'account default (all chats)',
 };
 
-const AR: Copy = {
-  title: 'الذاكرة في هذه المحادثة',
-  scope: 'ينطبق هذا الإعداد على هذه المحادثة فقط. الافتراضي في الإعدادات يشمل كل المحادثات.',
-  follow: 'حسب الافتراضي',
-  followHint: 'يستخدم الافتراضي للحساب (كل المحادثات).',
-  loadFailed: 'تعذّر تحميل وضع الذاكرة لهذه المحادثة. اختر وضعًا أدناه لضبطه.',
-  saveFailed: 'تعذّر تغيير وضع الذاكرة لهذه المحادثة. لم يتغيّر شيء؛ حاول مرة أخرى.',
-  sessionExpired: 'انتهت الجلسة. سجّل الدخول ثم حاول مرة أخرى.',
-  saving: 'جارٍ الحفظ…',
-  current: 'الآن: ',
-  modes: {
-    off: { label: 'إيقاف', description: 'لا تُحفظ معلومات جديدة من هذه المحادثة.' },
-    ask: { label: 'اسأل أولًا', description: 'يقترح سَرْجي معلومة ولا يحفظها إلا بعد موافقتك.' },
-    auto: { label: 'تلقائي', description: 'تُحفظ المعلومات الجديدة دون سؤال.' },
-  },
-  thisChat: 'هذه المحادثة فقط',
-  defaultScope: 'افتراضي الحساب (كل المحادثات)',
-};
-
-function copy(arabic: boolean): Copy {
-  return arabic ? AR : EN;
+function copy(): Copy {
+  return EN;
 }
 
 function asMode(value: unknown): MemoryMode | null {
@@ -88,16 +72,16 @@ export function normalizeChatMemory(payload: ConversationMemoryPayload | null | 
   return { memory_mode: override, effective_memory_mode: effective };
 }
 
-export function modeLabel(mode: MemoryMode, arabic = false): string {
-  return copy(arabic).modes[mode].label;
+export function modeLabel(mode: MemoryMode): string {
+  return copy().modes[mode].label;
 }
 
-export function modeDescription(mode: MemoryMode, arabic = false): string {
-  return copy(arabic).modes[mode].description;
+export function modeDescription(mode: MemoryMode): string {
+  return copy().modes[mode].description;
 }
 
-export function chatMemoryCopy(arabic = false) {
-  return copy(arabic);
+export function chatMemoryCopy() {
+  return copy();
 }
 
 /** Which segmented option is selected. */
@@ -115,15 +99,15 @@ export function followsDefault(state: ChatMemoryState): boolean {
  * The mode is shown even when the chat follows the default, because the default
  * can change in Settings without the chat being touched.
  */
-export function effectiveModeText(state: ChatMemoryState, arabic = false): string {
-  const words = copy(arabic);
+export function effectiveModeText(state: ChatMemoryState): string {
+  const words = copy();
   const scope = followsDefault(state) ? words.defaultScope : words.thisChat;
-  return `${modeLabel(state.effective_memory_mode, arabic)} — ${scope}`;
+  return `${modeLabel(state.effective_memory_mode)} — ${scope}`;
 }
 
 /** Calm failure copy for loading or saving the per-chat mode. */
-export function chatMemoryFailureText(error: unknown, arabic = false): string {
-  const words = copy(arabic);
+export function chatMemoryFailureText(error: unknown): string {
+  const words = copy();
   const code = errorCode(error);
   if (code === 'WEB_AUTH_REQUIRED' || code === 'ACCOUNT_SESSION_REQUIRED' || code === 'HTTP_401') {
     return words.sessionExpired;

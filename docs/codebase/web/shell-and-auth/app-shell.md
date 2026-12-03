@@ -30,7 +30,6 @@ optional except the snippets the page supplies.
 
 State and effects:
 
-- `document.documentElement.lang` follows `dir` (`rtl → ar`, else `en`).
 - `docked` tracks `matchMedia('(min-width: 1200px)')`. At or above 1200 px the
   rails are docked complementary regions; below, they are overlay drawers and
   only one can be open.
@@ -86,7 +85,7 @@ Contexts and accessibility:
 What it renders:
 
 ```text
-.shell[dir]
+.shell
   .body
     aside#shell-left.sidebar.sidebar-left        (when `left`)
       .sidebar-brand (orb mark + SARJY)
@@ -107,7 +106,7 @@ What it renders:
 
 | symbol | what it does | inputs -> outputs | notes |
 | --- | --- | --- | --- |
-| `ShellProps` (interface) | The full prop contract. | — | `dir`, `languageLabel`, `onLanguage`, `leftLabel`, `rightLabel`, the `left`/`stage`/`controls`/`right`/`memory` snippets, `stageDialogOpen`, bindable `leftOpen`/`rightOpen`/`memoryOpen`/`rightOpener`, and the `onthemechange`/`onthemeready` callbacks. |
+| `ShellProps` (interface) | The full prop contract. | — | `leftLabel`, `rightLabel`, the `left`/`stage`/`controls`/`right`/`memory` snippets, `stageDialogOpen`, bindable `leftOpen`/`rightOpen`/`memoryOpen`/`rightOpener`, and the `onthemechange`/`onthemeready` callbacks. |
 | `AppShell` (component) | Renders the shell and owns modal/focus/theme state. | `ShellProps` -> markup | Uses `page`, `ThemeSwitch`, `SignOut`, `wordleDialogOpen`, `createThemeSession`, `createDrawerSession`, `wrapTab`, `observeDockGeometry`, `MemoryDialog`, `MemoryLauncher`, `DRAWER_CLOSE_CONTEXT`. |
 
 ## shellTypes.ts
@@ -127,13 +126,12 @@ voice theme command may use.
 
 File: [`apps/web/src/lib/ui/RightDrawer.svelte`](../../../../apps/web/src/lib/ui/RightDrawer.svelte).
 
-Exports the type `TabId = 'controls' | 'transcript'`. Props: `arabic?`,
+Exports the type `TabId = 'controls' | 'transcript'`. Props:
 `voicePanel?` snippet, `transcriptPanel?` snippet, bindable `activeTab?`
 (default `'controls'`). No custom events; selecting a tab mutates `activeTab`.
 
 It renders a sticky `.drawer-top` with `DrawerCloseButton` first in the DOM and
-a `role="tablist"` labelled "Settings and transcript panels" (Arabic when
-`arabic`). The two tabs have stable ids `drawer-tab-controls` and
+a `role="tablist"` labelled "Settings and transcript panels". The two tabs have stable ids `drawer-tab-controls` and
 `drawer-tab-transcript`; the visible labels are "Settings" and "Transcript".
 Both `role="tabpanel"` sections exist in the DOM so every `aria-controls`
 resolves; the unselected one is `hidden`. The settings panel renders
@@ -148,7 +146,7 @@ header toggle closes a docked panel.
 File: [`apps/web/src/lib/ui/AppRightDrawer.svelte`](../../../../apps/web/src/lib/ui/AppRightDrawer.svelte).
 An adapter with no state of its own.
 
-Props: `arabic`, `conversationId`, `catalog`, `selectedVoice`, `sessionVoice`,
+Props: `conversationId`, `catalog`, `selectedVoice`, `sessionVoice`,
 `live`, `speakingSpeed`, `captionsVisible`, `memory`, `tone` (`ToneControl`), `turns`, `provisional?`,
 `tools`, bindable `activeTab`, and the callbacks `onsearch`, `onloadmore`,
 `onremember`, `onspeed`, `ontoggleCaptions`, `onmemorymode`.
@@ -162,16 +160,16 @@ voice-and-chat area.
 ### DrawerCloseButton.svelte
 
 File: [`apps/web/src/lib/ui/DrawerCloseButton.svelte`](../../../../apps/web/src/lib/ui/DrawerCloseButton.svelte).
-Props: `arabic?` (default false) and `panel: 'left' | 'right'`. It reads
+Props: `panel: 'left' | 'right'`. It reads
 `DRAWER_CLOSE_CONTEXT` and renders nothing when the context is absent, so it
 only works inside the shell. Otherwise it renders a 44×44 `✕` button whose
-`aria-label` is "Close" or "إغلاق" and calls `closePanel(panel)`. CSS hides it
+`aria-label` is "Close" and calls `closePanel(panel)`. CSS hides it
 at ≥1200 px.
 
 ## Browser persistence
 
-Two small modules serve the shell and the studio page. They are not part of the
-theme session but the same rule applies: storage is presentation-only.
+`storage.ts` serves the shell and the studio page. It is not part of the theme
+session but the same rule applies: storage is presentation-only.
 
 ### storage.ts
 
@@ -187,18 +185,6 @@ returns guarded methods; callers need no `try`/`catch`.
 | --- | --- | --- | --- |
 | `BrowserStorage` (interface) | The guarded surface. | — | `getItem`, `setItem`, `removeItem`. |
 | `browserStorage` | Builds the wrapper. | — -> `BrowserStorage` | `getItem` returns `null` on any failure; writes and removals are best effort. Used by the theme session and the voice modules. |
-
-### preferences.ts
-
-File: [`apps/web/src/lib/preferences.ts`](../../../../apps/web/src/lib/preferences.ts).
-
-| symbol | what it does | inputs -> outputs | notes |
-| --- | --- | --- | --- |
-| `storeLanguage` | Stores the UI language. | `boolean` -> `void` | Writes `sarjy-language` as `ar`/`en`; called by the studio page's language toggle and read by the voice studio when restore is enabled. |
-
-Unlike `browserStorage`, these two write `localStorage` directly and do not
-guard a throwing or blocked storage; callers use them where storage is
-available.
 
 ## Focus and drawer session
 
@@ -291,8 +277,7 @@ Bindings and snippets:
 - `bind:leftOpen={panels.history}`, `bind:rightOpen={drawer.rightOpen}`,
   `bind:memoryOpen={panels.memory_explorer}`,
   `bind:rightOpener={drawerOpener}`;
-- `dir={arabic ? 'rtl' : 'ltr'}`, `stageDialogOpen={pendingIntent !== null}`,
-  labels and `onLanguage` (the language switch is disabled by a page constant);
+- `stageDialogOpen={pendingIntent !== null}` and the two rail labels;
 - `onthemechange={(value) => (theme = value)}` feeds the orb/stage, and
   `onthemeready={(control) => (shellTheme = control)}` lets a voice command call
   `set`;
@@ -333,11 +318,12 @@ Below the shell, the page renders a polite live region (`announcement`),
 
 A header "?" button opens a modal list of things to say. Files:
 
-- [`helpSections.ts`](../../../../apps/web/src/lib/help/helpSections.ts) — `HelpSection` (`id`, `label`, `phrases`) and `helpSections(arabic)`, which reads `packages/contracts/command-phrases.json` and returns the sections in contract order, with the English or Arabic label and only the spoken `text` of each phrase.
+- [`helpSections.ts`](../../../../apps/web/src/lib/help/helpSections.ts) — `HelpSection` (`id`, `label`, `phrases`) and `helpSections()`, which reads `packages/contracts/command-phrases.json` and returns the sections in contract order, with the English label and only the spoken `text` of each phrase.
 - [`helpOpen.svelte.ts`](../../../../apps/web/src/lib/help/helpOpen.svelte.ts) — shared open state: `helpOpen()` reads it and `setHelpOpen(open)` writes it, so the shell can make the page inert.
 - [`HelpButton.svelte`](../../../../apps/web/src/lib/help/HelpButton.svelte) — the "?" button (`aria-haspopup="dialog"`, `aria-expanded` follows `helpOpen()`). It portals `HelpDialog` to `document.body`, because the header is inert while help is open.
 - [`HelpDialog.svelte`](../../../../apps/web/src/lib/help/HelpDialog.svelte) — `role="dialog"` with `aria-modal="true"` and a labelled title. Focus moves to the close button on open, Tab is trapped with `wrapTab` from `drawerFocus.ts`, Escape and a click on the scrim close it, and focus returns to the element that held it when the dialog opened. It reuses the memory pop-up's scrim and body classes.
-- [`help.css`](../../../../apps/web/src/lib/help/help.css) — the section and list styling; [`index.ts`](../../../../apps/web/src/lib/help/index.ts) exports `HelpButton` and `helpOpen`.
+- [`help.css`](../../../../apps/web/src/lib/help/help.css) — the section and list styling.
+- [`index.ts`](../../../../apps/web/src/lib/help/index.ts) — re-exports `HelpButton` and `helpOpen` for `AppShell`.
 
 Wiring: `AppShell.svelte` renders `HelpButton` in the header and adds `helpOpen()` to the inert conditions (background, left rail, stage body, right rail) and to the guard that stops the shell's own Escape handling. `onboarding/GetStarted.svelte` has a "Show me what to say" button that calls `setHelpOpen(true)`.
 

@@ -1,5 +1,4 @@
 import logging
-from typing import Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import Field, field_validator, model_validator
@@ -8,6 +7,23 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from app.domain.budget import DEEPSEEK_MINIMUM_REQUEST_MICRO_USD, MEMORY_PRODUCER_DAILY_UNITS
 from app.domain.deepgram_voices import DEFAULT_DEEPGRAM_VOICE_ID, deepgram_voice
 from app.domain.voices import parse_voice_ids
+
+
+def async_database_url(url: str) -> str:
+    """The asyncpg form of a Postgres URL; any other URL is returned unchanged.
+
+    Hosting platforms hand out plain ``postgres://`` / ``postgresql://`` URLs, often with libpq's ``sslmode``.
+    SQLAlchemy's asyncpg dialect needs the ``postgresql+asyncpg`` scheme and takes the same modes as ``ssl``.
+    """
+    scheme, separator, rest = url.partition("://")
+    if not separator or scheme not in {"postgres", "postgresql", "postgresql+asyncpg"}:
+        return url
+    address, question, query = rest.partition("?")
+    if question:
+        query = "&".join(
+            f"ssl={part.partition('=')[2]}" if part.startswith("sslmode=") else part for part in query.split("&")
+        )
+    return f"postgresql+asyncpg://{address}{question}{query}"
 
 
 class Settings(BaseSettings):
@@ -21,7 +37,6 @@ class Settings(BaseSettings):
     deepgram_api_key: str = ""
     deepseek_api_key: str = ""
     openai_api_key: str = ""
-    default_llm_provider: Literal["deepseek_direct"] = "deepseek_direct"
     deepseek_budget_enabled: bool = True
     deepseek_daily_micro_usd: int = 250_000
     deepseek_request_micro_usd: int = 7_000
@@ -37,6 +52,9 @@ class Settings(BaseSettings):
     memory_producer_daily_units: int = Field(default=MEMORY_PRODUCER_DAILY_UNITS, ge=1)
     # Sarjy's playful character in English replies (app.domain.persona). Off sends exactly the earlier prompt.
     persona_enabled: bool = False
+    # The web_search tool through DeepSeek's search API (app.domain.web_search). Off offers no tool, sends exactly
+    # the earlier prompt and leaves the route unregistered.
+    web_search_enabled: bool = False
     # Per-user usage window (Sarjy tokens = completion tokens + prompt tokens / divisor). Off by default.
     usage_limit_enabled: bool = False
     usage_tokens_per_window: int = Field(default=40_000, ge=1)
@@ -52,7 +70,6 @@ class Settings(BaseSettings):
     db_pool_size: int = Field(default=15, ge=1, le=100)
     approved_voice_ids: str = ""
     default_voice_id: str = Field(default="", pattern=r"^$|^[A-Za-z0-9_-]{1,100}$")
-    default_voice_language: Literal["ar", "en"] = "en"
     livekit_url: str = ""
     # Worker name the API dispatches to; a local test worker uses its own so it never takes hosted calls.
     livekit_agent_name: str = "sarjy"
@@ -75,6 +92,11 @@ class Settings(BaseSettings):
     # Optional pre-warm hour (0-23) in ``wordle_timezone``.  When unset only
     # the protected refresh endpoint and lazy request-time fetch run.
     wordle_refresh_hour: int | None = Field(default=None, ge=0, le=23)
+
+    @field_validator("database_url")
+    @classmethod
+    def normalize_database_url(cls, value: str) -> str:
+        return async_database_url(value)
 
     @field_validator("approved_voice_ids")
     @classmethod

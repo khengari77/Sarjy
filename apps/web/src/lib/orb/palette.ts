@@ -164,10 +164,3 @@ export const ORB_STATE_COLORS: Record<ThemeName, OrbStateColors> = {
 export function orbStateColors(theme: ThemeName): OrbStateColors {
   return ORB_STATE_COLORS[theme];
 }
-
-/** Page background per theme (`--bg-app`), for contrast/fallback decisions. */
-export const THEME_BACKGROUND: Record<ThemeName, string> = {
-  // Deliberately deeper than the kit's #eaf6ff: the orb washed out against it.
-  light: '#dceaf7',
-  dark: '#080f29',
-};

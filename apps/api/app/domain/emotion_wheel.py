@@ -145,6 +145,14 @@ def resolve(word: str) -> ToneResolution | None:
     return ToneResolution(tone=tone) if tone is not None else ToneResolution(refused=True)
 
 
+def spoken_tone_words() -> tuple[str, ...]:
+    """Every single word ``resolve`` answers, sorted: tones, aliases, default-self words and refused words."""
+    words = {"serious", *DEFAULT_SELF_WORDS, *ALIASES, *REFUSED_ALIASES}
+    for second in WHEEL.values():
+        words.update(second)
+    return tuple(sorted(word for word in words if resolve(word) is not None))
+
+
 def all_wheel_words() -> frozenset[str]:
     """Every word printed on the handout (cores, second ring and outer ring)."""
     words: set[str] = set(WHEEL)
@@ -166,4 +174,5 @@ __all__ = [
     "ToneResolution",
     "all_wheel_words",
     "resolve",
+    "spoken_tone_words",
 ]

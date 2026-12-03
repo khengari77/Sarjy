@@ -21,7 +21,9 @@ voice catalog through `createCatalogStore`, the connection through
 `createVoiceConnection`, the conversation store through
 `createConversationStore`, and binds the runtime event stream with
 `bindVoicePage`. Bootstrap then POSTs `demo-session`, loads server settings,
-loads the conversation list and selects the first chat. The page keeps one
+loads the conversation list for the sidebar and selects nothing: opening Sarjy
+always starts a new conversation, created by the first call or message
+(`ensureConversation`; owner, 2 Dec). The page keeps one
 reactive `VoiceState` object and derives the whole stage from it with
 `deriveStage`.
 
@@ -57,8 +59,11 @@ browser-greeting call, an `intro` of kind `full` or `short`.
 connected room and that deadline; before the server response, a deadline can
 only replay the last intro remembered in `window.localStorage` under
 `sarjy-last-intro`. The server response calls `hold.responded(intro)`, and the
-connected room calls `hold.connected()`. A late intro of a different kind
-replaces a clip that started from the remembered one.
+connected room calls `hold.connected()`. A late intro of a different kind or a
+different clip (another voice) replaces a clip that started from the remembered
+one, so a changed voice never greets in the old voice. A remembered clip that
+already finished is not replayed for a same-kind answer in another voice (no
+double greeting).
 
 **6. Room connect and agent startup.** `startSessionAttempt` registers the
 session with the connection before it awaits `runtime.connect`, so Cancel and
@@ -83,7 +88,8 @@ transport during the clip, the attempt calls `runtime.startMicrophone`, sets
 `setupMeters`. The meters feed `micLevel` and `outputLevel` into the orb.
 
 **9. Data channel.** The agent publishes control messages that `controlEvent`
-parses: `sarjy.command` becomes a `CommandResult` or a `resync`, `sarjy.wordle`
+parses: `sarjy.command` becomes a `CommandResult`, a `resync`, or an `active-voice` event (the worker switched
+the live voice, #112; stored as `VoiceState.activeVoiceId`), `sarjy.wordle`
 becomes a board signal, and `sarjy.error` is accepted only for the two budget
 codes. `handleEvent` sends commands to `createVoiceCommandEffects`. `MuteMicrophone`
 mutes a live call immediately (and replies that there is no call when none is
@@ -195,7 +201,7 @@ sequenceDiagram
 | [`session-attempt.md`](session-attempt.md) | `voice/sessionAttempt.ts` (HOT): one startup attempt, the greeting wait, the microphone gate, release paths. |
 | [`greeting.md`](greeting.md) | `voice/greeting.ts` (HOT), `voice/greetingStart.ts`, `voice/greetingHarness.ts`: browser clip player, last-intro memory, hold and swap logic, test fixtures. |
 | [`voice-support.md`](voice-support.md) | `voice/callTiming.ts`, `startupSetup.ts`, `voiceControls.ts`, `errors.ts`, `meters.ts`, `pageLifecycle.ts`, `catalog.ts`, `conversations.ts`, `selection.ts`, `stageView.ts`, `studio.ts`, `commandEffects.ts`. |
-| [`proxy-fetch.md`](proxy-fetch.md) | `apps/web/src/lib/proxyFetch.ts` (HOT), `proxy-path.ts`, `proxy-deadline.ts`, `api.ts`, `storage.ts`, `preferences.ts`, and the route `apps/web/src/routes/api/[...path]/+server.ts`. |
+| [`proxy-fetch.md`](proxy-fetch.md) | `apps/web/src/lib/proxyFetch.ts` (HOT), `proxy-path.ts`, `proxy-deadline.ts`, `api.ts`, `storage.ts`, and the route `apps/web/src/routes/api/[...path]/+server.ts`. |
 | [`audio-runtime.md`](audio-runtime.md) | `audio/voice-runtime.ts`, `runtime-factory.ts`, `agentStartup.ts`, `agentRpc.ts`, `controlPayload.ts`, `transcriptSpeaker.ts`, `microphone.ts`, `outputAnalyser.ts`, `disposeAudio.ts`, `roomLifecycle.ts`, `livekitAdapter.ts`. |
 | [`orb-state.md`](orb-state.md) | `orb/orbState.ts` (HOT), `labels.ts`, `orbActions.ts`, `palette.ts`, `rendererTier.ts`, `staticGlyph.ts`, `audioEnvelope.ts`. |
 | [`orb-render.md`](orb-render.md) | `orb/VoiceOrb.svelte` and `orb/render/{types,colors,backingSize,renderer,canvasLoop,webgl,shaders}.ts`. |
@@ -236,7 +242,6 @@ sequenceDiagram
 | `apps/web/src/lib/proxy-deadline.ts` | [`proxy-fetch.md`](proxy-fetch.md) |
 | `apps/web/src/lib/api.ts` | [`proxy-fetch.md`](proxy-fetch.md) |
 | `apps/web/src/lib/storage.ts` | [`proxy-fetch.md`](proxy-fetch.md) |
-| `apps/web/src/lib/preferences.ts` | [`proxy-fetch.md`](proxy-fetch.md) |
 | `apps/web/src/routes/api/[...path]/+server.ts` | [`proxy-fetch.md`](proxy-fetch.md) |
 | `apps/web/src/lib/audio/voice-runtime.ts` | [`audio-runtime.md`](audio-runtime.md) |
 | `apps/web/src/lib/audio/runtime-factory.ts` | [`audio-runtime.md`](audio-runtime.md) |

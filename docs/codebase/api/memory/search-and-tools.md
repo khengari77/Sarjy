@@ -86,7 +86,7 @@ a later user turn. Recall is a read-only, owner-scoped lookup.
 |---|---|
 | `_snippet` (`:46`) | Collapses whitespace and truncates to `limit` with `…`. |
 | `_already_saved` (`:51`) | Active, **non-temporary** (`scope != conversation`), visible rows; compares normalised whitespace + casefold **in Python**, because SQL `lower()` and `casefold()` differ. A hidden row deliberately does not count, so the user can be asked again. |
-| `memory_propose_tool` (`:64`) | `memory_propose_tool(db, *, owner_id, conversation_id, turn_id, fact, secret, confirmation_id=None) -> dict`. `parse_tool_fact` → `{"status": "rejected", "error": "MEMORY_FACT_NOT_REMEMBERABLE", …}`; already saved → `MEMORY_ALREADY_SAVED`; otherwise `proposal_for_capture(..., confirmation_id=confirmation_id)`, `discard_pending` (one armed proposal at a time: a remember retires a pending forget), `record_proposal`, commit, and `{"status": "proposed", "proposal": …, "message": NOT_SAVED_NOTE}`. The optional `confirmation_id` fixes the proposal key so the observer can retry the same turn idempotently (`memobs:<turn_id>`). |
+| `memory_propose_tool` (`:64`) | `memory_propose_tool(db, *, owner_id, conversation_id, turn_id, fact, secret, confirmation_id=None, retire_pending=True, judged=False) -> dict`. `parse_tool_fact` (or `judged_fact_capture` when `judged=True`, the observer's Jev-judged fact: shape checks only) → `{"status": "rejected", "error": "MEMORY_FACT_NOT_REMEMBERABLE", …}`; already saved → `MEMORY_ALREADY_SAVED`; otherwise `proposal_for_capture(..., confirmation_id=confirmation_id)`, `discard_pending` (one armed proposal at a time: a remember retires a pending forget), `record_proposal`, commit, and `{"status": "proposed", "proposal": …, "message": NOT_SAVED_NOTE}`. The optional `confirmation_id` fixes the proposal key so the observer can retry the same turn idempotently (`memobs:<turn_id>`). |
 | `_searchable` (`:94`) | Terms minus `REFERENTIAL`; drops single characters unless the whole query is one; true when anything remains. |
 | `memory_forget_tool` (`:102`) | `memory_forget_tool(db, *, owner_id, conversation_id, request_id, topic="", scope="topic", secret, search=None) -> dict`; see below. |
 | `memory_recall_tool` (`:168`) | `memory_recall_tool(db, *, owner_id, conversation_id, query, search=None) -> dict`; see below. |
@@ -149,27 +149,33 @@ safety floor, permanent dedupe, idempotency and the per-chat cap). It never
 writes a permanent memory and never changes the chat's mode. One small JSON call
 asks the same DeepSeek model used for titles for at most three facts; Jev's
 option-only classifier does not fit a free-form keep/skip decision, so it is not
-called. Every failure is a quiet no-op.
+called. Every failure is a quiet no-op. Only the user's own recent turns are sent
+(never an assistant reply), and every fact must read in the first person
+("My name is Sam"), the wording the observer and an explicit save use: a
+third-person rewording ("The user is called Sam") would be a near duplicate of
+the permanent save that the subject slots do not recognise.
 
 | Constant | Value | Line |
 |---|---|---|
-| `MAX_FACTS` | `3` | `:38` |
-| `MAX_SOURCE_TURNS` | `6` | `:39` |
-| `MAX_SOURCE_CHARS` | `2000` | `:40` |
-| `PRODUCER_TIMEOUT_SECONDS` | `8.0` | `:41` |
-| `MEMORY_PRODUCER_PROVIDER` | `"memory_producer"` | `:42` |
-| `_SYSTEM_PROMPT` | at most 3 durable facts; only `{"facts": ["..."]}`; each a plain statement of at most 200 characters; never credentials, passwords, tokens, identity or card numbers, phone numbers or email addresses; `{"facts": []}` when none | `:46-52` |
+| `MAX_FACTS` | `3` | `:44` |
+| `MAX_SOURCE_TURNS` | `3` (user turns) | `:45` |
+| `MAX_SOURCE_CHARS` | `2000` | `:46` |
+| `PRODUCER_TIMEOUT_SECONDS` | `8.0` | `:47` |
+| `MEMORY_PRODUCER_PROVIDER` | `"memory_producer"` | `:48` |
+| `_SYSTEM_PROMPT` | at most 3 facts the user stated about themselves, their life or their day in the user messages, today-only and this-conversation details included (what they ate, how they feel, where they are, what they are doing or planning), time words kept as said; greetings, questions, requests and commands skipped; only `{"facts": ["..."]}`; each written in the first person as the user would say it (never "the user", "the speaker", "they" or the user's name), one plain statement of at most 200 characters taken only from what the user said; never credentials, passwords, tokens, identity or card numbers, phone numbers or email addresses; `{"facts": []}` when none | `:52-64` |
+| `_FIRST_PERSON` | `\b(?:i\|me\|my\|mine\|myself\|we\|our\|ours)\b`, case-insensitive ("us" is left out: "the US") | `:68` |
 | `MEMORY_PRODUCER_DAILY_UNITS` | `1000` (`domain/budget.py:11`) | imported |
 
 | Symbol | Behaviour |
 |---|---|
-| `parse_facts_content` (`:55`) | Strictly reads the model JSON: a string that parses to a dict with a `facts` list; takes at most `MAX_FACTS`; **all** selected entries must be non-empty strings of at most `MAX_TEMPORARY_CHARS` or the whole response is rejected; returns stripped facts. |
-| `_bounded` (`:76`) | First `MAX_SOURCE_CHARS` characters. |
-| `build_facts_messages` (`:80`) | `[{system: _SYSTEM_PROMPT}, {user: "User: …\nAssistant: …"}]`, one line per turn with each text bounded. |
-| `fetch_temporary_facts` (`:91`) | `fetch_temporary_facts(turns, *, api_key, transport=None, timeout=8.0) -> list[str]`. Empty key or no turns → `[]`; POSTs `DEEPSEEK_TITLE_URL` with `DEEPSEEK_TITLE_MODEL`, `temperature=0`, `max_tokens=400`, `thinking={"type": "disabled"}`, `stream=False`; an 8 s timeout; `TimeoutError`/`httpx.HTTPError`/`ValueError` → `[]`; parses `_message_content(data)`. |
-| `_source_turns` (`:124`) | The conversation must exist, be owned and not deleted; takes the last `MAX_SOURCE_TURNS` turns (`created_at DESC, id DESC`), reverses them to chronological order; the trigger turn must exist, belong to the chat and have `role == "assistant"`; otherwise `None`. |
-| `produce_temporary_facts` (`:154`) | `produce_temporary_facts(sessions, *, conversation_id, owner_id, turn_id, user_text=None, assistant_text=None, api_key="", transport=None, timeout=8.0, reserve_budget=True, budget_limit=MEMORY_PRODUCER_DAILY_UNITS) -> list[TemporaryFactResult]`. Source turns or `[]`; optional `reserve(db, MEMORY_PRODUCER_PROVIDER, units=1, limit=budget_limit)` catching `ValueError` → `[]`; fetch; write each fact with `subject=None`; return the results. `user_text`/`assistant_text` are accepted and unused (the model reads the stored turns). |
-| `run_temporary_memory_producer` (`:199`) | Fire-and-forget boundary with the same keyword arguments minus transport/timeout/reserve: calls `produce_temporary_facts` inside `try`, catches every `Exception` and logs; it never lets an error reach `finalize`. |
+| `is_first_person` (`:72`) | A fact with no Latin letter passes (another script is left to the prompt and the writer's floor); a Latin fact must match `_FIRST_PERSON`. |
+| `parse_facts_content` (`:79`) | Strictly reads the model JSON: a string that parses to a dict with a `facts` list; takes at most `MAX_FACTS`; **all** selected entries must be non-empty strings of at most `MAX_TEMPORARY_CHARS` or the whole response is rejected; returns the stripped facts that pass `is_first_person` (a third-person fact is dropped, the others are kept). |
+| `_bounded` (`:100`) | First `MAX_SOURCE_CHARS` characters. |
+| `build_facts_messages` (`:104`) | `[{system: _SYSTEM_PROMPT}, {user: "User: …\nUser: …"}]`, one bounded line per **user** turn; an assistant turn is never sent. |
+| `fetch_temporary_facts` (`:113`) | `fetch_temporary_facts(turns, *, api_key, transport=None, timeout=8.0) -> list[str]`. Empty key or no turns → `[]`; POSTs `DEEPSEEK_TITLE_URL` with `DEEPSEEK_TITLE_MODEL`, `temperature=0`, `max_tokens=400`, `thinking={"type": "disabled"}`, `stream=False`; an 8 s timeout; `TimeoutError`/`httpx.HTTPError`/`ValueError` → `[]`; parses `_message_content(data)`. |
+| `_source_turns` (`:146`) | The conversation must exist, be owned and not deleted; takes the last `MAX_SOURCE_TURNS` **user** turns (`role == "user"`, `created_at DESC, id DESC`), reverses them to chronological order; the trigger turn must exist, belong to the chat and have `role == "assistant"`; otherwise `None`. |
+| `produce_temporary_facts` (`:176`) | `produce_temporary_facts(sessions, *, conversation_id, owner_id, turn_id, user_text=None, assistant_text=None, api_key="", transport=None, timeout=8.0, reserve_budget=True, budget_limit=MEMORY_PRODUCER_DAILY_UNITS) -> list[TemporaryFactResult]`. Source turns or `[]`; optional `reserve(db, MEMORY_PRODUCER_PROVIDER, units=1, limit=budget_limit)` catching `ValueError` → `[]`; fetch; write each fact with `subject=None`; return the results. `user_text`/`assistant_text` are accepted and unused (the model reads the stored turns). |
+| `run_temporary_memory_producer` (`:221`) | Fire-and-forget boundary with the same keyword arguments minus transport/timeout/reserve: calls `produce_temporary_facts` inside `try`, catches every `Exception` and logs; it never lets an error reach `finalize`. |
 
 ```mermaid
 sequenceDiagram
@@ -181,7 +187,7 @@ sequenceDiagram
     participant T as write_temporary_fact
     W->>R: BackgroundTasks (after a completed reply)
     R->>P: conversation, owner, turn_id
-    P->>DB: _source_turns (last 6, assistant trigger)
+    P->>DB: _source_turns (last 3 user turns, assistant trigger)
     P->>DB: reserve("memory_producer", 1)
     P->>L: POST facts JSON (8 s)
     L-->>P: {"facts": [...]} or failure
@@ -193,15 +199,28 @@ sequenceDiagram
 Scheduling is in the worker route: it runs only when
 `config.temporary_memory_producer_enabled` is true (default `False`,
 `apps/api/app/config.py:35`), the response status is `completed`, the triggering
-turn is a `user` turn, and the user text is neither an exact command nor an
-unsupported command. `config.memory_producer_daily_units` defaults to
-`MEMORY_PRODUCER_DAILY_UNITS`.
+turn is a `user` turn, the turn was not taken while Wordle was open
+(`turn_in_wordle`, the observer's check: a guess is never a fact), and the user
+text is neither an exact command nor an unsupported command.
+`config.memory_producer_daily_units` defaults to `MEMORY_PRODUCER_DAILY_UNITS`.
+
+With the observer on as well, the producer usually writes first. Its temporary
+row then does not block the permanent save: the conflict check ignores this
+chat's temporary rows, so the auto save promotes the same row in place (same
+value) or replaces it in place (different value; undo restores the temporary
+text). One "Remembered" change, no Save / Not now card. A later producer pass
+skips the fact because a permanent row of that subject exists.
 
 Tests: `tests/test_memory_producer.py` (flag gating, scheduling via finalize,
 malformed JSON, strict parse/truncation, more than 3 facts, a credential among
 others, exhausted budget, chat deleted mid-call, idempotent repeat, a command
-turn schedules nothing, a failed turn schedules nothing, producer error never
-affects finalize, `memory off` still produces temporary facts).
+turn schedules nothing, a failed turn schedules nothing, a Wordle turn
+schedules nothing, only user turns reach the model and a third-person fact is
+dropped, producer error never affects finalize, `memory off` still produces
+temporary facts); `tests/test_memory_observer_with_producer.py` (both flags on:
+the observer or an explicit remember promotes the producer's fact in place with
+one change and no card, a different value replaces it and undo restores it, an
+owner-saved fact with another value still asks).
 
 ## `domain/memory_observer.py` — the Jev observer's pure half
 
@@ -218,26 +237,32 @@ its budgets and its failure behaviour are documented in
 | Constant | Value | Line |
 |---|---|---|
 | `_ANY_LANGUAGE` | a sentence stating the criteria apply in any language | `:20` |
-| `FACT_QUESTION` | a `choice` question with `yes`/`no` criteria for a lasting personal fact | `:22-39` |
-| `TIER_QUESTION` | a `choice` question over `normal`/`third_party`/`health`/`finance`/`credential`, asking for the most cautious tier | `:41-69` |
-| `NEGATION_QUESTION` | a `choice` question with `yes`/`no` for a retraction, correction or negation | `:71-86` |
-| `OBSERVER_QUESTIONS` | `{"fact": FACT_QUESTION, "tier": TIER_QUESTION, "negation": NEGATION_QUESTION}` | `:88-92` |
-| `MAX_OBSERVER_CHARS` | `2000` | `:94` |
-| `_YES_NO` | `{"yes": True, "no": False}` | `:95` |
-| `_TIERS` | `{sensitivity.value: sensitivity}` for every `Sensitivity` | `:96` |
+| `FACT_QUESTION` | a `choice` question with `yes`/`no` criteria for a lasting personal fact about the speaker or someone in their life (family, partner, friend, colleague); moods, passing remarks and one-off events such as a visit or a call are `no` | `:22-41` |
+| `TIER_QUESTION` | a `choice` question over `normal`/`third_party`/`health`/`finance`/`credential`, asking for the most cautious tier | `:43-71` |
+| `NEGATION_QUESTION` | a `choice` question with `yes`/`no`: does the turn only retract or deny something, without stating what is true now? A correction that gives the new value ("I moved to Dubai") is "no", so it is saved and Jev's replacement question decides what it replaces | `:73-88` |
+| `OBSERVER_QUESTIONS` | `{"fact": FACT_QUESTION, "tier": TIER_QUESTION, "negation": NEGATION_QUESTION}` | `:90-94` |
+| `MAX_OBSERVER_CHARS` | `2000` | `:96` |
+| `_YES_NO` | `{"yes": True, "no": False}` | `:97` |
+| `_TIERS` | `{sensitivity.value: sensitivity}` for every `Sensitivity` | `:98` |
 | `JEV_MODEL` | `"jev-1.14.0"` (`domain/routing.py:46`) | imported |
 | `CONFIDENCE_THRESHOLD` | `0.85` (`domain/ui_routing.py:28`) | imported |
 
 | Symbol | Behaviour |
 |---|---|
-| `ObserverAnswers` (`:99`, frozen dataclass) | `has_fact: bool`, `tier: Sensitivity`, `negated: bool`, `confidence: float`. `__post_init__` rejects a bool, NaN/infinite, or a value outside `0..1` with `ValueError`. |
-| `build_observer_request` (`:113`) | The Jev request body for one observer call: over `MAX_OBSERVER_CHARS` → `ValueError("instruction too long for the observer")`; deep-copies the questions (a fresh copy every call); returns `{"model": JEV_MODEL, "state": {"current_instruction": instruction, "recent_context": [], "context_truncated": False}, "questions": …}`. |
-| `parse_observer_response` (`:125`) | Requires a `Mapping` whose `model == JEV_MODEL` and whose `answers` is a mapping; each of `fact`, `tier` and `negation` is parsed by `_parse_choice`; any failure → `None`. `confidence` is the **minimum** of the three chosen-option probabilities. |
-| `_parse_choice` (`:146`) | Delegates to `domain/ui_routing._parse_answer` exactly as the UI path does, so the observer reads answers the same way (type, choice, probabilities or confidence). |
-| `observer_plan` (`:152`) | `observer_plan(mode, floor, answers, *, explicit) -> Decision`: `mode != "auto"` → `SKIP`; a `CREDENTIAL` floor or tier → `SKIP`; no answers or `not answers.has_fact` → `SKIP`; `combined = combine(floor, answers.tier)`; `answers.negated` or `answers.confidence < CONFIDENCE_THRESHOLD` → `ASK`; else `decide("auto", combined, explicit=explicit, negated=False)`. |
+| `ObserverAnswers` (`:101`, frozen dataclass) | `has_fact: bool`, `tier: Sensitivity`, `negated: bool`, `confidence: float`. `__post_init__` rejects a bool, NaN/infinite, or a value outside `0..1` with `ValueError`. |
+| `build_observer_request` (`:115`) | The Jev request body for one observer call: over `MAX_OBSERVER_CHARS` → `ValueError("instruction too long for the observer")`; deep-copies the questions (a fresh copy every call); returns `{"model": JEV_MODEL, "state": {"current_instruction": instruction, "recent_context": [], "context_truncated": False}, "questions": …}`. |
+| `parse_observer_response` (`:127`) | Requires a `Mapping` whose `model == JEV_MODEL` and whose `answers` is a mapping; each of `fact`, `tier` and `negation` is parsed by `_parse_choice`; any failure → `None`. `confidence` is the **minimum** of the three chosen-option probabilities. |
+| `_parse_choice` (`:148`) | Delegates to `domain/ui_routing._parse_answer` exactly as the UI path does, so the observer reads answers the same way (type, choice, probabilities or confidence). |
+| `build_tier_request` | Only the `tier` question for one fact, for the tool's background save. | fact → request `dict` |
+| `parse_tier_response` | The validated tier, or `None` on any deviation. | body → `Sensitivity \| None` |
+| `replacement_question` | One yes/no question: does the new fact (the current instruction) replace the saved one (quoted as JSON)? "yes" for the same detail changed or corrected, or the same thing in other words; "no" when both can be true (an extra preference, a different person or detail). | saved text → question `dict` |
+| `build_replacement_request` | One request with `replaces_0`…`replaces_N` questions, 1 to `MAX_REPLACEMENT_CANDIDATES` saved facts. | fact, saved texts → request `dict` |
+| `ReplacementAnswer` | `index` of the saved fact the new one replaces, or `None`. | — |
+| `parse_replacement_response` | Every `replaces_N` must parse; the most probable "yes" wins; all "no" → `ReplacementAnswer(None)`; any deviation → `None` (undecided). | body, count → `ReplacementAnswer \| None` |
+| `observer_plan` (`:154`) | `observer_plan(mode, floor, answers, *, explicit) -> Decision`: `mode != "auto"` → `SKIP`; a `CREDENTIAL` floor or tier → `SKIP`; no answers or `not answers.has_fact` → `SKIP`; `answers.negated` → `SKIP` (auto never asks); else `decide("auto", combine(floor, answers.tier), explicit=explicit, negated=False)`, which is `SAVE` for every non-credential tier. Jev's confidence no longer matters (owner, 2 Dec). |
 
 Tests: `tests/test_memory_observer.py` (credential floor/tier, a tier can only
-raise, negation never saves, low confidence never saves, `off`/`ask` always
+raise, negation never saves, low confidence and sensitive tiers save in auto, `off`/`ask` always
 skip, no fact skips, determinism, a valid payload mapping, malformed payloads,
 the real Jev wire shape, a huge integer probability, an overlong instruction, the
 chosen-option probability beating vendor confidence).

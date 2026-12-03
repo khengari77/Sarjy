@@ -93,17 +93,18 @@ def test_a_negated_fact_is_never_saved(mode, floor, tier, explicit, has_fact, co
     assert observer_plan(mode, floor, answers, explicit=explicit) is not Decision.SAVE
 
 
-@given(
-    MODES,
-    SENSITIVITIES,
-    SENSITIVITIES,
-    st.booleans(),
-    st.booleans(),
-    st.floats(min_value=0.0, max_value=CONFIDENCE_THRESHOLD, exclude_max=True),
-)
-def test_confidence_below_the_threshold_is_never_saved(mode, floor, tier, explicit, negated, confidence):
-    answers = make_answers(tier=tier, negated=negated, confidence=confidence)
-    assert observer_plan(mode, floor, answers, explicit=explicit) is not Decision.SAVE
+@given(MODES, SENSITIVITIES, SENSITIVITIES, st.booleans(), st.booleans(), st.booleans(), CONFIDENCES)
+def test_automatic_mode_never_asks(mode, floor, tier, explicit, negated, has_fact, confidence):
+    # Owner, 2 Dec: in Automatic mode Sarjy saves by itself and shows Undo; nothing in the observer asks.
+    answers = make_answers(has_fact=has_fact, tier=tier, negated=negated, confidence=confidence)
+    assert observer_plan(mode, floor, answers, explicit=explicit) is not Decision.ASK
+
+
+@given(SENSITIVITIES, SENSITIVITIES, st.booleans(), CONFIDENCES)
+def test_a_real_fact_is_saved_in_automatic_mode_whatever_the_confidence_and_tier(floor, tier, explicit, confidence):
+    answers = make_answers(tier=tier, confidence=confidence)
+    expected = Decision.SKIP if Sensitivity.CREDENTIAL in (floor, tier) else Decision.SAVE
+    assert observer_plan("auto", floor, answers, explicit=explicit) is expected
 
 
 @given(
@@ -141,10 +142,11 @@ def test_an_ordinary_confident_fact_saves_in_auto_mode(confidence, explicit):
     assert observer_plan("auto", Sensitivity.NORMAL, answers, explicit=explicit) is Decision.SAVE
 
 
-def test_the_model_can_raise_the_floor_but_not_lower_it():
-    answers = make_answers(tier=Sensitivity.HEALTH, confidence=0.99)
-    assert observer_plan("auto", Sensitivity.NORMAL, answers, explicit=True) is Decision.ASK
-    assert observer_plan("auto", Sensitivity.THIRD_PARTY, answers, explicit=True) is Decision.ASK
+def test_the_model_can_raise_the_floor_to_a_credential_but_not_lower_one():
+    raised = make_answers(tier=Sensitivity.CREDENTIAL, confidence=0.99)
+    assert observer_plan("auto", Sensitivity.NORMAL, raised, explicit=True) is Decision.SKIP
+    lowered = make_answers(tier=Sensitivity.NORMAL, confidence=0.99)
+    assert observer_plan("auto", Sensitivity.CREDENTIAL, lowered, explicit=True) is Decision.SKIP
 
 
 # Parsing -----------------------------------------------------------------------------------------------------------
@@ -302,14 +304,13 @@ def test_a_wrong_model_or_missing_type_is_rejected():
 
 
 @pytest.mark.parametrize("floor", [Sensitivity.HEALTH, Sensitivity.FINANCE, Sensitivity.THIRD_PARTY])
-def test_a_model_saying_normal_never_lowers_the_floor(floor):
-    assert observer_plan(
-        "auto", floor, make_answers(tier=Sensitivity.NORMAL), explicit=floor is Sensitivity.THIRD_PARTY
-    ) is (Decision.SAVE if floor is Sensitivity.THIRD_PARTY else Decision.ASK)
+def test_health_money_and_other_people_are_saved_in_automatic_mode(floor):
+    # Owner, 2 Dec: these used to ask once; Automatic mode now saves them and the app shows Undo.
+    assert observer_plan("auto", floor, make_answers(tier=Sensitivity.NORMAL), explicit=False) is Decision.SAVE
 
 
-def test_a_retraction_of_a_real_fact_asks():
-    assert observer_plan("auto", Sensitivity.NORMAL, make_answers(negated=True), explicit=True) is Decision.ASK
+def test_a_retraction_of_a_real_fact_is_skipped_not_asked():
+    assert observer_plan("auto", Sensitivity.NORMAL, make_answers(negated=True), explicit=True) is Decision.SKIP
 
 
 def test_an_overlong_instruction_is_refused():
@@ -333,4 +334,5 @@ def test_the_chosen_option_probability_beats_the_vendor_confidence():
     }
     parsed = parse_observer_response(body)
     assert parsed is not None and parsed.confidence == 0.55
-    assert observer_plan("auto", Sensitivity.NORMAL, parsed, explicit=True) is Decision.ASK
+    # Confidence no longer gates the save (owner, 2 Dec): the chosen "yes" is a fact, saved with Undo.
+    assert observer_plan("auto", Sensitivity.NORMAL, parsed, explicit=True) is Decision.SAVE

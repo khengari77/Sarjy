@@ -39,7 +39,6 @@ values every value is handled as a string, and an unset key is returned as `""`.
 | `API_INTERNAL_URL` | none (required) | Base URL of the worker's `httpx.AsyncClient`. `require_values` raises `ValueError` at `entrypoint` when it is empty, so the job fails before a call. |
 | `AGENT_SERVICE_SECRET` | none (required) | Sent as `x-agent-secret` on every backend request. `require_values` raises when it is empty. |
 | `DEEPGRAM_API_KEY` | none (required) | Passed to `deepgram.STT` and `deepgram.TTS`; `provider_credentials` requires it. |
-| `OPENAI_API_KEY` | none | Read into `WORKER_KEYS` but never handed to a provider: DeepSeek is the only generation model, and OpenAI serves memory embeddings in the API only. |
 | `DEEPSEEK_API_KEY` | none | Required by `provider_credentials`; DeepSeek is the only generation provider. |
 | `ENDPOINTING_MIN_DELAY_SECONDS` | unset (SDK default) | With the max value, becomes `turn_handling.endpointing.min_delay`. The pair is both-or-neither; each value must parse as a number in 0.05–6.0 seconds and must not exceed the max. |
 | `ENDPOINTING_MAX_DELAY_SECONDS` | unset (SDK default) | With the min value, becomes `turn_handling.endpointing.max_delay`; same both-or-neither, range and ordering rules. |
@@ -69,7 +68,7 @@ Implementation notes:
 
 | Symbol | Signature | Behavior |
 |---|---|---|
-| `WORKER_KEYS` | tuple of 16 names | The only keys `read_worker_environment` returns: `API_INTERNAL_URL`, `AGENT_SERVICE_SECRET`, `DEEPGRAM_API_KEY`, `OPENAI_API_KEY`, `DEEPSEEK_API_KEY`, `ENDPOINTING_MIN_DELAY_SECONDS`, `ENDPOINTING_MAX_DELAY_SECONDS`, `GENERATION_FIRST_EVENT_SECONDS`, `PREEMPTIVE_GENERATION`, `VAD_MIN_SILENCE_SECONDS`, `REASSURANCE_AFTER_SECONDS`, `GLOBAL_LIMITS_ENABLED`, `MEMORY_BACKGROUND_SAVE`, `DEEPGRAM_API_HOST`, `EARLY_MEMORY_TOOL`, `SPECULATIVE_START`. |
+| `WORKER_KEYS` | tuple of 15 names | The only keys `read_worker_environment` returns: `API_INTERNAL_URL`, `AGENT_SERVICE_SECRET`, `DEEPGRAM_API_KEY`, `DEEPSEEK_API_KEY`, `ENDPOINTING_MIN_DELAY_SECONDS`, `ENDPOINTING_MAX_DELAY_SECONDS`, `GENERATION_FIRST_EVENT_SECONDS`, `PREEMPTIVE_GENERATION`, `VAD_MIN_SILENCE_SECONDS`, `REASSURANCE_AFTER_SECONDS`, `GLOBAL_LIMITS_ENABLED`, `MEMORY_BACKGROUND_SAVE`, `DEEPGRAM_API_HOST`, `EARLY_MEMORY_TOOL`, `SPECULATIVE_START`. |
 | `FIRST_EVENT_SECONDS_DEFAULT` | `2.5` | Default first-event deadline. |
 | `FIRST_EVENT_SECONDS_MIN` / `FIRST_EVENT_SECONDS_MAX` | `0.5` / `30.0` | Accepted deadline range. |
 | `VAD_MIN_SILENCE_MIN` / `VAD_MIN_SILENCE_MAX` | `0.15` / `1.0` | Accepted Silero silence range. |
@@ -82,7 +81,7 @@ Implementation notes:
 | `first_event_seconds` | `(values: Mapping[str, str]) -> float` | Blank -> `2.5`; non-numeric -> `ValueError` mentioning `GENERATION_FIRST_EVENT_SECONDS`; outside 0.5–30 -> `ValueError` with the same name. |
 | `read_worker_environment` | `(env_file: Path \| None = None, environ: Mapping[str, str] \| None = None) -> dict[str, str]` | Reads the optional `.env`, overlays `os.environ` (or the injected mapping), and returns exactly the `WORKER_KEYS`. Never raises for a missing file and does not mutate the process. |
 | `require_values` | `(values: Mapping[str, str], *names: str) -> dict[str, str]` | Collects every falsey requested name and raises `ValueError("Missing worker configuration: ...")` with the list; returns the requested names otherwise. |
-| `provider_credentials` | `(values: Mapping[str, str], primary_provider: str) -> dict[str, str]` | Requires `DEEPGRAM_API_KEY` and `DEEPSEEK_API_KEY`; `primary_provider` is not consulted and no other model key is added. |
+| `provider_credentials` | `(values: Mapping[str, str]) -> dict[str, str]` | Requires `DEEPGRAM_API_KEY` and `DEEPSEEK_API_KEY`; no other model key is added. |
 
 ### Callers in `main.py`
 
@@ -128,8 +127,9 @@ applies the worker-side speaking-speed clamp.
 ### Where it sits
 
 `main.entrypoint` calls `build_providers` once per call and passes the mapping to `AgentSession`.
-`SarjyAgent.__init__` calls `speed_controller_for(pipeline)` and `tts_budget_provider(pipeline)`;
-`_apply_speaking_speed` calls `DeepgramSpeedController.apply` on the TTS object. The module calls
+`SarjyAgent.__init__` calls `speed_controller_for(pipeline)`, `voice_controller_for(pipeline)` and
+`tts_budget_provider(pipeline)`; `_apply_voice_settings` calls `DeepgramVoiceController.apply` (through
+`apply_saved_voice`) and `DeepgramSpeedController.apply` on the TTS object. The module calls
 `stream_completion.ObservedTransport`, `KEEPALIVE_LIMITS` and `HttpWarmup` for the DeepSeek client.
 It has no API or database access; provider construction is the whole job.
 
@@ -176,6 +176,9 @@ plugin default is already 1.0. Any other speed change calls `update_options` and
 | `DeepgramSpeedController` | `DeepgramSpeedController(voice_id: str = "")` | Holds the voice id, the last TTS object and the last applied speed. |
 | `DeepgramSpeedController.supports_speed` | static `(voice_id: str) -> bool` | `voice_id.endswith(("-en", "-es"))`. |
 | `DeepgramSpeedController.apply` | `(tts: Any, value: object) -> float \| None` | Unsupported voice -> `None` and nothing sent; otherwise clamp and return the speed. Calls `tts.update_options(speed=...)` only when the TTS object or the speed changed; a default speed on a fresh TTS is recorded without the call. |
+| `DeepgramVoiceController` | `DeepgramVoiceController(voice_id: str)`; `apply(tts, voice_id) -> str \| None` | Live voice switch (#112). Holds the voice speaking now. `apply` returns `None` for a missing or unknown voice and sends nothing; a known voice different from the current one calls `tts.update_options(model=...)` (audio already being spoken finishes in the old voice; the plugin keeps the speed). Returns the voice speaking. |
+| `built_voice_id` | `(pipeline: dict) -> str` | The voice `build_tts` really uses: the configured Aura-2 voice, or `DEFAULT_DEEPGRAM_VOICE_ID` for an unknown one. |
+| `voice_controller_for` | `(pipeline: dict) -> DeepgramVoiceController` | Starts the controller from `built_voice_id(pipeline)`. |
 | `speed_controller_for` | `(pipeline: dict) -> DeepgramSpeedController` | Builds a controller from `pipeline["tts"]["voice_id"]`, treating a missing or `None` TTS mapping or voice as `""`. |
 | `tts_budget_provider` | `(pipeline: dict) -> str` | Always `"deepgram_tts"`, the shared-ledger key. |
 | `build_tts` | `(config: dict, credentials: dict[str, str])` | Reads `config["tts"]`; an unknown provider or voice falls back to `DEFAULT_DEEPGRAM_VOICE_ID`; a non-`en` language raises `TTS_LANGUAGE_UNSUPPORTED`; returns `deepgram.TTS(model=voice_id, encoding="linear16", sample_rate=24000, api_key=...)`. |
@@ -188,7 +191,7 @@ plugin default is already 1.0. Any other speed change calls `update_options` and
 - `entrypoint` calls `build_providers(config, provider_credentials(values, config["llm"]["provider"]))`
   and passes the mapping to `AgentSession`.
 - `SarjyAgent.__init__` calls `speed_controller_for(pipeline)` and `tts_budget_provider(pipeline)`.
-- `_apply_speaking_speed` calls `self.speaking_speed_control.apply(tts, speed)` with the compiled
+- `_apply_voice_settings` calls `self.speaking_speed_control.apply(tts, speed)` with the compiled
   settings value.
 - `main.py` never calls `build_tts`, `build_llm`, `ObservedTransport` or
   `HttpWarmup` directly; it reaches them through `build_providers`.

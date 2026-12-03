@@ -5,6 +5,7 @@ import sqlite3
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
 
+from action_harness import exclude
 from app.config import Settings
 from app.main import create_app as real_create_app
 from app.services.context_assembly import HISTORY_LIMIT
@@ -270,12 +271,7 @@ def test_blocks_conversation_exclusion_and_tool_results(tmp_path):
             "VALUES ('call1','tool-turn','call1','get_current_weather','completed',?)",
             (json.dumps({"city": "Tripoli"}),),
         )
-        proposal = client.post(f"/v1/conversations/{chat}/context/exclusions", json={"memory_ids": ["trip"]}).json()
-        applied = client.post(
-            f"/v1/conversations/{chat}/context/confirm",
-            json={"proposal": proposal["proposal"], "expected_revision": proposal["revision"], "idempotency_key": "k1"},
-        )
-        assert applied.status_code == 200, applied.text
+        exclude(client, chat, ["trip"])
 
         by_id = {b["id"]: b for b in blocks(client, chat)["blocks"]}
 

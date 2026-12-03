@@ -93,6 +93,7 @@ the normalised, casefolded value used to compare two facts of one subject.
 | `parse_capture` (`:267`) | Free-text fast path: strip a polite-request frame (and a trailing `?`); otherwise a text ending in `?` is rejected. Normalise; reject empty, > `MAX_CAPTURE_CHARS`, `_NON_REMEMBERABLE` or `_HYPOTHETICAL`. Try each `_EXPLICIT` pattern; on a match use its normalised content and mark `explicit=True`. If not explicit, reject a quoted string and require `_ordinary` or `_negated`. Returns `_capture_for` | `text: str` → `MemoryCapture \| None` |
 | `parse_strict_capture` (`:304`) | Fast path used when the model classifier is available: reject a question or over-long text, require `_STRICT_EXPLICIT`, then validate the clause with `parse_tool_fact`. It deliberately refuses `remember to…`, `remember when…` and `remember me` (docstring; `tests/test_memory_forced_tool.py`) | `text: str` → `MemoryCapture \| None` |
 | `_plain_text` (`:324`) | Replaces every non-printable character with a space, then normalises — a model-supplied argument is untrusted data | `value: str` → `str` |
+| `judged_fact_capture` | A fact Jev already judged lasting and not retracted, as DeepSeek worded it: refuses only a question, empty, over-long (`MAX_TOOL_FACT_CHARS`) or back-reference-only text; no hypothetical, negation or replacement regex. The subject is the machine slot new rows carry for indexing, not a contradiction decision | `fact: str` → `MemoryCapture \| None` |
 | `parse_tool_fact` (`:329`) | Validates a model fact and never raises. Rejects a question, empty or > `MAX_TOOL_FACT_CHARS`, `_NON_REMEMBERABLE`, `_HYPOTHETICAL`, a quoted string, referential text, a pronoun-only value, and a recognised slot whose value is a pronoun (`_ordinary_matches_pronoun`). Strips one explicit frame, re-checks, then returns `_capture_for(..., explicit=True)` — still only a proposal | `fact: str` → `MemoryCapture \| None` |
 | `_ordinary_matches_pronoun` (`:362`) | True when any `_ORDINARY` or `_NEGATED` pattern matches and its normalised value is in `_PRONOUN_VALUES` ("I live in it") | `content: str` → `bool` |
 | `clean_tool_query` (`:370`) | Sanitises a model search query; `None` when empty or longer than `MAX_TOOL_QUERY_CHARS` | `query: str` → `str \| None` |
@@ -237,7 +238,7 @@ The same module's second half is in
 - the **decision claim** and fenced lease (`_claim_decision`, `_require_lease`,
   `_record_decision`, `_fenced_receipt`, `_release_claim`);
 - **contradiction** detection and the legacy NULL-subject paged scan
-  (`_contradictions`, `_indexed_contradictions`, `proposal_conflicts`);
+  (`_contradictions`, `_indexed_contradictions`);
 - the **save** decision tree and **replacement** / retraction paths
   (`_write_consented`, `_promote_or_create`, `_replace_target`,
   `_retract_target`, `_clarify`);

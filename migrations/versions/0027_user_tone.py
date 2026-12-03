@@ -3,8 +3,8 @@
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0025_user_tone"
-down_revision = "0024_drop_reviewer_access"
+revision = "0027_user_tone"
+down_revision = "0026_capture_confirmation_width"
 
 
 def upgrade():

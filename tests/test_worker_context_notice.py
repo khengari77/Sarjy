@@ -108,3 +108,39 @@ def test_an_unfinalized_turn_leaves_no_entry_behind(monkeypatch):
 
     asyncio.run(go())
     assert worker.compiled_at == {} and worker.compiled_requests == {}
+
+
+def test_a_ui_state_report_from_the_browser_is_a_change_only_when_it_changes_anything():
+    import json
+
+    from livekit import rtc
+    from main import WordleClientState, apply_control
+    from ui_state import ClientUi
+
+    worker, reveal, ui = agent(), WordleClientState(), ClientUi()
+    changes = []
+
+    def send(message, kind=rtc.ParticipantKind.PARTICIPANT_KIND_STANDARD):
+        packet = SimpleNamespace(
+            topic="sarjy.control", participant=SimpleNamespace(kind=kind), data=json.dumps(message).encode()
+        )
+        apply_control(packet, reveal, ui, lambda: changes.append(message.get("type")))
+
+    send({"type": "ui.state", "theme": "dark", "microphone_muted": False, "panel": "none", "note": "free text"})
+    assert ui.values == {"theme": "dark", "microphone_muted": False, "panel": "none"} and len(changes) == 1
+    send({"type": "ui.state", "theme": "dark", "microphone_muted": False, "panel": "none"})
+    assert len(changes) == 1  # re-sent unchanged on reconnect: nothing changed
+    send(
+        {"type": "ui.state", "theme": "light", "microphone_muted": False, "panel": "none"},
+        kind=rtc.ParticipantKind.PARTICIPANT_KIND_AGENT,
+    )
+    assert ui.values["theme"] == "dark" and len(changes) == 1  # never from an agent
+    send({"type": "ui.state", "theme": "purple", "microphone_muted": "no", "panel": "help"})
+    assert ui.values == {"panel": "help"} and len(changes) == 2  # invalid values are dropped
+    send({"type": "wordle.active", "value": True})
+    send({"type": "wordle.pending", "value": "guess"})
+    assert reveal.pending_guess and changes[-2:] == ["wordle.active", "wordle.pending"]
+    send({"type": "wordle.pending", "value": "reset"})
+    send({"type": "wordle.active", "value": False})
+    assert not reveal.pending_guess and changes[-2:] == ["wordle.pending", "wordle.active"]
+    assert worker.predicted_request is None

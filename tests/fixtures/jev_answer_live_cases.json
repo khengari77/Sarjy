@@ -1,0 +1,254 @@
+[
+ {
+  "text": "yeah sure",
+  "expected": "yes"
+ },
+ {
+  "text": "uh yeah go ahead",
+  "expected": "yes"
+ },
+ {
+  "text": "yes do it",
+  "expected": "yes"
+ },
+ {
+  "text": "correct",
+  "expected": "yes"
+ },
+ {
+  "text": "yes",
+  "expected": "yes"
+ },
+ {
+  "text": "yeah",
+  "expected": "yes"
+ },
+ {
+  "text": "sure why not",
+  "expected": "yes"
+ },
+ {
+  "text": "yep go for it",
+  "expected": "yes"
+ },
+ {
+  "text": "that's right",
+  "expected": "yes"
+ },
+ {
+  "text": "please do",
+  "expected": "yes"
+ },
+ {
+  "text": "sounds good",
+  "expected": "yes"
+ },
+ {
+  "text": "absolutely",
+  "expected": "yes"
+ },
+ {
+  "text": "of course",
+  "expected": "yes"
+ },
+ {
+  "text": "okay do it",
+  "expected": "yes"
+ },
+ {
+  "text": "mm-hmm yes",
+  "expected": "yes"
+ },
+ {
+  "text": "yeah that's fine",
+  "expected": "yes"
+ },
+ {
+  "text": "go on then",
+  "expected": "yes"
+ },
+ {
+  "text": "definitely",
+  "expected": "yes"
+ },
+ {
+  "text": "yes please save it",
+  "expected": "yes"
+ },
+ {
+  "text": "right, go ahead",
+  "expected": "yes"
+ },
+ {
+  "text": "um, sure",
+  "expected": "yes"
+ },
+ {
+  "text": "yeah, end it",
+  "expected": "yes"
+ },
+ {
+  "text": "do it",
+  "expected": "yes"
+ },
+ {
+  "text": "alright",
+  "expected": "yes"
+ },
+ {
+  "text": "fine by me",
+  "expected": "yes"
+ },
+ {
+  "text": "nah",
+  "expected": "no"
+ },
+ {
+  "text": "no that's wrong",
+  "expected": "no"
+ },
+ {
+  "text": "hmm not now",
+  "expected": "no"
+ },
+ {
+  "text": "no",
+  "expected": "no"
+ },
+ {
+  "text": "nope",
+  "expected": "no"
+ },
+ {
+  "text": "no thanks",
+  "expected": "no"
+ },
+ {
+  "text": "not right now",
+  "expected": "no"
+ },
+ {
+  "text": "please don't",
+  "expected": "no"
+ },
+ {
+  "text": "leave it",
+  "expected": "no"
+ },
+ {
+  "text": "don't bother",
+  "expected": "no"
+ },
+ {
+  "text": "maybe later",
+  "expected": "no"
+ },
+ {
+  "text": "no, keep going",
+  "expected": "no"
+ },
+ {
+  "text": "uh no",
+  "expected": "no"
+ },
+ {
+  "text": "I'd rather not",
+  "expected": "no"
+ },
+ {
+  "text": "no no no",
+  "expected": "no"
+ },
+ {
+  "text": "cancel that",
+  "expected": "no"
+ },
+ {
+  "text": "not yet",
+  "expected": "no"
+ },
+ {
+  "text": "don't do that",
+  "expected": "no"
+ },
+ {
+  "text": "no, never mind",
+  "expected": "no"
+ },
+ {
+  "text": "nah I'm good",
+  "expected": "no"
+ },
+ {
+  "text": "what's the weather in Cairo",
+  "expected": "other"
+ },
+ {
+  "text": "tell me a joke",
+  "expected": "other"
+ },
+ {
+  "text": "I like tea",
+  "expected": "other"
+ },
+ {
+  "text": "how far is the moon",
+  "expected": "other"
+ },
+ {
+  "text": "switch to dark mode",
+  "expected": "other"
+ },
+ {
+  "text": "what time is it",
+  "expected": "other"
+ },
+ {
+  "text": "my sister lives in Paris",
+  "expected": "other"
+ },
+ {
+  "text": "can you speak slower",
+  "expected": "other"
+ },
+ {
+  "text": "what did I just say",
+  "expected": "other"
+ },
+ {
+  "text": "I'm not sure what you mean",
+  "expected": "other"
+ },
+ {
+  "text": "let's talk about football",
+  "expected": "other"
+ },
+ {
+  "text": "who won the game last night",
+  "expected": "other"
+ },
+ {
+  "text": "remember that I like espresso",
+  "expected": "other"
+ },
+ {
+  "text": "what do you remember about me",
+  "expected": "other"
+ },
+ {
+  "text": "remove the onions from that recipe",
+  "expected": "other"
+ },
+ {
+  "text": "set a timer for ten minutes",
+  "expected": "other"
+ },
+ {
+  "text": "why is the sky blue",
+  "expected": "other"
+ },
+ {
+  "text": "yesterday was a long day",
+  "expected": "other"
+ }
+]

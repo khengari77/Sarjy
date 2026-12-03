@@ -17,8 +17,7 @@ import httpx
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.domain.commands import parse_exact_command, unsupported_command
-from app.domain.memory_capture import parse_capture
+from app.domain.commands import is_app_command
 from app.domain.memory_observer import (
     MAX_OBSERVER_CHARS,
     ObserverAnswers,
@@ -29,8 +28,11 @@ from app.domain.memory_observer import (
 from app.domain.memory_policy import Decision, Sensitivity, classify_sensitivity, combine, has_long_number
 from app.infrastructure.database import ContextOperation, Conversation, MemoryWriteRequest, ToolCall, Turn
 from app.services.budget import reserve
+from app.services.memory import MemoryService
+from app.services.memory_capture import MemoryCaptureError, decided_proposal_token
 from app.services.memory_mode import load_effective_memory_mode
 from app.services.memory_producer import MEMORY_PRODUCER_PROVIDER
+from app.services.memory_replacement import ReplacementVerdict, decide_replacement
 from app.services.memory_save import save_without_asking
 from app.services.memory_tools import memory_propose_tool
 from app.services.titles import (
@@ -48,7 +50,7 @@ KEY_PREFIX: Final = "memobs:"
 logger = logging.getLogger(__name__)
 
 _SYSTEM_PROMPT = (
-    "Extract at most one durable personal fact about the speaker from the user's turn. "
+    "Extract at most one durable personal fact about the speaker or someone in their life from the user's turn. "
     'Write it in the first person, exactly as the speaker would say it, for example "I like green tea" or '
     '"My name is Sam"; never write "the speaker", "the user" or "they". '
     'Return only JSON of the form {"fact": "..."} with a single plain statement of at most 200 characters. '
@@ -157,12 +159,25 @@ def turn_in_wordle(turn: Turn) -> bool:
 
 
 async def turn_has_memory_tool_call(db: AsyncSession, turn_id: str) -> bool:
-    """Whether the reply path already recorded a memory tool call for this user turn."""
-    return (
-        await db.scalar(
-            select(ToolCall.id).where(ToolCall.turn_id == turn_id, ToolCall.name.in_(MEMORY_TOOL_NAMES)).limit(1)
+    """Whether the reply path already handled memory for this user turn.
+
+    A save the tool refused (``rejected``: already saved, not rememberable, sensitive) changed nothing, so it does not
+    count: the model may have re-sent an older fact ("I live in Dubai" on the turn "I also really like espresso",
+    hosted 3 Dec), and the observer is then the only thing that keeps the new one. Its own Jev and credential checks
+    still apply. Every other memory tool call (a save in progress, a forget, a recall) still skips the turn.
+    """
+    rows = (
+        await db.execute(
+            select(ToolCall.name, ToolCall.result).where(
+                ToolCall.turn_id == turn_id, ToolCall.name.in_(MEMORY_TOOL_NAMES)
+            )
         )
-    ) is not None
+    ).all()
+    return any(not _refused_save(name, result) for name, result in rows)
+
+
+def _refused_save(name: str, result: object) -> bool:
+    return name == "memory_propose" and isinstance(result, dict) and result.get("status") == "rejected"
 
 
 async def _reply_status(db: AsyncSession, conversation_id: str, turn_id: str) -> str | None:
@@ -237,7 +252,7 @@ async def _eligible_text(
             return None
         if turn_armed_memory_proposal(turn) or turn_in_wordle(turn):
             return None
-        if parse_exact_command(turn.text) is not None or unsupported_command(turn.text) is not None:
+        if is_app_command(turn.text):
             return None
         if not await _reply_allows_observation(db, conversation_id, turn):
             return None
@@ -258,15 +273,6 @@ async def _jev_answers(jev: ObserverJev, key: str, user_text: str) -> ObserverAn
         return None
 
 
-def regex_fact(user_text: str) -> str | None:
-    """The scoped capture regex's own wording when it matches; it is exact and costs nothing."""
-    capture = parse_capture(user_text)
-    if capture is None or capture.negated:
-        return None
-    fact = capture.text.strip()
-    return fact if 0 < len(fact) <= MAX_OBSERVER_FACT_CHARS else None
-
-
 async def _extract(
     sessions: async_sessionmaker[AsyncSession],
     *,
@@ -279,21 +285,20 @@ async def _extract(
     transport: httpx.AsyncBaseTransport | None,
     timeout: float,
 ) -> tuple[str, Decision] | None:
-    fact = regex_fact(user_text)
-    if fact is None:
-        if not deepseek_api_key.strip():
+    # DeepSeek words the fact Jev found; no regex decides or rewrites it (owner, 2 Dec).
+    if not deepseek_api_key.strip():
+        return None
+    if reserve_budget:
+        try:
+            async with sessions() as db:
+                await reserve(db, MEMORY_PRODUCER_PROVIDER, units=1, limit=budget_limit)
+        except ValueError:
+            logger.info("memory observer skipped: BUDGET")
             return None
-        if reserve_budget:
-            try:
-                async with sessions() as db:
-                    await reserve(db, MEMORY_PRODUCER_PROVIDER, units=1, limit=budget_limit)
-            except ValueError:
-                logger.info("memory observer skipped: BUDGET")
-                return None
-        fact = await fetch_observer_fact(user_text, api_key=deepseek_api_key, transport=transport, timeout=timeout)
+    fact = await fetch_observer_fact(user_text, api_key=deepseek_api_key, transport=transport, timeout=timeout)
     if fact is None:
         return None
-    plan = observer_plan("auto", combine(floor, classify_sensitivity(fact)), answers, explicit=False)
+    plan = observer_plan("auto", combine(floor, classify_sensitivity(fact, jev_checked=True)), answers, explicit=False)
     return (fact, plan) if plan is not Decision.SKIP else None
 
 
@@ -306,10 +311,15 @@ async def _write(
     key: str,
     fact: str,
     plan: Decision,
+    verdict: ReplacementVerdict,
     embedder,
     secret: str,
 ) -> dict | None:
-    """Propose under the observer key; a SAVE commits it and returns the change the app shows with Undo."""
+    """Propose under the observer key; a SAVE commits it and returns the change the app shows with Undo.
+
+    ``verdict`` is Jev's answer on which saved fact, if any, the new one replaces; it is signed into the proposal so
+    the save replaces exactly that one (or none).
+    """
     async with sessions() as db:
         conversation = await db.get(Conversation, conversation_id)
         if conversation is None or conversation.deleted_at is not None or conversation.owner_id != owner_id:
@@ -335,9 +345,25 @@ async def _write(
             secret=secret,
             confirmation_id=key,
             retire_pending=False,
+            judged=True,
         )
         if proposed.get("status") != "proposed" or plan is not Decision.SAVE:
             return None
+        proposal = proposed["proposal"]
+        proposed = {
+            **proposed,
+            "proposal": {
+                **proposal,
+                "token": decided_proposal_token(
+                    proposal["token"],
+                    secret,
+                    owner_id,
+                    conversation_id,
+                    replace_id=verdict.replace_id,
+                    replace_version=verdict.replace_version,
+                ),
+            },
+        }
         saved = await save_without_asking(
             db,
             embedder,
@@ -374,7 +400,7 @@ async def _observe(
     )
     if user_text is None:
         return None
-    floor = classify_sensitivity(user_text)
+    floor = classify_sensitivity(user_text, jev_checked=True)
     if floor is Sensitivity.CREDENTIAL or has_long_number(user_text) or len(user_text) > MAX_OBSERVER_CHARS:
         return None
     answers = await _jev_answers(jev, key, user_text)
@@ -394,17 +420,34 @@ async def _observe(
     if extracted is None:
         return None
     fact, plan = extracted
-    return await _write(
-        sessions,
-        conversation_id=conversation_id,
+    # Jev compares the fact with the closest saved ones now, outside any database transaction.
+    verdict = await decide_replacement(
+        jev,
+        MemoryService(sessions, embedder),
         owner_id=owner_id,
-        turn_id=turn_id,
-        key=key,
+        conversation_id=conversation_id,
         fact=fact,
-        plan=plan,
-        embedder=embedder,
-        secret=secret,
+        request_id=key,
     )
+    if verdict is None:
+        return None
+    try:
+        return await _write(
+            sessions,
+            conversation_id=conversation_id,
+            owner_id=owner_id,
+            turn_id=turn_id,
+            key=key,
+            fact=fact,
+            plan=plan,
+            verdict=verdict,
+            embedder=embedder,
+            secret=secret,
+        )
+    except MemoryCaptureError as exc:
+        # The fact Jev compared against changed meanwhile, or the save refused: nothing is saved, quietly.
+        logger.info("memory observer skipped: %s", exc.code)
+        return None
 
 
 async def run_memory_observer(
@@ -454,7 +497,6 @@ __all__ = [
     "build_observer_fact_messages",
     "fetch_observer_fact",
     "parse_observer_fact_content",
-    "regex_fact",
     "run_memory_observer",
     "AUTOMATIC_MEMORY_SNAPSHOT_KEY",
     "turn_armed_memory_proposal",

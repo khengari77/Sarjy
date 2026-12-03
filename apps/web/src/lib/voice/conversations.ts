@@ -1,5 +1,11 @@
 import { request, type Conversation, type Turn } from '../api';
-import { createConversation, deleteConversation, fetchConversation, type ToolCall } from '../chat/session';
+import {
+  createConversation,
+  deleteConversation,
+  fetchConversation,
+  renameConversation,
+  type ToolCall,
+} from '../chat/session';
 import { errorCode } from './errors';
 import { tickOnboarding } from '../onboarding/onboarding.svelte';
 
@@ -133,7 +139,11 @@ export function createConversationStore(
   }
 
   async function ensureConversation(): Promise<string> {
+    const before = state.current;
     const chat = await createChat();
+    // The user may have opened a stored chat while this one was being created (the call that asked for it is then
+    // cancelled): keep their choice on screen. The new chat stays in the list.
+    if (state.current !== before) return chat.id;
     state.current = chat.id;
     // A brand-new chat has no turns: the create response is already the whole
     // state, so skip the history and title GETs a refresh() would spend.
@@ -166,7 +176,13 @@ export function createConversationStore(
     }
   }
 
-  return { state, refresh, reload, retry, dispose, createChat, ensureConversation, select, remove };
+  /** Rename from the sidebar; the list shows the server's stored title (it may be trimmed). */
+  async function rename(id: string, title: string) {
+    const saved = await renameConversation(id, title);
+    state.conversations = state.conversations.map((chat) => (chat.id === id ? { ...chat, title: saved.title } : chat));
+  }
+
+  return { state, refresh, reload, retry, dispose, createChat, ensureConversation, select, remove, rename };
 }
 
 export type ConversationStore = ReturnType<typeof createConversationStore>;

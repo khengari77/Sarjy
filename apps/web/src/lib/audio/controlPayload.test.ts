@@ -8,6 +8,15 @@ describe('room control payloads', () => {
     expect(controlEvent('sarjy.command', encode({ resync: true }))).toEqual({ type: 'resync' });
   });
 
+  it('parses the worker confirming a live voice switch, and drops a malformed id', () => {
+    expect(controlEvent('sarjy.command', encode({ active_voice_id: 'aura-2-zeus-en' }))).toEqual({
+      type: 'active-voice',
+      voiceId: 'aura-2-zeus-en',
+    });
+    expect(controlEvent('sarjy.command', encode({ active_voice_id: '<script>' }))).toBeNull();
+    expect(controlEvent('sarjy.wordle', encode({ active_voice_id: 'aura-2-zeus-en' }))).toBeNull();
+  });
+
   it('still parses a full command result', () => {
     const event = controlEvent(
       'sarjy.command',

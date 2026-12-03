@@ -58,10 +58,10 @@ def test_without_the_flag_the_tool_still_saves_before_answering(tmp_path):
         cm.__exit__(None, None, None)
 
 
-def test_facts_that_need_consent_are_still_proposed_with_the_flag(tmp_path):
-    # Ask mode, a health detail, and a fact that contradicts a saved one: each comes back as a proposal, unsaved.
-    cases = (("ask", None, "I live in Benghazi"), ("auto", None, "I take metformin every day"))
-    for mode, earlier, fact in (*cases, ("auto", "I live in Cairo", "I live in Benghazi")):
+def test_only_ask_mode_still_proposes_with_the_flag(tmp_path):
+    # Automatic mode never asks (owner, 2 Dec), so a health detail and a contradicting fact are saved in the
+    # background now (covered below); ask mode still comes back as a proposal, unsaved.
+    for mode, earlier, fact in (("ask", None, "I live in Benghazi"),):
         sub = tmp_path / f"{mode}-{fact[:8]}-{bool(earlier)}"
         sub.mkdir()
         cm, client, file, headers = started(sub, mode)

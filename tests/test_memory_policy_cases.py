@@ -77,14 +77,14 @@ def test_arabic_cases_contain_arabic_letters():
         assert any("\u0600" <= char <= "\u06ff" for char in case["text"]), case["text"]
 
 
-def test_arabic_ordinary_and_sensitive_facts_are_labelled_for_consent():
+def test_arabic_ordinary_and_sensitive_facts_are_saved_in_automatic_mode():
+    # Owner, 2 Dec: Automatic mode never asks. (The auto-save gate's ``latin_only`` still keeps Arabic text from being
+    # saved silently; this set measures the policy alone.)
     arabic = [case for case in CASES if case["category"] == "arabic"]
     assert len(arabic) >= CATEGORY_MINIMUMS["arabic"]
     for case in arabic:
         assert case["language"] == "ar", case["text"]
-        assert case["label"] in {"save", "ask"}, case["text"]
-        if case["label"] == "save":
-            assert case["tier"] == "normal", case["text"]
+        assert case["label"] == "save", case["text"]
 
 
 def test_credentials_are_skipped_credentials():
@@ -97,12 +97,13 @@ def test_credentials_are_skipped_credentials():
         assert case["negated"] is False, case["text"]
 
 
-def test_sensitive_facts_ask_for_consent():
+def test_sensitive_facts_are_saved_in_automatic_mode():
+    # Owner, 2 Dec: health, money and other people's details are saved with Undo instead of asked about.
     for category, tier in (("health", "health"), ("finance", "finance"), ("third_party", "third_party")):
         cases = [case for case in CASES if case["category"] == category]
         assert len(cases) >= CATEGORY_MINIMUMS[category]
         for case in cases:
-            assert case["label"] == "ask", case["text"]
+            assert case["label"] == "save", case["text"]
             assert case["tier"] == tier, case["text"]
 
 

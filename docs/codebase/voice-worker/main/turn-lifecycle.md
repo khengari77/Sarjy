@@ -33,7 +33,7 @@ sequenceDiagram
         A->>A: compile state, resolve/arm memory consent
         LK->>A: llm_node(chat_ctx, tools, settings)
         A->>A: _serve → compile (cached)
-        A->>A: _wordle_turn_speech; _start_reply_early
+        A->>A: _wordle_reply_text; _start_reply_early
         A->>API: POST /internal/agent/command (once)
         API-->>A: command, memory_op
         alt command turn
@@ -120,15 +120,17 @@ per-turn state to that turn. It is called twice on a normal turn (hook and `_ser
    filler phrase stays until that turn's playout is persisted, so a fast next turn must not lose
    it.
 5. Set `current_text`, await `_publish_resync()` (at most one UI resync per turn boundary), and
-   apply the snapshot's speaking speed with `_apply_speaking_speed`.
-6. Memory consent, once per message id (`message.id != self.memory_message`):
+   apply the snapshot's saved voice and speaking speed with `_apply_voice_settings()`.
+6. Memory consent, once per message id (`message.id != self.memory_message`), in `_decide_memory`:
    - Set `memory_message` and clear `memory_outcome`.
    - If a proposal is armed and its `_proposal_key` differs from `memory_prompted_key`, the exact
      question was never heard: disarm the proposal and set `memory_outcome = "not_saved"`.
    - Otherwise read the decision with `_clarify_decision` (when `memory_clarify`) or
-     `_memory_decision`. A decision calls `_resolve_memory`, sets `decided = True`,
+     `_memory_decision`; on a miss, Jev's answer through `_jev_memory_answer` (an abandoned early compile returns
+     `None` and leaves the decision to the live compile). A decision calls `_resolve_memory`, sets `decided = True`,
      `command_blocked_turn = message.id` and `decision_turn = turn_id`.
-   - No decision means the one-shot proposal is disarmed with `memory_outcome = "not_saved"`.
+   - No decision means the one-shot proposal is disarmed with `memory_outcome = "not_saved"`
+     (`_drop_memory_question`).
 7. Arm a new proposal from `result["memory_proposal"]` only when the turn was not a decision, the
    utterance is not itself a decision phrase, the turn was not armed by a typed memory tool, a
    proposal exists, and its text is not referential. A changed proposal identity clears the
@@ -155,8 +157,13 @@ important facts are:
   re-applies turn state without deciding consent twice.
 - `_serve` calls `reassurance.begin_if_missing` so a typed turn, which never ran the hook, still
   gets a start time.
-- A deterministic Wordle line, when present, is the whole answer; no command lookup or model call
-  runs.
+- An application Wordle reply, when present, is the whole answer and no command lookup runs. A
+  fixed line needs no model call; the reply to a recorded guess is one model call worded from the
+  stored result, with the server's line as the fallback.
+- A guess typed on the board has no user utterance: the `wordle.guessed` notice makes
+  `SarjyAgent.wordle_guessed` open an application turn with `session.generate_reply`, whose user
+  message is the application note (`wordle_reply.application_note`). It runs this same path, so
+  `turn/start`, the usage limit, the budget, persistence and metrics apply as for any turn.
 - Otherwise `command_for` runs before `_reply` unless the turn is command-blocked, so a command
   result can replace the model.
 
@@ -178,7 +185,7 @@ a consent decision and owns its turn. Details and publication rules are in
 `_reply` applies this order:
 
 1. A command result speaks the command line and returns.
-2. A fixed deterministic line (`_fixed_reply`: a forced question, or the Wordle-mode nudge)
+2. A fixed deterministic line (`_fixed_reply`: a forced question, or the Wordle-mode answer to a stray yes/no)
    speaks and returns.
 3. A due memory question speaks the exact proposal question, arms the playout watcher and
    schedules persistence before returning.
@@ -303,15 +310,20 @@ stateDiagram-v2
 | `note_transcript` | Adds a final STT segment to `recent_finals`. | Only when `preemptive` and `event.is_final`; the raw transcript is normalized inside `RecentFinals`. |
 | `_cancel_preemption` | Asks the SDK to drop its own early reply. | Uses the private `session._activity._cancel_preemptive_generation` when callable; a `RuntimeError` outside a session returns; an absent method is ignored. |
 | `_retire_preempt` | Retires the current early turn and closes it as failed. | Returns when absent, adopted or already retired; when the futures are still pending, resolves `decided` and `ready` false; restores the nine saved state fields when this entry still owns them; calls `_finalize_retired`. |
-| `_close_orphan` | Closes a turn created after an early open was cancelled. | Acts only when the opening task finished without cancellation or exception and the message is now in `prepared`; takes the created turn id and finalizes it. |
-| `_finalize_retired` | Posts a failed finalize for a retired turn. | Skips when there is no turn id, the turn is already persisting, or it is already retired; pops stages and anchor and the turn's `compiled_at`, `compiled_requests` and `speculation_alias` entries (it is never persisted), finishes reassurance, starts `_finalize_turn(turn_id, "", "failed")` in `pending`, and its `settled` callback logs a failure from the task. |
+| `_close_orphan` | Closes a turn created after an early open was cancelled. | Acts only when the opening task finished without cancellation or exception and the message is now in `prepared`; takes the created turn id and finalizes it (a no-op when a `closing` task owns the entry). |
+| `_finalize_retired` | Posts a superseded failed finalize for a retired turn. | Returns when the entry already has a `closing` task. With no turn id yet and the `opening` still in flight (the API may already have committed the fragment), starts `_close_when_open` as the entry's `closing` task and maps it to that opening in `retiring_opening`. With no turn id and the opening done but not yet resumed, reads the turn id from `prepared` (unless the opening was cancelled or created no turn) and continues; otherwise returns. With a turn id, calls `_release_retired` and, when it agrees, starts `_finalize_turn(turn_id, "", "failed", superseded=True)` through `_track_retiring`. |
+| `_close_when_open` | Finalizes a turn whose turn/start was still in flight when it retired. | Waits for the opening without raising its error; returns when it was cancelled or never reached `prepared`; otherwise records the turn id, calls `_release_retired` and awaits the superseded finalize. It is the only finalizer of that entry, so the later `_close_orphan` and retired-on-open paths leave it alone; `compile` waits for it through `retiring`. |
+| `_release_retired` | Releases a retired turn's per-turn state. | Returns false when the turn is already persisting (a started playout finalizes it as interrupted) or already in `retired_turns`; otherwise adds it there, pops stages and anchor and the turn's `compiled_at`, `compiled_requests`, `compiled_app_states` and `speculation_alias` entries (it is never persisted), finishes reassurance and returns true. |
+| `_track_retiring` | Runs a retire close as a task. | Adds it to `pending` and `retiring`; its `settled` callback removes it from both and from `retiring_opening`, and logs a failure from the task. |
+| `_settle_retired` | Waits for retire closes before a turn/start. | Waits, at most `RETIRE_SETTLE_SECONDS`, for the tasks in `retiring`, skipping a closer whose opening is still running and has not passed its last retire check (`_closes_unposted`: not in `posted_openings`). That compile is retired, so it returns before posting and no turn exists; waiting would only stall, and two retired compiles (or one and its own closer) would wait on each other. Logs a warning when any waited close is still running. |
 | `_adopt_preempt` | Hands the early turn to the finalized turn. | Requires mode `"early"`, a non-command utterance, and `transcripts_equivalent`; waits up to 3 s on the shielded `ready` future; an `Exception` returns false, a `BaseException` retires and re-raises so a cancelled hook never leaves the gate hanging; on success marks adopted, clears `self.preempt` and resolves `decided` true. |
-| `_open_early_turn` | Opens a turn speculatively. | Retires any previous entry; returns mode `"wait"` when a proposal, a due question, Wordle, a command, forced speech or a memory outcome is in play; otherwise saves memory/current state, compiles with `live=lambda: not entry.retired`, and resolves `ready`; a `BaseException` resolves `ready` false, retires, arranges `_close_orphan`, and re-raises without storing the error. |
+| `_open_early_turn` | Opens a turn speculatively. | Retires any previous entry; returns mode `"wait"` when a proposal, a due question, Wordle, a command, a yes/no to an open call-control question (`call_question_open` and `parse_call_confirmation`), forced speech or a memory outcome is in play; otherwise saves memory/current state, compiles with `live=lambda: not entry.retired` (kept as `entry.opening`), and resolves `ready`; a `BaseException` resolves `ready` false, retires, arranges `_close_orphan`, and re-raises without storing the error. |
 | `_retire_preempt_entry` | Retires one specific entry. | No-op when it is retired or adopted; otherwise makes it current and calls `_retire_preempt`. |
 
 The early turn's fields live in `EarlyTurn` (`services/voice-agent/preempt.py`): `message_id`,
-`text`, `ready`, `mode`, `turn_id`, `adopted`, `retired`, `decided` and `saved`. The hook's
-`_adopt_preempt` and the early reply's gate both wait on those futures, so the two tasks agree on
+`text`, `ready`, `mode`, `turn_id`, `adopted`, `retired`, `decided`, `saved`, `opening` (the early
+compile while it is in flight) and `closing` (the one task that finalizes it once retired before its
+turn id was known). The hook's `_adopt_preempt` and the early reply's gate both wait on those futures, so the two tasks agree on
 one of two outcomes: adopted, or retired.
 
 ### Why an early turn is safe to discard
@@ -340,9 +352,10 @@ one of two outcomes: adopted, or retired.
 |---|---|---|---|
 | `on_user_turn_completed` | The turn hook described above. | turn context, user message → `None` | Awaits `compile`; a command returns before any API turn call; an adopted early turn returns without compiling. |
 | `_post_turn_start` | POST `/internal/agent/turn/start`. | message → `(response, CompletionState)` | A 429 `USAGE_LIMIT_REACHED` raises `UsageLimitReached` (via `_usage_refusal`); two attempts; only `STALE_CONNECTION_ERRORS` retried; each attempt gets a fresh `CompletionState` in `api_phase_state`; payload includes `wordle_open` so the API includes Wordle rules only while the popup is open. |
-| `compile` | Freezes and applies the turn snapshot. | message, optional `live` callback → context or `None` | One POST per message id; a retired early turn returns before mutating state; memory consent is decided once per message id. |
+| `compile` | Freezes and applies the turn snapshot. | message, optional `live` callback → context or `None` | One POST per message id, after `_settle_memory_saves` and `_settle_retired`; an early turn retired during those waits returns `None` before its POST (no turn is created, and its own speculation is dropped), and past that check `_mark_posted` adds the compile to `posted_openings` so a later closer waiting for it is waited for; a retired early turn returns before mutating state; memory consent is decided once per message id. |
 | `_bind_turn_anchor` | Moves the pending hook start to the API turn id. | message id, turn id → `None` | Needed because the API assigns the turn id after the hook start. |
-| `_apply_speaking_speed` | Applies the snapshot's pace to TTS. | context → `None` | Reads `model_request.settings.speaking_speed`; a `RuntimeError` from `self.session` means a unit caller outside a session, so it returns; the controller clamps and refuses unsupported voices. |
+| `_apply_voice_settings` | Applies the snapshot's saved voice, then its pace, to TTS (async). | context → `None` | Reads the voice with `_saved_voice()` (the server app state's `saved_voice_id`, which the API fills with the saved choice or, for "Server default voice", its default; older snapshots fall back to `model_request.settings.approved_voice_id`) and `speaking_speed`; the voice goes through `apply_saved_voice`; with no live session (unit callers) it does nothing; the speed controller clamps and refuses unsupported voices. |
+| `apply_saved_voice` | Switches the live voice to a server-saved one (#112). | voice id → `None` | `DeepgramVoiceController.apply` sends `update_options(model=...)` only for a known Aura-2 voice that differs from the one speaking; the speed controller then follows the new voice, and the worker publishes `{"active_voice_id": ...}` on `sarjy.command` so the browser can show it as active. Also called by `_command_speech` for a `SelectApprovedVoice` command, so its confirmation is spoken in the new voice. |
 | `_refuse_for_usage` | Handles a `/turn/start` refusal: the per-user usage limit or the day's model budget. | message id, `UsageLimitReached` → `None` | Stores the line in `usage_refusals[message_id]` and notifies the app with the refusal's `code` (`USAGE_LIMIT_REACHED` or `DAILY_BUDGET_EXHAUSTED`). |
 | `_record_usage` | Keeps one completed model call's tokens. | turn id, usage event → `None` | Appends `model_usage(event)` to `turn_usage[turn_id]`; nothing without a turn id or usage. |
 | `_proposal_key` | Returns `(confirmation_id, confirmation_revision)`. | proposal or `None` → tuple | `(None, None)` for no proposal; the identity consent is bound to. |

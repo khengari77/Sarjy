@@ -25,8 +25,8 @@ response is known to be complete.
 
 ### Where it sits
 
-`main.SarjyAgent._stream_attempt` calls `adapter_for` for the one configured model and iterates
-`ProviderAdapter.stream` inside `aclosing`. `SarjyAgent._stream_reply` converts each event with
+`main.SarjyAgent._stream_attempt` builds a `DeepSeekAdapter` (DeepSeek is the only generation model) and
+iterates `DeepSeekAdapter.stream` inside `aclosing`. `SarjyAgent._stream_reply` converts each event with
 `livekit_chunk` before yielding it to LiveKit. The module calls `provider.chat(...)` on the native
 plugin and reads DeepSeek terminal state through `stream_completion.CompletionState` and
 `completion_state`. It does not touch the API or the database. It is on the first-audio critical
@@ -34,12 +34,11 @@ path.
 
 ### Walkthrough
 
-`ProviderAdapter.stream` first calls `_validate_request` and `_build_context`; both run before the
+`DeepSeekAdapter.stream` first calls `_validate_request` and `_build_context`; both run before the
 `try` block, so a validation failure propagates as a plain `ValueError`. It then records the
 `_Identity` (`turn_id`, `attempt_id`), creates one `CompletionState`, and sets the
-`completion_state` ContextVar only for an adapter whose `cap_field` is `"max_tokens"` (the
-`DeepSeekAdapter`). The native stream opens with `APIConnectOptions(max_retry=0)` and the tier cap
-in `extra_kwargs`; `tool_choice` is passed only when it is not `None`.
+`completion_state` ContextVar. The native stream opens with `APIConnectOptions(max_retry=0)` and the
+tier cap as `max_tokens` in `extra_kwargs`; `tool_choice` is passed only when it is not `None`.
 
 The first chunk from the provider invokes `on_first_chunk` once. As the code comment says, "Any
 chunk proves the provider is answering, including a tool call it streams before this adapter
@@ -68,10 +67,10 @@ sequenceDiagram
     participant State
     participant Provider
     Reply->>Main: _stream_attempt(provider, kind, request, tools, choice)
-    Main->>Adapter: adapter_for + stream(request, tools, choice)
+    Main->>Adapter: DeepSeekAdapter(provider).stream(request, tools, choice)
     Adapter->>Adapter: _validate_request / _build_context
     Adapter->>State: create state; set completion_state (DeepSeek only)
-    Adapter->>Provider: chat(max_retry=0, extra_kwargs={cap_field: ...})
+    Adapter->>Provider: chat(max_retry=0, extra_kwargs={max_tokens: ...})
     Provider-->>Adapter: first chunk -> on_first_chunk()
     Adapter-->>Main: text and usage events
     Note over Adapter: tool events stay in buffered_tools
@@ -95,20 +94,18 @@ sequenceDiagram
 | `_Identity` | `TypedDict` with `turn_id`, `attempt_id` | Keyword bundle reused by every event so the two identities are never mismatched. |
 | `GenerationFailure` | `GenerationFailure(event: GenerationEvent)` | Exception with `.event`; its message is always `"GENERATION_FAILED"`. |
 | `GenerationCancelled` | `GenerationCancelled(event: GenerationEvent)` | Subclass of `asyncio.CancelledError` with `.event`; message `"GENERATION_CANCELLED"`. |
-| `ProviderAdapter` | `ProviderAdapter(provider: Any)` | Holds the native plugin and the last attempt's `prompt_cache_hit_tokens`, `prompt_cache_miss_tokens`, `provider_connect_ms`, `provider_headers_ms`, plus the `on_first_chunk` callback. Class attribute `cap_field = "max_output_tokens"`. |
-| `ProviderAdapter.stream` | `(request: ModelRequest, tools: Sequence[Any] = (), tool_choice: Any = None) -> AsyncIterator[GenerationEvent]` | Validates, builds the chat context, opens `provider.chat`, emits normalized events, buffers tools, enforces the DeepSeek terminal-state check, and maps failures. |
+| `DeepSeekAdapter` | `DeepSeekAdapter(provider: Any)` | Holds the native plugin and the last attempt's `prompt_cache_hit_tokens`, `prompt_cache_miss_tokens`, `provider_connect_ms`, `provider_headers_ms`, plus the `on_first_chunk` callback. The only generation adapter (OpenAI generation was removed 1 Dec). |
+| `DeepSeekAdapter.stream` | `(request: ModelRequest, tools: Sequence[Any] = (), tool_choice: Any = None) -> AsyncIterator[GenerationEvent]` | Validates, builds the chat context, opens `provider.chat`, emits normalized events, buffers tools, enforces the DeepSeek terminal-state check, and maps failures. |
 | `_chunk_events` | `(chunk, identity, buffered_tools) -> Iterator[GenerationEvent]` | Yields a `text` event for `chunk.delta.content`, appends a `tool` event per `chunk.delta.tool_calls` entry, and yields a `usage` event built from `chunk.usage.model_dump().items()`. |
-| `_incomplete_response` | `(token, state: CompletionState) -> bool` | True only when the adapter installed a completion-state token and the state is not done with reason `stop` or `tool_calls`. A no-op for an adapter whose `cap_field` is not `max_tokens`. |
+| `_incomplete_response` | `(token, state: CompletionState) -> bool` | True only when the adapter installed a completion-state token and the state is not done with reason `stop` or `tool_calls`. |
 | `_validate_request` | `(request: ModelRequest, tools: Sequence[Any]) -> None` | Raises `MODEL_MESSAGES_REQUIRED` when there are no messages; compares `build_legacy_openai_schema(tool)["function"]` for the live tools with `request.tools` dumps and raises `MODEL_TOOL_SCHEMA_MISMATCH` on drift. |
 | `_build_context` | `(request: ModelRequest) -> llm.ChatContext` | Adds request messages with `add_message`, maps each `tool_history` item to an assistant message, `llm.FunctionCall`, or `llm.FunctionCallOutput` (including `interrupted` and `is_error`). |
 | `_error_code` | `(exc: BaseException) -> tuple[str, int \| None]` | `APITimeoutError` -> `timeout`; `APIStatusError` -> `invalid_request` (400), `authentication` (401/403), `insufficient_balance` (402), `rate_limit` (429), otherwise `provider_error`; `APIConnectionError` -> `connection_error`; anything else -> `invalid_response`. Returns the code and the HTTP status when one exists. |
 | `livekit_chunk` | `(event: GenerationEvent) -> llm.ChatChunk \| None` | `text` -> assistant `ChatChunk`; `tool` -> a `FunctionToolCall` chunk; `usage` -> `CompletionUsage`; every other kind -> `None`. |
-| `DeepSeekAdapter` | subclass of `ProviderAdapter` | Sets `cap_field = "max_tokens"`, so `stream` installs `completion_state` and applies `_incomplete_response`. |
-| `adapter_for` | `(provider: Any, kind: str) -> ProviderAdapter` | `deepseek_direct` -> `DeepSeekAdapter`; anything else raises `UNSUPPORTED_GENERATION_PROVIDER`. |
 
 ### Callers in `main.py`
 
-- `_stream_attempt` calls `adapter_for(provider, provider_kind)`, sets `adapter.on_first_chunk`,
+- `_stream_attempt` builds `DeepSeekAdapter(provider)`, sets `adapter.on_first_chunk`,
   iterates `adapter.stream`, and reads the adapter's cache/phase attributes in its `finally`.
 - `_stream_reply` calls `livekit_chunk` for each event of the one attempt. A `GenerationFailure`
   propagates to `_or_failure_line`, which speaks `GENERATION_FAILED_LINE` if no word was out yet.
@@ -148,7 +145,7 @@ model and backend timings separate.
 
 ### Where it sits
 
-`generation.ProviderAdapter.stream` creates and installs a `CompletionState` through
+`generation.DeepSeekAdapter.stream` creates and installs a `CompletionState` through
 `completion_state`. `provider_factory.build_llm` builds the DeepSeek `httpx.AsyncClient` with
 `ObservedTransport` and installs `HttpWarmup`. `main.backend_client` builds the API client with
 `TracedTransport` and `KEEPALIVE_LIMITS`; `SarjyAgent._post_turn_start` and `SarjyAgent.command_for` install a
@@ -192,7 +189,7 @@ a warm-up is never a reason to fail a turn.
 |---|---|---|
 | `CompletionState` | dataclass: `reason`, `done`, `prompt_cache_hit_tokens`, `prompt_cache_miss_tokens`, `provider_connect_ms`, `provider_headers_ms`, `provider_body_ms` | One attempt's observed terminal metadata and phase timings. `provider_connect_ms` is 0 when a kept-alive socket was reused. |
 | `_usage_int` | `(usage: object, name: str) -> int \| None` | Returns the value only for a real `int`; rejects `bool`, missing keys and non-dict usage. |
-| `completion_state` | `ContextVar[CompletionState \| None]` (default `None`) | Per-task model-attempt state, set by `ProviderAdapter.stream` for DeepSeek and read by `ObservedTransport`/`ObservedStream`. |
+| `completion_state` | `ContextVar[CompletionState \| None]` (default `None`) | Per-task model-attempt state, set by `DeepSeekAdapter.stream` for DeepSeek and read by `ObservedTransport`/`ObservedStream`. |
 | `ObservedStream` | `ObservedStream(stream: httpx.AsyncByteStream, state: CompletionState)` | Wraps the decoded body; parses SSE as bytes pass and yields the original chunks unchanged. Exposes `prompt_cache_hit_tokens`/`prompt_cache_miss_tokens` properties. |
 | `ObservedStream.event` | `() -> None` | Flushes accumulated `data:` lines: `[DONE]` sets `done`; JSON records the first finish reason and usage cache counters; errors are ignored. |
 | `ObservedStream.feed` | `(chunk: bytes) -> None` | Buffers bytes and splits complete lines. A trailing bare CR is held because the next transport chunk may begin with LF; a blank line flushes an event. |
@@ -490,7 +487,7 @@ shadow measurement), and with `SPECULATIVE_START` on the worker starts the model
 |---|---|---|
 | `REQUEST_FIELDS` | tuple | The compiled `model_request` fields that decide the provider request: `messages`, `tools`, `settings`, `response_policy`, `language`. |
 | `request_shape` | `(model_request) -> dict` | Those fields only; ids such as `turn_id` and `attempt_id` are left out. |
-| `predict_next` | `(previous_request, reply_text, *, completed=True) -> dict \| None` | The previous request's shape with an assistant message holding the stored reply appended, only when the reply completed: the API builds history from completed turns, so an interrupted or failed reply is left out. `None` for no request or no messages. |
+| `predict_next` | `(previous_request, reply_text, *, completed=True, interrupted=False, app_state=<same>) -> dict \| None` | Mirrors the compiler: removes the previous app-state block ([`../../api/context/app-state.md`](../../api/context/app-state.md)), appends an assistant message holding the stored reply when it completed, or `interrupted_reply(text)` when it was interrupted (never a failed or empty one; see "Which turns are history" in [`../../api/context/context-assembly.md`](../../api/context/context-assembly.md)), then appends `app_state` as the current block (`None` or empty: none; left out: the previous block). `None` for no request or no messages. |
 | `PROVIDER_FIELDS` | frozenset | The `ModelRequest` fields the provider is sent: `instructions`, `messages`, `tools`, `tool_history`, `settings`, `response_policy`, `language`. |
 | `same_provider_request` | `(speculative, compiled) -> bool` | Whether two `ModelRequest`s send the provider exactly the same thing (`PROVIDER_FIELDS`, JSON dump). |
 | `Speculation` | dataclass | `message_id`, placeholder `turn_id` (`spec:<message id>`), the speculative `request` and its `EarlyReply`. |
@@ -501,8 +498,10 @@ shadow measurement), and with `SPECULATIVE_START` on the worker starts the model
 `SarjyAgent._shadow_speculation` runs in `compile` when `/turn/start` creates a turn. It records
 `speculation_exact` and `speculation_prefix_pct` for the turn when a prediction exists, and keeps the turn's
 compiled request in `compiled_requests`. After a successful finalize, `persist_playout` sets
-`predicted_request = predict_next(compiled, text, completed=status == "completed")` from the stored text (filler
-stripped) and how the playout ended. The first turn of a
+`predicted_request = predict_next(compiled, text, completed=status == "completed", interrupted=status ==
+"interrupted", app_state=...)` from the stored text
+(filler stripped), how the playout ended, and the app-state block rendered by `stored_app_state` from the turn's
+stored server part (`compiled_app_states`) and the newest client report (`client_app_state`). The first turn of a
 call, a legacy snapshot without `model_request`, and an early turn that was never finalized record nothing.
 `predicted_base` keeps the compiled request the prediction came from.
 
@@ -513,9 +512,11 @@ builds a `ModelRequest` from `predicted_base` with the predicted messages plus t
 placeholder turn id `spec:<message id>`, no tool history and today's tool list, and starts it as an `EarlyReply`
 (held: nothing it produces is heard before adoption) with no `tool_choice`. It starts nothing while a memory save
 is in flight, in Wordle, during a memory question, outcome or forced line, or for an exact command, a consent
-answer, a clarify answer or an exact "remember that X" the direct path answers (`_explicit_fact`: the text test
+answer, a clarify answer, the yes/no answer to a spoken call-control question (`call_answer`, see
+[../main/tools-memory-and-commands.md](../main/tools-memory-and-commands.md)) or an exact "remember that X" the direct path answers (`_explicit_fact`: the text test
 of `_direct_fact` alone, a recognised kind of fact, explicit, not negated and not referential). A context change (a
-`sarjy.context` notice or a command this worker published) clears the prediction first. It also starts nothing
+`sarjy.context` notice, a command this worker published, or a `ui.state`/Wordle control change) clears the
+prediction first. It also starts nothing
 for a provider other than `deepseek_direct` or for a request over the size bound (`_require_deepseek_bounds`).
 
 Nothing is reserved for the call (`_stream_speculation` calls the provider directly). A used speculation's
@@ -530,6 +531,17 @@ placeholder into the turn's stages (`setdefault`) and the token usage into `turn
 maps later records to the turn; `persist_playout` removes the alias. A discarded call is cancelled and nothing it
 recorded is kept or charged to the user (`_forget_speculation`). A failed `/turn/start` (including the usage limit)
 and `_end_serve` drop it too.
+
+A retired early turn (`_finalize_retired`) is finalized with `superseded=True`, so the API drops its fragment from
+the history; the finalize runs in `retiring`, and `compile` waits for it (`_settle_retired`, at most
+`RETIRE_SETTLE_SECONDS`) after starting the speculation and before `/turn/start`, so the next compiled request never
+holds the fragment. When the final transcript arrives while the fragment's own `/turn/start` is still in flight,
+the turn id is not known yet: `_close_when_open` waits for that opening and then finalizes it, and `compile` waits
+for that close the same way. A turn start waits only for closers whose compile has posted (or finished): a retired compile
+that has not posted returns before its `/turn/start`, so no turn exists to close, and no compile waits on its own
+closer or on another retired one's. The fragment's turn is never persisted here, so the prediction made before it still holds. A
+tool result needs no mirroring: it sits right after its own user message, which later turns never move, and the
+data-tool cooldown skips the two turns until it is inside a compiled request.
 
 A memory changed in the app reaches a live call as a `sarjy.context` notice in about 100–300 ms; a turn that starts
 inside that window may still send the old context to the provider, and that reply is discarded because the

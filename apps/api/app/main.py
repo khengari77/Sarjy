@@ -32,6 +32,7 @@ from app.services.jev_ui import JevUiClient
 from app.services.memory import MemoryService, OpenAIEmbedder
 from app.services.voices import DeepgramVoices, VoiceProvider, approved_voice_ids
 from app.services.weather import close_weather_client
+from app.services.web_search import close_search_client
 from app.services.wordle import HttpWordleSource, wordle_refresh_loop
 
 REFRESH_TASK_SHUTDOWN_TIMEOUT_SECONDS = 5
@@ -86,6 +87,7 @@ async def _shutdown(
             finally:
                 try:
                     await close_weather_client()
+                    await close_search_client()
                 finally:
                     await engine.dispose()
 
@@ -214,7 +216,8 @@ def _jev_ui_classifier(config: Settings, sessions) -> JevUiClient | None:
     async def reserve(_request) -> bool:
         return await reserve_jev_request(sessions, limit=config.jev_daily_requests)
 
-    return JevUiClient(config.jev_api_key, reserve)
+    # Tones (PERSONA_ENABLED) add the tone family and question to the one request each turn already makes.
+    return JevUiClient(config.jev_api_key, reserve, tones=config.persona_enabled)
 
 
 def engine_options(url: str, *, pool_size: int = 15) -> dict:
@@ -356,7 +359,7 @@ def create_app(
     app.state.settings = config
     set_global_limits(config.global_limits_enabled)
     app.state.ui_classifier = ui_classifier or classifier
-    app.state.classification_store = ClassificationStore()
+    app.state.classification_store = ClassificationStore(tones=config.persona_enabled)
     database, identity, cleanup_user, owned = build_dependencies(sessions, settings=config, clock=now)
 
     from app.routes.actions import register_action_routes
@@ -366,12 +369,12 @@ def create_app(
         app,
         database,
         identity,
-        owned,
         catalog,
         approved_voice_ids=approved,
     )
 
     embedder = embedding_adapter or OpenAIEmbedder(config.openai_api_key)
+    app.state.embedder = embedder
 
     async def semantic_search(db, *, owner_id, conversation_id, query, limit):
         try:
@@ -400,7 +403,6 @@ def create_app(
     from app.routes.memory import (
         changes_router,
         memory_proposal_card_router,
-        memory_proposal_router,
         memory_router,
     )
     from app.routes.onboarding import onboarding_router
@@ -408,14 +410,6 @@ def create_app(
     from app.routes.usage import usage_router
 
     app.include_router(memory_router(database, identity, embedder))
-    app.include_router(
-        memory_proposal_router(
-            database,
-            identity,
-            embedder,
-            secret=config.context_proposal_secret or config.agent_service_secret,
-        )
-    )
     app.include_router(
         memory_proposal_card_router(
             database,
@@ -429,7 +423,7 @@ def create_app(
     app.include_router(tones_router(identity, config=config))
     app.include_router(onboarding_router(database, identity))
 
-    from app.routes.context import register_context_routes, register_exclusion_routes
+    from app.routes.context import register_context_routes
     from app.routes.system import register_system_routes
     from app.routes.voice import LiveKitClients, register_voice_routes
     from app.routes.wordle import register_wordle_routes
@@ -467,8 +461,7 @@ def create_app(
         approved_voice_ids=approved,
         wordle_source=source,
     )
-    register_context_routes(app, config=config, database=database, identity=identity, semantic_search=semantic_search)
-    register_exclusion_routes(app, config=config, database=database, identity=identity)
+    register_context_routes(app, database=database, identity=identity)
     register_wordle_routes(app, config=config, database=database, identity=identity, source=source)
     if config.account_access_enabled:
         from app.routes.accounts import register_account_routes

@@ -13,7 +13,7 @@ from app.domain.routing import JEV_MODEL
 from app.infrastructure.database import Base, ContextOperation, Conversation, Identity, Memory, Turn
 from app.main import create_app
 from app.services import memory_observer, memory_producer, titles
-from app.services.memory_observer import regex_fact, run_memory_observer, turn_in_wordle
+from app.services.memory_observer import run_memory_observer, turn_in_wordle
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -35,17 +35,48 @@ def answers(*, fact="yes", tier="normal", negation="no", confidence=0.99):
     }
 
 
+def replacement_answers(body, replaces):
+    """Jev's answer to a replacement request: "yes" only for the saved facts named in ``replaces``."""
+    asked = body["questions"]
+    saved = {key: question["instructions"] for key, question in asked.items()}
+    return {
+        "model": JEV_MODEL,
+        "answers": {
+            key: {
+                "type": "choice",
+                "choice": "yes" if any(f'"{fact}"' in text for fact in replaces) else "no",
+                "confidence": 0.99,
+            }
+            for key, text in saved.items()
+        },
+    }
+
+
 class FakeJev:
-    def __init__(self, response=None, error=None):
+    """The observer's questions get ``response``; a replacement question says "yes" only to ``replaces``."""
+
+    def __init__(self, response=None, error=None, *, replaces=(), replacement=None):
         self.response = response
         self.error = error
+        self.replaces = replaces
+        self.replacement = replacement
         self.calls = []
 
     async def ask(self, request_id, body):
         self.calls.append((request_id, body))
         if self.error is not None:
             raise self.error
+        if any(key.startswith("replaces_") for key in body["questions"]):
+            if self.replacement is not None:
+                return self.replacement
+            return replacement_answers(body, self.replaces)
         return self.response
+
+    def observer_calls(self):
+        return [call for call in self.calls if "fact" in call[1]["questions"]]
+
+    def replacement_calls(self):
+        return [call for call in self.calls if "replaces_0" in call[1]["questions"]]
 
 
 class FakeFact:
@@ -182,15 +213,15 @@ def test_a_saved_fact_returns_the_change_the_app_shows_and_undo_removes_it(tmp_p
     assert _rows(file, "context_operations", "outcome") == [("undone",)]
 
 
-def test_the_regex_wording_is_used_without_a_deepseek_call(tmp_path, monkeypatch):
-    fake = _fake_fact(monkeypatch, "The speaker lives in Benghazi.")
+def test_deepseek_words_every_fact_even_one_the_regex_would_capture(tmp_path, monkeypatch):
+    fake = _fake_fact(monkeypatch, "I live in Benghazi.")
     file, base = configured(tmp_path)
     jev = FakeJev(answers())
     with TestClient(app_for(enabled(base), jev)) as client:
         headers = chat_with(client, file)
         _, change = exchange(client, headers, "I live in Benghazi.")
 
-    assert fake.calls == 0
+    assert fake.calls == 1
     assert change is not None
     assert [row[0] for row in memory_rows(file)] == ["I live in Benghazi"]
 
@@ -208,7 +239,7 @@ def test_auto_mode_never_arms_a_spoken_question_at_turn_start(tmp_path, monkeypa
         change = observe(client, headers, started["turn_id"])
 
     assert change is not None and change["kind"] == "memory_saved"
-    assert [row[0] for row in memory_rows(file)] == ["my name is Sam"]
+    assert [row[0] for row in memory_rows(file)] == ["My name is Sam"]
 
 
 def test_ask_mode_still_arms_the_spoken_question_and_the_observer_stays_out(tmp_path, monkeypatch):
@@ -280,13 +311,15 @@ def test_an_unfinished_reply_is_never_observed(tmp_path, monkeypatch, status):
     assert jev.calls == []
 
 
-def test_a_voice_command_is_never_observed(tmp_path, monkeypatch):
-    _fake_fact(monkeypatch, "I like dark mode.")
+# A chat rename names things ("my sister's wedding") but is a command, not news about the user (#42).
+@pytest.mark.parametrize("command", ["dark mode", "rename this chat to my sister's wedding"])
+def test_a_voice_command_is_never_observed(tmp_path, monkeypatch, command):
+    _fake_fact(monkeypatch, "My sister is getting married.")
     file, base = configured(tmp_path)
     jev = FakeJev(answers())
     with TestClient(app_for(enabled(base), jev)) as client:
         headers = chat_with(client, file)
-        _, change = exchange(client, headers, "dark mode")
+        _, change = exchange(client, headers, command)
 
     assert change is None
     assert jev.calls == []
@@ -309,6 +342,34 @@ def test_a_turn_that_already_used_a_memory_tool_is_skipped(tmp_path, monkeypatch
 
     assert jev.calls == []
     assert memory_rows(file) == []
+
+
+def test_a_save_the_tool_refused_still_leaves_the_turn_to_the_observer(tmp_path, monkeypatch):
+    # Hosted 3 Dec: on "I also really like espresso" the model re-sent "I live in Dubai"; the tool answered "already
+    # saved" and the espresso fact was lost because any memory tool call skipped the observer.
+    _fake_fact(monkeypatch, "I like green tea.")
+    file, base = configured(tmp_path)
+    jev = FakeJev(answers())
+    with TestClient(app_for(enabled(base), jev)) as client:
+        headers = chat_with(client, file)
+        turn_id = start(client, headers, FREE_FORM)["turn_id"]
+        with closing(sqlite3.connect(file)) as db, db:
+            db.execute(
+                "INSERT INTO tool_calls (id,turn_id,request_id,name,state,result) VALUES (?,?,?,?,?,?)",
+                (
+                    "call",
+                    turn_id,
+                    "request",
+                    "memory_propose",
+                    "completed",
+                    '{"status": "rejected", "error": "MEMORY_ALREADY_SAVED"}',
+                ),
+            )
+        finalize(client, headers, turn_id)
+        assert observe(client, headers, turn_id) is not None
+
+    assert jev.calls
+    assert [row for row in memory_rows(file) if "green tea" in str(row)]
 
 
 def test_a_turn_from_another_chat_is_never_observed(tmp_path, monkeypatch):
@@ -356,23 +417,33 @@ def test_jev_timeout_exception_writes_nothing(tmp_path, monkeypatch):
     assert memory_rows(file) == []
 
 
-def test_a_health_keyword_floor_is_not_saved_silently(tmp_path, monkeypatch):
+def test_a_fact_jev_is_unsure_about_is_still_saved_with_undo(tmp_path, monkeypatch):
+    # 2 Dec: "I've built Sergei", "I have a project called Electrosolve" and others were rated below 0.85, left
+    # pending and never asked about, so nothing became permanent. Automatic mode now saves them with Undo.
+    _fake_fact(monkeypatch, "I have a project called Electrosolve.")
+    file, base = configured(tmp_path)
+    jev = FakeJev(answers(confidence=0.6))
+    with TestClient(app_for(enabled(base), jev)) as client:
+        headers = chat_with(client, file)
+        _, change = exchange(client, headers, "I have a project called Electrosolve.")
+
+    assert change is not None and change["label"].startswith("Remembered:")
+    assert [content for (content,) in _rows(file, "memories", "content")] == ["I have a project called Electrosolve"]
+
+
+def test_a_health_fact_is_saved_with_undo_in_automatic_mode(tmp_path, monkeypatch):
+    # Owner, 2 Dec: Automatic mode never asks; health details are saved too and the app shows Undo.
     _fake_fact(monkeypatch, "I take metformin for diabetes.")
     file, base = configured(tmp_path)
     jev = FakeJev(answers(tier="normal"))
     with TestClient(app_for(enabled(base), jev)) as client:
         headers = chat_with(client, file)
         _, change = exchange(client, headers, "I take metformin for diabetes.")
-        # ASK keeps one pending proposal, shown on the memory panel's Save / Not now card, instead of a silent save.
-        chat = _rows(file, "conversations", "id")[0][0]
-        card = client.get(f"/v1/conversations/{chat}/memory/proposal")
-        assert card.status_code == 200, card.text
-        assert card.json()["proposal"]["text"] == "I take metformin for diabetes"
 
-    assert change is None
+    assert change is not None and change["label"].startswith("Remembered:")
     assert len(jev.calls) == 1
-    assert memory_rows(file) == []
-    assert [row[0] for row in _rows(file, "memory_write_requests", "state")] == ["proposed"]
+    states = [row[0] for row in _rows(file, "memory_write_requests", "state")]
+    assert "saved" in states and "proposed" not in states and "claimed" not in states
 
 
 def test_a_non_latin_fact_is_not_saved(tmp_path, monkeypatch):
@@ -385,12 +456,6 @@ def test_a_non_latin_fact_is_not_saved(tmp_path, monkeypatch):
 
     assert change is None
     assert memory_rows(file) == []
-
-
-def test_the_regex_fact_skips_negations():
-    assert regex_fact("I live in Benghazi.") == "I live in Benghazi"
-    assert regex_fact("I don't live in Cairo anymore.") is None
-    assert regex_fact("What is the weather?") is None
 
 
 async def _seed(tmp_path, *, deleted=False, snapshot=None):

@@ -9,12 +9,11 @@ import time
 from collections import deque
 from datetime import UTC, date, datetime
 
-from fastapi import Depends, HTTPException, Request
+from fastapi import Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings
-from app.domain.secrets import secret_matches
 from app.domain.wordle import WordleValidationError, resolve_puzzle_date
 from app.services.wordle import (
     WordleServiceError,
@@ -27,6 +26,7 @@ from app.services.wordle import (
     reset_game,
     submit_guess,
 )
+from app.services.wordle_tools import give_up_speech
 
 GUESS_LIMIT = 30
 GUESS_WINDOW_SECONDS = 60.0
@@ -128,7 +128,7 @@ def register_wordle_routes(app, *, config: Settings, database, identity, source:
     _register_reset_route(app, config=config, database=database, identity=identity, source=source, limiter=limiter)
     _register_player_routes(app, config=config, database=database, identity=identity, source=source, limiter=limiter)
     _register_check_route(app, config=config, database=database, identity=identity, source=source)
-    _register_refresh_route(app, config=config, database=database, source=source)
+    _register_hint_route(app, config=config, database=database, identity=identity, source=source)
     return limiter
 
 
@@ -189,6 +189,17 @@ def _register_player_routes(app, *, config: Settings, database, identity, source
         }
 
 
+def _register_hint_route(app, *, config: Settings, database, identity, source: WordleSource):
+    @app.get("/v1/wordle/hint")
+    async def hint(user=Depends(identity), db: AsyncSession = Depends(database)):
+        """What "reveal the answer" or "I give up" says: a hint mid-game, the answer only once the game is over."""
+        if not config.wordle_enabled:
+            raise HTTPException(503, detail={"code": "WORDLE_DISABLED"})
+        puzzle = await _ensure_today(db, config=config, source=source)
+        game = await _game_or_unavailable(db, owner_id=user.id, day=date.fromisoformat(puzzle.puzzle_date))
+        return {"spoken": give_up_speech(await game_view(db, game, answer=puzzle.answer), puzzle.answer)}
+
+
 def _register_check_route(app, *, config: Settings, database, identity, source: WordleSource):
     @app.post("/v1/wordle/guesses/check")
     async def check(body: GuessCheckInput, user=Depends(identity), db: AsyncSession = Depends(database)):
@@ -200,17 +211,3 @@ def _register_check_route(app, *, config: Settings, database, identity, source: 
         # List membership only: comparing against today's answer here would let a caller probe for it.
         # A real guess still always accepts the answer (submit_guess).
         return {"word": word, "allowed": word in allowed_words()}
-
-
-def _register_refresh_route(app, *, config: Settings, database, source: WordleSource):
-    @app.post("/internal/wordle/refresh")
-    async def refresh(request: Request, db: AsyncSession = Depends(database)):
-        if not secret_matches(request.headers.get("x-agent-secret", ""), config.agent_service_secret):
-            raise HTTPException(401, detail={"code": "WORKER_AUTH_REQUIRED"})
-        if not config.wordle_enabled:
-            raise HTTPException(503, detail={"code": "WORDLE_DISABLED"})
-        try:
-            puzzle = await ensure_today(db, source=source, timezone=config.wordle_timezone)
-        except WordleServiceError as exc:
-            raise HTTPException(exc.status, detail={"code": exc.code}) from exc
-        return {"date": puzzle.puzzle_date, "available": True, "source": puzzle.source}

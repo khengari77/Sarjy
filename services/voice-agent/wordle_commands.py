@@ -24,6 +24,7 @@ _GUESS_PATTERNS = tuple(re.compile(str(pattern)) for pattern in _SPEC["guess_int
 _SPELLED = re.compile(str(_SPEC["spelled_pattern"]))
 _EXACT = {kind: re.compile(str(pattern)) for kind, pattern in _SPEC["exact"].items()}
 _RESET_ACTIVE = re.compile(str(_SPEC["reset_active"]))
+_QUIT_ACTIVE = re.compile(str(_SPEC["quit_active"]))
 _AMBIGUOUS_PLAY = re.compile(str(_SPEC["ambiguous_play"]))
 _AMBIGUOUS_ACTION = re.compile(str(_SPEC["ambiguous_action"]))
 
@@ -62,16 +63,18 @@ def _guess_intent(normalized: str) -> str | None:
 
 
 def _open_game_kind(normalized: str) -> str | None:
-    """Intents that count only while a game is open: guesses, spelled letters and a bare reset."""
+    """Intents that count only while a game is open: guesses, spelled letters, a bare reset and a loose close."""
     guess = _guess_intent(normalized)
     if guess:
         return guess
     if _SPELLED.match(re.sub(r"\s+(?:please|for me)$", "", normalized).strip()):
         return "guess"
-    return "reset" if _RESET_ACTIVE.match(normalized) else None
+    if _RESET_ACTIVE.match(normalized):
+        return "reset"
+    return "quit" if _QUIT_ACTIVE.match(normalized) else None
 
 
-def command_kind(text: str, *, reveal_pending: bool = False, wordle_active: bool = False) -> str | None:
+def command_kind(text: str, *, answer_pending: bool = False, wordle_active: bool = False) -> str | None:
     """Return the recognized command kind, or ``None`` for ordinary speech.
 
     Guess-style intents (guess phrases, spelled letters, bare play/start/open/game)
@@ -83,7 +86,7 @@ def command_kind(text: str, *, reveal_pending: bool = False, wordle_active: bool
     if not normalized:
         return None
 
-    if reveal_pending:
+    if answer_pending:
         if _EXACT["confirm"].match(normalized):
             return "confirm"
         if _EXACT["cancel"].match(normalized):
@@ -104,8 +107,20 @@ def command_kind(text: str, *, reveal_pending: bool = False, wordle_active: bool
     return None
 
 
-def is_wordle_command(text: str, *, reveal_pending: bool = False, wordle_active: bool = False) -> bool:
-    return command_kind(text, reveal_pending=reveal_pending, wordle_active=wordle_active) is not None
+def is_wordle_command(text: str, *, answer_pending: bool = False, wordle_active: bool = False) -> bool:
+    return command_kind(text, answer_pending=answer_pending, wordle_active=wordle_active) is not None
+
+
+def is_close_request(text: str) -> bool:
+    """A whole-utterance request to close the open Wordle popup ("close Wordle", "close word", "I'm done")."""
+    normalized = normalize_utterance(text)
+    return bool(_EXACT["quit"].match(normalized) or _QUIT_ACTIVE.match(normalized))
+
+
+def is_yes_or_no(text: str) -> bool:
+    """A bare yes or no ("Yes.", "no thanks"); "stop" is left out because it may mean stop playing."""
+    normalized = normalize_utterance(text)
+    return normalized != "stop" and bool(_EXACT["confirm"].match(normalized) or _EXACT["cancel"].match(normalized))
 
 
 def parse_say_payload(payload: str) -> str:

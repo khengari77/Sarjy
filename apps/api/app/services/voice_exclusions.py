@@ -10,7 +10,7 @@ replayed or cross-conversation token never changes context state.
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Literal
 from uuid import uuid4
@@ -20,18 +20,15 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.commands import CommandKind, CommandResult
-from app.domain.context_operations import sign_proposal, verify_proposal
+from app.domain.context_operations import budget_removal_authorized, sign_proposal, verify_proposal
 from app.infrastructure.database import ContextExclusion, ContextOperation, Memory, now
 from app.services.authorization import owned_conversation
+from app.services.call_confirmations import CALL_CONTROL_PROPOSAL
 from app.services.context_operations import (
     EXCLUDE,
     ContextOperationError,
     MemorySearcher,
-    budget_removal_authorized,
-    confirm_proposal,
-    create_exclusion_proposal,
     has_content_words,
-    keyword_search,
     undo_operation,
 )
 from app.services.memory_erasure_lock import lock_owner_memories
@@ -50,6 +47,9 @@ EXCLUDE_PROPOSAL = "exclude_proposal"
 RESTORE_PROPOSAL = "restore_proposal"
 HIDE_PROPOSAL = HIDE_OPERATION
 PROPOSAL_TYPES = (EXCLUDE_PROPOSAL, RESTORE_PROPOSAL, HIDE_PROPOSAL)
+# Every one-shot question a later turn retires: the memory proposals and an ask-first call control. One supersede
+# statement covers both, so only one pending kind can exist and a plain turn costs no extra statement.
+ONE_SHOT_TYPES = (*PROPOSAL_TYPES, CALL_CONTROL_PROPOSAL)
 PENDING = "proposed"
 APPLIED = "applied"
 DECLINED = "declined"
@@ -145,49 +145,43 @@ def _number_word(count: int) -> str:
     return words.get(count, str(count))
 
 
-def _ambiguity_spoken(candidates) -> str:
-    names = [_snippet(candidate.content, 55) for candidate in candidates[:3]]
-    if len(candidates) == 2:
-        listing = f"{names[0]} and {names[1]}"
-    elif len(candidates) == 3:
-        listing = f"{names[0]}, {names[1]}, and {names[2]}"
-    else:
-        listing = f"{names[0]}, {names[1]}, and {names[2]}, plus {len(candidates) - 3} more"
-    return f"I have {_number_word(len(candidates))} matches: {listing}. Which one?"
+async def _supersede_pending(
+    db: AsyncSession, owner_id: str, conversation_id: str, keep_key: str | None = None
+) -> tuple[bool, dict | None]:
+    """Retire any pending proposal or call-control question except ``keep_key``'s row.
+
+    Returns whether a row was retired, and the payload of the still-pending ``keep_key`` row: the question a
+    replayed ask turn recorded the first time, which it must repeat before anything else runs. One ``SELECT``
+    covers both, so a plain turn still costs no extra statement.
+    """
+    scope = [
+        ContextOperation.owner_id == owner_id,
+        ContextOperation.conversation_id == conversation_id,
+        ContextOperation.command_type.in_(ONE_SHOT_TYPES),
+        ContextOperation.outcome == PENDING,
+    ]
+    rows = (await db.execute(select(ContextOperation.idempotency_key, ContextOperation.payload).where(*scope))).all()
+    kept = next((payload for key, payload in rows if keep_key is not None and key == keep_key), None)
+    if all(key == keep_key for key, _ in rows):
+        return False, kept
+    if keep_key is not None:
+        scope.append(ContextOperation.idempotency_key != keep_key)
+    result = await db.execute(update(ContextOperation).where(*scope).values(outcome=SUPERSEDED))
+    return result.rowcount > 0, kept
 
 
-async def _supersede_pending(db: AsyncSession, owner_id: str, conversation_id: str) -> bool:
-    """Retire any pending proposal; report whether one existed."""
-    pending_id = await db.scalar(
-        select(ContextOperation.id)
-        .where(
-            ContextOperation.owner_id == owner_id,
-            ContextOperation.conversation_id == conversation_id,
-            ContextOperation.command_type.in_(PROPOSAL_TYPES),
-            ContextOperation.outcome == PENDING,
-        )
-        .limit(1)
-    )
-    if pending_id is None:
-        return False
-    result = await db.execute(
-        update(ContextOperation)
-        .where(
-            ContextOperation.owner_id == owner_id,
-            ContextOperation.conversation_id == conversation_id,
-            ContextOperation.command_type.in_(PROPOSAL_TYPES),
-            ContextOperation.outcome == PENDING,
-        )
-        .values(outcome=SUPERSEDED)
-    )
-    return result.rowcount > 0
+async def discard_pending(
+    db: AsyncSession, *, owner_id: str, conversation_id: str, keep_key: str | None = None
+) -> dict | None:
+    """Disarm the pending proposal (or call-control question) when the user moves on to something else.
 
-
-async def discard_pending(db: AsyncSession, *, owner_id: str, conversation_id: str) -> None:
-    """Disarm the pending proposal when the user moves to another memory request."""
+    Returns the payload of the still-pending ``keep_key`` row (see ``_supersede_pending``), else ``None``.
+    """
     # Every utterance checks this: only write and commit when a proposal is armed.
-    if await _supersede_pending(db, owner_id, conversation_id):
+    retired, kept = await _supersede_pending(db, owner_id, conversation_id, keep_key)
+    if retired:
         await db.commit()
+    return kept
 
 
 async def _record_pending(
@@ -295,83 +289,6 @@ async def _finish_pending(
 async def _stale(db: AsyncSession, row: ContextOperation, request_id: str, detail: str, spoken: str) -> CommandResult:
     response = _unchanged(request_id, detail, spoken)
     await _finish_pending(db, row, SUPERSEDED, response, request_id)
-    return response
-
-
-async def propose_exclusion(
-    db: AsyncSession,
-    *,
-    owner_id: str,
-    conversation_id: str,
-    target: str,
-    request_id: str,
-    secret: str,
-    search: MemorySearcher = keyword_search,
-) -> CommandResult:
-    """Find the target, then ask for consent without changing context."""
-    if not secret:
-        return _unsupported(
-            request_id,
-            "CONTEXT_PROPOSALS_NOT_CONFIGURED",
-            "Memory changes by voice aren't available right now. Nothing was changed.",
-        )
-    replay = await _replay_proposal(
-        db, owner_id=owner_id, conversation_id=conversation_id, command_type=EXCLUDE_PROPOSAL, request_id=request_id
-    )
-    if replay is not None:
-        return replay
-    # A new request always retires the previous question, even when this one
-    # turns out to be ambiguous or unmatched.
-    await discard_pending(db, owner_id=owner_id, conversation_id=conversation_id)
-    candidates = tuple(
-        await search(
-            db,
-            owner_id=owner_id,
-            conversation_id=conversation_id,
-            query=target,
-            limit=MATCH_LIMIT,
-        )
-    )
-    if not candidates:
-        return _unchanged(
-            request_id,
-            "MEMORY_TARGET_NOT_FOUND",
-            f"I couldn't find anything matching {_snippet(target, 100)}; nothing was changed.",
-        )
-    if len(candidates) > 1:
-        return _needs_confirmation(request_id, "MEMORY_TARGET_AMBIGUOUS", _ambiguity_spoken(candidates))
-
-    candidate = candidates[0]
-    expires_at = _expires_at()
-    proposal = await create_exclusion_proposal(
-        db,
-        owner_id=owner_id,
-        conversation_id=conversation_id,
-        memory_ids=(candidate.id,),
-        secret=secret,
-        expires_at=expires_at,
-    )
-    response = _needs_confirmation(
-        request_id,
-        "MEMORY_EXCLUSION_PROPOSED",
-        f"Exclude '{_snippet(candidate.content, 90)}' from this conversation? Say yes to exclude, or no.",
-    )
-    await _record_pending(
-        db,
-        owner_id=owner_id,
-        conversation_id=conversation_id,
-        command_type=EXCLUDE_PROPOSAL,
-        payload={
-            "kind": "exclude",
-            "token": proposal["proposal"],
-            "memory_id": candidate.id,
-            "content": candidate.content,
-            "expires_at": expires_at,
-            "response": response.model_dump(mode="json"),
-        },
-        request_id=request_id,
-        revision=proposal["revision"],
-    )
     return response
 
 
@@ -928,49 +845,6 @@ async def propose_restore(
     return response
 
 
-async def _apply_exclusion(
-    db: AsyncSession,
-    *,
-    pending: ContextOperation,
-    owner_id: str,
-    conversation_id: str,
-    token: str,
-    request_id: str,
-    secret: str,
-) -> CommandResult:
-    conversation = await owned_conversation(db, owner_id, conversation_id)
-    try:
-        result = await confirm_proposal(
-            db,
-            owner_id=owner_id,
-            conversation_id=conversation_id,
-            proposal=token,
-            expected_revision=conversation.revision,
-            idempotency_key=_token_key(token),
-            secret=secret,
-        )
-    except ContextOperationError as exc:
-        if exc.code in STALE_CODES:
-            return await _stale(
-                db,
-                pending,
-                request_id,
-                exc.code,
-                "That exclusion request is no longer valid. Nothing was changed.",
-            )
-        await _finish_pending(db, pending, SUPERSEDED, _failed(request_id, exc.code), request_id)
-        return _failed(request_id, exc.code)
-    content = str((pending.payload or {}).get("content") or "that memory")
-    response = _applied(
-        request_id,
-        "MEMORY_EXCLUDED",
-        f"Excluded '{_snippet(content, 80)}' from this conversation. Say undo that exclusion to restore it.",
-        result["operation_id"],
-    )
-    await _finish_pending(db, pending, APPLIED, response, request_id)
-    return response
-
-
 async def _apply_restore(
     db: AsyncSession,
     *,
@@ -1128,16 +1002,6 @@ async def _apply_pending(
     if isinstance(expires_at, int) and expires_at < _now_timestamp():
         return await _stale(db, pending, request_id, "PROPOSAL_EXPIRED", "That request expired. Nothing was changed.")
     kind = payload.get("kind")
-    if kind == "exclude":
-        return await _apply_exclusion(
-            db,
-            pending=pending,
-            owner_id=owner_id,
-            conversation_id=conversation_id,
-            token=token,
-            request_id=request_id,
-            secret=secret,
-        )
     if kind == "restore":
         return await _apply_restore(
             db,
@@ -1167,16 +1031,25 @@ async def resolve_confirmation(
     *,
     owner_id: str,
     conversation_id: str,
-    confirmed: bool,
+    confirmed: bool | None,
     request_id: str,
     secret: str,
+    decide: Callable[[], Awaitable[bool | None]] | None = None,
 ) -> CommandResult | None:
-    """Apply or discard the pending proposal; ``None`` means "not a command"."""
+    """Apply or discard the pending proposal; ``None`` means "not a command".
+
+    ``confirmed`` is the exact yes/no words' answer. When it is ``None``, ``decide`` (Jev's answer) is asked only once a
+    proposal is actually pending, so a turn with nothing pending never waits for it.
+    """
     replay = await _resolved_replay(db, owner_id=owner_id, conversation_id=conversation_id, request_id=request_id)
     if replay is not None:
         return replay
     pending = await _pending(db, owner_id=owner_id, conversation_id=conversation_id)
     if pending is None:
+        return None
+    if confirmed is None and decide is not None:
+        confirmed = await decide()
+    if confirmed is None:
         return None
     if not confirmed:
         response = _unchanged(request_id, "MEMORY_CHANGE_DECLINED", "Okay, I won't change anything.")
@@ -1220,7 +1093,6 @@ __all__ = [
     "GLOBAL_RETRACTION_SPOKEN",
     "global_retraction_refusal",
     "hide_target",
-    "propose_exclusion",
     "propose_restore",
     "resolve_confirmation",
     "undo_last_hide",

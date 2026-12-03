@@ -71,12 +71,12 @@ def test_budget_provider_is_deepgram_tts():
 
 def test_worker_credentials_require_deepgram_tts_only():
     values = {"DEEPGRAM_API_KEY": "d", "DEEPSEEK_API_KEY": "s"}
-    assert provider_credentials(values, "deepseek_direct") == {
+    assert provider_credentials(values) == {
         "DEEPGRAM_API_KEY": "d",
         "DEEPSEEK_API_KEY": "s",
     }
     with pytest.raises(ValueError, match="DEEPGRAM_API_KEY"):
-        provider_credentials({"DEEPSEEK_API_KEY": "s"}, "deepseek_direct")
+        provider_credentials({"DEEPSEEK_API_KEY": "s"})
 
 
 class RecordingTTS:

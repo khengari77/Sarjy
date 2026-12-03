@@ -45,6 +45,7 @@
       "label": { "en": "Get around", "ar": "التنقل" },
       "phrases": [
         { "text": "show my conversations", "kind": "exact", "action": "ShowConversationHistory" },
+        { "text": "rename this chat to Paris trip", "kind": "rename" },
         { "text": "open the memory explorer", "kind": "exact", "action": "OpenMemoryExplorer" },
         { "text": "help", "kind": "exact", "action": "ShowHelp" }
       ]

@@ -47,4 +47,6 @@ export interface WordleGamePort {
   guessWord(word: string, requestId: string): Promise<GuessOutcome>;
   /** True/false from the server word list; null when it could not be checked (the guess itself still is). */
   checkWord(word: string): Promise<boolean | null>;
+  /** The server's give-up line: a hint mid-game, the answer once over; null when it could not be fetched. */
+  hint(): Promise<string | null>;
 }

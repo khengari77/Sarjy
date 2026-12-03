@@ -50,8 +50,6 @@ Helpers:
   both choices: a `no-referrer` document sends `Origin: null` on native form
   posts and fails SvelteKit's production CSRF check, and `no-store` must have
   one owner so a load and a form action do not both set it.
-- `nextPath(pathname, search)` — removes a `token` query parameter (old
-  shared-token links) from the query and rebuilds the path.
 - `refused(status, message)` and `redirected(location)` — small responses with
   `no-store`/`no-referrer`; redirects are `303`.
 
@@ -106,7 +104,7 @@ Files:
 | `parseProtectedMode` | Parses the gate switch. | `string \| null \| undefined` -> `boolean` | `'true'` -> true; `'false'`, unset or null -> false; anything else throws. |
 | `parseAccountMode` | Parses the account switch with the same strictness. | `string \| null \| undefined` -> `boolean` | Throws `ACCOUNT_ACCESS_ENABLED must be exactly "true" or "false"`. |
 | `isLocalOrigin` | Whether an ORIGIN is a developer machine. | `string \| undefined` -> `boolean` | Missing/empty is local; only `localhost`, `127.0.0.1` and `::1`; an unparseable value is not local. |
-| `safeNextPath` | Sanitises a post-login destination. | `string \| null \| undefined` -> `string` | Returns a same-origin absolute path or `/`. Rejects non-`/` starts, `//`, `/\`, any backslash, control characters and DEL, a URL that resolves off `https://sarjy.invalid`, a pathname that no longer starts with `/` or starts with `//`, and exactly `/logout`. Removes a `token` query parameter; keeps `search` and `hash`. |
+| `safeNextPath` | Sanitises a post-login destination. | `string \| null \| undefined` -> `string` | Returns a same-origin absolute path or `/`. Rejects non-`/` starts, `//`, `/\`, any backslash, control characters and DEL, a URL that resolves off `https://sarjy.invalid`, a pathname that no longer starts with `/` or starts with `//`, and exactly `/logout`. Keeps `search` and `hash`. |
 
 ## The shell layout and entry styling
 

@@ -7,9 +7,6 @@ import {
   loadMemories,
   matchesOutsideLoaded,
   visibilityFailureText,
-  mutationFailure,
-  newIdempotencyKey,
-  previewExclusion,
   provenance,
   relevantHits,
   retrievedIds,
@@ -124,43 +121,9 @@ it('loads a paginated owner list for the selected conversation', async () => {
   );
 });
 
-it('previews an exact-id exclusion and sends no client-side ids to confirmation', async () => {
-  const fetch = vi.fn().mockResolvedValue(Response.json({ proposal: 'signed' }));
-  vi.stubGlobal('fetch', fetch);
-  await previewExclusion('conversation-1', ['memory-1']);
-  expect(fetch).toHaveBeenCalledWith(
-    '/api/v1/conversations/conversation-1/context/exclusions',
-    expect.objectContaining({ method: 'POST', body: JSON.stringify({ memory_ids: ['memory-1'] }) }),
-  );
-});
-
-it('never claims nothing changed when a mutation outcome is unknown', () => {
-  const unknown = mutationFailure(new TypeError('network down'));
-  expect(unknown.kind).toBe('unknown');
-  expect(unknown.message).toContain('did not confirm whether the change was applied');
-  expect(unknown.message).not.toContain('Nothing was changed');
-  expect(unknown.message.toLowerCase()).not.toContain('openai');
-
-  const serverError = mutationFailure(new Error('HTTP_503'));
-  expect(serverError.kind).toBe('unknown');
-
-  const rejected = mutationFailure(new Error('REVISION_CONFLICT'));
-  expect(rejected.kind).toBe('rejected');
-  expect(rejected.message).toContain('Nothing was excluded');
-
-  const notFound = mutationFailure(new Error('HTTP_404'));
-  expect(notFound.kind).toBe('rejected');
-});
-
 it('keeps read failures truthful without promising an outcome', () => {
   expect(friendlyMemoryError('API_UNAVAILABLE').length).toBeGreaterThan(0);
   expect(friendlyMemoryError('API_UNAVAILABLE').toLowerCase()).not.toContain('openai');
-});
-
-it('creates bounded idempotency keys', () => {
-  const key = newIdempotencyKey('memory-exclude');
-  expect(key.startsWith('memory-exclude-')).toBe(true);
-  expect(key.length).toBeLessThanOrEqual(100);
 });
 
 it('keeps read failures read-shaped so they never contradict a confirmed change', () => {

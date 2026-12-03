@@ -107,6 +107,25 @@ because the delete already succeeded. `deleteConversation` treats
 flight, or when the row's conversation is the live call. The live-call menu item
 carries `aria-describedby` pointing at the "end the call first" note.
 
+### Renaming (#42)
+
+The row menu lists Rename, then Delete. `ChatRowMenu.svelte` renders the menu's items and owns the rename flow; the
+sidebar keeps the menu itself, the delete flow and focus. Rename opens `RenameForm.svelte` in place of the items: a
+labelled text field ("Chat name", at most 120 characters) holding the current title, already selected, so typing
+replaces it. Enter saves and Escape (the menu's own Escape handling) closes the menu without saving. Save is disabled
+while the field is blank or a save is running.
+
+`ChatRowMenu.save` closes the menu without a request when the trimmed title is unchanged. Otherwise it calls the
+sidebar's `onrename(id, title)`, which goes through the selection controller's `rename` to the store's `rename`:
+`renameConversation` sends `PUT /v1/conversations/{id}/title`, and the row shows the title the server stored (it may be
+trimmed). A failure keeps the menu open with the "Could not rename this chat" alert and gives focus back to the field.
+A live call's chat can be renamed; only Delete is blocked during a call. While the field is open, `onMenuKeydown`
+leaves Tab and the arrow keys to the field and its buttons, and a pointerdown outside or Escape cannot close the menu
+while a save is in flight.
+
+A rename by voice or typed command ("rename this chat to Paris trip") is done by the API, which answers with a
+`RenameConversation` command result; `+page.svelte`'s `applyCommand` then reloads the list so the new title shows.
+
 ### Menus, keyboard and focus
 
 `toggleMenu` closes an open menu or opens the row's menu, stores the trigger,
@@ -165,18 +184,21 @@ Arabic titles therefore match without diacritics or hamza variants.
 | Symbol | Behaviour |
 | --- | --- |
 | `ConversationState` | The list, current chat, turns, tool calls, loading, list error and retrying flag. |
-| `createConversationStore(state, deps)` | Returns `refresh`, `reload`, `retry`, `dispose`, `createChat`, `ensureConversation`, `select` and `remove`. |
-| `createSelectionController(deps)` | Returns `requestSelect`, `confirmSwitch`, `create` and `remove`, applying the live-call confirmation rules. |
+| `createConversationStore(state, deps)` | Returns `refresh`, `reload`, `retry`, `dispose`, `createChat`, `ensureConversation`, `select`, `remove` and `rename`. |
+| `renameConversation(id, title)` | `PUT /v1/conversations/{id}/title` (in `chat/session.ts`); answers with the stored chat. |
+| `createSelectionController(deps)` | Returns `requestSelect`, `confirmSwitch`, `create`, `remove` and `rename`, applying the live-call confirmation rules; `rename` returns `''` or the failure code. |
 
 ## Components
 
 | Component | Props and callbacks | What it renders and which module it uses |
 | --- | --- | --- |
-| `HistoryPanel.svelte` | `conversation: ConversationState`, `voice: VoiceState`, `arabic`, `busy`, `selection`, `onreload` | Forwards the list, loading, error and retrying flags to `ConversationList`; passes `callConversation` only while the voice is live or connecting; wires select, create, delete and retry to the selection controller and `onreload`. |
-| `ChatHistorySidebar.svelte` | `conversations`, `current`, `arabic`, `busy`, `loading`, `error`, `retrying`, `callConversation`; callbacks `onselect(id)`, `oncreate()`, `onretry()`, `ondelete(id) => Promise<string>` | Renders the drawer close button, New conversation, the Wordle quick entry, the search input, the RECENT label, the error/loading/empty/no-match/list states and the footer. Uses `filterConversations`, `deleteFocusIndex`, `focusAfterDelete`, `focusConfirmAction`, `focusMenuItem`, `moveMenuFocus`, `wordsFor` and `history.css`. |
-| `HistorySearch.svelte` | `arabic`, `query` (bindable, default `''`) | Accessible search input with an icon and a clear button when the query is non-empty. |
-| `HistoryEmpty.svelte` | `arabic`, `mode: 'empty' \| 'noMatches'`, `onclear` | The empty-list hint with a voice or message-box prompt, or the no-match message with Clear search. |
-| `HistoryFooter.svelte` | `arabic` | A workspace row with an avatar, "Your workspace", the Open-Meteo weather-data credit and "Voice Context Studio". |
+| `HistoryPanel.svelte` | `conversation: ConversationState`, `voice: VoiceState`, `busy`, `selection`, `onreload` | Forwards the list, loading, error and retrying flags to `ConversationList`; passes `callConversation` only while the voice is live or connecting; wires select, create, delete and retry to the selection controller and `onreload`. |
+| `ChatHistorySidebar.svelte` | `conversations`, `current`, `busy`, `loading`, `error`, `retrying`, `callConversation`; callbacks `onselect(id)`, `oncreate()`, `onretry()`, `ondelete(id) => Promise<string>`, `onrename(id, title) => Promise<string>` | Renders the drawer close button, New conversation, the Wordle quick entry, the search input, the RECENT label, the error/loading/empty/no-match/list states and the footer. Uses `filterConversations`, `deleteFocusIndex`, `focusAfterDelete`, `focusConfirmAction`, `focusMenuItem`, `moveMenuFocus`, `wordsFor` and `history.css`. |
+| `HistorySearch.svelte` | `query` (bindable, default `''`) | Accessible search input with an icon and a clear button when the query is non-empty. |
+| `HistoryEmpty.svelte` | `mode: 'empty' \| 'noMatches'`, `onclear` | The empty-list hint with a voice or message-box prompt, or the no-match message with Clear search. |
+| `HistoryFooter.svelte` | none | A workspace row with an avatar, "Your workspace", the Open-Meteo weather-data credit and "Voice Context Studio". |
+| `ChatRowMenu.svelte` | `chat`, `words`, `busy`, `live`, `confirmingDelete`, `deleting`, `deleteError`, bindable `editing` and `saving`; `onaskdelete`, `oncanceldelete`, `onconfirmdelete`, `onrename(title)`, `onclose()` | The row menu's items (Rename, Delete and the live-call note), the rename form or the delete confirmation. |
+| `RenameForm.svelte` | `words`, `chatId`, `title`, `saving`, `error`, `oncancel`, `onsave(title)` | The labelled title field with Cancel and Save; `onsave` gets the trimmed title, never a blank one. |
 | `DeleteConfirm.svelte` | `words: Words`, `busy`, `deleting`, `error`, `oncancel`, `onconfirm` | An inline confirmation group with the title and warning, a soft-disabled Cancel, a Delete button disabled while busy or deleting (label "Deleting…") and an error alert. |
 | `history.css` | none | Left-rail styling for geometry, actions, search, rows, menus, delete confirmation, empty state, footer and responsive states. |
 
@@ -189,6 +211,8 @@ Arabic titles therefore match without diacritics or hamza variants.
 | [`apps/web/src/lib/history/HistorySearch.svelte`](../../../../apps/web/src/lib/history/HistorySearch.svelte) | Search input and clear action. |
 | [`apps/web/src/lib/history/HistoryEmpty.svelte`](../../../../apps/web/src/lib/history/HistoryEmpty.svelte) | Empty-list and no-match states. |
 | [`apps/web/src/lib/history/HistoryFooter.svelte`](../../../../apps/web/src/lib/history/HistoryFooter.svelte) | Workspace footer and credits. |
+| [`apps/web/src/lib/history/ChatRowMenu.svelte`](../../../../apps/web/src/lib/history/ChatRowMenu.svelte) | A row menu's items and the rename flow. |
+| [`apps/web/src/lib/history/RenameForm.svelte`](../../../../apps/web/src/lib/history/RenameForm.svelte) | The rename field. |
 | [`apps/web/src/lib/history/DeleteConfirm.svelte`](../../../../apps/web/src/lib/history/DeleteConfirm.svelte) | Inline delete confirmation with focus retention. |
 | [`apps/web/src/lib/history/chatSearch.ts`](../../../../apps/web/src/lib/history/chatSearch.ts) | Arabic-aware client-side title search. |
 | [`apps/web/src/lib/history/deleteFlow.ts`](../../../../apps/web/src/lib/history/deleteFlow.ts) | Focus targets after a delete or a failure. |
@@ -224,6 +248,8 @@ the conversation-store unit test pin the behaviour.
   conversation without starting a microphone session, the empty state, a live
   call's switch and new conversation, inline delete, the in-flight delete lock,
   and refused or failed deletes.
+- [`apps/web/test/history-rename.spec.ts`](../../../../apps/web/test/history-rename.spec.ts) covers renaming from the
+  menu (Enter saves, Escape keeps the old name, a blank name cannot be saved) and a voice rename refreshing the list.
 - [`apps/web/test/history-retry.spec.ts`](../../../../apps/web/test/history-retry.spec.ts) covers a transient failure recovering
   automatically and an exhausted automatic retry followed by manual Retry.
 - [`apps/web/src/lib/voice/conversations.retry.test.ts`](../../../../apps/web/src/lib/voice/conversations.retry.test.ts) pins the retry delays,

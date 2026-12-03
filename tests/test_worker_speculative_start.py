@@ -77,7 +77,7 @@ class Harness:
             return httpx.Response(200, json=snapshot_for("turn-2", self.next_messages))
         return httpx.Response(200, json={})
 
-    async def attempt(self, provider, kind, request, tools, tool_choice):
+    async def attempt(self, provider, request, tools, tool_choice):
         self.calls.append((request.turn_id, tool_choice))
         yield SimpleNamespace(kind="text", text="You're welcome.")
 
@@ -274,3 +274,49 @@ def test_a_used_speculation_sends_no_reservation(monkeypatch):
     stages = harness.run(scenario)
     assert stages["speculation_used"] == 1
     assert reserves(harness) == 0 and "llm_reserve_ms" not in stages
+
+
+def test_the_answer_to_a_call_question_is_owned_and_never_speculated(monkeypatch):
+    # "Yes please." is not a memory answer, so only the open call question ("End the call?") keeps the model out.
+    harness = Harness(monkeypatch, next_messages=matching_messages("Yes please."))
+
+    async def scenario(agent):
+        agent.call_question_open = True
+        message, context = user_message("Yes please.")
+        await agent.compile(message)
+        early = agent._start_reply_early(message, agent.prepared["m2"]["context"], context, list(agent.tools), None)
+        return agent.speculation, early, agent.call_question_open, agent.call_answer
+
+    assert harness.run(scenario) == (None, None, False, "m2")
+    assert harness.calls == []
+
+
+def test_any_other_reply_closes_the_call_question_and_speculates_as_usual(monkeypatch):
+    # Jev may still hear "yeah sure" as a yes at /command (R2); an early reply started for it is dropped then, so a
+    # reply that misses the exact words keeps its early start (review of #437: no added wait before the first audio).
+    harness = Harness(monkeypatch, next_messages=matching_messages())
+
+    async def scenario(agent):
+        agent.call_question_open = True
+        message, _ = user_message("Thanks!")
+        await agent.compile(message)
+        spec = agent.speculation
+        if spec is not None:
+            await spec.early.discard()
+        return spec is not None, agent.call_question_open, agent.call_answer
+
+    assert harness.run(scenario) == (True, False, None)
+
+
+def test_the_reply_after_a_closed_call_question_speculates_as_usual(monkeypatch):
+    harness = Harness(monkeypatch, next_messages=matching_messages())
+
+    async def scenario(agent):
+        message, _ = user_message("Thanks!")
+        await agent.compile(message)
+        spec = agent.speculation
+        if spec is not None:
+            await spec.early.discard()
+        return spec is not None, agent.call_answer
+
+    assert harness.run(scenario) == (True, None)

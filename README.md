@@ -23,10 +23,11 @@ controls.
   and the worker.
 
 Providers: Deepgram for speech-to-text and Aura-2 text-to-speech; DeepSeek for
-generation (the only generation model, `DEFAULT_LLM_PROVIDER=deepseek_direct`);
+generation (the only generation model);
 OpenAI for memory embeddings only; Jev for UI-command
 classification when `JEV_API_KEY` is set and `JEV_COMMANDS_ENABLED` is not
-`false`; Open-Meteo for weather; Supabase Auth
+`false`; Open-Meteo for weather; DeepSeek's search API for web lookups when
+`WEB_SEARCH_ENABLED` is on; Supabase Auth
 for account credentials. Aura-2 is used as an English voice here: a non-English
 TTS choice raises `TTS_LANGUAGE_UNSUPPORTED` instead of substituting another
 voice.
@@ -104,6 +105,11 @@ most one Jev request and one memory-producer unit. `PERSONA_ENABLED` (default
 off) gives Sarjy its playful character and, with the observer on, lets Automatic
 chats answer a fact in one model call instead of a save tool call and a second
 call; see [persona.py](docs/codebase/api/domain-and-data/domain-voice.md).
+`WEB_SEARCH_ENABLED` (default off) gives the model a `web_search` tool through
+DeepSeek's search API ($0.75 per 1,000 searches that find something, added to
+the day's DeepSeek spend; at most two searches per turn). Results are DeepSeek's
+and may be wrong or out of date; see
+[web-search.md](docs/codebase/api/platform/web-search.md).
 
 TTS characters are reserved before text reaches the synthesis provider; when the
 ledger refuses, no text is forwarded. Model reservations are issued in the
@@ -147,10 +153,12 @@ pnpm dlx openapi-typescript@7.13.0 packages/contracts/openapi.json -o packages/c
 ## Deploy
 
 `infra/` holds the images: `infra/api.Dockerfile` (port 8000),
-`infra/web.Dockerfile` (port 3000) and `infra/agent.Dockerfile`, plus a local
-two-service `infra/docker-compose.yml`. The `deploy/api` and `deploy/web`
-release branches each carry a root `Dockerfile` copied from the matching
-`infra/` file. Package the worker with
+`infra/web.Dockerfile` (port 3000, web only), `infra/web-api.Dockerfile` (the
+hosted web app: the web server plus a private API copy on `127.0.0.1`, so its API
+calls never leave the container) and `infra/agent.Dockerfile`, plus a local
+two-service `infra/docker-compose.yml`. The `deploy/api` release branch carries a
+root `Dockerfile` copied from `infra/api.Dockerfile`, and `deploy/web` one copied
+from `infra/web-api.Dockerfile`; the web app then needs the API's environment too. Package the worker with
 `uv run python scripts/prepare_worker_deployment.py`, then build the generated
 `artifacts/deployment/worker` context and supply provider credentials at deploy
 time rather than baking them in. Apply `uv run alembic upgrade head` against

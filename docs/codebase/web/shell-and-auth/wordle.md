@@ -155,7 +155,15 @@ scope/day/word, so a replay is idempotent and a changed word is a new guess.
 Private helpers: `collapseSpelledLetters`, `guessTail`, `parseGuess`;
 constants `INVALID_GUESS_SPOKEN`, `CONVERSATIONAL`, `GUESS_PATTERNS`, `SPELLED`,
 `PLAY`, `REMAINING`, `GUESSES`, `QUIT`, `REVEAL`, `RESET`, `RESET_ACTIVE`,
-`CONFIRM`, `CANCEL`, `AMBIGUOUS_PLAY`, `AMBIGUOUS_ACTION`.
+`QUIT_ACTIVE`, `CONFIRM`, `CANCEL`, `AMBIGUOUS_PLAY`, `AMBIGUOUS_ACTION`.
+`QUIT_ACTIVE` (contract `quit_active`) adds the looser closes that count only
+while the game is open: "close word" / "close word on" / "close world"
+(speech-to-text for "close Wordle"), polite lead-ins, "stop playing", "I'm done",
+"end the game", a bare "quit" and a bare "close" / "close it". `CONFIRM` and
+`CANCEL` accept a yes or no followed by a short acknowledgement ("Yes, great.",
+"Yeah, right.", "No, that's wrong."). Spelled letters that come with other words
+("Source, s a u c e.") are left to the worker, which records them itself
+(fixture field `workerGuess`), so exactly one side acts on each utterance.
 
 ## Shared state and the port
 
@@ -230,9 +238,17 @@ authoritative. `pressKey` submits on ENTER, deletes on BACKSPACE and appends
 A–Z while under five letters, clearing any pending confirmation; it is ignored
 unless playing and not busy.
 
+After a guess is recorded, `onGuessed` is called once: `'typed'` from
+`submitDraft`, `'voice'` from `guessWord` (a spoken guess the client recorded
+after a yes, or spelled letters). A short draft, a refused guess or a failed
+request calls nothing. The launcher passes a callback that sends the
+`wordle.guessed` notice (`sendGuessed`), so the voice worker reads the stored
+game and speaks a reply worded by the model; nothing is spoken by the client.
+
 | symbol | what it does | inputs -> outputs | notes |
 | --- | --- | --- | --- |
-| `WordleGameOptions` (interface) | Injection seams. | — | `{client?, newRequestId?}`. |
+| `GuessSource` (type) | How a recorded guess was made. | — | `'typed' \| 'voice'`. |
+| `WordleGameOptions` (interface) | Injection seams. | — | `{client?, newRequestId?, onGuessed?}`; `onGuessed(via)` runs once per recorded guess. |
 | `WordleGame` (interface) | Full game object. | — | `WordleGamePort` plus `pressKey`, `submitDraft`, `statusLine`, `remaining`. |
 | `createWordleGame` | Builds the one game object. | `WordleGameOptions` -> `WordleGame` | Deduped load, stale-token guards, typed and voice guesses, stats. |
 
@@ -244,13 +260,13 @@ File: [`wordleVoice.ts`](../../../../apps/web/src/lib/wordle/wordleVoice.ts).
 
 `createWordleVoice({game, speak, scope, onPending?})` is deterministic and never
 touches conversational generation or history. It keeps `pending` (one of
-`reveal`, `reset`, `guess`), the `pendingWord` awaiting a yes, and a set of seen
+`reset`, `guess`), the `pendingWord` awaiting a yes, and a set of seen
 `epoch:segmentId` keys capped at 200.
 
 `handleEvent` accepts only `type === 'transcript'`, `speaker === 'user'` and
 `final === true`; anything else is ignored as `unrecognized`, `assistant` or
 `partial`. `handleFinalized` dedupes by segment key, then parses. When the text
-is not a command, a pending reset/reveal is dropped but a spoken guess awaiting
+is not a command, a pending reset is dropped but a spoken guess awaiting
 its yes survives noise. A new instruction supersedes a pending confirmation
 unless it restates the same kind.
 
@@ -264,25 +280,29 @@ unless it restates the same kind.
   anything else refreshes and reveals only a terminal answer.
 - `cancel` speaks the matching decline; a stale guess (game closed or no longer
   playing) is dropped first.
-- `reveal` and `reset` only ask a yes/no question. `reveal` refreshes first so a
-  terminal result reached elsewhere is honoured. `quit` clears pending and
-  closes the game; the call stays live.
+- `reset` only asks a yes/no question. `reveal` (or giving up) refreshes first so
+  a terminal result reached elsewhere is honoured, then says the answer once the
+  game is over, or otherwise a hint (`game.hint()`) and never the answer; it
+  clears any pending yes/no and asks none. `quit` clears pending and closes the
+  game; the call stays live.
 - A duplicate guess is refused locally, a busy game is reported rather than
-  raced, and the reply is `describeGuess` plus the status line.
+  raced, and the reply is `describeGuess` plus the status line. With `showOnly`
+  (the launcher always passes it) that line is only shown, not spoken: in a call
+  the voice worker speaks the reply to every recorded guess. Read-backs, yes/no
+  answers and every other line are still spoken here.
 - `releasedAnswer(state)` returns the answer only in `won`/`lost`.
 - `speakWordleReply(text, {announce, say?})` always announces, then tries the
   non-LLM `say` RPC; a failure keeps the visible copy.
 
 | symbol | what it does | inputs -> outputs | notes |
 | --- | --- | --- | --- |
-| `TranscriptEvent` (type) | Transcript member of `VoiceEvent`. | — | — |
-| `WordleVoiceDeps` (interface) | Adapter dependencies. | — | `{game, speak, scope, onPending?}`. |
+| `WordleVoiceDeps` (interface) | Adapter dependencies. | — | `{game, speak, scope, onPending?, showOnly?}`. |
 | `speakWordleReply` | Announces, then speaks. | `(text, {announce, say?})` -> `Promise<void>` | Swallows a `say` failure. |
-| `PendingKind` (type) | Confirmation kinds. | — | `'reveal' \| 'reset' \| 'guess'`. |
+| `PendingKind` (type) | Confirmation kinds. | — | `'reset' \| 'guess'` (mid-game reveal gets a hint, so nothing to confirm). |
 | `VoiceResult` (interface) | Handler result. | — | `{handled, command?, spoken?, ignored?}`. |
 | `releasedAnswer` | Terminal-only answer accessor. | `WordleGameState` -> `string \| undefined` | Only `won`/`lost`. |
 | `confirmGuessPrompt` | Read-back line. | `string` -> `string` | "C, R, A, N, E. Is that your guess?". |
-| `createWordleVoice` | Builds the adapter. | `WordleVoiceDeps` -> adapter | Returns `handleEvent`, `handleFinalized`, `pending`, `pendingWord`, `expectReset`, `clearPending`, `expectGuess`. |
+| `createWordleVoice` | Builds the adapter. | `WordleVoiceDeps` -> adapter | Returns `handleEvent`, `pending`, `pendingWord`, `expectReset`, `clearPending`, `expectGuess`. |
 | `WordleVoice` (type) | Adapter type. | — | `ReturnType<typeof createWordleVoice>`. |
 
 Private helpers: `guessesLeft`, `statusLine`, `unavailableText`,
@@ -296,16 +316,26 @@ Private helpers: `guessesLeft`, `statusLine`, `unavailableText`,
 
 File: [`wordleActive.ts`](../../../../apps/web/src/lib/wordle/wordleActive.ts).
 
-`createActiveSync(send, isOpen, pending?)` publishes
-`{type:'wordle.active', value}` and `{type:'wordle.pending', value}`, swallowing
-a synchronous throw and a rejected send. The room may not exist when the game
+`createActiveSync(send, isOpen, pending?, finished?)` publishes
+`{type:'wordle.active', value}`, `{type:'wordle.pending', value}` and
+`{type:'wordle.finished', value}` (today's game won or lost, so the worker offers
+to close instead of asking for a guess), swallowing
+a synchronous throw and a rejected send. The launcher's effect reads the game
+view through `finished`, so a win or loss re-publishes the flags. The room may not exist when the game
 opens, so `handleEvent` re-publishes on every `status` event except
 `disconnected` and `reconnecting`.
 
 `applyWordleToolEvent(game, event, voice?)` reacts to model tool events:
 `confirm_guess` arms the yes/no for `event.word` without speaking;
-`confirm_reset` arms reset; `close` closes the game; `open` opens a closed popup
-and then refreshes; any other action refreshes in place.
+`confirm_reset` arms reset; `close` closes the game; `open` (the worker recorded
+a guess or started the game) clears any pending yes/no, whose read-back is stale
+now, opens a closed popup and then refreshes; any other action refreshes in place.
+
+`sendGuessed(send, via)` sends `{type:'wordle.guessed', via}` after a recorded
+guess, and nothing when there is no call (`send` undefined); a throw or a
+rejected send is swallowed. The notice carries no game state: the worker reads
+the stored game (`/internal/agent/wordle/latest`), answers each guess once and
+ignores the notice while the popup is closed.
 
 ### wordleOpen.svelte.ts
 
@@ -321,8 +351,8 @@ Module-level runes shared by the rail entry, the shell and the stage.
 | `setWordleDialogOpen` | Records the dialog state. | `boolean` -> `void` | Read by the shell's Escape handler. |
 | `wordleDialogOpen` | Current dialog flag. | — -> `boolean` | `AppShell` yields Escape while true. |
 
-`createActiveSync` and `applyWordleToolEvent` are exported from
-`wordleActive.ts`; the table above covers both.
+`createActiveSync`, `applyWordleToolEvent` and `sendGuessed` are exported from
+`wordleActive.ts`; the prose above covers them.
 
 ### wordleVoiceSupport.ts
 
@@ -396,7 +426,11 @@ animation, with breakpoints at 767 px and 389 px and reduced-motion rules.
   duplicates and every shared parity fixture.
 - `apps/web/src/lib/wordle/wordleVoice.test.ts`,
   `wordleVoiceConfirm.test.ts` and `wordleVoiceReset.test.ts` — the adapter's
-  command handling, dedupe, confirmations, spoilers and re-prompting.
+  command handling, dedupe, confirmations, spoilers, re-prompting, and a
+  recorded guess's line shown but not spoken in a call (`showOnly`).
+- `apps/web/src/lib/wordle/wordleGame.test.ts` — the `wordle.guessed` notice:
+  sent once for a recorded typed guess (`'voice'` for one recorded after a yes),
+  never for a short draft or a refused guess, and nothing without a call.
 - `apps/web/src/lib/wordle/wordleActive.test.ts` — active/pending publication
   and tool events.
 - `apps/web/test/wordle.spec.ts`, `wordle-narrow.spec.ts`,

@@ -80,14 +80,6 @@ compare against today's answer, so it cannot be used to probe it; a real guess
 always accepts the answer even when the answer is not in the allowed list.
 Records nothing. Cold.
 
-### `POST /internal/wordle/refresh` — `refresh`
-
-Auth: `x-agent-secret` (401 `WORKER_AUTH_REQUIRED`). Disabled → 503
-`WORDLE_DISABLED`; `ensure_today` failure keeps its status. Response
-`{"date","available":true,"source"}`. The in-process refresh loop calls the
-service directly, so this route is an operator/worker trigger; whether an
-external scheduler uses it is unverified here. Tables: `wordle_puzzles`.
-
 ## Wordle tools
 
 `register_wordle_tool_routes` builds five routes from `ROUTES` with `make`; the
@@ -121,9 +113,26 @@ A disabled game returns a 200 `disabled` dict. Guess behaviour:
   own idempotency key is derived from the tool call;
 - a `WordleServiceError` becomes an `error` dict with its code and a spoken line.
 
-The worker may speak the returned `spoken` directly without a model call, which
-is why these tools are **HOT** on Wordle turns. Tables: `wordle_puzzles`,
-`wordle_games`, `wordle_guesses`, `tool_calls`.
+- a recorded guess also carries `guess_facts` (`game_id`, `word`, `marks`,
+  `guesses`, `attempts_remaining`, `answer`, the last `null` until the game ends).
+
+The worker speaks the returned `spoken` directly for read-backs, closes and other
+fixed lines; for a recorded guess it has the model word the reply from the facts
+and falls back to `spoken`. That is why these tools are **HOT** on Wordle turns.
+Tables: `wordle_puzzles`, `wordle_games`, `wordle_guesses`, `tool_calls`.
+
+### `POST /internal/agent/wordle/latest` — `agent_latest_wordle`
+
+`register_wordle_latest_route` takes an `owner_of(request, db)` callable from
+`worker.register_worker_routes`: the worker session guard (401/403 as above)
+followed by the live-conversation check (404 for a deleted conversation). No body
+and no turn: the worker calls it after a `wordle.guessed` notice from the web
+client (a guess typed on the board, or a spoken guess the client recorded after a
+yes), before it opens the application turn that answers it. Returns
+`wordle_tools.wordle_latest`: the facts above plus `status` and `spoken`, or
+`{"status":"disabled"}` / `{"status":"error","code":…}`. Read-only apart from
+creating the day's game if missing; no `tool_calls` row. Hot only on such a
+notice.
 
 ## Settings and actions
 
@@ -157,44 +166,6 @@ same fingerprint replays, a different one is 409 `IDEMPOTENCY_CONFLICT`, and a
 stale revision is 409 `SETTINGS_REVISION_CONFLICT`. Cold (UI), also reached by
 spoken settings commands through the command service.
 
-### `POST /v1/actions` — `submit` (response `ActionResponse`)
-
-Request `ActionSubmission` (`extra="forbid"`): `conversation_id` 1–100,
-`request_id` 1–100, `expected_revision` ≥0, `source` `ui|transcript`, optional
-`action`, optional `transcript` 1–500, `finalized: true`. `validate_action`
-parses an action (422 `INVALID_ACTION`), and `one_input` enforces exactly one
-input: `ui` needs an action and no transcript, `transcript` needs a transcript
-and no action.
-
-- `source="transcript"`: goes through the same `handle_finalized_utterance` as the
-  worker, using `expected_revision` for both the setting and context revisions,
-  the app's UI classifier and the context-proposal secret. `None` →
-  `{"handled": false}`; otherwise `{"handled": true, "result": CommandResult}`.
-- `source="ui"`: `SetTheme` returns a `CommandResult` with no write;
-  `SelectApprovedVoice` goes through `dispatch_setting` (preferences have exactly
-  one writer); everything else goes through `dispatch_action`, and `EndCall`,
-  `MuteMicrophone`, `NewConversation`, `ShowHelp` are then normalised to a
-  deterministic `CommandResult`.
-
-`ActionResponse` is the discriminated union `HandledAction | UnhandledAction`;
-`HandledAction` carries `SettingsActionResult | NavigationActionResult |
-CommandResult | dict`, `UnhandledAction` is `{"handled": false}`.
-`NavigationActionResult` is `{"kind","navigation"}` for
-`ShowConversationHistory`/`OpenMemoryExplorer`.
-
-Idempotency: `dispatch_action` uses
-`sha256("dispatch:"+owner+":"+request_id)` in `context_operations` (unique); the
-same fingerprint replays, a different one is 409 `IDEMPOTENCY_CONFLICT`; setting
-actions use `setting_write_requests`. Other errors: 401, 404 from `owned`, 409
-`REVISION_CONFLICT`/`SETTINGS_REVISION_CONFLICT`/`ACTION_LEASE_LOST`, 503
-`ACTION_HANDLER_UNAVAILABLE`/`ACTION_REQUEST_UNKNOWN`, and voice/context errors
-with their own status.
-
-`HandledAction` and `UnhandledAction` are the two response shapes; the rest of
-the file's models (`ActionSubmission`, `SettingsSubmission`,
-`SettingsActionResult`, `NavigationActionResult`, `ActionResponse`) only exist to
-type them.
-
 ## System, identity and catalog
 
 `register_system_routes` calls three helpers: `_register_identity_routes`,
@@ -222,10 +193,19 @@ type them.
   newest first; reads `user_settings` for the account default. Cold.
 - `POST /v1/conversations` — `new_conversation` (201): inserts a conversation
   with the default title and revision. No idempotency; each call creates one.
+- `PUT /v1/conversations/{conversation_id}/title` — `rename` (#42): body `ConversationRename` (`title`, 1-500
+  characters, no other field). `clean_chat_title` makes it one line of at most 120 characters; a blank result is 422
+  `CHAT_TITLE_REQUIRED`. `rename_conversation` locks the owner's chat (404 for another user's or a deleted one) and
+  answers the conversation payload. The revision does not change, so a call in that chat keeps running.
 - `PUT /v1/conversations/{conversation_id}/memory-mode` — `set_memory_mode`:
   body `MemoryModeUpdate` (`mode` `off|ask|auto|null`; null clears the override).
   Takes the conversation row lock, and only on a change writes the mode and
   increments `revision`. Returns the conversation payload. Cold.
+- `POST /v1/account/reset` — `reset` (204): body `AccountReset`
+  (`{"confirm": "RESET"}` exactly; anything else 422). `reset_account` refuses
+  a live call (409 `CALL_ACTIVE`), then deletes every row the caller owns
+  except the login and the usage window. See
+  [scope-visibility-and-erasure.md](../memory/scope-visibility-and-erasure.md).
 - `DELETE /v1/conversations/{conversation_id}` — `delete` (204):
   `delete_conversation` refuses a live call (409 `CONVERSATION_ACTIVE`), then
   tombstones temporary memories and their lineage and scrubs copies, blanks turn
@@ -246,10 +226,6 @@ type them.
   (`{"voices":[…],"next_page_token"}`) from the provider catalog, filtered to
   the shared approved set so the picker offers exactly what a save accepts; a
   `VoiceCatalogError` keeps its status (default 503). Cold.
-- `GET /v1/weather` — `weather`: `identity`; `city` required, `country`
-  optional. A blank city or one over 120 chars is 422 `CITY_REQUIRED`;
-  `get_current_weather` errors become 422 with their code, except
-  `WEATHER_UNAVAILABLE` which is 503. Cold.
 
 ## Invariants and gotchas
 
@@ -285,13 +261,16 @@ type them.
 | `_register_reset_route` | reset | app, config, db, identity, source, limiter → registers `reset` |
 | `_register_player_routes` | today/guess/stats | same → registers `today`, `guess`, `stats` |
 | `_register_check_route` | list check | app, config, db, identity, source → registers `check` |
+| `_register_hint_route` | give-up line | same → registers `GET /v1/wordle/hint`: `{spoken}` from `give_up_speech` (a hint mid-game, the answer once over); records nothing, spends no attempt; 503 when disabled |
 | `_register_refresh_route` | internal refresh | app, config, db, source → registers `refresh` |
-| `WordleToolInput`, `ROUTES` | tool body and path→action map | turn/request/word/confirm; five path keys |
-| `register_wordle_tool_routes`, `make`, `route` | tool registration and shared handler | app, config, db, `run_tool`, source → five routes; `make` closes over one action, `route` delegates to `run_tool` |
-| `register_action_routes` | settings/action composition | app, db, identity, `owned`, catalog, approved ids → registers `get_settings`, `update_settings`, `submit`; initialises `app.state.action_handlers` |
-| `ActionSubmission`, `SettingsSubmission` | request bodies | fields + `validate_action`/`one_input` → validated models |
-| `SettingsActionResult`, `NavigationActionResult`, `HandledAction`, `UnhandledAction`, `ActionResponse` | response union | dispatch outcome → discriminated response |
+| `WordleToolInput`, `ROUTES` | tool body and path→action map | turn/request/word/confirm; six path keys (`wordle-hint` → `hint`, the worker's give-up line) |
+| `register_wordle_tool_routes`, `make`, `route` | tool registration and shared handler | app, config, db, `run_tool`, source → six routes; `make` closes over one action, `route` delegates to `run_tool` |
+| `register_action_routes` | settings composition | app, db, identity, catalog, approved ids → registers `get_settings`, `update_settings`; initialises `app.state.action_handlers` |
+| `SettingsSubmission` | request body | fields + `validate_action` → validated model |
+| `SettingsActionResult` | response | the settings write outcome |
 | `register_system_routes`, `_register_identity_routes`, `_register_conversation_routes`, `_register_catalog_routes` | system composition | app, config, catalog, approved voice ids, db, identity, `owned`, clock → health/identity, conversation and catalog routes |
+| `AccountReset` | the reset body: `confirm: Literal["RESET"]`, extra fields forbidden | a bare or mistyped POST never wipes an account |
+| `ConversationRename` | rename body | `title` (1-500 characters) → trimmed by `clean_chat_title` |
 | `MemoryModeUpdate`, `_conversation_payload` | memory-mode body and conversation DTO | mode override; conversation + account default → payload |
 
 ## Tests

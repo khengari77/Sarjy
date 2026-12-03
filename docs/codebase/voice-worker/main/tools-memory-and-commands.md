@@ -4,7 +4,7 @@ This file covers everything that can trigger work outside the ordinary "model an
 path: the model-facing tools (weather, three memory tools, the five inherited Wordle tools), the
 memory consent state machine that decides whether a lasting fact is saved or hidden, the command
 lookup that lets the API replace the model's answer, the Wordle hooks that keep game speech
-deterministic, and the `RevealState` plus data/RPC surface shared with the web client.
+deterministic, and the `WordleClientState` plus data/RPC surface shared with the web client.
 
 Source: [`services/voice-agent/main.py`](../../../../services/voice-agent/main.py). Inherited
 Wordle tools: [`services/voice-agent/wordle_tools.py`](../../../../services/voice-agent/wordle_tools.py).
@@ -14,6 +14,7 @@ Wordle tools: [`services/voice-agent/wordle_tools.py`](../../../../services/voic
 | Tool | Defined in | Route | Answers with |
 |---|---|---|---|
 | `get_current_weather` | `main.py` | `POST /internal/agent/tool/weather` | JSON weather data for the model. |
+| `web_search` | `main.py` | `POST /internal/agent/tool/web_search` | JSON web results for the model; listed only when the API's bootstrap says `web_search` (see [`web-search.md`](../../api/platform/web-search.md)). |
 | `propose_memory` | `main.py` | `POST /internal/agent/tool/memory-propose` | A message; a successful proposal arms the consent question. |
 | `propose_forget` | `main.py` | `POST /internal/agent/tool/memory-forget` | A message; a preview may arm the exact spoken question. |
 | `recall` | `main.py` | `POST /internal/agent/tool/memory-recall` | JSON saved facts for the model. |
@@ -38,9 +39,13 @@ pauses the next-request prediction for two turns (see `turn-lifecycle.md`).
 
 ### `get_current_weather`
 
-Not a memory tool, but the pattern the others follow. It requires `current_turn` (otherwise
+Not a memory tool, but the pattern the others follow. Its description tells the model to always pass
+the country when known as an ISO code (city "Riyadh", country "SA") and to follow the message of an
+error result. It requires `current_turn` (otherwise
 `ValueError("TOOL_TURN_REQUIRED")`), records the tool start, posts `{city, country, turn_id,
-request_id}`, calls `raise_for_status()` and returns the JSON body. Its `finally` records the tool
+request_id}`, calls `raise_for_status()` and returns the JSON body. A refusal or failed lookup comes
+back as a 200 `{"error", "message"}` body, which the model reads as is; only a body without `error`
+marks the turn in `data_tool_turns`. Its `finally` records the tool
 end. Unlike memory tools it does **not** catch errors: weather is model-facing data, so a failed
 call surfaces to the SDK instead of being turned into a claim.
 
@@ -150,7 +155,11 @@ classifiers, not model calls.
   `use the new one`, `update it`; and `"discard"` for `no`, `cancel`, `keep`, `keep it`,
   `keep the old one`, `decline`. Anything else is `None`.
 
-Because the sets are exact, a paraphrase is not consent: it disarms the one-shot proposal with
+The sets are the fast path and the fallback. On a miss ("yeah sure", "nah", "hmm not now"),
+`SarjyAgent._jev_memory_answer` reads Jev's answer for the turn from the read-only `/internal/agent/command/peek`
+(the classification turn/start already started, so no new Jev request), and `_jev_memory_decision` maps a confident
+(`CONFIDENCE_THRESHOLD`) yes to `"save"` (`"replace"` for a replacement question) and no to `"discard"`. No confident
+answer, a peek failure or an answer that also named a request leaves `None`: the one-shot proposal is disarmed with
 `not_saved` instead of guessing.
 
 ### Resolution: `_resolve_memory`
@@ -266,7 +275,32 @@ conversationally and no success is spoken.
   - popup closed: `_wordle_direct("wordle-play", turn=turn_id)`, or the command's own `spoken`
     line when the play fails.
   - The command is not published. The play itself publishes `sarjy.wordle`.
+- For a Jev game detail (`WORDLE_GAME_ACTIONS`: `WORDLE_STATUS`, `WORDLE_HISTORY`, `WORDLE_RESET`,
+  `WORDLE_CLOSE`, `WORDLE_REVEAL`), `_wordle_game_speech` runs it for the action and turn id, or the command's
+  `spoken` exact-phrase hint when it returns `None`:
+  - nothing runs once the popup has closed (`wordle_active()` false);
+  - status and history read `wordle-status`, reset runs `wordle-reset` (which asks for a voice yes), quit runs
+    `wordle-close`, all through `_wordle_direct(..., turn=turn_id)`;
+  - reveal (giving up) runs `wordle-hint` and speaks the server's line: a hint mid-game ("You haven't tried A.
+    How about Aster?"), the answer only once the game is over (owner, 3 Dec). Nothing is asked first.
 - For every other command: `_publish_command(command)` then return `command["spoken"]`.
+- It sets `call_question_open` when the command's `detail` is in `CALL_CONFIRMATION_DETAILS`
+  (`CONFIRM_END_CALL`, `CONFIRM_NEW_CONVERSATION`, `CONFIRM_MUTE`): Jev heard a call control and
+  the API asked first ("End the call?") instead of acting. The question is still published, so
+  the web shows it; it has no client effect (`needs_confirmation`, no `action`). Any other command
+  clears the flag.
+
+### `_note_call_answer`
+
+`compile` calls it for a new message before `_start_speculation`. When `call_question_open` is set it
+records the message id in `call_answer`, whatever the words: Jev's answer at `/command` decides "yeah sure" or "nah"
+as well as the exact words (R2). Either way it closes the question, because only the very next utterance can answer
+it. A turn whose
+id is `call_answer` gets no speculative start and no held early reply, and `_open_early_turn` waits
+for the turn hook: `/command` answers it, running the stored control on "yes" (published and
+spoken through `_command_speech` like the exact phrase) or saying nothing changed on "no". The API
+owns the pending state (`services/call_confirmations.py`); these two fields only keep model calls
+off a turn the application owns.
 
 ### `_publish_command`
 
@@ -289,6 +323,11 @@ the shared UI store.
 
 ## Wordle hooks
 
+### Tool list: `_offered_tools`
+
+Every request's tool list goes through `SarjyAgent._offered_tools`: it drops `web_search` unless the bootstrap
+turned it on, then applies `_wordle_tools`.
+
 ### Tool list: `_wordle_tools`
 
 - If the current turn is in `wordle_calls` (a Wordle tool already ran this turn), return the list
@@ -307,12 +346,19 @@ tool guard still refuses an unsaid guess.
 - It takes `turn = current_turn` and pops any lines accumulated in `wordle_spoken[turn]`. Spoken
   lines from a Wordle tool win and are joined.
 - With the popup closed it returns `None`.
-- A whole-utterance close request (`is_close_request`) runs `_wordle_direct("wordle-close")`.
-- Otherwise `extract_guess(text)`: when the whole utterance is one five-letter word or five spelled
-  letters (fillers ignored, everyday words excluded), it runs `_wordle_direct("wordle-guess",
-  word=word, confirm=not spelled_out(text))`. Spelled letters count immediately; a spoken word is
-  read back and counts only after a yes.
-- A non-guess utterance returns `None`, so the normal reply path continues.
+- A whole-utterance close request (`is_close_request`, the shared grammar's `quit` and `quit_active`
+  phrases) runs `_wordle_direct("wordle-close")`. The web client normally answers those first and the
+  worker suppresses the turn, so this is the fallback.
+- Otherwise `extract_guess(text)`: when the utterance is one five-letter word, or five spelled
+  letters with at most two other words that could be their spoken form (fillers ignored; a question or a
+  negation of the letters gives no guess; six letters with one doubled, "G g r e a t", are read as the five),
+  it runs
+  `_wordle_direct("wordle-guess", word=word, confirm=not counts_at_once(text))`. Only a clean
+  spelling counts immediately; a spoken word (any word, even "great"), a repaired doubled letter, or
+  letters with a negation or a question opening, is read back and counts only after a yes.
+- No guess but a spelled run of four or more single letters that is not five (`spelling_miscount`): it
+  says "I heard N letters: …. Please spell five letters." instead of nothing.
+- Any other non-guess utterance returns `None`, so the normal reply path continues.
 
 When a direct line exists, `_serve` yields it as the whole answer, disarms any memory proposal and
 does not call the model.
@@ -320,25 +366,35 @@ does not call the model.
 ### Prose guard: `_guard_wordle_prose`
 
 While the popup is closed, the stream passes through untouched. While it is open, every chunk is
-buffered and the prose is checked:
+buffered and, when no chunk carries a tool call, `_wordle_prose_replacement` decides whether the
+prose is replaced:
 
-- `called` is true when any chunk carries tool calls.
-- If no tool ran and `claims_game_state(said)` matches marks, attempts or an outcome, it calls
-  `_wordle_direct("wordle-status")`. A non-empty status line replaces the whole reply; a failed
-  read falls through and the original prose is yielded.
+- A read-back or confirmation question (`reads_back_guess`: five single letters in a row, "is that
+  your guess", "say yes") becomes the real submit: `extract_guess(current_text)` or the letters the
+  model read back (`read_back_letters`) go to `_wordle_direct("wordle-guess", ..., confirm=True)`:
+  the model only asked, so the server reads the guess back and the client arms the yes. The submit guard refuses letters the user did not say; then, or when there are
+  no letters, the nudge (`_wordle_nudge`) is spoken instead. Only the submit tool reads a guess back.
+- A claim of marks, attempts or an outcome (`claims_game_state`) becomes
+  `_wordle_direct("wordle-status")`; a failed read keeps the original prose.
+- Once the game is won or lost (`wordle_finished`), a line asking for a guess (`ASKS_FOR_GUESS`)
+  becomes `WORDLE_FINISHED_NUDGE`.
 - Otherwise the buffered chunks are yielded in order.
 
-### Nudge: `_fixed_reply`
+### Fixed lines: `_fixed_reply` and `_wordle_nudge`
 
 `_fixed_reply` first delivers a `forced_speech` that belongs to exactly this turn, once, and clears
-it. Then, while the popup is open, when no question is due, no memory outcome is pending and the
-utterance holds no guess candidate, it returns `WORDLE_MODE_NUDGE`. The comment: a consent question
-armed before the popup opened is still asked; the nudge never swallows it.
+it. Then, while the popup is open, when no question is due and no memory outcome is pending, a bare
+yes or no (`is_yes_or_no`; the client takes yes/no itself while it waits for one, so nothing is
+waiting) returns `NO_GUESS_WAITING`, or `WORDLE_FINISHED_NUDGE` once the game is won or lost.
+Everything else goes to the model under the Wordle prompt with the Wordle tools (including
+`close_wordle`). The comment: a consent question armed before the popup opened is still asked; the
+line never swallows it. `_wordle_nudge` is `WORDLE_MODE_NUDGE`, or `WORDLE_FINISHED_NUDGE` once the
+game is finished, so no line asks for a guess after a win or loss.
 
 ### Suppression and shared state
 
 - `is_command` is the closure in `entrypoint`:
-  `is_wordle_command(text, reveal_pending=reveal.pending, wordle_active=reveal.active)`. A message
+  `is_wordle_command(text, answer_pending=wordle_state.pending, wordle_active=wordle_state.active)`. A message
   it accepts is added to `suppressed` at the hook and never reaches the model.
 - `_wordle_tool` (inherited) adds the turn to `wordle_calls` and appends the server's `spoken`
   lines to `wordle_spoken[turn]`. `_wordle_direct` runs the tool with a synthetic call id and pops
@@ -347,18 +403,20 @@ armed before the popup opened is still asked; the nudge never swallows it.
   `confirm_guess`); the payload never carries game state, only the action (and a word for
   `confirm_guess`).
 
-## `RevealState` and client controls
+## `WordleClientState` and client controls
 
-`RevealState` is the per-call flag holder shared with the web client. The client tells the worker
+`WordleClientState` is the per-call flag holder shared with the web client. The client tells the worker
 whether the popup is open and whether it is waiting for a spoken yes/no; the worker uses that to
 classify Wordle commands and to decide whether an exact command is suppressed.
 
 | Member | Behaviour | Why it matters |
 |---|---|---|
-| `RevealState` | Holds `_pending`, `_kind`, `_active`, `_cleared_at`. | One instance is created in `entrypoint` and closed over by `wordle_active` and `is_command`. |
+| `WordleClientState` | Holds `_pending`, `_kind`, `_active`, `_cleared_at`, `_finished`. | One instance is created in `entrypoint` and closed over by `wordle_active`, `wordle_finished` and `is_command`. |
+| `finished` (getter/setter) | True only while the popup is open and the client reported today's game won or lost. | The worker then offers to close instead of asking for a guess. |
 | `active` (getter/setter) | Reads or writes the popup flag. Setting false clears `_pending`, `_kind` and `_cleared_at`. | "A closed popup ends every Wordle yes/no at once, grace included." |
-| `pending` (getter) | With `_pending` true, returns `_active or _kind != "guess"`. With `_pending` false, returns true only while the popup is open and `monotonic() - _cleared_at < 1.5`. | A spoken-guess confirmation only exists inside the open game; reveal/reset may be asked without it. |
+| `pending` (getter) | With `_pending` true, returns `_active or _kind != "guess"`. With `_pending` false, returns true only while the popup is open and `monotonic() - _cleared_at < 1.5`. | A spoken-guess confirmation only exists inside the open game; a reset may be asked without it. |
 | `pending` (setter) | On true→false records `_cleared_at`; assigns; clears `_kind` when false. | The grace window starts when the client clears its pending flag. |
+| `pending_guess` (getter) | True while the popup is open and a spoken guess awaits yes or no. | Shown in the app-state block. |
 | `pending_kind` | A `"guess"` while the popup is closed is dropped. Sets `pending = kind is not None`, then stores the kind. | A stale guess flag cannot revive when the popup reopens. |
 
 `PENDING_GRACE_SECONDS` is 1.5. The comment explains the window: the client clears its pending
@@ -373,12 +431,22 @@ Accepts a data packet only when the topic is `sarjy.control`, a participant is a
 participant's kind is not `PARTICIPANT_KIND_AGENT`. It parses JSON and requires a dict. Supported
 types:
 
-- `wordle.reveal_pending`: `pending_kind("reveal" if value is True else None)`.
-- `wordle.pending`: the value when it is one of `reveal`, `reset` or `guess`, otherwise `None`.
+- `wordle.pending`: the value when it is `reset` or `guess`, otherwise `None` (giving up is answered with a
+  hint since 3 Dec, so `reveal` is no longer a yes/no the client waits on; the old `wordle.answer_pending`
+  message is ignored).
 - `wordle.active`: `active = value is True`.
+- `wordle.finished`: `finished = value is True`.
+- `wordle.guessed`: when an `on_guessed` callback was passed (the entrypoint passes
+  `SarjyAgent.wordle_guessed`), calls it with the packet's `via`. The notice carries no game state:
+  a guess was recorded on the board, and the worker reads the stored game itself (see
+  [`../modules/wordle.md`](../modules/wordle.md)).
+- `ui.state`: the browser's theme, microphone and open panel for the app-state block, kept in
+  `ClientUi` (validated; see [`../../api/context/app-state.md`](../../api/context/app-state.md)).
 
 Anything else, including malformed JSON or an unknown type, is ignored. Agent participants cannot
-set flags.
+set flags or send the notice. The parsing lives in `_apply_control`; `apply_control(packet, reveal, ui,
+on_change, on_guessed)` calls `on_change` (the agent's `note_context_changed`) when a `ui.state` report or
+the popup or pending-guess flag changed what the app-state block shows.
 
 ### `register_voice_controls`
 
@@ -387,7 +455,7 @@ Registers two things on the room:
 - RPC `sarjy.say`, whose nested closure `say` calls `perform_say(session, data,
   ctx.room.remote_participants)`.
 - The room's `data_received` event, whose nested callback `on_data` calls `apply_control(packet,
-  reveal)`.
+  reveal, ui, on_change, on_guessed)`.
 
 ### `resolve_say_request` and `perform_say`
 

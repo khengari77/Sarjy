@@ -5,16 +5,17 @@
   import VoiceSettings from '../chat/VoiceSettings.svelte';
   import ToneSetting from '../chat/ToneSetting.svelte';
   import type { ToneControl } from '../commands/tone';
+  import ResetAccountSection from '../account/ResetAccountSection.svelte';
   import type { CatalogState } from '../voice/catalog';
   import type { MemoryControl, MemoryMode } from '../commands/commandStore';
   import RightDrawer from './RightDrawer.svelte';
 
   interface Props {
-    arabic: boolean;
     conversationId: string | null;
     catalog: CatalogState;
     selectedVoice: VoiceOption | null;
     sessionVoice: VoiceOption | null;
+    confirmedVoice?: VoiceOption | null;
     live: boolean;
     speakingSpeed: number;
     captionsVisible: boolean;
@@ -34,11 +35,11 @@
   }
 
   let {
-    arabic,
     conversationId,
     catalog,
     selectedVoice,
     sessionVoice,
+    confirmedVoice = null,
     live,
     speakingSpeed,
     captionsVisible,
@@ -57,13 +58,12 @@
   }: Props = $props();
 </script>
 
-<RightDrawer {arabic} bind:activeTab>
+<RightDrawer bind:activeTab>
   {#snippet transcriptPanel()}
-    <TranscriptPanel {conversationId} {turns} {provisional} {tools} {arabic} />
+    <TranscriptPanel {conversationId} {turns} {provisional} {tools} />
   {/snippet}
   {#snippet voicePanel()}
     <VoiceSettings
-      {arabic}
       voices={catalog.voices}
       bind:voiceId={catalog.voiceId}
       bind:voiceSearch={catalog.search}
@@ -75,6 +75,7 @@
       {live}
       {selectedVoice}
       {sessionVoice}
+      {confirmedVoice}
       {speakingSpeed}
       {captionsVisible}
       {memory}
@@ -85,6 +86,8 @@
       {ontoggleCaptions}
       {onmemorymode}
     />
-    <ToneSetting {tone} {arabic} />
+    <ToneSetting {tone} />
+    <!-- The last block of the settings drawer (owner, 2 Dec). -->
+    <ResetAccountSection {live} />
   {/snippet}
 </RightDrawer>

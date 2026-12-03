@@ -38,23 +38,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/actions": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Submit */
-        post: operations["submit_v1_actions_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/memories": {
         parameters: {
             query?: never;
@@ -66,40 +49,6 @@ export interface paths {
         get: operations["list_memories_v1_memories_get"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/conversations/{conversation_id}/memories": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Create */
-        post: operations["create_v1_conversations__conversation_id__memories_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/memories/{memory_id}/correct": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Correct */
-        post: operations["correct_v1_memories__memory_id__correct_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -169,40 +118,6 @@ export interface paths {
         post?: never;
         /** Delete */
         delete: operations["delete_v1_memories__memory_id__delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/conversations/{conversation_id}/memory-proposal": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get Memory Proposal */
-        get: operations["get_memory_proposal_v1_conversations__conversation_id__memory_proposal_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/conversations/{conversation_id}/memory-proposal/decision": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Decide Memory Proposal */
-        post: operations["decide_memory_proposal_v1_conversations__conversation_id__memory_proposal_decision_post"];
-        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -428,6 +343,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/conversations/{conversation_id}/title": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Rename
+         * @description Rename one of the caller's chats (#42); a live call in it keeps running.
+         */
+        put: operations["rename_v1_conversations__conversation_id__title_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/account/reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reset
+         * @description Delete every conversation, memory, setting and game of the caller; the login stays (409 during a call).
+         */
+        post: operations["reset_v1_account_reset_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/conversations/{conversation_id}": {
         parameters: {
             query?: never;
@@ -488,23 +443,6 @@ export interface paths {
         };
         /** Voices */
         get: operations["voices_v1_voices_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/weather": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Weather */
-        get: operations["weather_v1_weather_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -733,6 +671,9 @@ export interface paths {
          *     the authority on ``memory_op`` (it drops it when the turn is a command); the worker uses this answer only to
          *     start a held model call early, and keeps it only when ``/command`` later names the same tool. A turn with no
          *     early classification, or one that takes longer than ``PEEK_WAIT_SECONDS``, answers no choice.
+         *
+         *     ``answer`` is Jev's yes/no/other from the same classification, for the worker's own memory question (consent,
+         *     clarify) when its exact words miss ("yeah sure"). It answers nothing when Jev also heard a specific request.
          */
         post: operations["peek_command_internal_agent_command_peek_post"];
         delete?: never;
@@ -820,26 +761,6 @@ export interface paths {
         put?: never;
         /** Confirm Memory Route */
         post: operations["confirm_memory_route_internal_agent_memory_confirm_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/internal/agent/memory/auto": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Auto Memory Route
-         * @description Commit a proposal without a spoken question. Only valid in ``auto`` mode and only when the policy says save.
-         */
-        post: operations["auto_memory_route_internal_agent_memory_auto_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -978,41 +899,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/conversations/{conversation_id}/context": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get Context */
-        get: operations["get_context_v1_conversations__conversation_id__context_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/conversations/{conversation_id}/context/operations": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get Context Operations */
-        get: operations["get_context_operations_v1_conversations__conversation_id__context_operations_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/conversations/{conversation_id}/context/proposals": {
+    "/internal/agent/tool/wordle-hint": {
         parameters: {
             query?: never;
             header?: never;
@@ -1021,15 +908,15 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Propose Context */
-        post: operations["propose_context_v1_conversations__conversation_id__context_proposals_post"];
+        /** Agent Hint Wordle */
+        post: operations["agent_hint_wordle_internal_agent_tool_wordle_hint_post"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/v1/conversations/{conversation_id}/context/confirm": {
+    "/internal/agent/wordle/latest": {
         parameters: {
             query?: never;
             header?: never;
@@ -1038,42 +925,8 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Confirm Context */
-        post: operations["confirm_context_v1_conversations__conversation_id__context_confirm_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/conversations/{conversation_id}/context/undo": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Undo Context */
-        post: operations["undo_context_v1_conversations__conversation_id__context_undo_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/conversations/{conversation_id}/context/exclusions": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Propose Exclusion */
-        post: operations["propose_exclusion_v1_conversations__conversation_id__context_exclusions_post"];
+        /** Agent Latest Wordle */
+        post: operations["agent_latest_wordle_internal_agent_wordle_latest_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1205,17 +1058,20 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/internal/wordle/refresh": {
+    "/v1/wordle/hint": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * Hint
+         * @description What "reveal the answer" or "I give up" says: a hint mid-game, the answer only once the game is over.
+         */
+        get: operations["hint_v1_wordle_hint_get"];
         put?: never;
-        /** Refresh */
-        post: operations["refresh_internal_wordle_refresh_post"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1226,29 +1082,16 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        /** ActionSubmission */
-        ActionSubmission: {
-            /** Conversation Id */
-            conversation_id: string;
-            /** Request Id */
-            request_id: string;
-            /** Expected Revision */
-            expected_revision: number;
+        /**
+         * AccountReset
+         * @description The typed confirmation: a bare POST must never wipe an account.
+         */
+        AccountReset: {
             /**
-             * Source
-             * @enum {string}
-             */
-            source: "ui" | "transcript";
-            /** Action */
-            action?: (components["schemas"]["AdjustSpeakingSpeed"] | components["schemas"]["SetSpeakingSpeed"] | components["schemas"]["SelectApprovedVoice"] | components["schemas"]["ShowConversationHistory"] | components["schemas"]["OpenMemoryExplorer"] | components["schemas"]["EndCall"] | components["schemas"]["MuteMicrophone"] | components["schemas"]["NewConversation"] | components["schemas"]["ShowHelp"] | components["schemas"]["SetCaptionsVisible"] | components["schemas"]["SetTone"] | components["schemas"]["SetMemoryMode"] | components["schemas"]["SetTheme"] | components["schemas"]["SearchMemory"] | components["schemas"]["ProposeContextExclusion"] | components["schemas"]["RestoreContextOperation"]) | null;
-            /** Transcript */
-            transcript?: string | null;
-            /**
-             * Finalized
-             * @default true
+             * Confirm
              * @constant
              */
-            finalized: true;
+            confirm: "RESET";
         };
         /** AdjustSpeakingSpeed */
         AdjustSpeakingSpeed: {
@@ -1268,6 +1111,10 @@ export interface components {
             text: string;
             /** Wordle Open */
             wordle_open?: boolean | null;
+            /** Ui State */
+            ui_state?: {
+                [key: string]: unknown;
+            } | null;
         };
         /** AgentOutput */
         AgentOutput: {
@@ -1280,6 +1127,11 @@ export interface components {
              * @enum {string}
              */
             status: "completed" | "interrupted" | "failed";
+            /**
+             * Superseded
+             * @default false
+             */
+            superseded: boolean;
         };
         /** BudgetReservation */
         BudgetReservation: {
@@ -1322,6 +1174,7 @@ export interface components {
         /** CommandPeekResponse */
         CommandPeekResponse: {
             memory_op?: components["schemas"]["MemoryOpAnswer"] | null;
+            answer?: components["schemas"]["MemoryOpAnswer"] | null;
         };
         /** CommandResponse */
         CommandResponse: {
@@ -1354,15 +1207,6 @@ export interface components {
             detail?: string | null;
             /** Operation Id */
             operation_id?: string | null;
-        };
-        /** ContextAmbiguity */
-        ContextAmbiguity: {
-            /** Id */
-            id: string;
-            /** Content */
-            content: string;
-            /** Reason */
-            reason: string;
         };
         /** ContextBlock */
         ContextBlock: {
@@ -1418,175 +1262,13 @@ export interface components {
             /** Blocks */
             blocks: components["schemas"]["ContextBlock"][];
         };
-        /** ContextConfirmInput */
-        ContextConfirmInput: {
-            /** Proposal */
-            proposal: string;
-            /** Expected Revision */
-            expected_revision: number;
-            /** Idempotency Key */
-            idempotency_key: string;
-        };
-        /** ContextConfirmation */
-        ContextConfirmation: {
-            /** Operation Id */
-            operation_id: string;
-            /** Status */
-            status: string;
-            /** Idempotent */
-            idempotent: boolean;
-            /** Excluded Ids */
-            excluded_ids: string[];
-            /** Kept Ids */
-            kept_ids: string[];
-            /** Revision Before */
-            revision_before: number;
-            /** Revision After */
-            revision_after: number;
-            diff: components["schemas"]["ContextDiff"];
-        };
-        /** ContextDiff */
-        ContextDiff: {
-            /** Added */
-            added: string[];
-            /** Removed */
-            removed: string[];
-            /** Kept */
-            kept: string[];
-            /** Revision Before */
-            revision_before: number;
-            /** Revision After */
-            revision_after: number;
-        };
-        /** ContextExclusionProposalInput */
-        ContextExclusionProposalInput: {
-            /** Memory Ids */
-            memory_ids: string[];
-        };
-        /** ContextMatch */
-        ContextMatch: {
-            /** Id */
-            id: string;
-            /** Content */
-            content: string;
-            /** Source Turn Id */
-            source_turn_id: string | null;
-            /** Score */
-            score: number;
-            /** Kind */
-            kind: string;
-        };
-        /** ContextOperationItem */
-        ContextOperationItem: {
-            /** Id */
-            id: string;
-            /** Command Type */
-            command_type: string;
-            /** Outcome */
-            outcome: string;
-            /** Revision Before */
-            revision_before?: number | null;
-            /** Revision After */
-            revision_after?: number | null;
-            /** Idempotency Key */
-            idempotency_key: string;
-            /** Created At */
-            created_at: string;
-            diff: components["schemas"]["ContextDiff"] | null;
-        };
-        /** ContextOperationList */
-        ContextOperationList: {
-            /** Conversation Id */
-            conversation_id: string;
-            /** Revision */
-            revision: number;
-            /** Operations */
-            operations: components["schemas"]["ContextOperationItem"][];
-        };
-        /** ContextPreserved */
-        ContextPreserved: {
-            /** Id */
-            id: string;
-            /** Content */
-            content: string;
-            /** Reason */
-            reason: string;
-        };
-        /** ContextProposal */
-        ContextProposal: {
-            /** Conversation Id */
-            conversation_id: string;
-            /** Query */
-            query: string;
-            /** Revision */
-            revision: number;
-            /** Proposal */
-            proposal: string;
-            /** Matches */
-            matches: components["schemas"]["ContextMatch"][];
-            /** Preserved */
-            preserved: components["schemas"]["ContextPreserved"][];
-            /** Ambiguous */
-            ambiguous: components["schemas"]["ContextAmbiguity"][];
-            /** Requires Clarification */
-            requires_clarification: boolean;
-            diff: components["schemas"]["ContextDiff"];
-        };
-        /** ContextProposalInput */
-        ContextProposalInput: {
-            /** Query */
-            query: string;
-            /**
-             * Keep
-             * @default []
-             */
-            keep: string[];
-            /**
-             * Exclude
-             * @default []
-             */
-            exclude: string[];
-            /**
-             * Limit
-             * @default 20
-             */
-            limit: number;
-        };
-        /** ContextState */
-        ContextState: {
-            /** Conversation Id */
-            conversation_id: string;
-            /** Revision */
-            revision: number;
-            /** Excluded Ids */
-            excluded_ids: string[];
-        };
-        /** ContextUndoInput */
-        ContextUndoInput: {
-            /** Operation Id */
-            operation_id: string;
-            /** Expected Revision */
-            expected_revision: number;
-            /** Idempotency Key */
-            idempotency_key: string;
-        };
-        /** ContextUndoResult */
-        ContextUndoResult: {
-            /** Operation Id */
-            operation_id: string;
-            /** Restored Operation Id */
-            restored_operation_id: string;
-            /** Status */
-            status: string;
-            /** Idempotent */
-            idempotent: boolean;
-            /** Restored Ids */
-            restored_ids: string[];
-            /** Revision Before */
-            revision_before: number;
-            /** Revision After */
-            revision_after: number;
-            diff: components["schemas"]["ContextDiff"];
+        /**
+         * ConversationRename
+         * @description A new chat title from the sidebar; it is trimmed to one line of at most 120 characters.
+         */
+        ConversationRename: {
+            /** Title */
+            title: string;
         };
         /** CurrentMemoryProposal */
         CurrentMemoryProposal: {
@@ -1617,24 +1299,6 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
-        /** HandledAction */
-        HandledAction: {
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            handled: "true";
-            /** Result */
-            result: components["schemas"]["SettingsActionResult"] | components["schemas"]["NavigationActionResult"] | components["schemas"]["CommandResult"] | {
-                [key: string]: components["schemas"]["JsonValue"];
-            };
-        };
-        JsonValue: unknown;
-        /** MemoryAuto */
-        MemoryAuto: {
-            /** Token */
-            token: string;
-        };
         /** MemoryConfirm */
         MemoryConfirm: {
             /** Token */
@@ -1644,17 +1308,6 @@ export interface components {
              * @enum {string}
              */
             decision: "save" | "discard" | "replace";
-        };
-        /** MemoryCorrection */
-        MemoryCorrection: {
-            /** Content */
-            content: string;
-            /** Expected Version */
-            expected_version: number;
-            /** Source Turn Id */
-            source_turn_id?: string | null;
-            /** Idempotency Key */
-            idempotency_key: string;
         };
         /** MemoryForgetInput */
         MemoryForgetInput: {
@@ -1766,34 +1419,6 @@ export interface components {
              */
             decision: "confirm" | "decline";
         };
-        /** MemoryProposalDecision */
-        MemoryProposalDecision: {
-            /** Proposal Id */
-            proposal_id: string;
-            /**
-             * Decision
-             * @enum {string}
-             */
-            decision: "save" | "decline" | "replace";
-            /** Target Id */
-            target_id?: string | null;
-            /** Target Version */
-            target_version?: number | null;
-        };
-        /** MemoryProposalDecisionResult */
-        MemoryProposalDecisionResult: {
-            /** Status */
-            status: string;
-            memory?: components["schemas"]["MemoryResult"] | null;
-            /** Idempotent */
-            idempotent?: boolean | null;
-            /** Promoted */
-            promoted?: boolean | null;
-            /** Previous Content */
-            previous_content?: string | null;
-            /** Previous Subject */
-            previous_subject?: string | null;
-        };
         /** MemoryProposalOutcome */
         MemoryProposalOutcome: {
             /** Decided */
@@ -1809,19 +1434,6 @@ export interface components {
             previous_content?: string | null;
             /** Previous Subject */
             previous_subject?: string | null;
-        };
-        /** MemoryProposalPending */
-        MemoryProposalPending: {
-            pending: components["schemas"]["PendingMemoryProposal"] | null;
-        };
-        /** MemoryProposalReplacement */
-        MemoryProposalReplacement: {
-            /** Id */
-            id: string;
-            /** Version */
-            version: number;
-            /** Content */
-            content: string;
         };
         /** MemoryProposeInput */
         MemoryProposeInput: {
@@ -1896,15 +1508,6 @@ export interface components {
             /** Changed */
             changed: boolean;
         };
-        /** MemoryWrite */
-        MemoryWrite: {
-            /** Content */
-            content: string;
-            /** Source Turn Id */
-            source_turn_id?: string | null;
-            /** Idempotency Key */
-            idempotency_key: string;
-        };
         /**
          * ModelUsage
          * @description One model call's token counts, as the provider reported them.
@@ -1927,19 +1530,6 @@ export interface components {
              * @enum {string}
              */
             kind: "MuteMicrophone";
-        };
-        /** NavigationActionResult */
-        NavigationActionResult: {
-            /**
-             * Kind
-             * @enum {string}
-             */
-            kind: "ShowConversationHistory" | "OpenMemoryExplorer";
-            /**
-             * Navigation
-             * @enum {string}
-             */
-            navigation: "history" | "memory_explorer";
         };
         /** NewConversation */
         NewConversation: {
@@ -1967,16 +1557,6 @@ export interface components {
              * @enum {string}
              */
             kind: "OpenMemoryExplorer";
-        };
-        /** PendingMemoryProposal */
-        PendingMemoryProposal: {
-            /** Id */
-            id: string;
-            /** Fact */
-            fact: string;
-            /** Expires At */
-            expires_at: string;
-            replaces?: components["schemas"]["MemoryProposalReplacement"] | null;
         };
         /** ProposeContextExclusion */
         ProposeContextExclusion: {
@@ -2361,14 +1941,6 @@ export interface components {
             /** Speculation Used */
             speculation_used?: number | null;
         };
-        /** UnhandledAction */
-        UnhandledAction: {
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            handled: "false";
-        };
         /** UsageView */
         UsageView: {
             /** Enabled */
@@ -2490,47 +2062,6 @@ export interface components {
             max_output_tokens: number;
             /** @default automatic */
             preference: components["schemas"]["ResponsePreference"];
-        };
-        /**
-         * Complexity
-         * @enum {string}
-         */
-        Complexity: "simple" | "complex";
-        /**
-         * DecisionSource
-         * @enum {string}
-         */
-        DecisionSource: "local_exact" | "jev" | "bypass";
-        /**
-         * Intent
-         * @enum {string}
-         */
-        Intent: "conversation" | "ui_control" | "voice_setting" | "memory_search" | "memory_modification" | "conversation_navigation" | "tool_request" | "ambiguous";
-        /**
-         * Decision
-         * @description Validated routing output. Vendor confidence is informational, not evidence.
-         */
-        Decision: {
-            /** Turn Id */
-            turn_id: string;
-            intent: components["schemas"]["Intent"];
-            /** Probabilities */
-            probabilities: {
-                [key: string]: number;
-            };
-            /**
-             * Confidence
-             * @description Vendor distribution confidence, not the selected probability.
-             */
-            confidence: number;
-            /** Tier */
-            tier: number;
-            complexity: components["schemas"]["Complexity"];
-            source: components["schemas"]["DecisionSource"];
-            /** Model */
-            model: string;
-            /** Policy Version */
-            policy_version: string;
         };
         /** MemorySource */
         MemorySource: {
@@ -2764,39 +2295,6 @@ export interface operations {
             };
         };
     };
-    submit_v1_actions_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ActionSubmission"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HandledAction"] | components["schemas"]["UnhandledAction"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     list_memories_v1_memories_get: {
         parameters: {
             query?: {
@@ -2819,76 +2317,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MemoryList"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    create_v1_conversations__conversation_id__memories_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                conversation_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["MemoryWrite"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MemoryResult"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    correct_v1_memories__memory_id__correct_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                memory_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["MemoryCorrection"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MemoryResult"];
                 };
             };
             /** @description Validation Error */
@@ -3015,72 +2443,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MemoryVisibility"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_memory_proposal_v1_conversations__conversation_id__memory_proposal_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                conversation_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MemoryProposalPending"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    decide_memory_proposal_v1_conversations__conversation_id__memory_proposal_decision_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                conversation_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["MemoryProposalDecision"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MemoryProposalDecisionResult"];
                 };
             };
             /** @description Validation Error */
@@ -3417,6 +2779,72 @@ export interface operations {
             };
         };
     };
+    rename_v1_conversations__conversation_id__title_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConversationRename"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reset_v1_account_reset_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccountReset"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     delete_v1_conversations__conversation_id__delete: {
         parameters: {
             query?: never;
@@ -3527,38 +2955,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["VoiceCatalog"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    weather_v1_weather_get: {
-        parameters: {
-            query: {
-                city: string;
-                country?: string | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */
@@ -4088,39 +3484,6 @@ export interface operations {
             };
         };
     };
-    auto_memory_route_internal_agent_memory_auto_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["MemoryAuto"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     background_save_route_internal_agent_memory_save_post: {
         parameters: {
             query?: never;
@@ -4352,13 +3715,44 @@ export interface operations {
             };
         };
     };
-    get_context_v1_conversations__conversation_id__context_get: {
+    agent_hint_wordle_internal_agent_tool_wordle_hint_post: {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                conversation_id: string;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WordleToolInput"];
             };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    agent_latest_wordle_internal_agent_wordle_latest_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
             cookie?: never;
         };
         requestBody?: never;
@@ -4369,187 +3763,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ContextState"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_context_operations_v1_conversations__conversation_id__context_operations_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                conversation_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ContextOperationList"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    propose_context_v1_conversations__conversation_id__context_proposals_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                conversation_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ContextProposalInput"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ContextProposal"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    confirm_context_v1_conversations__conversation_id__context_confirm_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                conversation_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ContextConfirmInput"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ContextConfirmation"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    undo_context_v1_conversations__conversation_id__context_undo_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                conversation_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ContextUndoInput"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ContextUndoResult"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    propose_exclusion_v1_conversations__conversation_id__context_exclusions_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                conversation_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ContextExclusionProposalInput"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ContextProposal"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": unknown;
                 };
             };
         };
@@ -4746,7 +3960,7 @@ export interface operations {
             };
         };
     };
-    refresh_internal_wordle_refresh_post: {
+    hint_v1_wordle_hint_get: {
         parameters: {
             query?: never;
             header?: never;

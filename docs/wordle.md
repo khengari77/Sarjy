@@ -45,7 +45,6 @@ masking the outage with a stale playable puzzle.
 
 Refresh paths:
 
-- `POST /internal/wordle/refresh` with `x-agent-secret` (daily scheduler).
 - Lazy `ensure_today()` on the first game request.
 - Optional `WORDLE_REFRESH_HOUR` in-process pre-warm.
 
@@ -105,7 +104,7 @@ adapter drives the same `createWordleGame` store the stage renders.
 | "How many guesses left?" | Reads the shared server state. |
 | "What did I guess?" | Reads the stored guesses; never the answer. |
 | "Quit Wordle" / "Back to chat" | Closes the stage; the voice session, mic and transcript are untouched. |
-| "Reveal the answer" | Asks for explicit confirmation. The answer is spoken only if the server has released it at terminal; while the game is live the request is refused. |
+| "Reveal the answer" (or "I give up", heard by Jev) | No question is asked. Once the game is over the stored answer is spoken. While the game is live the player gets a hint instead (owner, 3 Dec): a letter of the answer they have not tried and an everyday word that fits their past marks but is not the answer, e.g. "Don't give up yet. You haven't tried C. How about Brace?" (`GET /v1/wordle/hint`; the worker's `wordle-hint` tool). The answer never reaches the client mid-game. |
 
 Design notes:
 
@@ -136,8 +135,9 @@ Design notes:
   `packages/contracts/wordle_command_fixtures.json`. A recognized finalized
   transcript is neither compiled (`/internal/agent/turn/start`) nor streamed to
   the LLM. Contextual confirmation ("yes"/"no") is suppressed only while the
-  client has published `{type: "wordle.reveal_pending"}` on the existing
-  `sarjy.control` data channel; ordinary "yes" stays conversational.
+  client has published a pending question (`wordle.pending`: a reset or a spoken
+  guess) on the existing `sarjy.control` data channel; ordinary "yes" stays
+  conversational.
 
 The command path is covered by `apps/web/src/lib/wordle/wordleCommands.test.ts`,
 `wordleVoice.test.ts`, `apps/web/src/lib/audio/voice-runtime.test.ts`,
@@ -155,10 +155,29 @@ While the popup is open the worker reports `wordle_open` on every `turn/start` a
 
 - The model gets a short game prompt (`WORDLE_MODE_INSTRUCTIONS`) instead of the assistant persona,
   the shortest reply length, and only the Wordle tools; memory proposals are paused.
-- Anything with no five-letter guess candidate gets a fixed nudge back to the game
-  ("We're playing Wordle. Say a five-letter guess, or say close Wordle to chat.") with no model call.
-  App commands (theme, speed, captions, voice) still run first.
-- A guess that was **spelled** ("C R A N E", "guess c-r-a-n-e") counts at once.
+- App commands (theme, speed, captions, voice) and the exact Wordle commands still run first.
+- Close phrases work only while the game is open, besides the exact "close Wordle": "close word" /
+  "close word on" / "close world" (how speech-to-text hears "close Wordle"), polite lead-ins ("can you",
+  "please", "let's", "I want to"), "stop playing", "I'm done (playing)", "end the game", a bare "quit"
+  and a bare "close" / "close it" (contract `quit_active`; owner, 3 Dec: a bare "close" was read back as
+  a guess once everyday words stopped being refused).
+- A yes or no may carry a short acknowledgement: "yes, great", "yeah, right", "yes, that's it",
+  "correct", "no, that's wrong" (contract `exact.confirm` / `exact.cancel`), so answering a read-back
+  with "Yes, great." confirms it instead of starting a GREAT read-back.
+- A bare yes or no with nothing waiting gets "There's no guess waiting — say or spell a five-letter
+  word." with no model call. Once today's game is won or lost (the client sends `wordle.finished`), that
+  line and any line asking for a guess become "Today's Wordle is finished. Say close Wordle to go back
+  to chat."
+- Everything else (questions, "I want to stop", "can we end the call") goes to the model under the
+  strict game prompt, with the Wordle tools only (including `close_wordle`). Its prose may not play the
+  game: without a tool call, a read-back ("S, A, U, C, E. Is that your guess?") becomes the real submit
+  when the user said those letters, otherwise the nudge ("We're playing Wordle. Say a five-letter guess,
+  or say close Wordle to chat."); a claimed mark, count or outcome becomes the server's real status.
+- A guess that was **spelled** ("C R A N E", "guess c-r-a-n-e") counts at once, also when one or two
+  words that could be its spoken form come with the letters ("Source, s a u c e." is speech-to-text for
+  "Sauce, S A U C E"): the worker records those itself, since the client grammar leaves them alone.
+  Letters with a negation or a question ("No, not S A U C E", "is it s a u c e") are never recorded
+  without a yes: they are read back, or left to the model.
 - A **spoken** word ("crane", "guess crane", "I think it's crane") is read back
   ("C, R, A, N, E. Is that your guess?") and counts only after "yes". "No" drops it, and a new
   spelled or spoken guess replaces it. The pending word lives in the web client
@@ -167,8 +186,9 @@ While the popup is open the worker reports `wordle_open` on every `turn/start` a
   answer. Other words get `WORDLE_NOT_IN_LIST` and use no attempt; the client checks spoken words with
   `POST /v1/wordle/guesses/check` before asking for a confirmation.
 
-With the popup closed no Wordle tool or rule is sent; asking to play goes through the exact grammar or
-the Jev UI `wordle` family.
+With the popup closed no Wordle tool is sent, and the closed-state rule tells the model the popup is closed
+(so it never repeats an earlier nudge as if the game were still open); asking to play goes through the
+exact grammar or the Jev UI `wordle` family.
 
 ### Reset
 
@@ -176,7 +196,8 @@ The popup header has a reset button (confirmation dialog first). By voice, "rese
 and "start Wordle over" always work; "reset the game", "start over" and "start the game over" count only
 while a game is open (`wordle.active`). The worker suppresses these turns (no model call); the client asks
 "Reset today's game? Say yes to confirm." and publishes `{type: "wordle.pending", value: "reset"}`
-(`"reveal"` for the spoiler confirmation, `null` to clear; `wordle.reveal_pending` is still accepted).
+(`"guess"` for a spoken guess's read-back, `null` to clear; giving up is answered with a hint, so there is no
+reveal yes/no).
 "yes" confirms, "no"/"cancel" declines, anything else cancels and is processed normally. The model tool
 `reset_wordle` (`POST /internal/agent/tool/wordle-reset`, same tool-operation ledger) never resets: it
 returns `confirm_required` and the worker signals `sarjy.wordle` `confirm_reset` so the client arms the same

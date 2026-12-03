@@ -70,6 +70,42 @@ and three latency-reporting tools. Only `reconcile_voice_sessions.py` calls a ho
 |---|---|
 | `main` | Async argparse front end: parse `--apply`/`--limit`, open one session, call `reconcile`, print JSON, return whether errors remain. |
 
+## `scripts/compare_databases.py`
+
+- **Purpose**: read-only check that a dump-and-restore copied a PostgreSQL schema exactly,
+  for the move of the hosted database from Supabase to a CranL Postgres (issue #338 follow-up).
+- **Usage**: `SOURCE_DATABASE_URL=… TARGET_DATABASE_URL=… uv run python scripts/compare_databases.py
+  [--schema public] [--source-env NAME] [--target-env NAME]`. The URLs come only from the
+  environment, so they are never typed on a command line or printed.
+- **What it does**: opens one repeatable-read, read-only transaction per database, with
+  `row_security = off` (a role that would see fewer rows fails instead) and pinned text settings
+  (`TimeZone` UTC, ISO dates, `extra_float_digits` 1). For every table in the schema it takes the
+  row count, an md5 over the rows' text sorted in the `C` collation, and a definition fingerprint:
+  columns with types, nullability and defaults, indexes, constraints, triggers and row-level
+  security, with the schema name stripped. For every sequence it takes `last_value`. It prints one
+  line per table, definition and sequence (name, counts or values, `ok`/`DIFFERENT`), then
+  `ALL EQUAL` or `DIFFERENCES FOUND`. A restore that loaded every row but lost an index or a
+  constraint therefore fails.
+- **Inputs/outputs**: two PostgreSQL URLs (`postgresql+asyncpg://`, `postgresql://` or
+  `postgres://`; `ssl=` becomes libpq's `sslmode=`) -> the lines above; exit 0 all equal,
+  1 any difference, 2 a missing URL.
+- **Env vars**: `SOURCE_DATABASE_URL`, `TARGET_DATABASE_URL` (names changeable with the flags).
+- **Money / hosted services**: reads both databases once, with whole-table scans. No writes.
+- **Who runs it**: the coordinator during a database move, after the restore and before
+  switching `DATABASE_URL`. Tests: `tests/test_compare_databases_postgres.py`.
+- **Symbols**:
+
+| Symbol | What it does |
+|---|---|
+| `libpq_url` | Turns a SQLAlchemy or platform URL into the form `asyncpg.connect` accepts; refuses non-PostgreSQL URLs. |
+| `TEXT_SETTINGS` | Session settings pinned on both connections so equal data renders as equal text. |
+| `DEFINITION_SQL` | One sorted line per column, index, constraint, trigger and RLS flag of a table. |
+| `Snapshot` | Per-table `(rows, md5)` and definition, and per-sequence `last_value`, of one database. |
+| `snapshot` | Reads one `Snapshot` in a repeatable-read, read-only transaction. |
+| `_quote` | Quotes an identifier for the per-table query. |
+| `compare` | Lines for every table, definition and sequence in either snapshot, and whether all match. |
+| `main` | argparse front end; reads the URLs from the environment, snapshots both concurrently, prints, returns the exit status. |
+
 ## `scripts/turn_latency_report.py`
 
 - **Purpose**: read-only p50/p95/p99 report from the `turn_metrics` table joined to
@@ -198,3 +234,19 @@ and three latency-reporting tools. Only `reconcile_voice_sessions.py` calls a ho
 | `render_stages_svg` | The stacked worker-stage chart with per-stage colours and totals. |
 | `write_charts` | Writes the chart files and returns their paths. |
 | `main` | argparse (`--data`, `--out-dir`), load, write, print paths. |
+
+## `scripts/build_wordle_hint_words.py`
+
+- **Purpose**: build `apps/api/app/data/wordle_hint_words.txt`, the everyday words of the allowed-guess list, so a
+  give-up hint suggests a word people know (BRACE) rather than a rare one the list also accepts (AEGER, KIPPA).
+- **Usage**: `uv run --no-project --with wordfreq==3.1.1 python scripts/build_wordle_hint_words.py`. Run once when
+  the allowed list changes; the app reads only the text file and does not depend on wordfreq.
+- **What it does**: keeps allowed words whose English Zipf frequency in wordfreq is at least `THRESHOLD` (3.0):
+  2,846 of 14,855 on 3 Dec 2026. Attribution (wordfreq by Robyn Speer, Apache-2.0 code, CC BY-SA 4.0 data) is in
+  `apps/api/app/data/README.md`.
+
+| Symbol | What it does |
+|---|---|
+| `THRESHOLD` | The minimum Zipf frequency (3.0). |
+| `DATA` | `apps/api/app/data`. |
+| `main` | Reads the allowed list, filters, writes the sorted file and prints the count. |

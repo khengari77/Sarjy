@@ -168,26 +168,21 @@ describe('Wordle voice adapter: failure paths', () => {
 });
 
 describe('Wordle voice adapter: spoilers', () => {
-  it('asks before revealing and never leaks the answer pre-terminal', async () => {
+  it('mid-game gives the server hint at once and never the answer', async () => {
     const { fake, voice } = setup({ view: 'playing', answer: 'PLANT' });
     await voice.handleEvent(transcript('reveal the answer', 's1'));
-    expect(fake.spoken[0]).toContain('Say yes');
-    expect(fake.spoken.join(' ')).not.toContain('PLANT');
-    expect(voice.pending()).toBe('reveal');
-    await voice.handleEvent(transcript('yes', 's2'));
     expect(fake.calls.load).toBe(1);
+    expect(fake.spoken.at(-1)).toBe("Don't give up yet. You haven't tried A. How about Aster?");
     expect(fake.spoken.join(' ')).not.toContain('PLANT');
-    expect(fake.spoken.at(-1)).toContain("can't reveal");
+    expect(voice.pending()).toBe(null);
     expect(releasedAnswer(fake.state)).toBeUndefined();
   });
 
-  it('cancels a spoiler confirmation', async () => {
+  it('still encourages when the hint cannot be fetched', async () => {
     const { fake, voice } = setup({ view: 'playing', answer: 'PLANT' });
+    fake.hint = () => null;
     await voice.handleEvent(transcript('reveal the answer', 's1'));
-    await voice.handleEvent(transcript('no', 's2'));
-    expect(voice.pending()).toBe(null);
-    expect(fake.calls.load).toBe(0);
-    expect(fake.spoken.at(-1)).toContain("won't reveal");
+    expect(fake.spoken.at(-1)).toContain("Don't give up");
     expect(fake.spoken.join(' ')).not.toContain('PLANT');
   });
 
@@ -217,30 +212,23 @@ describe('Wordle voice adapter: spoilers', () => {
     expect(announced).toEqual(['Wordle closed.']);
   });
 
-  it('tells the worker when a spoiler confirmation starts and stops', async () => {
+  it('drops a pending yes/no when the player gives up instead', async () => {
     const { fake, voice } = setup({ view: 'playing' });
-    await voice.handleEvent(transcript('reveal the answer', 's1'));
-    await voice.handleEvent(transcript('yes', 's2'));
-    expect(fake.pendingFlags).toEqual(['reveal', null]);
-
-    await voice.handleEvent(transcript('reveal the answer', 's3'));
-    await voice.handleEvent(transcript('no', 's4'));
-    expect(fake.pendingFlags).toEqual(['reveal', null, 'reveal', null]);
-
-    await voice.handleEvent(transcript('reveal the answer', 's5'));
-    await voice.handleEvent(transcript('how many guesses left', 's6'));
-    expect(fake.pendingFlags).toEqual(['reveal', null, 'reveal', null, 'reveal', null]);
+    await voice.handleEvent(transcript('restart wordle', 's1'));
+    expect(voice.pending()).toBe('reset');
+    await voice.handleEvent(transcript('reveal the answer', 's2'));
+    expect(voice.pending()).toBe(null);
+    expect(fake.pendingFlags).toEqual(['reset', null]);
+    expect(fake.calls.reset).toBe(0);
   });
 
-  it('returns the server answer after confirmation once the game is terminal', async () => {
+  it('says the server answer at once once the game is terminal', async () => {
     const { fake, voice } = setup({ view: 'lost', answer: 'PLANT' });
     await voice.handleEvent(transcript('reveal the answer', 's1'));
-    expect(fake.spoken.at(-1)).not.toContain('PLANT');
-    await voice.handleEvent(transcript('yes', 's2'));
     expect(fake.spoken.at(-1)).toBe('The answer was PLANT.');
   });
 
-  it('does not treat a bare yes as a command without a pending reveal', async () => {
+  it('does not treat a bare yes as a command when nothing is pending', async () => {
     const { fake, voice } = setup();
     const result = await voice.handleEvent(transcript('yes', 's1'));
     expect(result).toEqual({ handled: false, ignored: 'nothing-pending' });

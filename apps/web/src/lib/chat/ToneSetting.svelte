@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import { loadToneOffer, sectorLabel, toneLabel, type ToneControl, type ToneOffer } from '../commands/tone';
 
-  let { tone, arabic }: { tone: ToneControl; arabic: boolean } = $props();
+  let { tone }: { tone: ToneControl } = $props();
 
   // The server decides which tones exist and whether they are on (PERSONA_ENABLED); hidden until it says so.
   let offer = $state<ToneOffer | null>(null);
@@ -17,7 +17,7 @@
 </script>
 
 {#if offer?.enabled}
-  <div class="tone-setting" dir={arabic ? 'rtl' : 'ltr'}>
+  <div class="tone-setting">
     <section class="panel-block">
       <h2>Tone</h2>
       <label class="field-label" for="assistant-tone">How Sarjy talks</label>

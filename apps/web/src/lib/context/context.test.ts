@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  diffLabel,
   isContextNotFound,
   loadContextBlocks,
   loadTurnContext,
@@ -134,18 +133,5 @@ describe('budget meter', () => {
 
   it('does not divide by a zero limit', () => {
     expect(meterValues({ used_chars: 10, limit_chars: 0 })).toMatchObject({ now: 0, max: 1, percent: 0, over: true });
-  });
-});
-
-describe('diff labels', () => {
-  const included = [
-    { id: 'memory-1', kind: 'memory' as const, text: 'Trip to Tripoli', trust: 'data' as const, withheld: false },
-  ];
-  const excluded = [{ id: 'memory-2', reason: 'conversation_exclusion' }];
-
-  it('resolves known ids to receipt labels and unknown ids to a short id', () => {
-    expect(diffLabel('memory-1', included, excluded)).toContain('Trip to Tripoli');
-    expect(diffLabel('memory-2', included, excluded)).toContain('Forgotten in this chat');
-    expect(diffLabel('abcdefghijklmnop', included, excluded)).toBe('abcdefgh…');
   });
 });

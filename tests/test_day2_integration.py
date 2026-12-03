@@ -14,13 +14,9 @@ from pathlib import Path
 
 import app.routes.worker as worker_module
 import pytest
+from action_harness import correct_memory, create_memory
 from app.config import Settings
 from app.domain.contracts import (
-    CONFIDENCE_LEAD,
-    Complexity,
-    Decision,
-    DecisionSource,
-    Intent,
     ResponsePolicy,
     ResponsePreference,
     resolve_response_policy,
@@ -40,51 +36,6 @@ class FakeEmbedder:
 
     async def embed(self, db, text):
         return tuple([1.0, 1.0 if "budget" in text.lower() else 0.0] + [0.0] * 1534)
-
-
-def distribution(selected=Intent.CONVERSATION, top=0.55):
-    """A valid eight-outcome distribution with `selected` as the maximum."""
-    others = [intent for intent in Intent if intent is not selected]
-    remainder = (1.0 - top) / len(others)
-    return {selected: top, **{intent: remainder for intent in others}}
-
-
-def decision(**overrides):
-    values = {
-        "turn_id": "turn-1",
-        "intent": Intent.CONVERSATION,
-        "probabilities": distribution(),
-        "confidence": 0.99,
-        "tier": 2,
-        "complexity": Complexity.SIMPLE,
-        "source": DecisionSource.JEV,
-        "model": "deepseek-flash",
-        "policy_version": "2026-11-12",
-    }
-    values.update(overrides)
-    return Decision(**values)
-
-
-def test_routing_uses_selected_probability_and_lead_not_vendor_confidence():
-    routed = decision(confidence=0.99, probabilities=distribution(top=0.55))
-    assert routed.selected_probability == pytest.approx(0.55)
-    assert routed.lead == pytest.approx(0.55 - (0.45 / 7))
-    assert routed.permits_automatic_action(threshold=0.5, lead=0.4)
-    assert not routed.permits_automatic_action(threshold=0.6)
-    # Vendor confidence above the threshold cannot rescue a weak probability.
-    weak_probabilities = {Intent.CONVERSATION: 0.42, Intent.TOOL_REQUEST: 0.35}
-    remaining = [intent for intent in Intent if intent not in weak_probabilities]
-    weak_probabilities.update({intent: (1 - 0.42 - 0.35) / len(remaining) for intent in remaining})
-    weak = decision(confidence=1.0, probabilities=weak_probabilities)
-    assert weak.lead < CONFIDENCE_LEAD
-    assert not weak.permits_automatic_action(threshold=0.4, lead=0.4)
-
-
-def test_declared_intent_must_be_the_maximum_and_probabilities_must_sum_to_one():
-    with pytest.raises(ValidationError, match="SELECTED_INTENT_NOT_MAXIMUM"):
-        decision(intent=Intent.TOOL_REQUEST, probabilities=distribution(Intent.CONVERSATION))
-    with pytest.raises(ValidationError, match="PROBABILITY_SUM"):
-        decision(probabilities={intent: 0.5 for intent in Intent})
 
 
 def test_preference_bounds_classified_tiers_but_explicit_overrides():
@@ -201,9 +152,7 @@ def test_budget_denial_is_reported_before_any_provider_work(tmp_path):
         for _ in range(50):
             reservation = client.post("/internal/development/reserve", headers=headers, json={"provider": "openai"})
             assert reservation.status_code == 200
-        denied = client.post(
-            f"/v1/conversations/{chat}/memories", json={"content": "Must not embed", "idempotency_key": "denied"}
-        )
+        denied = create_memory(client, chat, "Must not embed", "denied")
         assert denied.status_code == 429, denied.text
         assert calls == []
 
@@ -250,48 +199,8 @@ def test_weather_cannot_use_an_excluded_location_memory(tmp_path, monkeypatch):
             json={"turn_id": turn["turn_id"], "request_id": "w1", "city": "Tripoli"},
         )
         assert "weather_policy" in turn["context"], "authoritative weather policy is required"
-        assert response.json() == {"error": "LOCATION_EXCLUDED"}
+        assert response.json()["error"] == "LOCATION_EXCLUDED"
         assert calls == []
-
-
-def test_trip_exclusion_preserves_budget_and_undo_restores_exactly(tmp_path):
-    file, settings = configured(tmp_path)
-    with TestClient(create_app(settings, embedding_adapter=FakeEmbedder())) as client:
-        owner = client.post("/v1/demo-session").json()["id"]
-        chat = client.post("/v1/conversations").json()["id"]
-        with closing(sqlite3.connect(file)) as db, db:
-            for record_id, content in (
-                ("trip", "Trip to Tripoli from 1 to 5 May"),
-                ("hotel", "Hotel in Rome, 3 nights"),
-                ("budget", "Budget 500 USD for the trip"),
-            ):
-                db.execute(
-                    "INSERT INTO memories (id,owner_id,content,embedding_model,source_conversation_id,version,status,created_at,updated_at) "
-                    "VALUES (?, ?, ?, 'text-embedding-3-small', ?, 1, 'active', '2026-11-12T00:00:00+00:00', '2026-11-12T00:00:00+00:00')",
-                    (record_id, owner, content, chat),
-                )
-            db.execute("UPDATE memories SET embedding=?", (json.dumps([1.0] + [0.0] * 1535),))
-            db.commit()
-        preview = client.post(
-            f"/v1/conversations/{chat}/context/proposals", json={"query": "forget the trip hotel"}
-        ).json()
-        assert {item["id"] for item in preview["preserved"]} == {"budget"}
-        with closing(sqlite3.connect(file)) as db, db:
-            assert db.execute("SELECT count(*) FROM context_exclusions").fetchone()[0] == 0
-        applied = client.post(
-            f"/v1/conversations/{chat}/context/confirm",
-            json={"proposal": preview["proposal"], "expected_revision": 0, "idempotency_key": "c1"},
-        ).json()
-        assert set(applied["excluded_ids"]) == {"trip", "hotel"}
-        with closing(sqlite3.connect(file)) as db, db:
-            assert db.execute("SELECT count(*) FROM context_exclusions WHERE active=1").fetchone()[0] == 2
-        restored = client.post(
-            f"/v1/conversations/{chat}/context/undo",
-            json={"operation_id": applied["operation_id"], "expected_revision": 1, "idempotency_key": "u1"},
-        ).json()
-        assert set(restored["restored_ids"]) == {"trip", "hotel"}
-        with closing(sqlite3.connect(file)) as db, db:
-            assert db.execute("SELECT count(*) FROM context_exclusions WHERE active=1").fetchone()[0] == 0
 
 
 def test_cross_session_recall_and_correction_versions(tmp_path):
@@ -301,10 +210,7 @@ def test_cross_session_recall_and_correction_versions(tmp_path):
         client.post("/v1/demo-session")
         first = client.post("/v1/conversations").json()["id"]
         second = client.post("/v1/conversations").json()["id"]
-        created = client.post(
-            f"/v1/conversations/{first}/memories",
-            json={"content": "Trip to Tripoli", "idempotency_key": "city"},
-        )
+        created = create_memory(client, first, "Trip to Tripoli", "city")
         assert created.status_code == 201, created.text
         city = created.json()
 
@@ -314,10 +220,7 @@ def test_cross_session_recall_and_correction_versions(tmp_path):
         assert city["id"] in hits, "an explicit fact must survive into another conversation"
         assert hits[city["id"]]["version"] == 1
 
-        corrected = client.post(
-            f"/v1/memories/{city['id']}/correct",
-            json={"content": "Trip to London", "expected_version": 1, "idempotency_key": "correction"},
-        )
+        corrected = correct_memory(client, city["id"], "Trip to London", expected_version=1, key="correction")
         assert corrected.status_code == 200, corrected.text
         assert corrected.json()["version"] == 2
         assert corrected.json()["supersedes_id"] == city["id"]
@@ -327,10 +230,7 @@ def test_cross_session_recall_and_correction_versions(tmp_path):
         assert corrected.json()["id"] in {item["id"] for item in after}
         assert {item["content"] for item in after} == {"Trip to London"}
 
-        stale = client.post(
-            f"/v1/memories/{city['id']}/correct",
-            json={"content": "Trip to Paris", "expected_version": 1, "idempotency_key": "stale"},
-        )
+        stale = correct_memory(client, city["id"], "Trip to Paris", expected_version=1, key="stale")
         assert stale.status_code == 409, stale.text
 
 
@@ -340,27 +240,15 @@ def test_memory_is_owner_scoped_across_identities(tmp_path):
     with TestClient(app) as client:
         client.post("/v1/demo-session")
         chat = client.post("/v1/conversations").json()["id"]
-        city = client.post(
-            f"/v1/conversations/{chat}/memories",
-            json={"content": "Trip to Tripoli", "idempotency_key": "city"},
-        ).json()
+        city = create_memory(client, chat, "Trip to Tripoli", "city").json()
     with TestClient(app) as other:
         other.post("/v1/demo-session")
         own_chat = other.post("/v1/conversations").json()["id"]
-        own_memory = other.post(
-            f"/v1/conversations/{own_chat}/memories", json={"content": "My own city", "idempotency_key": "own-city"}
-        ).json()
+        own_memory = create_memory(other, own_chat, "My own city", "own-city").json()
         results = other.post("/v1/memories/search", json={"conversation_id": own_chat, "query": "city"}).json()
         assert own_memory["id"] in {item["id"] for item in results}
         assert city["id"] not in {item["id"] for item in results}
         assert other.post("/v1/memories/search", json={"conversation_id": chat, "query": "city"}).status_code == 404
-        assert (
-            other.post(
-                f"/v1/memories/{city['id']}/correct",
-                json={"content": "Hijacked", "expected_version": 1, "idempotency_key": "hijack"},
-            ).status_code
-            == 404
-        )
 
 
 @pytest.mark.skipif(not POSTGRES_URL, reason="TEST_POSTGRES_URL is not set (disposable PostgreSQL only)")

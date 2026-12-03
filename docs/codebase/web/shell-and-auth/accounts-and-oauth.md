@@ -212,6 +212,27 @@ sign-up (`email`/`new-password`). The title is `Sarjy — {title}` and the page 
 `entry.css` supplies the shared background, panel, field, button, toggle and
 error styles.
 
+## Account reset — `lib/account/`
+
+The last block of the settings drawer (`ResetAccountSection.svelte`, rendered by
+`AppRightDrawer.svelte` right after `VoiceSettings`). Owner, 2 Dec: a full reset
+with a confirmation that makes the account new again.
+
+| File / symbol | What it does |
+|---|---|
+| `reset.ts` `RESET_CONFIRMATION` | `'RESET'`, the typed confirmation the API requires. |
+| `reset.ts` `resetErrorText` (`resetErrorText(code)`) | `CALL_ACTIVE` → "End the call first, then reset."; anything else → "The reset did not go through. Nothing was deleted; try again." |
+| `reset.ts` `resetAccount()` | `POST /api/v1/account/reset` with `{confirm: 'RESET'}` (an empty 204 body is success); resolves to `''` or the error text, never throws. |
+| `ResetAccountSection.svelte` | Heading, one line on what goes and that the user stays signed in, and a danger button that opens the dialog. The button is disabled during a call ("End the call first."). On success the page reloads: empty history, default settings, a new conversation. |
+| `ResetAccountDialog.svelte` | Portalled modal like `DeleteMemoryDialog`: Cancel takes focus, Escape cancels unless busy, Tab is trapped, the error is a `role="alert"` line, the action reads "Resetting…" while in flight. |
+
+Tests: `src/lib/account/reset.test.ts` (the typed confirmation posted once;
+409 and network failures explained without throwing).
+
+Files: [`apps/web/src/lib/account/reset.ts`](../../../../apps/web/src/lib/account/reset.ts),
+[`apps/web/src/lib/account/ResetAccountSection.svelte`](../../../../apps/web/src/lib/account/ResetAccountSection.svelte),
+[`apps/web/src/lib/account/ResetAccountDialog.svelte`](../../../../apps/web/src/lib/account/ResetAccountDialog.svelte).
+
 ## Invariants and gotchas
 
 - Account mode and protected mode require each other, plus a web-service

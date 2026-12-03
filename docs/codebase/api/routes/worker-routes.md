@@ -83,7 +83,7 @@ Failure is 403 `SESSION_NOT_ACTIVE`.
 tombstoned. With `share=True` it takes a shared row lock
 (`with_for_update(read=True)`) held to the end of the request; only `finalize`
 uses that, because it is the only route that commits the request session after
-the check. The docstring records that `memory/confirm`, `memory/auto` and
+the check. The docstring records that `memory/confirm` and
 `memory-propose` commit early and write through separate sessions, so they only
 get the check and a delete racing them can leave a row holding the fact text —
 an accepted erasure gap tracked in the source comment.
@@ -109,14 +109,13 @@ session join.
 | `TurnStageMetrics` | ~35 named `StrictInt` stages (0–120000 ms; cache/byte fields have their own caps), `extra="forbid"` | metrics |
 | `CommandInput` | `turn_id` 1–100 | command |
 | `CommandResponse` | `command: CommandResult|null`, `memory_op: {choice, probability}|null` | command |
-| `CommandPeekResponse` | `memory_op: {choice, probability}|null` | command/peek |
+| `CommandPeekResponse` | `memory_op: {choice, probability}|null`, `answer: {choice, probability}|null` | command/peek |
 | `WeatherInput` | `turn_id`, `request_id`, `city` 1–120, `country` ≤120 | weather |
 | `MemoryToolBase` | `turn_id`, `request_id`, both 1–100 | memory tools |
 | `MemoryProposeInput` | base + `fact` 1–1000, `background_save` (default `false`) | memory-propose |
 | `MemoryQueryInput` | base + `query` 1–500 | memory-recall |
 | `MemoryForgetInput` | base + `topic` ≤500, `scope` `topic`/`this_chat`/`everything`, legacy `query` ≤500 | memory-forget |
 | `MemoryConfirm` | `token` 1–20000, `decision` `save`/`discard`/`replace` | memory/confirm |
-| `MemoryAuto` | `token` 1–20000 | memory/auto |
 | `MemorySave` | `token` 1–20000 | memory/save |
 | `MemoryOpAnswer` | `choice`, `probability` | nested in command response |
 
@@ -330,25 +329,37 @@ falls back to the guard plus `db.get(Turn)` (404 on mismatch), then
 `_live_conversation` (404 when tombstoned).
 
 Policy comes from the frozen `turn.snapshot.weather_policy` through
-`decide_weather_request`: an explicit city in the user's text always allows; an
-included (active, non-excluded) memory allows its city; a city that only appears
-in the model's request and belongs to an excluded/inactive memory is denied; a
-city in both sets is allowed. A denial returns **200**
-`{"error": "LOCATION_EXCLUDED"|"LOCATION_CONTEXT_REQUIRED"}` and never reaches
-the claim or provider.
+`decide_weather_request`: the city the model chose (with its country) is
+allowed — a city named earlier, one Sarjy offered and the user accepted with
+"Yes.", or a misheard name the model corrected. The privacy guard stays: a city
+that belongs only to an excluded or hidden memory is refused
+(`LOCATION_EXCLUDED`) unless the user names it in the current turn; a city in
+both included and excluded sets is allowed. A blank city is refused
+(`CITY_REQUIRED`). A snapshot without `weather_policy` cannot say what was
+excluded, so only a city named in the turn is allowed there
+(`LOCATION_CONTEXT_REQUIRED`).
 
-Otherwise `claim_tool_operation` inserts/reads `tool_calls` with
-`operation_key=request_id`, `name="get_current_weather"` and an arguments
-fingerprint `{city, country}`, and the claim is **committed before** the network
-call. `_claim_replay` maps the claim: completed → stored result; pending → 409
-`TOOL_OPERATION_IN_PROGRESS`; failed → stored `{"error": code}`; unknown → 503
-`TOOL_OPERATION_UNKNOWN`. A claim error keeps its own status/code
-(`TOOL_OPERATION_CONFLICT` on a changed fingerprint, `TOOL_OPERATION_UNAVAILABLE`).
+Every call first claims through `claim_tool_operation`, which inserts/reads
+`tool_calls` with `operation_key=request_id`, `name="get_current_weather"` and
+an arguments fingerprint `{city, country}`. `_claim_replay` maps the claim:
+completed → stored result; pending → 409 `TOOL_OPERATION_IN_PROGRESS`; failed →
+the stored body; unknown → 503 `TOOL_OPERATION_UNKNOWN`. A claim error keeps its
+own status/code (`TOOL_OPERATION_CONFLICT` on a changed fingerprint,
+`TOOL_OPERATION_UNAVAILABLE`).
 
-Fresh call: `get_current_weather`; a `WeatherError` is classified with
-`terminal_state` — unknown becomes `unknown_tool_operation` and a 200
-`{"error": code}` on this first call (a replay of that state is a 503), terminal
-becomes `fail_tool_operation`. Any other exception is recorded as unknown and
+A refusal is then recorded with `fail_tool_operation` (state `failed`, the
+refusal code as `error_code`) and returns **200** `weather_error_body(code)`,
+`{"error": code, "message": …}`; it never reaches the provider, and a replay of
+the same call returns the same refusal. An allowed claim is **committed before**
+the network call.
+
+Fresh call: `get_current_weather`; a `WeatherError` becomes
+`weather_error_body(code, exc.places)` and is classified with `terminal_state`
+— unknown becomes `unknown_tool_operation` and that 200 body on this first call
+(a replay of that state is a 503), terminal becomes `fail_tool_operation` with
+the body stored for replay. The `message` tells the model what to do next (ask
+for the city, ask which country, say the weather service did not answer); an
+`AMBIGUOUS_LOCATION` message lists the matching places. Any other exception is recorded as unknown and
 returned as 503 `TOOL_DELIVERY_UNKNOWN`. A completion conflict also leaves the
 operation unknown and returns 503.
 
@@ -451,21 +462,6 @@ otherwise.
 - Critical path: warm (only turns with a spoken confirmation).
 - Registered by `_register_memory_routes`.
 
-### `POST /internal/agent/memory/auto` — `auto_memory_route`
-
-Guard with ended grace, live conversation, mode `off` → 409 `MEMORY_OFF`, then
-`auto_commit_memory`, which re-checks the pure policy and refuses anything that
-needs consent with 409 `MEMORY_NEEDS_CONSENT`. Response
-`{"status":"saved","change":{…}}` or `{"status":…,"change":null}`; the journal
-key `memauto:<confirmation_id>` makes a replay return the same change.
-
-- Tables: `memories`, `memory_capture_decisions`, `memory_write_requests`,
-  `context_operations`.
-- Registered by `_register_auto_memory_route`.
-- **Caller note:** no production caller exists in this repository outside tests
-  and the generated contracts; the route is a complete API contract for an
-  external worker. Whether a deployed worker calls it is unverified here.
-
 ### `POST /internal/agent/memory/save` — `background_save_route`
 
 The second half of an automatic save the propose tool answered `saving` for
@@ -477,8 +473,9 @@ grace and live conversation, then `finish_background_save`
    change (`committed_change`), so a retry never re-runs checks the first commit
    changed the answer to.
 2. `auto_save_blocked` runs the propose tool's checks again (policy, script, long
-   number, conflict with a saved fact, hidden fact, memory mode), because they may
-   have changed since the tool answered. A fact that now needs consent returns
+   number, hidden fact, memory mode), because they may have changed since the
+   tool answered. Since 2 Dec, a conflict with a saved fact is no longer a reason
+   to ask: `auto_commit_memory` replaces it, and the change says "Updated" with Undo. A fact that now needs consent returns
    `{"status":"rejected","error":"MEMORY_NEEDS_CONSENT"}` and is not saved; memory
    off returns `MEMORY_OFF`.
 3. `commit_auto_save` writes through `auto_commit_memory` exactly as the
@@ -487,7 +484,7 @@ grace and live conversation, then `finish_background_save`
 
 An invalid or foreign token is the `MemoryCaptureError` status (4xx).
 
-- Tables: as `memory/auto`.
+- Tables: `memory_write_requests`, `memories`, `memory_terms`, `context_operations`.
 - Critical path: none. The worker calls it after the reply (#264).
 - Registered by `_register_background_save_route`.
 
@@ -498,7 +495,9 @@ classification `turn/start` already started for this turn (`classification_store
 uses). It waits at most `PEEK_WAIT_SECONDS` (2 s, shielded, so the task `/command` will reuse is never cancelled)
 and answers `{"memory_op": {"choice", "probability"} | null}`. It applies nothing and starts no classification:
 `/internal/agent/command` stays the one place a command is applied and the authority on `memory_op`. The worker
-uses the answer only to start a held forced model call early (`EARLY_MEMORY_TOOL`).
+uses the answer only to start a held forced model call early (`EARLY_MEMORY_TOOL`). `answer` is Jev's yes / no /
+other from the same classification, `null` when Jev also heard a specific request (`answered_family`); the worker
+reads it for its own memory question when the exact consent words miss (`_jev_memory_answer`).
 
 - Tables: read only (`voice_sessions`, `conversations`, `turns`).
 - Registered by `_register_command_peek_route`.
@@ -527,7 +526,8 @@ finalize (below), and the observer accepts `interrupted` only for a turn whose
 snapshot carries `automatic_memory_rule`. The
 producer helper skips anything that is not a completed conversational reply — it
 requires `temporary_memory_producer_enabled`, `status == "completed"`, a user
-turn, and neither an exact command nor an unsupported command — then queues
+turn that was not taken while Wordle was open (`turn_in_wordle`), and neither an
+exact command nor an unsupported command — then queues
 `run_temporary_memory_producer` with the DeepSeek key and budget limit.
 `POST /internal/agent/memory/observe {turn_id}` (`_register_observe_route`,
 input `MemoryObserveInput`) is called by the worker after a persisted
@@ -630,7 +630,7 @@ failure as a log line and never blocks speech, and the route runs after finalize
 | `_register_memory_tool_routes` | memory tools | app, config, db, guard, embedder → registers the three tool handlers |
 | `_register_memory_routes` | confirm route | app, config, db, guard, embedder → registers `confirm_memory_route` |
 | `_register_auto_memory_route` | auto route | app, config, db, guard, embedder → registers `auto_memory_route` |
-| `_schedule_temporary_memory_producer` | post-finalize producer | config, background, factory, voice, user turn, reply turn, body → None |
+| `_schedule_temporary_memory_producer` | post-finalize producer; skips a Wordle turn and any `is_app_command` turn (commands and chat renames) | config, background, factory, voice, user turn, reply turn, body → None |
 | `_register_observe_route` | observe route | app, config, db, guard, factory, embedder → registers `observe_memory_route` |
 | `_claim_replay` | claim → response/error mapping | claim → result dict, 409 or 503 |
 | `_finish_tool_operation` | terminal-state writer | db, operation key, effect → result dict, 200 error dict or 503 |
@@ -653,7 +653,7 @@ Hot-path statement and replay behaviour:
 Commands and tools: `tests/test_worker_commands.py`,
 `tests/test_worker_command_followups.py`, `tests/test_tool_operation_routes.py`,
 `tests/test_memory_tool_routes.py`, `tests/test_memory_forced_tool.py`,
-`tests/test_weather_undo_acceptance.py`, `tests/test_wordle_tool_routes.py`.
+`tests/test_wordle_tool_routes.py`.
 
 Memory consent and background work: `tests/test_memory_proposal_api.py`,
 `tests/test_memory_capture.py`, `tests/test_memory_auto.py`,

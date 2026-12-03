@@ -123,7 +123,7 @@ def test_without_a_stored_classification_command_classifies_for_itself(tmp_path)
 
 def test_the_prefilter_matches_what_command_answers_without_jev():
     assert should_classify_early(PARAPHRASE)
-    for text in ["Hide captions.", "yes", "x" * 300, "undo", "bring back my memories"]:
+    for text in ["Hide captions.", "yes", "x" * 300, "bring back my memories"]:
         assert not should_classify_early(text), text
 
 
@@ -131,8 +131,14 @@ def test_forget_reaches_jev_while_remaining_grammar_does_not():
     # The regex forget grammar is gone, so a forget sentence must reach Jev's memory_op.
     assert should_classify_early("Forget my coffee order")
     assert should_classify_early("Forget everything about me")
-    for text in ["yes", "no", "undo that", "Hide captions.", "Restore excluded memories."]:
+    for text in ["yes", "no", "Hide captions.", "Restore excluded memories."]:
         assert not should_classify_early(text), text
+
+
+def test_a_bare_undo_reaches_jev_so_it_is_decided_after_jev():
+    # "undo that" after a theme change is not a memory undo; Jev's answer (with the turn's state) decides (R2).
+    for text in ["undo", "undo that", "bring it back"]:
+        assert should_classify_early(text), text
 
 
 def test_store_keeps_one_task_per_key_and_text_and_replaces_a_changed_text():

@@ -151,9 +151,10 @@ def test_hook_and_shell_changes_select_quality_tests(tmp_path, path):
     assert _tests(tmp_path, path) == ("tests/test_quality_hooks.py",)
 
 
-def test_infra_changes_select_worker_packaging(tmp_path):
+def test_infra_changes_select_worker_packaging_and_the_web_api_image(tmp_path):
     _write(tmp_path, "tests/test_worker_packaging.py")
-    assert _tests(tmp_path, "infra/app.yaml") == ("tests/test_worker_packaging.py",)
+    _write(tmp_path, "tests/test_web_api_image.py")
+    assert _tests(tmp_path, "infra/app.yaml") == ("tests/test_web_api_image.py", "tests/test_worker_packaging.py")
 
 
 def test_contract_changes_select_contracts_and_mentions(tmp_path):

@@ -5,6 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 
 import pytest
+from action_harness import dispatch
 from app.domain.contracts import SetCaptionsVisible
 from app.infrastructure.database import Conversation
 from app.services.actions import dispatch_action
@@ -13,7 +14,7 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from sqlalchemy import update
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
-from test_actions import Catalog, chat, setup, submit
+from test_actions import Catalog, chat, setting, setup
 
 
 @pytest.mark.parametrize("commit_attempt", [False, True])
@@ -33,7 +34,7 @@ def test_handler_cannot_persist_effects_without_dispatch_ledger(tmp_path, commit
     app.state.action_handlers["ProposeContextExclusion"] = faulty
     with TestClient(app) as client:
         conversation = chat(client)
-        result = submit(client, conversation, source="ui", action={"kind": "ProposeContextExclusion", "query": "trip"})
+        result = dispatch(client, conversation, {"kind": "ProposeContextExclusion", "query": "trip"})
         assert result.status_code == (503 if commit_attempt else 409)
         with closing(sqlite3.connect(path)) as db, db:
             assert (
@@ -83,31 +84,17 @@ def test_slow_catalog_does_not_lock_unrelated_mutations(tmp_path, monkeypatch):
     monkeypatch.setattr(Catalog, "require", stalled)
     app, path = setup(tmp_path)
     with TestClient(app) as alice, closing(TestClient(app)) as bob:
-        alice_chat, bob_chat = chat(alice), chat(bob)
+        alice.post("/v1/demo-session")
+        bob.post("/v1/demo-session")
         with ThreadPoolExecutor(2) as pool:
-            first = pool.submit(
-                submit, alice, alice_chat, source="ui", action={"kind": "SelectApprovedVoice", "voice_id": "approved"}
-            )
+            first = pool.submit(setting, alice, {"kind": "SelectApprovedVoice", "voice_id": "approved"})
             try:
                 assert entered.wait(5)
-                second = pool.submit(
-                    submit, bob, bob_chat, source="ui", action={"kind": "SetCaptionsVisible", "visible": False}
-                )
+                second = pool.submit(setting, bob, {"kind": "SetCaptionsVisible", "visible": False})
                 assert second.result(timeout=3).status_code == 200
             finally:
                 release.set()
             assert first.result(timeout=5).status_code == 200
-
-
-def test_openapi_exports_typed_actions_and_response(tmp_path):
-    app, path = setup(tmp_path)
-    schema = app.openapi()
-    action_schema = schema["components"]["schemas"]["ActionSubmission"]["properties"]["action"]
-    assert "discriminator" in str(action_schema) and "SetSpeakingSpeed" in str(action_schema)
-    response = schema["paths"]["/v1/actions"]["post"]["responses"]["200"]["content"]["application/json"]["schema"]
-    assert response["discriminator"]["propertyName"] == "handled"
-    assert "SettingsActionResult" in schema["components"]["schemas"]
-    assert "NavigationActionResult" in schema["components"]["schemas"]
 
 
 def test_handler_prepare_runs_once_outside_effect_transaction_and_replay(tmp_path):
@@ -128,10 +115,10 @@ def test_handler_prepare_runs_once_outside_effect_transaction_and_replay(tmp_pat
     app.state.action_handlers["ProposeContextExclusion"] = handler
     with TestClient(app) as client:
         conversation = chat(client)
-        values = dict(source="ui", action={"kind": "ProposeContextExclusion", "query": "trip"})
-        first = submit(client, conversation, **values)
+        values = {"kind": "ProposeContextExclusion", "query": "trip"}
+        first = dispatch(client, conversation, values)
         assert first.status_code == 200
-        assert submit(client, conversation, **values).json() == first.json()
+        assert dispatch(client, conversation, values).json() == first.json()
         assert calls == ["prepare", "effect"]
 
 
@@ -159,9 +146,7 @@ def test_handler_prepare_runs_once_for_concurrent_duplicate_submission(tmp_path)
         conversation = chat(client)
 
         def action(_):
-            return submit(
-                client, conversation, source="ui", action={"kind": "ProposeContextExclusion", "query": "trip"}
-            )
+            return dispatch(client, conversation, {"kind": "ProposeContextExclusion", "query": "trip"})
 
         with ThreadPoolExecutor(max_workers=2) as pool:
             results = list(pool.map(action, range(2)))

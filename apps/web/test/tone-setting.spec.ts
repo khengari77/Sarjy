@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { installRuntime, mockApi } from './support/layoutHarness';
 
 const SETTINGS = {
   speaking_speed: 1,
@@ -22,9 +23,9 @@ const OFFER = {
 
 async function mockData(page: Page, offer: unknown) {
   const writes: unknown[] = [];
-  await page.addInitScript(() => localStorage.setItem('sarjy-language', 'en'));
-  await page.route('**/api/v1/demo-session', (route) => route.fulfill({ json: { id: 'owner' } }));
-  await page.route('**/api/v1/conversations', (route) => route.fulfill({ json: [] }));
+  // The shared app mocks and fake voice runtime; the routes below are registered later, so they take precedence.
+  await installRuntime(page);
+  await mockApi(page);
   await page.route('**/api/v1/settings', (route) => route.fulfill({ json: SETTINGS }));
   await page.route('**/api/v1/tones', (route) => route.fulfill({ json: offer }));
   await page.route('**/api/v1/settings/actions', async (route) => {

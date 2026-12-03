@@ -7,11 +7,10 @@
   interface Props {
     entry: InspectorBlock;
     data: TurnContext;
-    arabic?: boolean;
   }
 
-  let { entry, data, arabic = false }: Props = $props();
-  const words = $derived(contextWords(arabic));
+  let { entry, data }: Props = $props();
+  const words = $derived(contextWords());
   const title = $derived(
     entry.block === 'memories'
       ? words.memories

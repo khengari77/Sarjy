@@ -79,8 +79,8 @@ it('reports an unknown failure without claiming the save happened', async () => 
   expect(proposalFailureText(failure)).not.toContain('saved');
 });
 
-it('has Arabic actions and headings', () => {
-  expect(proposalCopy(true)).toMatchObject({ save: 'حفظ', decline: 'ليس الآن' });
-  expect(proposalHeading('replace', true)).toContain('تحديث');
+it('has the actions and headings', () => {
+  expect(proposalCopy()).toMatchObject({ save: 'Save', decline: 'Not now' });
+  expect(proposalHeading('replace')).toBe('Sarjy would like to update a saved fact');
   expect(proposalHeading('save')).toBe('Sarjy would like to remember this');
 });

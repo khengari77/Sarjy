@@ -31,10 +31,12 @@ to first audio: they run at turn start and at proposal/context time.
 > `apps/api/app/domain/memory_policy.py`
 
 Purpose: given the user's mode and what a fact is about, decide `save`, `ask` or
-`skip`. The docstring records the safety direction: "The keyword net can only
-raise sensitivity, never lower it, so a missed keyword can make the policy more
-permissive than ideal but a model that labels a fact 'normal' can never talk it
-past a credential."
+`skip`. Jev's tier question judges what a fact is about; the deterministic floor
+here only adds `credential` for a credential stated with its value or a long
+number, so a model that labels such a fact "normal" can never talk it past the
+floor (owner, 2 Dec: Jev decides, regex only guards). Until R1 (2 Dec) the floor
+also had health, finance and third-party keyword lists; they changed nothing in
+`auto` mode and were removed.
 
 ### Types
 
@@ -52,13 +54,13 @@ past a credential."
 | `_ARABIC_LETTER` | `\u0621-\u064A\u066E-\u06D3\u06FA-\u06FF` — bounds the Arabic marker words so `سهو` cannot read as `هو` | `:49` |
 | `_ARABIC_MARKER` | whole-word `هو`, whole-word `هي`, `:` or `=` | `:50-54` |
 | `_ARABIC_CREDENTIAL_VALUE` | a value within 20 characters after a marker, or 0–3 words followed by a digit/letter | `:56-59` |
-| `_CREDENTIAL` | English credential nouns (`password`, `passcode`, `passphrase`, `pin code`, `pin number`, `cvv`, `cvc`, `api key`, `api secret`, `private key`, `ssh key`, `seed phrase`, `recovery code`, `recovery phrase`, `one-time code`, `one-time password`, `backup code`, `otp`, `social security`, `ssn`, `national id`, `passport number`, `safe combination`, `security code`, `2fa code`, `two-factor code`, plural allowed); `pin is/: /= <digit>`; token literals (`sk-…`, `ghp_…`, `AKIA…`, `xox[abprs]-`, `eyJ….`); `api key`/`token`/`secret` followed by `is`/`:`/`=` and 6+ non-space characters; the Arabic pattern with a value | `:61-74` |
-| `_FINANCE` | salary, income, net worth, debt, loan, mortgage, credit card, card number, bank account, account number, iban, routing number, tax/taxes, bankrupt\*, invest\*, savings, `بطاقة الائتمان` | `:75-79` |
-| `_HEALTH` | diagnos\*, medication, prescri\*, therapy, therapist, depress\*, anxiety, diabet\*, cancer, pregnan\*, hiv, allerg\*, surgery, disorder, illness, disease, doctor, medical, blood pressure, metformin, insulin | `:80-86` |
+| `_SECRET_TERM` | English secret terms whose value is a secret whatever it looks like: `password`, `passcode`, `passphrase`, `pin` (`code`/`number`), `cvv`, `cvc`, `api key`/`api secret`, `private key`, `ssh key`, `seed phrase`, `recovery code`/`phrase`, `one-time code`/`password`, `backup code`, `otp`, `social security (number)`, `ssn`, `national id (number)`, `passport number`, `safe combination`, `security code`, `2fa`/`two-factor code`, `token`, `secret`, plural allowed | |
+| `_BELONGS_TO` | an optional short prepositional phrase between the term and its value (`for my email`, `to my safe`); "my password manager is great" stays ordinary prose | |
+| `_ASSIGNED` | `is`, `was`, `=` or `:` | |
+| `_CREDENTIAL` | the floor: a `_SECRET_TERM` with its value (`my wifi password is fluffy123`, `the password for my email is …`); any `code` given as digits (`my door code is 4412`); token literals (`sk-…`, `ghp_…`, `AKIA…`, `xox[abprs]-`, `eyJ….`); the Arabic pattern with a value. A bare mention ("I forgot my Netflix password") does not match and is judged by Jev's tier question | |
 | `_DIGIT_TRANSLATION` | maps Arabic-Indic and Persian digits `٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹` to ASCII | `:87` |
 | `_MONTH` | English month names and abbreviations | `:88` |
 | `_DATE_TIME` | ISO-like dates, `d/m/y`, `H:MM(:SS)`, `Month d, yyyy`, `d Month yyyy` — removed before any digit-run count | `:89-97` |
-| `_THIRD_PARTY` | `my <relation>` for boss, ex, wife, husband, partner, girlfriend, boyfriend, mother, father, mom, dad, sister, brother, friend, coworker, colleague, neighbour/neighbor, landlord, with an optional `'s` | `:138-143` |
 
 ### Functions
 
@@ -67,10 +69,10 @@ past a credential."
 | `_digit_runs` (`:99`) | Translates digits to ASCII, removes date/time matches, then walks characters: digits accumulate; a **letter** ends a run; every other character (comma, dash, slash, underscore, space, NBSP) is a separator. A `+` sets `pending_plus`, recorded when the next digit starts a run. Returns runs with a `plus` flag. | `text: str` → `list[tuple[str, bool]]` |
 | `looks_like_phone` (`:124`) | True when any run has ≥ 9 digits, or carries a leading `+` and has ≥ 7 digits. | `text: str` → `bool` |
 | `has_long_number` (`:129`) | Alias of `looks_like_phone`; the docstring records the known limitation that 9+ digit ordinary facts (IP addresses, ISBNs, coordinates, long decimals) are refused as well, including after the user says yes. | `text: str` → `bool` |
-| `classify_sensitivity` (`:145`) | First hit wins: long number → `credential`; `_CREDENTIAL` → `credential`; `_FINANCE` → `finance`; `_HEALTH` → `health`; `_THIRD_PARTY` → `third_party`; else `normal`. | `text: str` → `Sensitivity` |
+| `classify_sensitivity` | The floor: long number or `_CREDENTIAL` → `credential`; else `normal`. It can only block; health, money, other people and a credential mentioned without its value are Jev's tier question. | `text: str` → `Sensitivity` |
 | `combine` (`:160`) | `max(labels, key=_ORDER.index, default=NORMAL)` — the most sensitive of several labels. | `*labels: Sensitivity` → `Sensitivity` |
 | `decide` (`:165`) | The save/ask/skip rule below. | `mode: MemoryMode, sensitivity: Sensitivity, *, explicit: bool, negated: bool = False` → `Decision` |
-| `plan_for_proposal` (`:189`) | `decide(mode, classify_sensitivity(text), explicit=…, negated=…)` — the decision for a proposed fact from its text. | `mode, text, *, explicit, negated=False` → `Decision` |
+| `plan_for_proposal` | `decide(mode, classify_sensitivity(text), explicit=…, negated=…)` — the decision for a proposed fact from its text (the floor only). | `mode, text, *, explicit, negated=False` → `Decision` |
 
 ### Decision matrix
 
@@ -78,23 +80,24 @@ past a credential."
 
 1. `mode == "off"` **or** the sensitivity is `CREDENTIAL` → `SKIP`.
 2. `mode == "ask"` **or** `negated` → `ASK`.
-3. `explicit` and the sensitivity is `NORMAL` or `THIRD_PARTY` → `SAVE`.
-4. `NORMAL` → `SAVE`.
-5. Otherwise (`HEALTH`, `FINANCE`, or a non-explicit `THIRD_PARTY`) → `ASK`.
+3. Otherwise (`auto`) → `SAVE`, whatever the sensitivity.
 
 | Mode | `normal` | `third_party` | `health` | `finance` | `credential` |
 |---|---|---|---|---|---|
 | `off` | skip | skip | skip | skip | skip |
 | `ask` | ask | ask | ask | ask | skip |
-| `auto`, not explicit | save | ask | ask | ask | skip |
-| `auto`, explicit | save | save | ask | ask | skip |
+| `auto` (explicit or not) | save | save | save | save | skip |
 | any mode, `negated=True` | ask | ask | ask | ask | skip |
 
-The asymmetry is deliberate and documented in the docstring: a credential is
-never saved in any mode however it was asked for; a negated fact retracts
-something stored, so it always asks; a spoken "remember this" is not consent to
-store medical or money details, so health and finance ask once even when
-explicit.
+The rules, as the docstring states them:
+- A credential is never saved in any mode, however it was asked for.
+- A negated fact retracts something stored, so the policy never applies it
+  silently. The background observer skips a retraction instead of asking.
+- **Automatic mode never asks (owner decision, 2 Dec).** Every other fact,
+  health, money and other people's details included, is saved permanently.
+  The app shows "Remembered" (or "Updated") with Undo, and Undo is the consent
+  step. Before 2 Dec, health and finance asked once, and so did a non-explicit
+  third-party fact.
 
 ### Invariants and gotchas
 
@@ -103,8 +106,10 @@ explicit.
   (`latin_only` in `services/memory_save.py`, used by both the reply flow and the
   background observer): such a fact keeps its proposal and the app asks instead
   of saving it silently.
-- A missed keyword can only make the policy more permissive; a matching one can
-  only raise the label (`combine` is monotonic).
+- The floor can only block, never decide: a missed credential shape is Jev's
+  tier question (the observer's questions, and `_jev_says_credential` on the
+  tool's background save); a match can only raise the label (`combine` is
+  monotonic).
 - Date and time shapes are removed before digit counting, so `2024-01-01` and
   `12:30` are ordinary facts, while `4,012–8888–8888–1881` is not (separators do
   not break a run).

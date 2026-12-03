@@ -135,8 +135,7 @@ finalizes cannot both call the provider; the claim is discarded in `finally`.
 
 ### Constants and process-local state
 
-`SENTINEL_TITLE = "New conversation"`, `DEEPSEEK_PROVIDER =
-"deepseek_direct"`, `DEEPSEEK_TITLE_MODEL = "deepseek-flash"`,
+`SENTINEL_TITLE = "New conversation"`, `DEEPSEEK_TITLE_MODEL = "deepseek-flash"`,
 `DEEPSEEK_TITLE_URL`, `MAX_SOURCE_CHARS = 600`, `MAX_TITLE_CHARS = 60`,
 `TITLE_TIMEOUT_SECONDS = 4.0`, `MAX_TRACKED_CONVERSATIONS = 1000`,
 `MAX_FAILED_ATTEMPTS = 2`, `_SETTLED = -1`.
@@ -163,6 +162,7 @@ finalizes cannot both call the provider; the claim is discarded in `finally`.
 | `_first_turn` | First turn of one role, ordered by `(created_at, id)`. | session, conversation id, role -> `Turn` or `None` | — |
 | `_title_sources` | Opens a session and decides whether a title can be attempted. | session factory, conversation id -> `(user_text, assistant_text)` \| `False` \| `None` | `None` when the conversation is missing or either first turn is missing; `False` when the conversation is deleted or the title is no longer the sentinel. The comment: "A user rename is authoritative forever: no provider call, no write." |
 | `_generate_title` | Checks sources, performs the optional budget reservation, calls `fetch_title`, then writes the title under the sentinel predicate. | session factory, conversation id, keyword `api_key` and options incl. `reserve_budget`, `budget_units`, `budget_limit`, `timeout` -> `str` or `None` | No connection is held across the provider call. Records `_SETTLED` when the conversation is already titled or renamed, and after a successful write (`rowcount == 1`); a budget denial or a `None` title records a failure. Catches every exception at the boundary and records a failure instead of raising. |
+| `rename_conversation` | The user's rename (#42), from the sidebar route or the rename command. | db, keyword `owner_id`, `conversation_id`, `title` -> `(Conversation, changed)` | Locks the owner's live chat (`owned_conversation`, 404 otherwise), sets the title and commits even when unchanged, to release the lock. The revision is untouched: the title is not in the model's context. Once the title is not the sentinel, auto-titling never writes again. |
 | `generate_conversation_title` | Public entry point: skips settled, failed-twice and in-flight conversations, takes the in-flight claim and delegates. | session factory, conversation id, `**options` -> `str` or `None` | Never raises at the background boundary; the claim is released in `finally`. |
 
 ### Invariants and gotchas
@@ -203,7 +203,7 @@ coded `WeatherError`, never a partial or fabricated result.
 
 ### Where it sits
 
-Called by `routes/system.py` (`GET /v1/weather`) and by the weather tool route in
+Called by the weather tool route in
 `routes/worker.py` (`POST /internal/agent/tool/weather`, after the durable tool
 operation claim). `close_weather_client` is called by `main._shutdown`. No
 database.
@@ -220,16 +220,18 @@ Module state: `_client`, `_client_factory` and `_geocode_cache`
 
 | Symbol | Behaviour | Inputs -> outputs | Invariants / errors / side effects |
 |---|---|---|---|
-| `WeatherError` | Coded weather failure; the message *is* the code. | — | Routes map `WEATHER_UNAVAILABLE` to 503 and the other codes to 422. |
+| `WeatherError` | Coded weather failure; the message *is* the code; `places` names the candidates of an `AMBIGUOUS_LOCATION`. | code, places -> exception | `GET /v1/weather` maps `WEATHER_UNAVAILABLE` to 503 and the other codes to 422; the worker tool route turns it into `weather_error_body`. |
+| `split_city` | Reads `"Riyadh, SA"` as city `Riyadh`, country `SA` when no country was passed separately. | city, country -> `(city, country)` | Strips whitespace; an explicit country wins. |
+| `_place_label` | `name, admin1, country` of one geocoding result, for the ambiguity message. | result -> `str` | Skips missing parts. |
 | `_geocode_key` | Casefolds and whitespace-normalizes city and country. | city, country -> `tuple` | The cache key; `None` country becomes the empty string. |
 | `_cached_location` | Returns a non-expired cached location; drops it when expired and moves it to the end on a hit. | key -> `dict` or `None` | Uses `time.monotonic`, not wall time. |
 | `_cache_location` | Stores a location with a 24 h expiry, moves it to the end and evicts the oldest above 256 entries. | key, location -> `None` | Bounded LRU. |
 | `clear_weather_cache` | Clears the geocode cache. | -> `None` | Test seam; no production caller. |
 | `_weather_client` | Returns the process-wide `httpx.AsyncClient`. | -> client | Rebuilds when the client is missing or closed, or when `httpx.AsyncClient` was replaced since the cached client was built: "A patched constructor owns a different transport; never reuse the old client with it." Timeout 8 s and the keep-alive limits above. |
 | `close_weather_client` | Atomically takes the client and closes it. | -> `None` | Idempotent; a second call sees `None`. |
-| `select_location` | Filters the geocoding results by country/country code (casefolded) when a country is given and requires exactly one match. | results, country -> `dict` | Non-list or non-dict entries → `WEATHER_UNAVAILABLE`; no match → `LOCATION_NOT_FOUND`; more than one → `AMBIGUOUS_LOCATION`. |
+| `select_location` | Filters the geocoding results by country name or ISO code (casefolded) when a country is given; among several, a result whose name is exactly the city wins over fuzzy matches. A city plus its country pins the place. | results, country, city -> `dict` | Non-list or non-dict entries → `WEATHER_UNAVAILABLE`; no match → `LOCATION_NOT_FOUND`; still more than one → `AMBIGUOUS_LOCATION` carrying the place labels. |
 | `_validate_location` | Requires `name` to be a string, `country` (when present) to be a string, and latitude/longitude to be finite non-bool numbers. | location -> `None` | A violation raises `WEATHER_UNAVAILABLE`; `bool` is rejected explicitly because it is an `int` subclass. |
-| `get_current_weather` | Uses the cached location or geocodes (`count=5`), validates and caches a four-field copy, then fetches current weather with `current=temperature_2m,wind_speed_10m,weather_code` and `timezone=auto`. | city, country -> `dict` with `city`, `country`, `current`, `units`, `timezone`, `source: "Open-Meteo"`, `source_url` | Validates `current` values (finite non-bool numbers), `current_units` (a dict) and `timezone` (a string). Any `httpx.HTTPError`, `KeyError`, `ValueError` or `OverflowError` → `WeatherError("WEATHER_UNAVAILABLE")`. The result is built only from validated values. |
+| `get_current_weather` | Splits a qualified city (`split_city`), uses the cached location or geocodes (`count=5`, plus `countryCode` when the country is a two-letter code), validates and caches a four-field copy, then fetches current weather with `current=temperature_2m,wind_speed_10m,weather_code` and `timezone=auto`. | city, country -> `dict` with `city`, `country`, `current`, `units`, `timezone`, `source: "Open-Meteo"`, `source_url` | Validates `current` values (finite non-bool numbers), `current_units` (a dict) and `timezone` (a string). Any `httpx.HTTPError`, `KeyError`, `ValueError` or `OverflowError` → `WeatherError("WEATHER_UNAVAILABLE")`. The result is built only from validated values. |
 
 ### Invariants and gotchas
 
@@ -249,6 +251,8 @@ Module state: `_client`, `_client_factory` and `_geocode_cache`
 
 `tests/test_weather_route_statements.py` (the session guard and turn lookup are
 one joined read, and every rejection still happens),
-`tests/test_weather_undo_acceptance.py`, `tests/test_properties.py`
+`tests/test_properties.py`
 (`select_location` and validation properties),
-`tests/test_tool_operation_routes.py`.
+`tests/test_tool_operation_routes.py`, `tests/test_weather_authorization.py`
+(authorization of model-chosen cities, refusals with messages and their replay,
+country disambiguation and the `countryCode` search).

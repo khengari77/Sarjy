@@ -15,6 +15,7 @@ def tone_app(tmp_path, *, persona: bool):
     app = create_app(
         Settings(
             database_url=f"sqlite+aiosqlite:///{path}",
+            agent_service_secret="test-service-secret",
             approved_voice_ids="approved,woman-1",
             persona_enabled=persona,
             _env_file=None,

@@ -64,6 +64,7 @@ CLAIM_LEASE = timedelta(seconds=CLAIM_LEASE_SECONDS)
 validate_claim_lease(CLAIM_LEASE, timedelta(seconds=RETRY_BUDGET_SECONDS))
 RETRY_COOLDOWN = timedelta(seconds=60)
 WORDLE_ALLOWED_WORDS_PATH = Path(__file__).resolve().parent.parent / "data" / "wordle_allowed_words.txt"
+WORDLE_HINT_WORDS_PATH = Path(__file__).resolve().parent.parent / "data" / "wordle_hint_words.txt"
 
 
 @functools.cache
@@ -72,6 +73,12 @@ def allowed_words() -> frozenset[str]:
     return frozenset(
         line.strip().upper() for line in WORDLE_ALLOWED_WORDS_PATH.read_text().splitlines() if line.strip()
     )
+
+
+@functools.cache
+def hint_words() -> frozenset[str]:
+    """Everyday words of the allowed list, for give-up hints (built by scripts/build_wordle_hint_words.py)."""
+    return frozenset(line.strip().upper() for line in WORDLE_HINT_WORDS_PATH.read_text().splitlines() if line.strip())
 
 
 # A loser must wait out the full lease: returning 503 while the winner is still
@@ -853,6 +860,7 @@ __all__ = [
     "WordleSourceError",
     "WordleStats",
     "allowed_words",
+    "hint_words",
     "ensure_game",
     "ensure_puzzle",
     "ensure_today",

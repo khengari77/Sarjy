@@ -28,6 +28,8 @@ export interface VoiceState {
   agentState: string | null;
   voiceErrorCode: string;
   activeVoiceName: string;
+  /** Voice the worker confirmed it switched to during this call (#112); empty until it does. */
+  activeVoiceId: string;
   provisional: ProvisionalTranscript | null;
   /** Browser-played greeting while it plays; also drives the stage caption. */
   greeting: ActiveGreeting | null;
@@ -48,6 +50,7 @@ export function initialVoiceState(): VoiceState {
     agentState: null,
     voiceErrorCode: '',
     activeVoiceName: '',
+    activeVoiceId: '',
     provisional: null,
     greeting: null,
     pendingCleanup: null,

@@ -2,8 +2,9 @@
 
 import pytest
 from app.domain.contracts import TIER_CAPS, ResponsePolicy
-from app.domain.persona import AUTOMATIC_MEMORY_RULE, PERSONA, automatic_memory_rule, persona_text
+from app.domain.persona import AUTOMATIC_MEMORY_RULE, PERSONA, TONE_COMMAND_RULE, automatic_memory_rule, persona_text
 from app.domain.policy import (
+    APP_STATE_RULE,
     BASE_INSTRUCTIONS,
     VOICE_RULES,
     WORDLE_MODE_INSTRUCTIONS,
@@ -30,6 +31,8 @@ def _earlier_prompt(language: str, tier: int, wordle_open: bool | None) -> str:
         (
             BASE_INSTRUCTIONS[language],
             wordle_rules(language, wordle_open),
+            # Added with the app-state block (#264): the one line that makes that message authoritative.
+            APP_STATE_RULE[language],
             length_guidance(tier, language),
             VOICE_RULES[language],
         )
@@ -54,7 +57,9 @@ def test_english_persona_follows_the_base_rules_and_keeps_every_one(tier, wordle
     pipeline = _pipeline("en", tier)
     earlier = _earlier_prompt("en", tier, wordle_open)
     with_persona = pipeline_instructions(pipeline, wordle_open=wordle_open, persona=True)
-    assert with_persona == earlier.replace(BASE_INSTRUCTIONS["en"], f"{BASE_INSTRUCTIONS['en']} {PERSONA['en']}", 1)
+    # The character, then the tone rule (the application, not the model, changes the tone; PERSONA_ENABLED).
+    character = f"{PERSONA['en']} {TONE_COMMAND_RULE['en']}"
+    assert with_persona == earlier.replace(BASE_INSTRUCTIONS["en"], f"{BASE_INSTRUCTIONS['en']} {character}", 1)
     # Same start and end as before: the honesty rules, capabilities and length target are all still sent.
     assert with_persona.startswith(BASE_INSTRUCTIONS["en"]) and with_persona.endswith(VOICE_RULES["en"])
     assert length_guidance(tier, "en") in with_persona
@@ -79,7 +84,7 @@ def test_wordle_mode_keeps_its_own_short_game_prompt(language, tier):
 
 
 def test_persona_text_exists_only_for_english():
-    assert persona_text("en") == PERSONA["en"]
+    assert persona_text("en") == f"{PERSONA['en']} {TONE_COMMAND_RULE['en']}"
     assert automatic_memory_rule("en") == AUTOMATIC_MEMORY_RULE["en"]
     for language in ("ar", "fr", ""):
         assert persona_text(language) is None

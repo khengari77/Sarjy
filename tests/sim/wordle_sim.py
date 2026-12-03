@@ -67,7 +67,8 @@ def record_game() -> int:
 class PlayOnlyClassifier:
     """Offline stand-in for the Jev UI classifier: only the sim's own play request is a Wordle command."""
 
-    async def classify(self, *, request_id: str, instruction: str):
+    async def classify(self, *, request_id: str, instruction: str, wordle_open: bool = False):
+        # wordle_open: the in-game question is asked; the sim answers no game action, so its guesses stay guesses.
         from app.domain.ui_routing import UiAnswer, UiClassification
 
         play = instruction == "Can we play the daily Wordle?"
@@ -83,6 +84,7 @@ class PlayOnlyClassifier:
             speed=answer("none"),
             voice=answer("none"),
             memory_op=answer("none"),
+            wordle_game=answer("guess") if wordle_open else None,
         )
 
 

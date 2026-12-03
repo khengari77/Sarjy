@@ -59,3 +59,40 @@ def test_fixture_rows_are_validated_before_any_paid_call():
     assert not _valid_case("Change to light mode.")
     assert not _valid_case({"text": "x", "expected": "theme:ligth"})
     assert not _valid_case({"text": "x"})
+
+
+def test_new_families_have_labels_that_round_trip_through_the_fixture_check():
+    from app.domain.contracts import EndCall, MuteMicrophone, NewConversation, SetMemoryMode
+    from app.domain.ui_routing import UiActionDecision, UiConfirmDecision, UiMemoryUndoDecision
+    from jev_ui_eval import _valid_case, label
+
+    decisions = {
+        "confirm:EndCall": UiConfirmDecision(action=EndCall()),
+        "confirm:NewConversation": UiConfirmDecision(action=NewConversation()),
+        "confirm:MuteMicrophone": UiConfirmDecision(action=MuteMicrophone()),
+        "memory_mode:off": UiActionDecision(action=SetMemoryMode(mode="off", scope="chat")),
+        "memory_mode:default": UiActionDecision(action=SetMemoryMode(mode=None, scope="chat")),
+        "memory:undo": UiMemoryUndoDecision(),
+    }
+    for expected, decision in decisions.items():
+        assert label(decision) == expected
+        assert _valid_case({"text": "x", "expected": expected})
+    assert not _valid_case({"text": "x", "expected": "EndCall"})  # a call control is only ever asked about first
+
+
+def test_tone_labels_round_trip_and_tone_cases_run_only_with_tones():
+    from app.domain.contracts import SetTone
+    from app.domain.ui_routing import UiActionDecision, UiToneRefusedDecision
+    from jev_ui_eval import _valid_case, label, load_cases
+
+    decisions = {
+        "tone:serious": UiActionDecision(action=SetTone(tone="serious")),
+        "tone:default": UiActionDecision(action=SetTone(tone=None)),
+        "tone:refused": UiToneRefusedDecision(),
+    }
+    for expected, decision in decisions.items():
+        assert label(decision) == expected
+        assert _valid_case({"text": "x", "expected": expected})
+    assert not _valid_case({"text": "x", "expected": "tone:grumpy"})
+    assert not any(case["expected"].startswith("tone:") for case in load_cases(None))
+    assert any(case["expected"].startswith("tone:") for case in load_cases(None, tones=True))

@@ -19,7 +19,7 @@ change undo go through helpers in [`apps/web/src/lib/chat/session.ts`](../../../
 
 [`apps/web/src/lib/commands/changeUndo.ts`](../../../../apps/web/src/lib/commands/changeUndo.ts) holds the undo rule and per-change
 in-flight scoping. The shell mounts `<CommandStatus session={commands} />` and
-`<ChangeToast session={commands} arabic />` after `AppShell`.
+`<ChangeToast session={commands} />` after `AppShell`.
 
 The command path runs when a worker result arrives, but the worker has already
 produced it; the browser does not sit between the user's speech and the first

@@ -57,7 +57,17 @@ TONE_MANNER: Final[dict[str, str]] = {
     "critical": "question weak ideas and give honest, specific critique, politely and without sarcasm or insults, "
     "and still help",
 }
-TONE_PREFIX: Final = "The user chose a tone for you, and where it differs from the character above, the tone wins: "
+TONE_PREFIX: Final = (
+    "The user chose the {tone} tone for you, and where it differs from the character above, the tone wins: "
+)
+# With the persona on, tones are commands the application performs; the model must not claim a change it did not make.
+TONE_COMMAND_RULE: Final[dict[str, str]] = {
+    "en": (
+        "The application, not you, changes your tone when the user asks for one, such as more serious, calmer or "
+        "back to normal. If such a request reaches you as ordinary chat, do not claim your tone changed: suggest "
+        'saying "be more" and the tone, for example "be more serious".'
+    ),
+}
 TONE_SUFFIX: Final = (
     ". The tone changes only how you speak, never what you may do or claim, and you never say you feel it."
 )
@@ -69,10 +79,13 @@ def persona_text(language: str, tone: str | None = None) -> str | None:
     An unknown tone (an older or newer stored value) is ignored rather than failing a turn.
     """
     character = PERSONA.get(language)
+    if character is None:
+        return None
+    character = f"{character} {TONE_COMMAND_RULE[language]}"
     manner = TONE_MANNER.get(tone) if tone is not None else None
-    if character is None or manner is None:
+    if manner is None:
         return character
-    return f"{character} {TONE_PREFIX}{manner}{TONE_SUFFIX}"
+    return f"{character} {TONE_PREFIX.format(tone=tone)}{manner}{TONE_SUFFIX}"
 
 
 def automatic_memory_rule(language: str) -> str | None:
@@ -80,4 +93,11 @@ def automatic_memory_rule(language: str) -> str | None:
     return AUTOMATIC_MEMORY_RULE.get(language)
 
 
-__all__ = ["AUTOMATIC_MEMORY_RULE", "PERSONA", "TONE_MANNER", "automatic_memory_rule", "persona_text"]
+__all__ = [
+    "AUTOMATIC_MEMORY_RULE",
+    "PERSONA",
+    "TONE_COMMAND_RULE",
+    "TONE_MANNER",
+    "automatic_memory_rule",
+    "persona_text",
+]
