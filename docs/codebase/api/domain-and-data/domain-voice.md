@@ -182,11 +182,11 @@ calls `pipeline_policy` directly for the snapshot request.
 | `normalize_language` | Language fallback | `str \| None -> str` | Unknown or missing values become `LANGUAGE_FALLBACK` (`"en"`); never raises |
 | `length_guidance` | Soft natural-language target | `(tier, language) -> str` | Tier outside 1–5 raises `ValueError("TIER_OUT_OF_RANGE")`; text names words, never token caps |
 | `wordle_rules` | Wordle paragraph | `(language, wordle_open) -> str` | `False` returns the closed rule; `True` or `None` returns the full rules (`None` keeps them for an older worker) |
-| `compose_system_message` | Build the exact system text | `(language, policy, wordle_open, persona) -> str` | Deterministic and total; `True` replaces the persona with `WORDLE_MODE_INSTRUCTIONS` and forces tier-1 guidance; an empty or `None` persona gives the earlier text |
+| `compose_system_message` | Build the exact system text | `(language, policy, wordle_open, persona, web_search) -> str` | Deterministic and total; `True` replaces the persona with `WORDLE_MODE_INSTRUCTIONS` and forces tier-1 guidance; an empty or `None` persona or search rule gives the earlier text; the search rule follows the persona |
 | `pipeline_language` | Reply language of a stored pipeline | `Mapping -> str` | `pipeline["llm"]["language"]` through `normalize_language` |
 | `pipeline_policy` | Policy from a stored pipeline | `Mapping -> ResponsePolicy` | Invalid preference falls back to automatic; a stored tier is preserved even when it contradicts the preference |
 | `_stored_tier` | Repair a stored tier | `Mapping -> int` | Missing tier is inferred from legacy `max_output_tokens` (96 maps to tier 2); non-numeric becomes 2; out-of-range clamps to 1–5; an unknown token count becomes `LEGACY_TIER` |
-| `pipeline_instructions` | System text for a stored pipeline | `(Mapping, wordle_open, persona) -> str` | Language comes from `pipeline["llm"]["language"]` and defaults to English; `persona=True` adds `persona.persona_text` |
+| `pipeline_instructions` | System text for a stored pipeline | `(Mapping, wordle_open, persona, web_search) -> str` | Language comes from `pipeline["llm"]["language"]` and defaults to English; `persona=True` adds `persona.persona_text`; `web_search=True` adds `web_search.search_rule` after it ([web-search.md](../platform/web-search.md)) |
 | `normalize_pipeline` | Effective config for the worker | `Mapping -> dict` | Copies the mapping, drops `SESSION_FLAG_KEYS`, writes resolved `response_tier`, `max_output_tokens` and `response_preference`; does not mutate its input |
 
 **Constants.** `LEGACY_OUTPUT_TOKENS` is 96, `LEGACY_TIER` is 2 and

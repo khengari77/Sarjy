@@ -14,6 +14,7 @@ Wordle tools: [`services/voice-agent/wordle_tools.py`](../../../../services/voic
 | Tool | Defined in | Route | Answers with |
 |---|---|---|---|
 | `get_current_weather` | `main.py` | `POST /internal/agent/tool/weather` | JSON weather data for the model. |
+| `web_search` | `main.py` | `POST /internal/agent/tool/web_search` | JSON web results for the model; listed only when the API's bootstrap says `web_search` (see [`web-search.md`](../../api/platform/web-search.md)). |
 | `propose_memory` | `main.py` | `POST /internal/agent/tool/memory-propose` | A message; a successful proposal arms the consent question. |
 | `propose_forget` | `main.py` | `POST /internal/agent/tool/memory-forget` | A message; a preview may arm the exact spoken question. |
 | `recall` | `main.py` | `POST /internal/agent/tool/memory-recall` | JSON saved facts for the model. |
@@ -321,6 +322,11 @@ The module-level publisher bound in `entrypoint` as `partial(publish_command, ct
 the shared UI store.
 
 ## Wordle hooks
+
+### Tool list: `_offered_tools`
+
+Every request's tool list goes through `SarjyAgent._offered_tools`: it drops `web_search` unless the bootstrap
+turned it on, then applies `_wordle_tools`.
 
 ### Tool list: `_wordle_tools`
 

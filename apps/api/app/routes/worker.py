@@ -51,6 +51,7 @@ from app.infrastructure.database import (
     VoiceSession,
 )
 from app.infrastructure.upsert import insert_ignore
+from app.routes.web_search_tool import register_web_search_route
 from app.routes.wordle_tools import register_wordle_latest_route, register_wordle_tool_routes
 from app.services.app_state import server_app_state
 from app.services.budget import record_spend, spent_out
@@ -337,7 +338,7 @@ def register_worker_routes(
     guard = _session_guard(config)
     _register_budget_routes(app, config=config, database=database)
     _register_warm_route(app, config=config, database=database, sessions=sessions)
-    _register_session_routes(app, database=database, guard=guard)
+    _register_session_routes(app, database=database, guard=guard, web_search=config.web_search_enabled)
     _register_turn_routes(app, config=config, database=database, guard=guard, sessions=sessions, embedder=embedder)
     _register_command_routes(
         app,
@@ -350,6 +351,9 @@ def register_worker_routes(
     )
     _register_command_peek_route(app, config=config, database=database, guard=guard)
     _register_tool_routes(app, config=config, database=database, guard=guard)
+    register_web_search_route(
+        app, config=config, database=database, guard=guard, tool_turn=_tool_turn, claim_replay=_claim_replay
+    )
     _register_memory_tool_routes(app, config=config, database=database, guard=guard, embedder=embedder)
     _register_memory_routes(app, config=config, database=database, guard=guard, embedder=embedder)
     _register_background_save_route(app, config=config, database=database, guard=guard, embedder=embedder)
@@ -427,7 +431,9 @@ def _context_instructions(
         # consent is never spoken (act, show, undo): the reply's memory tool or the background observer saves the
         # fact and the app shows it with Undo, so no "should I remember?" question is armed.
         proposal = None
-    instructions = pipeline_instructions(pipeline, wordle_open=wordle_open, persona=config.persona_enabled)
+    instructions = pipeline_instructions(
+        pipeline, wordle_open=wordle_open, persona=config.persona_enabled, web_search=config.web_search_enabled
+    )
     # With the persona on and the observer running, Automatic mode leaves facts mentioned in passing to the observer,
     # so the reply reacts to them in one model call instead of a save tool call and a second call.
     rule = (
@@ -644,7 +650,7 @@ def _register_budget_routes(app, *, config: Settings, database):
             raise HTTPException(429, detail={"code": str(exc)}) from exc
 
 
-def _register_session_routes(app, *, database, guard):
+def _register_session_routes(app, *, database, guard, web_search: bool = False):
     @app.post("/internal/agent/bootstrap")
     async def bootstrap(request: Request, db: AsyncSession = Depends(database)):
         voice = await guard(request, db)
@@ -676,6 +682,8 @@ def _register_session_routes(app, *, database, guard):
             "instructions": pipeline_instructions(pipeline),
             "expires_at": voice.expires_at,
             "intro": intro,
+            # The worker offers its web_search tool only when this is true; an older API sends no key (off).
+            **({"web_search": True} if web_search else {}),
         }
 
     @app.post("/internal/agent/intro-played")

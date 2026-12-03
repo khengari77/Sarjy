@@ -16,6 +16,7 @@ from app.domain.contracts import (
     resolve_response_policy,
 )
 from app.domain.persona import persona_text
+from app.domain.web_search import search_rule
 
 # Stored sessions from revision 1 carry this old default instead of a tier.
 LEGACY_OUTPUT_TOKENS: Final = 96
@@ -210,13 +211,18 @@ def wordle_rules(language: str, wordle_open: bool | None) -> str:
 
 
 def compose_system_message(
-    language: str, policy: ResponsePolicy, *, wordle_open: bool | None = None, persona: str | None = None
+    language: str,
+    policy: ResponsePolicy,
+    *,
+    wordle_open: bool | None = None,
+    persona: str | None = None,
+    web_search: str | None = None,
 ) -> str:
     """Build the exact system text for one resolved policy. Deterministic and total.
 
     ``wordle_open=True`` is Wordle mode: the game prompt replaces the assistant persona and replies are
-    held to the shortest length. ``persona`` (the character text) follows the base instructions; ``None``
-    gives exactly the text from before it existed.
+    held to the shortest length. ``persona`` (the character text) follows the base instructions and ``web_search``
+    (the search rule) follows that; ``None`` gives exactly the text from before each existed.
     """
     language = normalize_language(language)
     if wordle_open is True:
@@ -224,6 +230,7 @@ def compose_system_message(
     parts = (
         BASE_INSTRUCTIONS[language],
         *((persona,) if persona else ()),
+        *((web_search,) if web_search else ()),
         wordle_rules(language, wordle_open),
         APP_STATE_RULE[language],
         length_guidance(policy.tier, language),
@@ -265,11 +272,12 @@ def pipeline_language(pipeline: Mapping[str, Any]) -> str:
 
 
 def pipeline_instructions(
-    pipeline: Mapping[str, Any], *, wordle_open: bool | None = None, persona: bool = False
+    pipeline: Mapping[str, Any], *, wordle_open: bool | None = None, persona: bool = False, web_search: bool = False
 ) -> str:
     """System instructions for a stored pipeline, independent of provider code.
 
-    ``persona=True`` adds Sarjy's character where one exists for the language (``PERSONA_ENABLED``).
+    ``persona=True`` adds Sarjy's character where one exists for the language (``PERSONA_ENABLED``), and
+    ``web_search=True`` the web search rule (``WEB_SEARCH_ENABLED``).
     """
     language = pipeline_language(pipeline)
     return compose_system_message(
@@ -277,6 +285,7 @@ def pipeline_instructions(
         pipeline_policy(pipeline),
         wordle_open=wordle_open,
         persona=persona_text(language) if persona else None,
+        web_search=search_rule(language) if web_search else None,
     )
 
 
