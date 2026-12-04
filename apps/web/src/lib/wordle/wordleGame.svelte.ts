@@ -57,15 +57,34 @@ interface GuessActions {
   clearPending(): void;
 }
 
+interface GuessHooks {
+  onTerminal: () => void;
+  onGuessed?: (via: GuessSource) => void;
+  /** Reload the board: the game on screen changed (another tab, or a new puzzle day). */
+  reload: () => Promise<void>;
+}
+
+/** The server refused the guess because the game on screen is no longer this board's game. */
+const GAME_CHANGED = 'WORDLE_GAME_CHANGED';
+const GAME_CHANGED_NOTICE = "The game changed. Here's the current board.";
+
 function createGuessActions(
   state: WordleGameState,
   client: WordleClient,
   newId: () => string,
-  onTerminal: () => void,
-  onGuessed: (via: GuessSource) => void = () => {},
+  hooks: GuessHooks,
 ): GuessActions {
   let pendingId: string | null = null;
   let pendingWord: string | null = null;
+  const { onTerminal, onGuessed = () => {} } = hooks;
+
+  /** Show the current board instead of retrying a guess the server will keep refusing. */
+  async function showCurrentGame() {
+    clearPending();
+    await hooks.reload();
+    state.notice = GAME_CHANGED_NOTICE;
+    state.announcement = state.notice;
+  }
 
   function clearPending() {
     pendingId = null;
@@ -86,6 +105,7 @@ function createGuessActions(
     pendingWord = word;
     state.busy = true;
     state.notice = '';
+    let changed = false;
     try {
       applyResult(state, word, await client.guess(word, requestId, gameFor(state)));
       if (state.view !== 'playing') onTerminal();
@@ -93,11 +113,14 @@ function createGuessActions(
     } catch (error) {
       // Keep the draft so the player can fix or resend it; the id is only
       // reused while the word is unchanged.
-      state.notice = friendlyError(errorCode(error));
+      const code = errorCode(error);
+      changed = code === GAME_CHANGED;
+      state.notice = friendlyError(code);
       state.announcement = state.notice;
     } finally {
       state.busy = false;
     }
+    if (changed) await showCurrentGame();
   }
 
   async function guessWord(word: string, requestId: string): Promise<GuessOutcome> {
@@ -105,20 +128,23 @@ function createGuessActions(
     if (state.view !== 'playing') return { status: 'error', code: 'WORDLE_GAME_OVER' };
     state.busy = true;
     state.notice = '';
+    let outcome: GuessOutcome;
     try {
       applyResult(state, word, await client.guess(word, requestId, gameFor(state)));
       if (state.view !== 'playing') onTerminal();
       const guess = state.guesses.at(-1);
       if (guess) onGuessed('voice');
-      return guess ? { status: 'ok', guess } : { status: 'error', code: 'WORDLE_RESPONSE_INVALID' };
+      outcome = guess ? { status: 'ok', guess } : { status: 'error', code: 'WORDLE_RESPONSE_INVALID' };
     } catch (error) {
       const code = errorCode(error);
       state.notice = friendlyError(code);
       state.announcement = state.notice;
-      return { status: 'error', code };
+      outcome = { status: 'error', code };
     } finally {
       state.busy = false;
     }
+    if (outcome.status === 'error' && outcome.code === GAME_CHANGED) await showCurrentGame();
+    return outcome;
   }
 
   return { submitDraft, guessWord, clearPending };
@@ -238,7 +264,11 @@ export function createWordleGame(options: WordleGameOptions = {}): WordleGame {
     }
   }
 
-  const actions = createGuessActions(state, client, newId, () => void loadStats(loadToken), options.onGuessed);
+  const actions = createGuessActions(state, client, newId, {
+    onTerminal: () => void loadStats(loadToken),
+    onGuessed: options.onGuessed,
+    reload: () => load(),
+  });
 
   return {
     state,

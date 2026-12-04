@@ -104,4 +104,32 @@ describe('random rounds: the API client and game', () => {
     await game.submitDraft();
     expect(send).toHaveBeenCalledWith('wordle/guesses', { guess: 'CRANE', request_id: 'typed-1', game_id: 'round-1' });
   });
+
+  it('reloads the board when the game on screen changed, typed or spoken', async () => {
+    const DAILY = { id: 'daily-2', status: 'in_progress', guesses: [], attempts_remaining: 6 };
+    let shown: Record<string, unknown> = ROUND;
+    const send = vi.fn<RequestFn>(async (path) => {
+      if (path === 'wordle/guesses') {
+        shown = DAILY;
+        throw new Error('WORDLE_GAME_CHANGED');
+      }
+      if (path === 'wordle/stats') return { played: 0, won: 0, current_streak: 0, max_streak: 0 };
+      return { date: '2026-12-05', available: true, rounds: true, game: shown };
+    });
+    const game = createWordleGame({ client: createWordleClient(send), newRequestId: () => 'typed-1' });
+    await game.load();
+    expect(game.state.round).toBe('round-1');
+    for (const key of 'CRANE') game.pressKey(key);
+    await game.submitDraft();
+    expect(game.state).toMatchObject({ gameId: 'daily-2', view: 'playing', guesses: [] });
+    expect(game.state.round).toBeUndefined();
+    expect(game.state.notice).toBe("The game changed. Here's the current board.");
+
+    shown = ROUND;
+    await game.load();
+    const outcome = await game.guessWord('CRANE', 'spoken-1');
+    expect(outcome).toEqual({ status: 'error', code: 'WORDLE_GAME_CHANGED' });
+    expect(game.state.gameId).toBe('daily-2');
+    expect(game.state.notice).toBe("The game changed. Here's the current board.");
+  });
 });

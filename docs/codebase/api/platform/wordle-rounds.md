@@ -90,7 +90,8 @@ owner; a game that is gone is 409 `WORDLE_GAME_CHANGED`), `GameView.kind`, and `
   [`../routes/wordle-actions-system-routes.md`](../routes/wordle-actions-system-routes.md).
 - `GET /v1/wordle/today`, `GET /v1/wordle/hint`, `POST /v1/wordle/reset` and `POST /v1/wordle/guesses` act on the
   game on screen. A guess may carry `game_id`; when it is not the game on screen the guess is refused with 409
-  `WORDLE_GAME_CHANGED`, never moved to another game.
+  `WORDLE_GAME_CHANGED`, never moved to another game. The web board reloads on that code; the voice tool says
+  "The game changed, so that guess wasn't counted. Say it again."
 - The voice tools (`wordle-play` with `mode`, `wordle-guess`, `wordle-status`, `wordle-reset`, `wordle-hint` and
   `/internal/agent/wordle/latest`) follow the same game: [`wordle-tools.md`](wordle-tools.md).
 - Jev: with rounds on, the family question gains `wordle_daily` (naming today's puzzle) and the in-game question

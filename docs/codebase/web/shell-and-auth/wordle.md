@@ -403,7 +403,9 @@ present, so with the switch off every state, request and spoken line is as befor
   `applyGameIdentity` (`state, today`) sets them from a today body (`applyToday` and the reset path call it).
   `game.play(mode)` waits for an in-flight request, clears a pending guess and loads the body `client.play`
   returns. A typed or spoken guess sends `gameId` while rounds are on (`gameFor`), so a guess for a replaced round
-  is refused (409 `WORDLE_GAME_CHANGED`) instead of landing on the new one. Spoken guess request ids are keyed on
+  is refused (409 `WORDLE_GAME_CHANGED`) instead of landing on the new one; the guess actions then reload the board
+  and say "The game changed. Here's the current board." (a board left open past the puzzle rollover, or a game
+  changed in another tab), so a retry never repeats the same refusal. Spoken guess request ids are keyed on
   `state.round ?? state.puzzleDate`, so the same word in two rounds of one day is two guesses.
 - **Phrases.** `wordle_commands.json` has a `rounds` object with two rows the web client checks around the earlier
   play row: `play_daily` ("play today's Wordle", "play the daily Wordle") gives `{kind: 'play', mode: 'daily'}`;

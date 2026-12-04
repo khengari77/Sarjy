@@ -53,6 +53,8 @@ ERROR_MESSAGES = {
     "WORDLE_GAME_OVER": "Today's game is already finished, so no more guesses are possible.",
     "WORDLE_GUESS_CONFLICT": "The guess could not be recorded; ask the user to try again.",
     "WORDLE_REQUEST_CONFLICT": "The guess could not be recorded; ask the user to try again.",
+    "WORDLE_GAME_CHANGED": "A new Wordle game started while the guess was on its way, so it was not counted. Ask the "
+    "user to say the word again.",
 }
 UNAVAILABLE = "Today's Wordle puzzle is not available right now. Tell the user it is temporarily unavailable."
 
@@ -216,6 +218,7 @@ def _error(code: str, *, word: str | None = None) -> dict:
     spoken = {
         "WORDLE_GUESS_INVALID": "I need a five-letter word.",
         "WORDLE_GAME_OVER": "Today's game is already finished.",
+        "WORDLE_GAME_CHANGED": "The game changed, so that guess wasn't counted. Say it again.",
     }.get(code, "Today's Wordle isn't available right now.")
     if code == "WORDLE_NOT_IN_LIST" and word:
         spoken = f"{word} isn't in the word list. Try another word."
