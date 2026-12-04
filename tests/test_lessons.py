@@ -440,3 +440,98 @@ def test_an_early_classification_is_reused_only_for_the_same_lesson_question():
     without, with_flag = asyncio.run(run())
     assert without is None and with_flag is not None
     assert asked == [True]
+
+
+# --- the lesson card (step 2) ---------------------------------------------------------------------------------------
+
+
+def test_switched_off_the_card_routes_do_not_exist_and_the_context_lists_no_lesson(tmp_path):
+    file, settings = configured(tmp_path)
+    with TestClient(create_app(settings)) as client:
+        chat, _, _ = _session(client, file)
+        for response in (
+            client.get(f"/v1/conversations/{chat}/lesson"),
+            client.post(f"/v1/conversations/{chat}/lesson/end"),
+        ):
+            assert response.status_code == 404 and response.json()["detail"]["code"] == "LESSONS_DISABLED"
+        blocks = client.get(f"/v1/conversations/{chat}/context/blocks").json()["blocks"]
+        assert all(block["kind"] != "lesson" for block in blocks)
+
+
+def test_the_card_shows_the_topic_and_step_titles_never_the_points_or_questions(tmp_path, deepseek):
+    answers, _ = deepseek
+    answers.extend([json.dumps(MAP), '{"done": 1, "result": "passed"}'])
+    file, settings = _enabled(tmp_path)
+    with TestClient(create_app(settings)) as client:
+        chat, headers, turn = _session(client, file)
+        assert client.get(f"/v1/conversations/{chat}/lesson").json() == {"lesson": None}
+        _start(client, headers, turn)
+        card = client.get(f"/v1/conversations/{chat}/lesson").json()["lesson"]
+        assert card["topic"] == "how espresso works" and card["goal"] == MAP["goal"]
+        assert [step["title"] for step in card["steps"]] == [step["title"] for step in MAP["steps"]]
+        assert (card["steps_done"], card["total"]) == (0, 4)
+        body = json.dumps(card)
+        assert all(step["point"] not in body and step["check"] not in body for step in MAP["steps"])
+        _finalize(client, headers, turn["turn_id"], "What do you know already?")
+        nxt = _next_turn(client, headers, "Fine grounds extract faster.", "request-2")
+        _finalize(client, headers, nxt["turn_id"], "Exactly. Now, what does the pressure do?")
+        card = client.get(f"/v1/conversations/{chat}/lesson").json()["lesson"]
+        assert [step["done"] for step in card["steps"]] == [True, False, False, False]
+        assert card["steps_done"] == 1
+
+
+def test_the_card_while_the_map_is_still_being_written(tmp_path, deepseek):
+    file, settings = _enabled(tmp_path)
+    with TestClient(create_app(settings)) as client:
+        chat, headers, turn = _session(client, file)
+        _start(client, headers, turn)
+        card = client.get(f"/v1/conversations/{chat}/lesson").json()["lesson"]
+        assert card["steps"] == [] and card["total"] == 0 and card["topic"] == "how espresso works"
+
+
+def test_the_end_button_ends_the_lesson_once(tmp_path, deepseek):
+    deepseek[0].append(json.dumps(MAP))
+    file, settings = _enabled(tmp_path)
+    with TestClient(create_app(settings)) as client:
+        chat, headers, turn = _session(client, file)
+        _start(client, headers, turn)
+        assert client.post(f"/v1/conversations/{chat}/lesson/end").json() == {"ended": True}
+        assert client.post(f"/v1/conversations/{chat}/lesson/end").json() == {"ended": False}
+        assert client.get(f"/v1/conversations/{chat}/lesson").json() == {"lesson": None}
+        assert _lessons(file)[0][1] == "ended"
+        _finalize(client, headers, turn["turn_id"])
+        after = _next_turn(client, headers, "What's the weather like?", "request-2")
+        assert LESSON_RULE not in after["context"]["model_request"]["instructions"]
+
+
+def test_another_persons_chat_is_not_found(tmp_path, deepseek):
+    deepseek[0].append(json.dumps(MAP))
+    file, settings = _enabled(tmp_path)
+    with TestClient(create_app(settings)) as owner, TestClient(create_app(settings)) as stranger:
+        chat, headers, turn = _session(owner, file)
+        _start(owner, headers, turn)
+        stranger.post("/v1/demo-session")
+        assert stranger.get(f"/v1/conversations/{chat}/lesson").status_code == 404
+        assert stranger.post(f"/v1/conversations/{chat}/lesson/end").status_code == 404
+        assert _lessons(file)[0][1] == "active"
+
+
+def test_the_context_view_lists_the_lesson_block_the_next_turn_carries(tmp_path, deepseek):
+    deepseek[0].append(json.dumps(MAP))
+    file, settings = _enabled(tmp_path)
+    with TestClient(create_app(settings)) as client:
+        chat, headers, turn = _session(client, file)
+        _start(client, headers, turn)
+        listing = client.get(f"/v1/conversations/{chat}/context/blocks").json()
+        first = listing["blocks"][0]
+        assert (first["kind"], first["role"], first["state"]) == ("lesson", "system", "included")
+        assert (
+            first["text"].startswith("Lesson, kept by the application") and "Topic: how espresso works" in first["text"]
+        )
+        _finalize(client, headers, turn["turn_id"])
+        nxt = _next_turn(client, headers, "Only that it's strong.", "request-2")
+        # The listing shows the same text the turn's instructions carry (cut at the listing's usual 400 characters).
+        assert first["text"] in nxt["context"]["model_request"]["instructions"]
+        client.post(f"/v1/conversations/{chat}/lesson/end")
+        blocks = client.get(f"/v1/conversations/{chat}/context/blocks").json()["blocks"]
+        assert all(block["kind"] != "lesson" for block in blocks)

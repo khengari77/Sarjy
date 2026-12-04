@@ -3,7 +3,9 @@
 Every block the assembler considers is listed with its state.  The inputs come
 from the same ``read_context_inputs`` the worker uses and inclusion is decided by
 the same ``compile_turn_context``; nothing here applies a second policy and
-nothing is written.  System instructions are never part of the listing.
+nothing is written.  System instructions are never part of the listing, with one exception: the active
+lesson's block (``LESSONS_ENABLED``) is listed first as kind ``lesson``, since it is stored data about the chat that
+the next turn's instructions carry.
 """
 
 from dataclasses import dataclass
@@ -21,6 +23,7 @@ from app.services.context_assembly import (
     _recent_turns,
     read_context_inputs,
 )
+from app.services.lessons import active_lesson, lesson_context_text
 
 BLOCK_TEXT_LIMIT = 400
 DEFAULT_LIMIT = 50
@@ -146,8 +149,19 @@ def _tool_blocks(inputs, sent: set[str]) -> list[_Block]:
     ]
 
 
+async def _lesson_blocks(db: AsyncSession, conversation_id: str, enabled: bool) -> list[_Block]:
+    lesson = await active_lesson(db, conversation_id) if enabled else None
+    return [] if lesson is None else [_Block(lesson.id, "lesson", "system", lesson_context_text(lesson), "included")]
+
+
 async def list_context_blocks(
-    db: AsyncSession, *, owner_id: str, conversation_id: str, limit: int = DEFAULT_LIMIT, offset: int = 0
+    db: AsyncSession,
+    *,
+    owner_id: str,
+    conversation_id: str,
+    limit: int = DEFAULT_LIMIT,
+    offset: int = 0,
+    lessons: bool = False,
 ) -> dict:
     conversation = await owned_conversation(db, owner_id, conversation_id)
     limit = max(1, min(limit, MAX_LIMIT))
@@ -180,6 +194,7 @@ async def list_context_blocks(
         for c in inputs.retractions
     ]
     blocks = [
+        *await _lesson_blocks(db, conversation_id, lessons),
         *retraction,
         *await _memory_blocks(db, owner_id=owner_id, conversation_id=conversation_id, inputs=inputs, sent=sent),
         *_turn_blocks(window, inputs, sent),
