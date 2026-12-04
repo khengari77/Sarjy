@@ -34,5 +34,10 @@
   "quit_active": "^(?:(?:can|could|would)\\s+(?:you|we)\\s+|please\\s+|let'?s\\s+|i\\s+want\\s+to\\s+|i'?d\\s+like\\s+to\\s+)?(?:please\\s+)?(?:(?:close|hide|dismiss|exit|leave|quit|stop|end)\\s+(?:the\\s+|this\\s+)?(?:wordle|word(?:\\s+on)?|world|game|pop ?up|board|window|puzzle)(?:\\s+game)?|stop\\s+playing(?:\\s+wordle)?|quit|close(?:\\s+it)?|i'?m\\s+done(?:\\s+playing)?(?:\\s+wordle)?|(?:go\\s+)?back\\s+to\\s+(?:the\\s+)?chat)(?:\\s+(?:now|please))?$",
   "reset_active": "^(?:please\\s+)?(?:let'?s\\s+)?(?:(?:reset|restart)\\s+(?:the\\s+|today'?s?\\s+|my\\s+)?(?:game|puzzle|board)|start\\s+(?:the\\s+|my\\s+)?(?:game\\s+)?over|start\\s+over)(?:\\s+please)?$",
   "ambiguous_play": "^(?:wordle|play|start|open|game)$",
-  "ambiguous_action": "^(?:play|start|open|resume|quit|exit|close|leave|reveal|stop)\\b.*\\bwordle\\b"
+  "ambiguous_action": "^(?:play|start|open|resume|quit|exit|close|leave|reveal|stop)\\b.*\\bwordle\\b",
+  "rounds": {
+    "description": "Random Wordle rounds (WORDLE_RANDOM_ENABLED), read by the web client only. play_daily names today's puzzle; play_round asks for a round ('play another Wordle'). Every text they match is already a worker command (the play row, or ambiguous_action: a leading verb and 'wordle'), so the two never disagree; other phrasings go to Jev. With rounds off the client answers as these rows did not exist.",
+    "play_daily": "^(?:(?:please\\s+)?(?:(?:hey|ok|okay)\\s+)?(?:let'?s\\s+)?(?:play|start|open|resume)\\s+today'?s?\\s+wordle(?:\\s+(?:game|puzzle))?(?:\\s+please)?|(?:play|start|open|resume)\\s+(?:today'?s?\\s+|the\\s+|my\\s+)?daily\\s+wordle(?:\\s+(?:game|puzzle))?(?:\\s+please)?)$",
+    "play_round": "^(?:play|start|open)\\s+(?:(?:a|another|one\\s+more)\\s+)?(?:(?:random|new|different|fresh|another)\\s+)?(?:round\\s+of\\s+)?wordle(?:\\s+(?:game|puzzle|round|word))?(?:\\s+again)?(?:\\s+please)?$"
+  }
 }

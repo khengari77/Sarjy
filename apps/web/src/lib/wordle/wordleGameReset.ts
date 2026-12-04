@@ -2,7 +2,7 @@ import { errorCode } from '../voice/errors';
 import { friendlyError } from './wordleState';
 import type { WordleClient } from './wordleApi';
 import type { WordleGameState } from './wordleGamePort';
-import { applyToday } from './wordleGameApply';
+import { applyGameIdentity, applyToday } from './wordleGameApply';
 
 interface ResetHooks {
   bump(): number;
@@ -21,6 +21,7 @@ export async function resetGame(state: WordleGameState, client: WordleClient, ho
     hooks.clearPending();
     state.puzzleDate = today.date;
     state.puzzleTimezone = today.timezone;
+    applyGameIdentity(state, today);
     state.loaded = true;
     state.guesses = today.game?.guesses ?? [];
     state.attemptsRemaining = today.game?.attemptsRemaining;

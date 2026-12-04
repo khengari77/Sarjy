@@ -116,6 +116,21 @@ before any of this and still act at once. `StoredClassifier` skips the early cla
 start starts none in Wordle mode). The keyword is passed only when true, so a classifier without it keeps working
 outside the game. Live set: `tests/fixtures/jev_wordle_live_cases.json`, scored by `scripts/jev_wordle_eval.py`
 (2 Dec: grammar on main 21/50 with 5/30 game actions; Jev 49/50 with 29/30 and no false actions; p50 268 ms).
+**Random Wordle rounds (`WORDLE_RANDOM_ENABLED`, owner 4 Dec).** `JevUiClient(..., rounds=True)` passes
+`rounds=True` to `build_ui_request` and `parse_ui_response`. `_add_round_questions` rewords the route and `wordle`
+family to "a Wordle game" (`WORDLE_ROUNDS_FAMILY_CRITERION`: any request to play, including a random, new or another
+round), adds the `wordle_daily` family right after `wordle` (`WORDLE_DAILY_FAMILY_CRITERION`: a request that names
+today's daily puzzle), and, while the popup is open, replaces the `reset` criterion with "start this game over with
+the same word" and adds `another` (a new word) before `other` (`WORDLE_ROUNDS_GAME_CRITERIA`,
+`WORDLE_ROUNDS_GAME_OPTIONS`). `_family_options(*, tones, rounds)` lists the families the parser accepts. A
+confident `wordle_daily` becomes `UiWordleOpenDecision(daily=True)` and the command detail
+`WORDLE_OPEN_DAILY_DETAIL` (`WORDLE_OPEN_DAILY`); a confident `another` becomes `WORDLE_ANOTHER`. The worker plays
+them with `wordle-play` `mode="daily"` and `mode="new"`. Off, the request is byte-identical
+(`tests/test_jev_wordle_rounds.py`). Live sets: `jev_wordle_rounds_open_live_cases.json` (`jev_ui_eval.py --rounds`)
+and `jev_wordle_rounds_game_live_cases.json` (`jev_wordle_eval.py --rounds`). 4 Dec: open 19/19 after naming
+"show" and "go back to" in the daily criterion (16/19 before; the three misses chose `wordle_daily` at 0.82–0.83);
+game 17/18 with no false actions; the base set with the round options in the request 117/122 against 115/122 off,
+every miss also missed off.
 **Tones (`PERSONA_ENABLED`, owner 3 Dec: no tone regexes).** With tones on, `build_ui_request(..., tones=True)`
 (`_add_tone_questions`) offers a `tone` option on `family` (`TONE_FAMILY_CRITERION`, placed before `none`), names
 "how the assistant talks" in the `family` instructions and the `route` `ui_command` criterion, and asks
@@ -267,6 +282,8 @@ provider I/O.
 | `UiConfirmDecision` | A call control Jev heard (`CallControl`: `EndCall`, `MuteMicrophone` or `NewConversation`); the application asks first and acts only on "yes". | — |
 | `UiMemoryUndoDecision` | Undo the last memory change through the exact "undo" path. | — |
 | `UiToneRefusedDecision` | A negative tone Jev heard (tones on); `_jev_ui_action` answers with `TONE_UNSUPPORTED` and `tone_refusal_spoken()`. | — |
+| `_add_round_questions` | Rounds on: the round wording, the `wordle_daily` family after `wordle`, and the in-game `another` option and same-word `reset`, on a copy. | questions `dict` → `None` |
+| `_family_options` | The family choices the parser accepts: the base set, plus `wordle_daily` with rounds and `tone` with tones. | keyword `tones`, `rounds` → `tuple[str, ...]` |
 | `_add_tone_questions` | Tones on: the `tone` family option before `none`, the family and route wording, and `TONE_QUESTION`, on a copy. | questions `dict` → `None` |
 | `_tone_decision` | A confident tone answer → `SetTone` (`default` → `None`) or `UiToneRefusedDecision`; anything else `None`. | `UiAnswer \| None` → `UiDecision \| None` |
 | `build_ui_request` | Returns a fresh deep copy of the questions in the `{model, state, questions}` body; `wordle_open` adds the game question and `tones` the tone family and question. | `instruction`, `wordle_open`, `tones` → `dict` |

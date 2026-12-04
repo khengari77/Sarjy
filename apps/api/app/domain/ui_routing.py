@@ -60,6 +60,19 @@ MULTIPLE_COMMANDS_SPOKEN: Final = "I can only make one change at a time. Which o
 # A confident "open Wordle" answer becomes this command detail; the worker runs the real play.
 WORDLE_OPEN_DETAIL: Final = "WORDLE_OPEN"
 WORDLE_OPEN_SPOKEN: Final = 'To open today\'s Wordle, say "play Wordle".'
+# With random rounds on (WORDLE_RANDOM_ENABLED) a request that names today's puzzle is its own family, so it always
+# opens the daily; any other request to play may get a random round once the daily is done (owner, 4 Dec).
+WORDLE_OPEN_DAILY_DETAIL: Final = "WORDLE_OPEN_DAILY"
+WORDLE_DAILY_FAMILY_CRITERION: Final = (
+    "A request to play, open, show or go back to specifically today's daily Wordle puzzle now, even when the word "
+    "Wordle is left out because the daily puzzle is clearly meant ('play today's Wordle', 'can we do the daily "
+    "Wordle?', 'show me today's puzzle'). Not a random, new or another round."
+)
+WORDLE_ROUNDS_FAMILY_CRITERION: Final = (
+    "A request to start, resume or open a Wordle game now, including a random, new or another round ('let's play "
+    "Wordle', 'can we play a random Wordle?'), unless it names today's daily puzzle. Not talk about Wordle, past "
+    "games, opinions or questions about it."
+)
 # While the Wordle popup is open the same request carries one more choice question (owner, 2 Dec: Jev decides what
 # the user means, the grammar is only the fallback). A confident answer becomes one of these command details; the
 # worker runs the matching game action. "guess" and "other" decide nothing: Jev cannot spell, so a guess stays with
@@ -70,6 +83,8 @@ WORDLE_GAME_DETAILS: Final[dict[str, str]] = {
     "quit": "WORDLE_CLOSE",
     "status": "WORDLE_STATUS",
     "history": "WORDLE_HISTORY",
+    # Random rounds on: another word (today's daily first while it is unfinished).
+    "another": "WORDLE_ANOTHER",
 }
 # Spoken only by a worker that does not know a detail yet: the exact phrase that does the same thing.
 WORDLE_GAME_SPOKEN: Final[dict[str, str]] = {
@@ -78,8 +93,10 @@ WORDLE_GAME_SPOKEN: Final[dict[str, str]] = {
     "quit": 'To close the game, say "close Wordle".',
     "status": 'To hear your guesses left, say "how many guesses left".',
     "history": 'To hear your guesses, say "what did I guess".',
+    "another": 'For another word, say "play Wordle".',
 }
 WORDLE_GAME_OPTIONS: Final = ("guess", "reveal", "reset", "quit", "status", "history", "other")
+WORDLE_ROUNDS_GAME_OPTIONS: Final = ("guess", "reveal", "reset", "quit", "status", "history", "another", "other")
 WORDLE_GAME_QUESTION: Final[dict[str, Any]] = {
     "type": "choice",
     "instructions": (
@@ -107,6 +124,14 @@ WORDLE_GAME_QUESTION: Final[dict[str, Any]] = {
             "unclear remark."
         ),
     },
+}
+# With random rounds on, "reset" keeps the same word and "another" asks for a new one (asked before "other").
+WORDLE_ROUNDS_GAME_CRITERIA: Final[dict[str, str]] = {
+    "reset": "Asks to start this same game over with the same word ('restart', 'let's start again', 'wipe the board').",
+    "another": (
+        "Asks for another, new or different word or round ('new game', 'another one', 'give me a different word', "
+        "'let's play again')."
+    ),
 }
 
 # Teach-me mode (LESSONS_ENABLED): asked only while a lesson is active in the chat, like the Wordle game question.
@@ -434,16 +459,20 @@ class UiClarificationDecision(Contract):
 
 
 class UiWordleOpenDecision(Contract):
-    """Open the daily Wordle: the worker runs the same server play as the play_wordle tool."""
+    """Open the daily Wordle: the worker runs the same server play as the play_wordle tool.
+
+    ``daily`` (random rounds on) means the request named today's puzzle, so the daily opens even when it is done.
+    """
 
     kind: Literal["wordle_open"] = "wordle_open"
+    daily: bool = False
 
 
 class UiWordleGameDecision(Contract):
     """A game action Jev heard while the Wordle popup is open; the worker runs the matching game action."""
 
     kind: Literal["wordle_game"] = "wordle_game"
-    action: Literal["reveal", "reset", "quit", "status", "history"]
+    action: Literal["reveal", "reset", "quit", "status", "history", "another"]
 
 
 CallControl = Annotated[EndCall | MuteMicrophone | NewConversation, Field(discriminator="kind")]
@@ -481,17 +510,25 @@ UiDecision = (
 
 
 def build_ui_request(
-    instruction: str, *, wordle_open: bool = False, tones: bool = False, lesson_active: bool = False
+    instruction: str,
+    *,
+    wordle_open: bool = False,
+    tones: bool = False,
+    lesson_active: bool = False,
+    rounds: bool = False,
 ) -> dict[str, Any]:
     """The single systemone request body; a fresh copy on every call.
 
     With the Wordle popup open the same request also asks :data:`WORDLE_GAME_QUESTION`, with tones on it offers
     the ``tone`` family and asks :data:`TONE_QUESTION`, and during a lesson it asks :data:`LESSON_QUESTION`: no extra
-    round trip. Off, the body is exactly as before.
+    round trip. With random Wordle rounds on (``rounds``) it offers the ``wordle_daily`` family and the game
+    question's ``another`` choice. Off, the body is exactly as before.
     """
     questions = json.loads(json.dumps(UI_QUESTIONS))
     if wordle_open:
         questions["wordle_game"] = json.loads(json.dumps(WORDLE_GAME_QUESTION))
+    if rounds:
+        _add_round_questions(questions)
     if lesson_active:
         questions["lesson"] = json.loads(json.dumps(LESSON_QUESTION))
     if tones:
@@ -501,6 +538,48 @@ def build_ui_request(
         "state": {"current_instruction": instruction, "recent_context": [], "context_truncated": False},
         "questions": questions,
     }
+
+
+def _add_round_questions(questions: dict[str, Any]) -> None:
+    """Name "a Wordle game" instead of the daily, offer ``wordle_daily`` after ``wordle``, and ``another`` in game."""
+    route = questions["route"]
+    route["instructions"] = route["instructions"].replace("open the daily Wordle game", "open a Wordle game", 1)
+    route["criteria"]["ui_command"] = route["criteria"]["ui_command"].replace(
+        "open the daily Wordle game", "open a Wordle game (today's daily or a random round)", 1
+    )
+    family_question = questions["family"]
+    family_question["instructions"] = family_question["instructions"].replace(
+        "open the daily Wordle game", "open a Wordle game", 1
+    )
+    family = family_question["criteria"]
+    family_question["criteria"] = {
+        name: criterion
+        for key, value in family.items()
+        for name, criterion in (
+            ((key, WORDLE_ROUNDS_FAMILY_CRITERION), ("wordle_daily", WORDLE_DAILY_FAMILY_CRITERION))
+            if key == "wordle"
+            else ((key, value),)
+        )
+    }
+    game = questions.get("wordle_game")
+    if game is not None:
+        game["instructions"] = game["instructions"].replace("playing the daily Wordle game", "playing a Wordle game")
+        criteria = game["criteria"]
+        other = criteria.pop("other")
+        criteria["reset"] = WORDLE_ROUNDS_GAME_CRITERIA["reset"]
+        criteria["another"] = WORDLE_ROUNDS_GAME_CRITERIA["another"]
+        criteria["other"] = other
+
+
+def _family_options(*, tones: bool, rounds: bool) -> tuple[str, ...]:
+    """The family choices one request offered: ``wordle_daily`` after ``wordle``, ``tone`` before ``none``."""
+    options = QUESTION_OPTIONS["family"]
+    if rounds:
+        at = options.index("wordle") + 1
+        options = (*options[:at], "wordle_daily", *options[at:])
+    if tones:
+        options = (*options[:-1], "tone", options[-1])
+    return options
 
 
 def _add_tone_questions(questions: dict[str, Any]) -> None:
@@ -525,12 +604,18 @@ def ui_text_is_eligible(text: str) -> bool:
 
 
 def parse_ui_response(
-    body: object, *, wordle_open: bool = False, tones: bool = False, lesson_active: bool = False
+    body: object,
+    *,
+    wordle_open: bool = False,
+    tones: bool = False,
+    lesson_active: bool = False,
+    rounds: bool = False,
 ) -> UiClassification | None:
     """Validate a vendor payload; any deviation returns ``None``.
 
     ``wordle_open`` says the request asked the Wordle game question, ``tones`` the tone question (and offered the
-    ``tone`` family), and ``lesson_active`` the lesson question, so those answers are required too.
+    ``tone`` family), and ``lesson_active`` the lesson question, so those answers are required too. ``rounds`` says
+    it offered the ``wordle_daily`` family and the game question's ``another`` choice.
     """
     if not isinstance(body, Mapping) or body.get("model") != JEV_MODEL:
         return None
@@ -539,14 +624,14 @@ def parse_ui_response(
         return None
     parsed: dict[str, UiAnswer] = {}
     for name, options in QUESTION_OPTIONS.items():
-        if tones and name == "family":
-            options = (*options[:-1], "tone", options[-1])
+        if name == "family":
+            options = _family_options(tones=tones, rounds=rounds)
         answer = _parse_answer(answers.get(name), options)
         if answer is None:
             return None
         parsed[name] = answer
     if wordle_open:
-        game = _parse_answer(answers.get("wordle_game"), WORDLE_GAME_OPTIONS)
+        game = _parse_answer(answers.get("wordle_game"), WORDLE_ROUNDS_GAME_OPTIONS if rounds else WORDLE_GAME_OPTIONS)
         if game is None:
             return None
         parsed["wordle_game"] = game
@@ -690,6 +775,8 @@ def evaluate_ui_classification(result: UiClassification) -> UiDecision | None:
     if family == "wordle":
         # No detail question: a confident family answer is the whole decision.
         return UiWordleOpenDecision()
+    if family == "wordle_daily":
+        return UiWordleOpenDecision(daily=True)
     call_control = CALL_CONTROL_FAMILIES.get(family)
     if call_control is not None:
         return UiConfirmDecision(action=call_control)
@@ -732,12 +819,13 @@ def answered_family(result: UiClassification | None) -> str | None:
     return result.family.choice
 
 
-_WORDLE_ACTIONS: Final[dict[str, Literal["reveal", "reset", "quit", "status", "history"]]] = {
+_WORDLE_ACTIONS: Final[dict[str, Literal["reveal", "reset", "quit", "status", "history", "another"]]] = {
     "reveal": "reveal",
     "reset": "reset",
     "quit": "quit",
     "status": "status",
     "history": "history",
+    "another": "another",
 }
 
 

@@ -230,6 +230,9 @@ def test_the_live_set_is_valid_and_covers_every_label():
     cases = load_cases(None)
     assert len({case["text"] for case in cases}) == len(cases)
     assert {case["expected"] for case in cases} == set(WORDLE_GAME_OPTIONS)
+    rounds = load_cases(None, rounds=True)
+    assert len({case["text"] for case in rounds}) == len(rounds)
+    assert {case["expected"] for case in rounds} >= {"another", "reset", "other"}
 
 
 def test_the_eval_scores_grammar_first_then_jev_and_counts_false_actions():

@@ -66,10 +66,24 @@ Response is the game payload plus `marks` (the submitted guess's marks). The
 answer appears once the game is terminal. Tables: `wordle_games`,
 `wordle_guesses`, `wordle_puzzles`.
 
+### `POST /v1/wordle/play` — `play_wordle`
+
+Random rounds (`WORDLE_RANDOM_ENABLED`, [`../platform/wordle-rounds.md`](../platform/wordle-rounds.md)). Request
+`PlayInput` (`extra="forbid"`): `mode` `any` (default), `daily` or `new`. Disabled → 503 `WORDLE_DISABLED`; rounds
+off → 404 `WORDLE_RANDOM_DISABLED`; limiter → 429. `play` chooses and touches the game, and the response is
+`_shown`: `{date, available: true, game, rounds: true}`, where a round's game carries `kind: "random"`. Registered
+by `_register_play_route`.
+
+With rounds on, `today`, `hint`, `reset` and `guess` act on the game on screen (`_current_or_error` wraps
+`current_game`). `reset` restarts a round with the same word (`reset_round`) and deletes the daily as before.
+`GuessInput.game_id` (optional, ≤36) names the game a guess is for; `_guess_target` refuses a guess for a game that
+is no longer on screen with 409 `WORDLE_GAME_CHANGED` and returns the answer and round id to score against. With
+rounds off `game_id` is ignored and every body is as before (`_shown` adds `rounds` only when on).
+
 ### `GET /v1/wordle/stats` — `stats`
 
 Disabled → 503. `player_stats` computes `{played, won, current_streak,
-max_streak}` from stored terminal games. Tables: `wordle_games`. Cold.
+max_streak}` from stored terminal daily games (rounds never count). Registered by `_register_stats_route`. Tables: `wordle_games`. Cold.
 
 ### `POST /v1/wordle/guesses/check` — `check`
 
@@ -253,7 +267,11 @@ spoken settings commands through the command service.
 |---|---|---|
 | `register_wordle_routes` | Wordle HTTP composition | app, config, db, identity, source → registers groups, returns the shared limiter |
 | `GuessRateLimiter`, `GuessRateLimiter.allow` | process-local request guard | owner id, time → bool |
-| `GuessInput`, `GuessCheckInput` | guess/check bodies | word + request id; word |
+| `GuessInput`, `GuessCheckInput`, `PlayInput` | guess/check/play bodies | word + request id (+ optional `game_id`); word; mode |
+| `_shown` | today/play/reset body | puzzle date, view, `rounds` → dict, `rounds: true` only when on |
+| `_error`, `_current_or_error` | coded errors; the game on screen | `WordleServiceError` → `HTTPException`; db, owner, puzzle → `CurrentGame` |
+| `_guess_target` | what a guess is scored against | rounds flag, owner, puzzle, `game_id` → (answer, round id or `None`); 409 `WORDLE_GAME_CHANGED` |
+| `_register_play_route`, `_register_stats_route` | play; stats | registers `play_wordle`; registers `stats` |
 | `_game_payload` | response shaper | game view → dict, `answer` only for a terminal game |
 | `_game_or_unavailable` | `ensure_game` adapter | db, owner, day → game or coded error |
 | `_scheduled_day` | fallback date | timezone → date or 503 |

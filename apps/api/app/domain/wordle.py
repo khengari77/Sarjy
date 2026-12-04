@@ -6,6 +6,7 @@ helpers; callers decide when a terminal state permits revealing it.
 
 from __future__ import annotations
 
+import random
 import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
@@ -23,6 +24,32 @@ class WordleStatus(StrEnum):
     IN_PROGRESS = "in_progress"
     WON = "won"
     LOST = "lost"
+
+
+class WordleKind(StrEnum):
+    """A daily game plays the publisher's puzzle of the day; a random round (WORDLE_RANDOM_ENABLED) its own word."""
+
+    DAILY = "daily"
+    RANDOM = "random"
+
+
+class PlayMode(StrEnum):
+    """What the user asked for (owner, 4 Dec).
+
+    ``any`` is a plain "play Wordle" or "a random round"; ``daily`` names today's puzzle; ``new`` asks for another word
+    ("another one", the board's New word button).
+    """
+
+    ANY = "any"
+    DAILY = "daily"
+    NEW = "new"
+
+
+class PlayChoice(StrEnum):
+    CURRENT = "current"
+    DAILY = "daily"
+    OPEN_ROUND = "open_round"
+    NEW_ROUND = "new_round"
 
 
 class WordleMark(StrEnum):
@@ -174,3 +201,31 @@ def hint(answer: str, guesses: Sequence[str], allowed: Iterable[str]) -> WordleH
     if letter is None and word is None:
         return None
     return WordleHint(letter=letter, word=word)
+
+
+def choose_game(mode: PlayMode, *, current_in_progress: bool, daily_finished: bool, round_open: bool) -> PlayChoice:
+    """Which game a request to play shows (owner, 4 Dec): today's daily comes first, then random rounds.
+
+    - ``daily`` always shows today's daily, even once it is finished.
+    - ``any`` resumes the game on screen while it is in progress; otherwise it shows today's daily until that is won
+      or lost, then the open random round, then a new one.
+    - ``new`` skips the resume: today's daily while it is unfinished, otherwise a new round (the open one is dropped).
+    """
+    if mode is PlayMode.DAILY:
+        return PlayChoice.DAILY
+    if mode is PlayMode.ANY and current_in_progress:
+        return PlayChoice.CURRENT
+    if not daily_finished:
+        return PlayChoice.DAILY
+    if mode is PlayMode.ANY and round_open:
+        return PlayChoice.OPEN_ROUND
+    return PlayChoice.NEW_ROUND
+
+
+def pick_round_answer(words: Sequence[str], used: Iterable[str], rng: random.Random) -> str:
+    """A random round's answer: a word the player has not had yet, or any word once every one has been used."""
+    if not words:
+        raise WordleValidationError("WORDLE_ROUND_WORDS_EMPTY")
+    seen = frozenset(used)
+    fresh = [word for word in words if word not in seen]
+    return validate_answer(rng.choice(fresh or list(words)))

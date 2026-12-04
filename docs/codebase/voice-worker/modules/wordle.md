@@ -83,6 +83,8 @@ the game saved.
 | `WORDLE_MODE_NUDGE` | string | The game prompt's reply for unrelated speech; the worker speaks it when it replaces tool-less prose that read a guess back and no guess can be submitted. |
 | `NO_GUESS_WAITING` | string | Spoken without a model call for a bare yes/no while nothing is waiting for one. |
 | `WORDLE_FINISHED_NUDGE` | string | Replaces any line asking for a guess once today's game is won or lost: offers to close. |
+| `WORDLE_FINISHED_ROUNDS_NUDGE` | string | The same with random rounds on (`wordle_rounds` in the bootstrap): "Say another one for a new word, or close Wordle to chat." (`SarjyAgent._finished_nudge` picks it). |
+| `WORDLE_OPEN_DAILY_DETAIL` | `"WORDLE_OPEN_DAILY"` | Jev heard a request for today's daily (rounds on): `_command_speech` runs `wordle-play` with `mode="daily"`, even with a game open. |
 | `WORDLE_UI_ACTIONS` | frozenset | `open`, `refresh`, `close`, `confirm_reset`, `confirm_guess`. |
 | `publish_wordle` | `async (room, action: str, word: str \| None = None) -> None` | Publishes `{"action": action}`, or `{"action", "word"}`, as reliable data on topic `sarjy.wordle`. |
 | `WordleTools` | mixin class | Declares the host attributes it expects: `backend`, `current_turn`, `publish_wordle`, `wordle_spoken`, `wordle_calls`, `current_text`, `wordle_active`, `wordle_finished`, `wordle_recorded`, `wordle_reacted`. |
@@ -112,7 +114,7 @@ the game saved.
 | `has_guess_candidate` | `(text: str) -> bool` | True when the utterance holds five single-letter tokens or any five-letter word. |
 | `spelling_miscount` | `(text: str) -> list[str] \| None` | The spelled letters when the utterance spells a run of four or more single letters that is not five and no guess was found; `_wordle_turn_speech` then says "I heard N letters: …. Please spell five letters." instead of nothing (owner, 3 Dec: "G g r e a t." got no answer). Words that sound like letters never count here. |
 | `said_word` | `(utterance: str, word: str) -> bool` | True when the word's letters occur literally in the utterance after removing non-letters, or the utterance spells exactly that word (spoken letters included). |
-| `WORDLE_GAME_ACTIONS` | `dict[str, str]` | Jev's in-game command details mapped to the direct action that does them (`"reveal"` runs `wordle-hint`: a hint mid-game, the answer once over). |
+| `WORDLE_GAME_ACTIONS` | `dict[str, str]` | Jev's in-game command details mapped to the direct action that does them (`"reveal"` runs `wordle-hint`: a hint mid-game, the answer once over; `WORDLE_ANOTHER` → `"another"`, which `_wordle_game_speech` turns into `wordle-play` with `mode="new"`). |
 | `claims_game_state` | `(text: str) -> bool` | `bool(STATE_CLAIM.search(text))`. |
 | `read_back_letters` | `(text: str) -> str \| None` | The five letters of a `LETTER_RUN` in model prose, uppercase. |
 | `reads_back_guess` | `(text: str) -> bool` | True when prose reads a guess back or asks to confirm one (`LETTER_RUN` or `CONFIRM_QUESTION`); only the submit tool may. |

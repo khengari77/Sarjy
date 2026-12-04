@@ -821,3 +821,41 @@ def test_spoken_letter_words_outside_a_run_stay_words():
     for text in ("are you there", "why are you here", "oh I see", "you are why I play", "not see are a en ee"):
         assert extract_guess(text) is None, text
     assert not said_word("are you there", "CRANE")
+
+
+def test_random_rounds_open_the_daily_by_name_and_another_word_in_the_game():
+    from wordle_tools import WORDLE_FINISHED_ROUNDS_NUDGE, WORDLE_OPEN_DAILY_DETAIL
+
+    seen: list[dict] = []
+
+    def handler(request):
+        seen.append(json.loads(request.content))
+        return httpx.Response(200, json={"status": "in_progress", "ui": "open", "spoken": "Here's a random Wordle."})
+
+    async def run(detail, active):
+        client, agent = build(handler, [], active=active)
+        async with client:
+            command = {"detail": detail, "kind": "unsupported", "spoken": "exact-phrase hint"}
+            return await agent._command_speech(command, "turn-1")
+
+    # Today's puzzle by name is played even with a game already open (it may be a random round).
+    assert asyncio.run(run(WORDLE_OPEN_DAILY_DETAIL, True)) == "Here's a random Wordle."
+    assert asyncio.run(run("WORDLE_ANOTHER", True)) == "Here's a random Wordle."
+    assert [body["mode"] for body in seen] == ["daily", "new"]
+    seen.clear()
+    assert asyncio.run(run("WORDLE_ANOTHER", False)) == "exact-phrase hint" and seen == []
+
+    _, agent = build(lambda request: httpx.Response(200, json={}), [], active=True, finished=True)
+    agent.wordle_rounds = True
+    assert agent._fixed_reply(llm.ChatMessage(id="m1", role="user", content=["Yes."]), "t1") == (
+        WORDLE_FINISHED_ROUNDS_NUDGE
+    )
+
+
+def test_worker_and_api_agree_on_the_round_details():
+    from app.domain.ui_routing import WORDLE_GAME_DETAILS
+    from app.domain.ui_routing import WORDLE_OPEN_DAILY_DETAIL as API_DAILY
+    from wordle_tools import WORDLE_OPEN_DAILY_DETAIL
+
+    assert WORDLE_OPEN_DAILY_DETAIL == API_DAILY
+    assert set(WORDLE_GAME_DETAILS.values()) <= set(WORDLE_GAME_ACTIONS)

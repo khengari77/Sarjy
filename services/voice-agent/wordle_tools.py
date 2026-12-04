@@ -38,6 +38,9 @@ WORDLE_GAME_TOOLS: Final = frozenset(
 )
 # Command detail the API returns when Jev hears a loose request to play (app.domain.ui_routing.WORDLE_OPEN_DETAIL).
 WORDLE_OPEN_DETAIL: Final = "WORDLE_OPEN"
+# With random rounds on: a request that named today's puzzle (WORDLE_OPEN_DAILY_DETAIL) opens the daily even when it
+# is done, or while a round is on screen.
+WORDLE_OPEN_DAILY_DETAIL: Final = "WORDLE_OPEN_DAILY"
 # Command details the API returns when Jev hears a game action while the popup is open
 # (app.domain.ui_routing.WORDLE_GAME_DETAILS), mapped to the direct Wordle action that does it. Reveal (giving up)
 # runs the server's hint: a hint mid-game, the answer once the game is over.
@@ -47,6 +50,7 @@ WORDLE_GAME_ACTIONS: Final[dict[str, str]] = {
     "WORDLE_STATUS": "wordle-status",
     "WORDLE_HISTORY": "wordle-status",
     "WORDLE_REVEAL": "reveal",  # giving up: a hint mid-game, the answer once the game is over
+    "WORDLE_ANOTHER": "another",  # random rounds on: another word (today's daily first while it is unfinished)
 }
 POPUP_FAILED: Final = "The popup could not be updated; the game state is saved."
 # Spoken when Jev hears "let's play Wordle" while the popup is already open and the board cannot be read.
@@ -58,6 +62,10 @@ WORDLE_MODE_NUDGE: Final = "We're playing Wordle. Say a five-letter guess, or sa
 NO_GUESS_WAITING: Final = "There's no guess waiting — say or spell a five-letter word."
 # Replaces any line that asks for a guess once today's game is won or lost.
 WORDLE_FINISHED_NUDGE: Final = "Today's Wordle is finished. Say close Wordle to go back to chat."
+# The same once a game is over while random rounds are on: another word is one request away.
+WORDLE_FINISHED_ROUNDS_NUDGE: Final = (
+    "This Wordle is finished. Say another one for a new word, or close Wordle to chat."
+)
 WORDLE_UI_ACTIONS: Final = frozenset({"open", "refresh", "close", "confirm_reset", "confirm_guess"})
 
 

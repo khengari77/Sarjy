@@ -32,7 +32,7 @@ or on every request.
 | [`services/voices.py`](../../../../apps/api/app/services/voices.py) | Every call start | Call admission resolves, approves and catalog-checks the voice; the catalogue itself is static. |
 | [`services/weather.py`](../../../../apps/api/app/services/weather.py) | Weather tool path | Called by the weather tool route after the durable tool claim, and by `GET /v1/weather`. |
 | [`services/web_search.py`](../../../../apps/api/app/services/web_search.py) | Web search tool path | Only when `WEB_SEARCH_ENABLED` is on and the model calls `web_search`; after the durable tool claim. |
-| [`services/wordle.py`](../../../../apps/api/app/services/wordle.py), [`services/wordle_tools.py`](../../../../apps/api/app/services/wordle_tools.py) | Wordle routes and tools | Not on an ordinary turn; on the Wordle tool path. |
+| [`services/wordle.py`](../../../../apps/api/app/services/wordle.py), [`services/wordle_tools.py`](../../../../apps/api/app/services/wordle_tools.py), [`services/wordle_rounds.py`](../../../../apps/api/app/services/wordle_rounds.py) | Wordle routes and tools | Not on an ordinary turn; on the Wordle tool path. |
 | [`services/titles.py`](../../../../apps/api/app/services/titles.py) | No | Runs as a background task after the assistant turn is committed. |
 | [`services/session_cleanup.py`](../../../../apps/api/app/services/session_cleanup.py) | No | End-call, failed dispatch and the reconcile script. |
 | [`services/intro.py`](../../../../apps/api/app/services/intro.py) | No | One conditional write when the introduction completes. |
@@ -63,6 +63,7 @@ or on every request.
 | [`apps/api/app/services/wordle.py`](../../../../apps/api/app/services/wordle.py) | [`wordle.md`](wordle.md) | Fetch-once puzzle storage, game services, stats and refresh loop. |
 | [`apps/api/app/services/lessons.py`](../../../../apps/api/app/services/lessons.py), [`apps/api/app/domain/lessons.py`](../../../../apps/api/app/domain/lessons.py), [`apps/api/app/routes/lessons.py`](../../../../apps/api/app/routes/lessons.py) | [`lessons.md`](lessons.md) | Teach-me lessons (`LESSONS_ENABLED`): rule, map writer, tracker, stop command, tool route. |
 | [`apps/api/app/services/wordle_tools.py`](../../../../apps/api/app/services/wordle_tools.py) | [`wordle-tools.md`](wordle-tools.md) | Model-facing Wordle tools and their spoken lines. |
+| [`apps/api/app/services/wordle_rounds.py`](../../../../apps/api/app/services/wordle_rounds.py) | [`wordle-rounds.md`](wordle-rounds.md) | Random rounds after the daily (`WORDLE_RANDOM_ENABLED`): the game on screen, the choice rule, round words. |
 | [`apps/api/app/__init__.py`](../../../../apps/api/app/__init__.py), [`apps/api/app/infrastructure/__init__.py`](../../../../apps/api/app/infrastructure/__init__.py) | this file | Empty package markers; no behaviour. |
 
 Route-level detail lives in [`../routes/README.md`](../routes/README.md), with

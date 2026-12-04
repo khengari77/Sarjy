@@ -7,11 +7,12 @@ authoritative game). The answer appears in a result only once the server has
 released it for a finished game.
 """
 
+from dataclasses import dataclass
 from datetime import date
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.domain.wordle import WordleValidationError, guess_allowed, hint, normalize_guess
+from app.domain.wordle import PlayChoice, PlayMode, WordleValidationError, guess_allowed, hint, normalize_guess
 from app.services.wordle import (
     WordleServiceError,
     WordleSource,
@@ -22,6 +23,7 @@ from app.services.wordle import (
     hint_words,
     submit_guess,
 )
+from app.services.wordle_rounds import current_game, play
 
 DISABLED = {
     "status": "disabled",
@@ -111,13 +113,17 @@ def guess_facts(view) -> dict:
     }
 
 
+def _game_name(view) -> str:
+    return "this random Wordle round" if view.kind == "random" else "today's Wordle"
+
+
 def describe_game(view) -> str:
     lines = [_marks_text(guess.word, guess.marks) for guess in view.guesses]
     board = "No guesses yet." if not lines else "Guesses so far: " + "; ".join(lines) + "."
     if view.status == "won":
-        return f"The user won today's Wordle. {board}"
+        return f"The user won {_game_name(view)}. {board}"
     if view.status != "in_progress":
-        return f"The user lost today's Wordle; the answer was {view.answer}. {board}"
+        return f"The user lost {_game_name(view)}; the answer was {view.answer}. {board}"
     return f"The game is in progress with {view.attempts_remaining} guesses left. {board} {REVEAL_HINT}"
 
 
@@ -137,11 +143,73 @@ def give_up_speech(view, answer: str) -> str:
     return "Don't give up yet." + letter + word
 
 
-async def _today(db: AsyncSession, owner_id: str, source: WordleSource, timezone: str):
+@dataclass(frozen=True)
+class _Shown:
+    """The game a tool works on, its answer (for scoring only) and, for a random round, its id."""
+
+    day: date
+    view: object
+    answer: str
+    round_id: str | None = None
+    choice: PlayChoice | None = None
+
+
+async def _shown(
+    db: AsyncSession,
+    owner_id: str,
+    source: WordleSource,
+    timezone: str,
+    *,
+    rounds: bool = False,
+    mode: PlayMode | None = None,
+) -> _Shown:
+    """Today's daily; with random rounds on, the game on screen, or the one ``mode`` asks to play."""
     puzzle = await ensure_today(db, source=source, timezone=timezone)
     day = date.fromisoformat(puzzle.puzzle_date)
-    game = await ensure_game(db, owner_id=owner_id, day=day)
-    return puzzle, day, await game_view(db, game, answer=puzzle.answer)
+    if not rounds:
+        game = await ensure_game(db, owner_id=owner_id, day=day)
+        return _Shown(day=day, view=await game_view(db, game, answer=puzzle.answer), answer=puzzle.answer)
+    choice = None
+    if mode is None:
+        current = await current_game(db, owner_id=owner_id, puzzle=puzzle)
+    else:
+        played = await play(db, owner_id=owner_id, puzzle=puzzle, mode=mode)
+        current, choice = played.current, played.choice
+    return _Shown(
+        day=day,
+        view=await game_view(db, current.game, answer=current.answer),
+        answer=current.answer,
+        round_id=current.game.id if current.is_round else None,
+        choice=choice,
+    )
+
+
+def _reset_or_hint(action: str, shown: _Shown) -> dict | None:
+    """The whole result of ``reset`` (it only asks) and ``hint``; ``None`` for the other actions."""
+    if action == "reset":
+        if shown.round_id is None:
+            return dict(FIXED_RESULTS["reset"])
+        return {**FIXED_RESULTS["reset"], "spoken": "Start this round over? Say yes to confirm."}
+    if action == "hint":
+        return {
+            "status": "hint",
+            "ui": "open",
+            "spoken": give_up_speech(shown.view, shown.answer),
+            "message": "The user wanted to give up; they heard a hint, or the answer of a finished game. "
+            "Never state the answer of a game in progress.",
+        }
+    return None
+
+
+def _play_opening(shown: _Shown, mode: PlayMode | None) -> str:
+    """The first words of a play's spoken line: which game is now on screen."""
+    if shown.choice is PlayChoice.NEW_ROUND:
+        return "Here's a random Wordle. "
+    if shown.round_id is not None:
+        return "Back to your random Wordle. "
+    if shown.choice is PlayChoice.DAILY and mode is PlayMode.NEW:
+        return "Today's Wordle comes first. "
+    return "Today's Wordle is ready. "
 
 
 def _error(code: str, *, word: str | None = None) -> dict:
@@ -165,22 +233,25 @@ async def wordle_tool(
     word: str | None = None,
     request_id: str = "",
     confirm: bool = False,
+    rounds: bool = False,
+    mode: PlayMode | None = None,
 ) -> dict:
-    """Run ``play``, ``guess``, ``status``, ``close``, ``reset`` (asks) or ``hint`` for the conversation owner."""
+    """Run ``play``, ``guess``, ``status``, ``close``, ``reset`` (asks) or ``hint`` for the conversation owner.
+
+    With ``rounds`` (WORDLE_RANDOM_ENABLED) every action works on the game on screen, and ``play`` shows the game
+    ``mode`` asks for (``any`` when none is given).
+    """
     if not enabled:
         return dict(DISABLED)
-    if action in FIXED_RESULTS:
+    if action in FIXED_RESULTS and not (rounds and action == "reset"):
         return dict(FIXED_RESULTS[action])
     try:
-        puzzle, day, view = await _today(db, owner_id, source, timezone)
-        if action == "hint":
-            return {
-                "status": "hint",
-                "ui": "open",
-                "spoken": give_up_speech(view, puzzle.answer),
-                "message": "The user wanted to give up; they heard a hint, or the answer of a finished game. "
-                "Never state the answer of a game in progress.",
-            }
+        play_mode = (mode or PlayMode.ANY) if rounds and action == "play" else None
+        shown = await _shown(db, owner_id, source, timezone, rounds=rounds, mode=play_mode)
+        view, day = shown.view, shown.day
+        fixed = _reset_or_hint(action, shown)
+        if fixed is not None:
+            return fixed
         if action == "guess":
             if view.status != "in_progress":
                 return {
@@ -203,7 +274,7 @@ async def wordle_tool(
                     normalized = normalize_guess(word or "")
                 except WordleValidationError as exc:
                     return _error(exc.code)
-                if not guess_allowed(normalized, puzzle.answer, allowed_words()):
+                if not guess_allowed(normalized, shown.answer, allowed_words()):
                     return _error("WORDLE_NOT_IN_LIST", word=normalized)
                 letters = ", ".join(normalized)
                 return {
@@ -217,9 +288,10 @@ async def wordle_tool(
                 db,
                 owner_id=owner_id,
                 day=day,
-                answer=puzzle.answer,
+                answer=shown.answer,
                 guess=word or "",
                 request_id=f"tool-{request_id}",
+                game_id=shown.round_id,
             )
             view = outcome.game
     except WordleServiceError as exc:
@@ -227,8 +299,8 @@ async def wordle_tool(
     prefix = ""
     if action == "play":
         prefix = (
-            "Started or resumed today's Wordle and showed it. From now on every five-letter word the user says is a "
-            "guess for submit_wordle_guess; do not call play_wordle again. "
+            f"Started or resumed {_game_name(view)} and showed it. From now on every five-letter word the user says "
+            "is a guess for submit_wordle_guess; do not call play_wordle again. "
         )
     return {
         # A recorded guess also carries its facts, so the worker can check the reply the model words for it.
@@ -237,14 +309,16 @@ async def wordle_tool(
         "ui": "open" if action != "status" else "refresh",
         "spoken": spoken_for(
             view,
-            prefix="Today's Wordle is ready. " if action == "play" else "",
+            prefix=_play_opening(shown, play_mode) if action == "play" else "",
             scope={"play": "count", "status": "board"}.get(action, "latest"),
         ),
         "message": prefix + describe_game(view),
     }
 
 
-async def wordle_latest(db: AsyncSession, *, owner_id: str, enabled: bool, source: WordleSource, timezone: str) -> dict:
+async def wordle_latest(
+    db: AsyncSession, *, owner_id: str, enabled: bool, source: WordleSource, timezone: str, rounds: bool = False
+) -> dict:
     """Today's game for the voice worker after a guess recorded outside the call (typed on the board).
 
     Read-only and keyed to no turn: the worker reads it before it opens the turn that answers the guess. The marks,
@@ -253,7 +327,7 @@ async def wordle_latest(db: AsyncSession, *, owner_id: str, enabled: bool, sourc
     if not enabled:
         return {"status": "disabled"}
     try:
-        _, _, view = await _today(db, owner_id, source, timezone)
+        view = (await _shown(db, owner_id, source, timezone, rounds=rounds)).view
     except WordleServiceError as exc:
         return {"status": "error", "code": exc.code}
     return {**guess_facts(view), "status": view.status, "spoken": spoken_for(view)}

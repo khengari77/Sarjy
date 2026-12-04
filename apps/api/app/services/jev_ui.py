@@ -58,6 +58,7 @@ class JevUiClient:
         circuit: JevCircuitBreaker | None = None,
         endpoint: str = JEV_ENDPOINT,
         tones: bool = False,
+        rounds: bool = False,
     ):
         if not callable(reserve):
             raise TypeError("reserve must be an injected async callback")
@@ -72,6 +73,8 @@ class JevUiClient:
         self._client: httpx.AsyncClient | None = None
         # Tones (PERSONA_ENABLED) are fixed for the process, so every request of this client asks the same questions.
         self._tones = tones
+        # So are random Wordle rounds (WORDLE_RANDOM_ENABLED): the daily family and the game's "another" choice.
+        self._rounds = rounds
 
     @property
     def circuit(self) -> JevCircuitBreaker:
@@ -82,12 +85,16 @@ class JevUiClient:
     ) -> UiClassification | None:
         if not instruction.strip():
             return None
-        request = build_ui_request(instruction, wordle_open=wordle_open, tones=self._tones, lesson_active=lesson_active)
+        request = build_ui_request(
+            instruction, wordle_open=wordle_open, tones=self._tones, lesson_active=lesson_active, rounds=self._rounds
+        )
         body = await self._request(request_id, request, label="jev ui classification")
         if body is None:
             return None
         try:
-            result = parse_ui_response(body, wordle_open=wordle_open, tones=self._tones, lesson_active=lesson_active)
+            result = parse_ui_response(
+                body, wordle_open=wordle_open, tones=self._tones, lesson_active=lesson_active, rounds=self._rounds
+            )
         except ValueError:
             result = None
         if result is None:
