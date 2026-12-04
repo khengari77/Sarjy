@@ -132,6 +132,30 @@ registers nothing while the switch is off. The body is `StartLessonInput`: `turn
    lesson, and the same key with another topic is a 409.
 3. The new lesson and the completed operation commit together.
 
+## The lesson card: `GET /v1/conversations/{id}/lesson` and `POST …/lesson/end`
+
+`register_lesson_routes` registers both routes always, so the public contract does not depend on the switch (like
+Wordle). While it is off, `_require_lessons` answers 404 `LESSONS_DISABLED`.
+
+- **Ownership:** each route checks the chat with `owned_conversation`, so another person's chat is a 404.
+- **`GET`:** answers `ActiveLesson` (`{"lesson": LessonView | null}`). `lesson_view` builds `LessonView`: id, topic,
+  goal, and `steps` as `LessonStepView` (`title`, `done`), plus `steps_done` and `total`. While the map is being
+  written, `steps` is empty and `total` is 0.
+  - The points and check questions are never sent, so the card can't give an answer away before Sarjy asks.
+- **`POST …/end`:** the card's End button. It is the same `end_active_lesson` as "stop the lesson" and answers
+  `EndedLesson` (`{"ended": bool}`); repeating it answers `false`.
+
+The browser side is `apps/web/src/lib/lesson/`, documented in
+[`../../web/shell-and-auth/lesson-card.md`](../../web/shell-and-auth/lesson-card.md).
+
+## The context view
+
+`list_context_blocks(..., lessons=True)` (passed from `register_context_routes` with the switch) lists the active
+lesson first: `_lesson_blocks` adds kind `lesson`, role `system`, state `included`. Its text is
+`lesson_context_text`, the block exactly as the next turn's instructions carry it, cut at the listing's usual 400
+characters. It is the one system-side block the listing shows, because it is stored data about the chat rather than
+fixed instructions.
+
 ## Memory and other features
 
 - **Memory passes.** Lesson turns are skipped by the memory observer and the temporary-memory producer, like Wordle

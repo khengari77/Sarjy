@@ -243,6 +243,12 @@ this area; adjacent web modules are referenced from the module pages.
 | --- | --- |
 | [`wordle.md`](wordle.md) | Module page for `apps/web/src/lib/wordle/` with every file and symbol. |
 
+### Lesson card
+
+| file | role |
+| --- | --- |
+| [`lesson-card.md`](lesson-card.md) | Module page for `apps/web/src/lib/lesson/`: the teach-me card beside the orb. |
+
 ### `lib/ui`
 
 | file | role |
@@ -271,6 +277,15 @@ this area; adjacent web modules are referenced from the module pages.
 | [`icons/MicOff.svelte`](../../../../apps/web/src/lib/ui/icons/MicOff.svelte) | Muted-microphone glyph. |
 | [`icons/HangUp.svelte`](../../../../apps/web/src/lib/ui/icons/HangUp.svelte) | End-call glyph. |
 | [`icons/Stop.svelte`](../../../../apps/web/src/lib/ui/icons/Stop.svelte) | Stop glyph. |
+
+### `lib/lesson`
+
+| file | role |
+| --- | --- |
+| [`lessonApi.ts`](../../../../apps/web/src/lib/lesson/lessonApi.ts) | `createLessonClient`, `normalizeActiveLesson`, `progressLabel`, `turnsKey`. |
+| [`lessonCard.svelte.ts`](../../../../apps/web/src/lib/lesson/lessonCard.svelte.ts) | `LessonCardState`: reads, follow-up, End and stale-answer guards. |
+| [`LessonCard.svelte`](../../../../apps/web/src/lib/lesson/LessonCard.svelte) | The card: topic, progress, step titles and End. |
+| [`lesson.css`](../../../../apps/web/src/lib/lesson/lesson.css) | Beside the orb on desktop, a compact line above it on phones. |
 
 ### `lib/wordle`
 

@@ -21,6 +21,7 @@ from sqlalchemy.orm import aliased
 from app.domain.budget import DEEPSEEK_DAILY_MICRO_USD, DEEPSEEK_REQUEST_MICRO_USD
 from app.domain.lessons import (
     LessonPlan,
+    lesson_block,
     lesson_instructions,
     map_writer_messages,
     next_done,
@@ -81,6 +82,27 @@ async def active_lesson(db: AsyncSession, conversation_id: str) -> Lesson | None
 def lesson_text(lesson: Lesson) -> str:
     """This turn's lesson rule and block, from the stored row."""
     return lesson_instructions(lesson.topic, plan_from_json(lesson.plan), lesson.steps_done)
+
+
+def lesson_view(lesson: Lesson) -> dict:
+    """What the lesson card shows: the topic, the goal and each step's title with its done mark. Never the points or
+    check questions, so the card cannot give answers away before Sarjy asks."""
+    plan = plan_from_json(lesson.plan)
+    steps = [] if plan is None else [step.title for step in plan.steps]
+    done = min(lesson.steps_done, len(steps))
+    return {
+        "id": lesson.id,
+        "topic": lesson.topic,
+        "goal": plan.goal if plan is not None else lesson.goal,
+        "steps": [{"title": title, "done": index < done} for index, title in enumerate(steps)],
+        "steps_done": done,
+        "total": len(steps),
+    }
+
+
+def lesson_context_text(lesson: Lesson) -> str:
+    """The lesson block exactly as the next turn's instructions carry it (the context view lists it)."""
+    return lesson_block(lesson.topic, plan_from_json(lesson.plan), lesson.steps_done)
 
 
 def turn_in_lesson(turn: Turn) -> bool:
@@ -349,7 +371,9 @@ __all__ = [
     "active_lesson_id",
     "idle_cutoff",
     "end_active_lesson",
+    "lesson_context_text",
     "lesson_text",
+    "lesson_view",
     "start_lesson",
     "track_lesson_turn",
     "turn_in_lesson",

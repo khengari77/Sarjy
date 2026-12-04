@@ -1,0 +1,103 @@
+/* The lesson card: beside the orb on wide screens, above it on phones. */
+.lesson-card {
+  position: absolute;
+  top: var(--space-xl);
+  right: var(--space-xl);
+  z-index: 5;
+  width: min(280px, 32vw);
+  max-height: calc(100% - 2 * var(--space-xl));
+  overflow-y: auto;
+  padding: var(--space-lg);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-panel);
+  background: var(--surface-elevated);
+  color: var(--text-primary);
+}
+
+.lesson-kicker {
+  margin: 0;
+  color: var(--accent-text);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.lesson-topic {
+  margin: var(--space-xs) 0 0;
+  font-size: 1.05rem;
+  line-height: 1.3;
+}
+
+.lesson-progress {
+  margin: var(--space-xs) 0 0;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+}
+
+.lesson-steps {
+  display: grid;
+  gap: var(--space-sm);
+  margin: var(--space-md) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lesson-steps li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  color: var(--text-muted);
+  font-size: 0.9rem;
+}
+
+.lesson-steps li.current {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.lesson-mark {
+  display: inline-grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+  font-size: 0.75rem;
+}
+
+.lesson-steps li.done .lesson-mark {
+  border-color: var(--status-success);
+  color: var(--status-success-text);
+}
+
+.lesson-error {
+  margin: var(--space-md) 0 0;
+  color: var(--status-error-text);
+  font-size: 0.85rem;
+}
+
+.lesson-end {
+  width: 100%;
+  margin-top: var(--space-md);
+}
+
+@media (max-width: 767px) {
+  .lesson-card {
+    position: static;
+    width: auto;
+    max-height: none;
+    margin: var(--space-sm) var(--space-lg) 0;
+    padding: var(--space-md);
+  }
+
+  /* On a phone the card is a single line of context: topic, progress and End. */
+  .lesson-steps {
+    display: none;
+  }
+
+  .lesson-end {
+    min-height: var(--min-tap-target);
+  }
+}

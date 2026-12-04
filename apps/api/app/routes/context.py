@@ -97,7 +97,7 @@ def _context_error(exc: ContextOperationError) -> HTTPException:
     return HTTPException(exc.status, detail={"code": exc.code})
 
 
-def register_context_routes(app, *, database, identity):
+def register_context_routes(app, *, database, identity, lessons: bool = False):
     @app.get(
         "/v1/conversations/{conversation_id}/turns/{turn_id}/context",
         response_model=TurnContextReceipt,
@@ -120,7 +120,7 @@ def register_context_routes(app, *, database, identity):
     ):
         try:
             return await list_context_blocks(
-                db, owner_id=user.id, conversation_id=conversation_id, limit=limit, offset=offset
+                db, owner_id=user.id, conversation_id=conversation_id, limit=limit, offset=offset, lessons=lessons
             )
         except ContextOperationError as exc:
             raise _context_error(exc) from exc

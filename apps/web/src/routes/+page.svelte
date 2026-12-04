@@ -28,6 +28,8 @@
   import ChangeToast from '../lib/chat/ChangeToast.svelte';
   import { learnedPulseKey } from '../lib/chat/learnedPulse';
   import WordleLauncher from '../lib/wordle/WordleLauncher.svelte';
+  import LessonCard from '../lib/lesson/LessonCard.svelte';
+  import { turnsKey } from '../lib/lesson/lessonApi';
   import GetStarted from '../lib/onboarding/GetStarted.svelte';
   import { bindUiStateSync } from '../lib/audio/uiStateBinding.svelte';
   import '../lib/chat/chat.css';
@@ -180,6 +182,7 @@
 
   {#snippet stage()}
     <WordleLauncher {runtime} />
+    <LessonCard conversationId={conversation.current} turnsKey={turnsKey(conversation.turns)} />
     <GetStarted />
     <VoiceStage
       presentation={view.presentation}
