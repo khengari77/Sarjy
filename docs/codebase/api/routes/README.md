@@ -175,7 +175,9 @@ retried call replays one result.
 |---|---|---|---|---|
 | GET | `/v1/conversations/{conversation_id}/context` | identity | current revision and excluded ids | `get_context` |
 | GET | `/v1/conversations/{conversation_id}/turns/{turn_id}/context` | identity | what one turn actually sent, after live redaction | `get_turn_context` |
-| GET | `/v1/conversations/{conversation_id}/context/blocks` | identity | every context block with its state and token estimate | `get_context_blocks` |
+| GET | `/v1/conversations/{conversation_id}/context/blocks` | identity | every context block with its state and token estimate (the active lesson first when `LESSONS_ENABLED`) | `get_context_blocks` |
+| GET | `/v1/conversations/{conversation_id}/lesson` | identity | the chat's active lesson for the card, or `null` (404 `LESSONS_DISABLED` when off; see [`lessons.md`](../platform/lessons.md)) | `get_lesson` |
+| POST | `/v1/conversations/{conversation_id}/lesson/end` | identity | the card's End button: ends the active lesson | `end_lesson` |
 
 ### `routes/wordle.py` — owner-scoped Wordle HTTP
 

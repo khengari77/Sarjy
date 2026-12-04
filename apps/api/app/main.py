@@ -424,6 +424,7 @@ def create_app(
     app.include_router(onboarding_router(database, identity))
 
     from app.routes.context import register_context_routes
+    from app.routes.lessons import register_lesson_routes
     from app.routes.system import register_system_routes
     from app.routes.voice import LiveKitClients, register_voice_routes
     from app.routes.wordle import register_wordle_routes
@@ -461,7 +462,8 @@ def create_app(
         approved_voice_ids=approved,
         wordle_source=source,
     )
-    register_context_routes(app, database=database, identity=identity)
+    register_context_routes(app, database=database, identity=identity, lessons=config.lessons_enabled)
+    register_lesson_routes(app, config=config, database=database, identity=identity)
     register_wordle_routes(app, config=config, database=database, identity=identity, source=source)
     if config.account_access_enabled:
         from app.routes.accounts import register_account_routes

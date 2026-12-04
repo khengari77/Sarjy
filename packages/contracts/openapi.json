@@ -1903,6 +1903,86 @@
         }
       }
     },
+    "/v1/conversations/{conversation_id}/lesson": {
+      "get": {
+        "summary": "Get Lesson",
+        "description": "The chat's active lesson for the card, or ``null``; another person's chat is a 404.",
+        "operationId": "get_lesson_v1_conversations__conversation_id__lesson_get",
+        "parameters": [
+          {
+            "name": "conversation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Conversation Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActiveLesson"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/conversations/{conversation_id}/lesson/end": {
+      "post": {
+        "summary": "End Lesson",
+        "description": "The card's End button: the same end as \"stop the lesson\". Repeating it answers ``ended: false``.",
+        "operationId": "end_lesson_v1_conversations__conversation_id__lesson_end_post",
+        "parameters": [
+          {
+            "name": "conversation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Conversation Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EndedLesson"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/wordle/reset": {
       "post": {
         "summary": "Reset",
@@ -2060,6 +2140,25 @@
         ],
         "title": "AccountReset",
         "description": "The typed confirmation: a bare POST must never wipe an account."
+      },
+      "ActiveLesson": {
+        "properties": {
+          "lesson": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LessonView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "lesson"
+        ],
+        "title": "ActiveLesson"
       },
       "AdjustSpeakingSpeed": {
         "additionalProperties": false,
@@ -2619,6 +2718,19 @@
         "title": "EndCall",
         "type": "object"
       },
+      "EndedLesson": {
+        "properties": {
+          "ended": {
+            "type": "boolean",
+            "title": "Ended"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ended"
+        ],
+        "title": "EndedLesson"
+      },
       "GuessCheckInput": {
         "properties": {
           "word": {
@@ -2669,6 +2781,72 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "LessonStepView": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "done": {
+            "type": "boolean",
+            "title": "Done"
+          }
+        },
+        "type": "object",
+        "required": [
+          "title",
+          "done"
+        ],
+        "title": "LessonStepView"
+      },
+      "LessonView": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "topic": {
+            "type": "string",
+            "title": "Topic"
+          },
+          "goal": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Goal"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/LessonStepView"
+            },
+            "type": "array",
+            "title": "Steps"
+          },
+          "steps_done": {
+            "type": "integer",
+            "title": "Steps Done"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "topic",
+          "goal",
+          "steps",
+          "steps_done",
+          "total"
+        ],
+        "title": "LessonView"
       },
       "MemoryConfirm": {
         "properties": {

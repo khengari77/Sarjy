@@ -1,8 +1,10 @@
-"""Worker tool route ``POST /internal/agent/tool/start_lesson`` (``LESSONS_ENABLED``).
+"""Lesson routes (``LESSONS_ENABLED``): the worker's ``start_lesson`` tool and the browser's lesson card.
 
-Built like the web search tool: the active session's own turn and one durable tool operation per model call, so a
+``POST /internal/agent/tool/start_lesson`` is built like the web search tool: the active session's own turn and one durable tool operation per model call, so a
 replay returns the stored result and never starts a second lesson. The lesson map is written after the response, in
 the background, while the user answers the opening question.
+
+``GET /v1/conversations/{id}/lesson`` and ``POST /v1/conversations/{id}/lesson/end`` serve the card beside the orb.
 """
 
 from collections.abc import Awaitable, Callable
@@ -14,7 +16,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings
 from app.domain.lessons import STARTED_NOTE, TOOL_NAME, clean_goal, clean_topic
-from app.services.lessons import start_lesson, write_lesson_map
+from app.services.authorization import owned_conversation
+from app.services.lessons import active_lesson, end_active_lesson, lesson_view, start_lesson, write_lesson_map
 from app.services.tool_operations import ToolOperationError, claim_tool_operation, complete_tool_operation
 
 ToolTurn = Callable[..., Awaitable[Any]]
@@ -25,6 +28,56 @@ class StartLessonInput(BaseModel):
     request_id: str = Field(min_length=1, max_length=100)
     topic: str = Field(max_length=500)
     goal: str | None = Field(default=None, max_length=500)
+
+
+class LessonStepView(BaseModel):
+    title: str
+    done: bool
+
+
+class LessonView(BaseModel):
+    id: str
+    topic: str
+    goal: str | None
+    # Empty while the map is still being written.
+    steps: list[LessonStepView]
+    steps_done: int
+    total: int
+
+
+class ActiveLesson(BaseModel):
+    lesson: LessonView | None
+
+
+class EndedLesson(BaseModel):
+    ended: bool
+
+
+def _require_lessons(config: Settings) -> None:
+    if not config.lessons_enabled:
+        raise HTTPException(404, detail={"code": "LESSONS_DISABLED"})
+
+
+def register_lesson_routes(app, *, config: Settings, database, identity) -> None:
+    """The card's routes. Always registered, so the public contract is the same either way (like Wordle's); while the
+    switch is off they answer 404 ``LESSONS_DISABLED`` and the browser shows no card."""
+
+    @app.get("/v1/conversations/{conversation_id}/lesson", response_model=ActiveLesson)
+    async def get_lesson(conversation_id: str, user=Depends(identity), db: AsyncSession = Depends(database)):
+        """The chat's active lesson for the card, or ``null``; another person's chat is a 404."""
+        _require_lessons(config)
+        await owned_conversation(db, user.id, conversation_id)
+        lesson = await active_lesson(db, conversation_id)
+        return {"lesson": None if lesson is None else lesson_view(lesson)}
+
+    @app.post("/v1/conversations/{conversation_id}/lesson/end", response_model=EndedLesson)
+    async def end_lesson(conversation_id: str, user=Depends(identity), db: AsyncSession = Depends(database)):
+        """The card's End button: the same end as "stop the lesson". Repeating it answers ``ended: false``."""
+        _require_lessons(config)
+        await owned_conversation(db, user.id, conversation_id)
+        ended = await end_active_lesson(db, owner_id=user.id, conversation_id=conversation_id)
+        await db.commit()
+        return {"ended": ended}
 
 
 def register_lesson_tool_route(
@@ -85,4 +138,12 @@ def register_lesson_tool_route(
         return result
 
 
-__all__ = ["StartLessonInput", "register_lesson_tool_route"]
+__all__ = [
+    "ActiveLesson",
+    "EndedLesson",
+    "LessonStepView",
+    "LessonView",
+    "StartLessonInput",
+    "register_lesson_routes",
+    "register_lesson_tool_route",
+]

@@ -967,6 +967,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/conversations/{conversation_id}/lesson": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Lesson
+         * @description The chat's active lesson for the card, or ``null``; another person's chat is a 404.
+         */
+        get: operations["get_lesson_v1_conversations__conversation_id__lesson_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/conversations/{conversation_id}/lesson/end": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * End Lesson
+         * @description The card's End button: the same end as "stop the lesson". Repeating it answers ``ended: false``.
+         */
+        post: operations["end_lesson_v1_conversations__conversation_id__lesson_end_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/wordle/reset": {
         parameters: {
             query?: never;
@@ -1092,6 +1132,10 @@ export interface components {
              * @constant
              */
             confirm: "RESET";
+        };
+        /** ActiveLesson */
+        ActiveLesson: {
+            lesson: components["schemas"]["LessonView"] | null;
         };
         /** AdjustSpeakingSpeed */
         AdjustSpeakingSpeed: {
@@ -1282,6 +1326,11 @@ export interface components {
              */
             kind: "EndCall";
         };
+        /** EndedLesson */
+        EndedLesson: {
+            /** Ended */
+            ended: boolean;
+        };
         /** GuessCheckInput */
         GuessCheckInput: {
             /** Word */
@@ -1298,6 +1347,28 @@ export interface components {
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /** LessonStepView */
+        LessonStepView: {
+            /** Title */
+            title: string;
+            /** Done */
+            done: boolean;
+        };
+        /** LessonView */
+        LessonView: {
+            /** Id */
+            id: string;
+            /** Topic */
+            topic: string;
+            /** Goal */
+            goal: string | null;
+            /** Steps */
+            steps: components["schemas"]["LessonStepView"][];
+            /** Steps Done */
+            steps_done: number;
+            /** Total */
+            total: number;
         };
         /** MemoryConfirm */
         MemoryConfirm: {
@@ -3821,6 +3892,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ContextBlocks"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_lesson_v1_conversations__conversation_id__lesson_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActiveLesson"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    end_lesson_v1_conversations__conversation_id__lesson_end_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EndedLesson"];
                 };
             };
             /** @description Validation Error */
