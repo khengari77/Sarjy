@@ -18,6 +18,8 @@ from app.domain.lessons import (
 )
 from app.domain.ui_routing import (
     LESSON_QUESTION,
+    UiAnswer,
+    UiClassification,
     build_ui_request,
     lesson_stop_heard,
     parse_ui_response,
@@ -26,7 +28,7 @@ from app.infrastructure.database import Turn
 from app.services.lessons import turn_in_lesson
 from fastapi.testclient import TestClient
 from test_context_assembly import start_turn
-from test_context_workflow import configured, create_app
+from test_context_workflow import FakeEmbedder, configured, create_app, real_create_app
 
 MAP = {
     "goal": "Understand how espresso is made",
@@ -274,6 +276,107 @@ def test_stop_the_lesson_ends_it_and_the_next_turn_has_no_block(tmp_path, deepse
         after = _next_turn(client, headers, "What's the weather like?", "request-3")
         assert LESSON_RULE not in after["context"]["model_request"]["instructions"]
         assert "lesson_id" not in after["context"]
+
+
+def test_a_finished_lesson_ends_after_its_summing_up_turn(tmp_path, deepseek):
+    answers, _ = deepseek
+    answers.extend([json.dumps(MAP), '{"done": 4, "result": "passed"}'])
+    file, settings = _enabled(tmp_path)
+    with TestClient(create_app(settings)) as client:
+        _, headers, turn = _session(client, file)
+        _start(client, headers, turn)
+        _finalize(client, headers, turn["turn_id"], "What do you know already?")
+        nxt = _next_turn(client, headers, "I know all of it, honestly.", "request-2")
+        _finalize(client, headers, nxt["turn_id"], "Impressive. So what makes a shot sour?")
+        assert _lessons(file)[0][1:3] == ("active", 4)
+        summing_up = _next_turn(client, headers, "It ran too fast.", "request-3")
+        assert "Every step is done" in summing_up["context"]["model_request"]["instructions"]
+        _finalize(client, headers, summing_up["turn_id"], "You've got it all. Want to go further?")
+        assert _lessons(file)[0][1] == "ended"
+        after = _next_turn(client, headers, "Nah, I'm good.", "request-4")
+        assert LESSON_RULE not in after["context"]["model_request"]["instructions"]
+
+
+def test_a_missing_map_is_written_again_after_a_lesson_turn(tmp_path, deepseek):
+    answers, sent = deepseek
+    answers.extend([None, None, json.dumps(MAP)])
+    file, settings = _enabled(tmp_path)
+    with TestClient(create_app(settings)) as client:
+        _, headers, turn = _session(client, file)
+        _start(client, headers, turn)
+        assert _lessons(file)[0][3] is None
+        _finalize(client, headers, turn["turn_id"], "What do you know already?")
+        planning = _next_turn(client, headers, "Not much.", "request-2")
+        assert "1. Fine grounds" not in planning["context"]["model_request"]["instructions"]
+        _finalize(client, headers, planning["turn_id"], "Fair enough. Why is the coffee ground so fine?")
+        assert json.loads(_lessons(file)[0][3]) == MAP
+        assert len(sent) == 3
+        nxt = _next_turn(client, headers, "So water flows slower?", "request-3")
+        assert "1. Fine grounds" in nxt["context"]["model_request"]["instructions"]
+
+
+def test_the_map_writer_gives_up_after_its_rounds(tmp_path, deepseek):
+    _, sent = deepseek
+    file, settings = _enabled(tmp_path)
+    with TestClient(create_app(settings)) as client:
+        _, headers, turn = _session(client, file)
+        _start(client, headers, turn)
+        for index in range(lessons_service.MAX_MAP_ROUNDS + 2):
+            nxt = _next_turn(client, headers, f"Answer {index}.", f"request-{index + 2}")
+            _finalize(client, headers, nxt["turn_id"], "What do you think?")
+    assert len(sent) == lessons_service.MAX_MAP_ROUNDS * lessons_service.MAP_ATTEMPTS
+
+
+def test_an_idle_lesson_is_left_behind(tmp_path, deepseek):
+    deepseek[0].append(json.dumps(MAP))
+    file, settings = _enabled(tmp_path)
+    with TestClient(create_app(settings)) as client:
+        _, headers, turn = _session(client, file)
+        _start(client, headers, turn)
+        _finalize(client, headers, turn["turn_id"])
+        with closing(sqlite3.connect(file)) as db:
+            db.execute("UPDATE lessons SET updated_at = ?", ("2000-01-01T00:00:00+00:00",))
+            db.commit()
+        later = _next_turn(client, headers, "What's the weather like?", "request-2")
+        assert LESSON_RULE not in later["context"]["model_request"]["instructions"]
+        assert "lesson_id" not in later["context"]
+
+
+class _LessonClassifier:
+    """Answers every turn with a confident ``forget`` and, when asked, the lesson question's ``none``."""
+
+    def __init__(self):
+        self.calls: list[tuple[str, bool]] = []
+
+    async def classify(self, *, request_id, instruction, lesson_active=False):
+        self.calls.append((instruction, lesson_active))
+        none = UiAnswer(choice="none", probability=0.97)
+        return UiClassification(
+            route=UiAnswer(choice="conversation", probability=0.6),
+            family=none,
+            theme=none,
+            captions=none,
+            speed=none,
+            voice=none,
+            memory_op=UiAnswer(choice="forget", probability=0.9),
+            lesson=none if lesson_active else None,
+        )
+
+
+def test_the_peek_finds_a_lesson_turns_early_classification(tmp_path, deepseek):
+    deepseek[0].append(json.dumps(MAP))
+    file, settings = _enabled(tmp_path)
+    fake = _LessonClassifier()
+    with TestClient(real_create_app(settings, embedding_adapter=FakeEmbedder(), ui_classifier=fake)) as client:
+        _, headers, turn = _session(client, file)
+        _start(client, headers, turn)
+        _finalize(client, headers, turn["turn_id"])
+        nxt = _next_turn(client, headers, "Forget what I said about tea.", "request-2")
+        peek = client.post("/internal/agent/command/peek", headers=headers, json={"turn_id": nxt["turn_id"]}).json()
+        assert peek["memory_op"] == {"choice": "forget", "probability": 0.9}
+        client.post("/internal/agent/command", headers=headers, json={"turn_id": nxt["turn_id"]})
+    assert fake.calls[-1] == ("Forget what I said about tea.", True)
+    assert [call for call in fake.calls if call[0] == "Forget what I said about tea."] == [fake.calls[-1]]
 
 
 def test_stop_words_outside_a_lesson_are_not_a_lesson_command(tmp_path):

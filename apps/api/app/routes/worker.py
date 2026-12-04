@@ -43,6 +43,7 @@ from app.domain.weather_permissions import LOCATION_EXCLUDED, decide_weather_req
 from app.infrastructure.database import (
     Conversation,
     DevelopmentBudget,
+    Lesson,
     Memory,
     Turn,
     TurnMetric,
@@ -62,7 +63,7 @@ from app.services.commands import command_request_id, handle_finalized_utterance
 from app.services.context_assembly import location_evidence, read_context_inputs
 from app.services.intro import mark_intro_seen
 from app.services.lessons import SNAPSHOT_KEY as LESSON_SNAPSHOT_KEY
-from app.services.lessons import active_lesson, lesson_text, track_lesson_turn, turn_in_lesson
+from app.services.lessons import active_lesson_id, lesson_text, track_lesson_turn, turn_in_lesson
 from app.services.memory import MemoryService
 from app.services.memory_capture import (
     MemoryCaptureError,
@@ -858,19 +859,29 @@ def _todays_deepseek_row():
     return and_(DevelopmentBudget.day == budget_day(datetime.now(UTC)), DevelopmentBudget.provider == "deepseek")
 
 
-async def _locked_turn_context(db: AsyncSession, conversation_id: str, request_id: str):
+def _with_lesson(statement, lessons: bool):
+    """Teach-me mode: the conversation's active lesson as one more column of the same statement (switch on only)."""
+    if not lessons:
+        return statement
+    return statement.add_columns(Lesson).outerjoin(Lesson, Lesson.id == active_lesson_id(Conversation.id))
+
+
+async def _locked_turn_context(db: AsyncSession, conversation_id: str, request_id: str, *, lessons: bool = False):
     """The conversation (row-locked), this request's existing turn, the owner's settings and usage window, and
-    the day's DeepSeek spend.
+    the day's DeepSeek spend; with ``lessons``, also the active lesson.
 
     One statement. Only the conversation is locked; the usage window and the spend are read, never locked.
     """
+    statement = (
+        select(Conversation, Turn, UserSetting, UsageWindow, DevelopmentBudget.reserved_units)
+        .outerjoin(Turn, and_(Turn.conversation_id == Conversation.id, Turn.request_id == request_id))
+        .outerjoin(UserSetting, UserSetting.owner_id == Conversation.owner_id)
+        .outerjoin(UsageWindow, UsageWindow.owner_id == Conversation.owner_id)
+        .outerjoin(DevelopmentBudget, _todays_deepseek_row())
+    )
     locked = (
         await db.execute(
-            select(Conversation, Turn, UserSetting, UsageWindow, DevelopmentBudget.reserved_units)
-            .outerjoin(Turn, and_(Turn.conversation_id == Conversation.id, Turn.request_id == request_id))
-            .outerjoin(UserSetting, UserSetting.owner_id == Conversation.owner_id)
-            .outerjoin(UsageWindow, UsageWindow.owner_id == Conversation.owner_id)
-            .outerjoin(DevelopmentBudget, _todays_deepseek_row())
+            _with_lesson(statement, lessons)
             .where(Conversation.id == conversation_id, Conversation.deleted_at.is_(None))
             .with_for_update(of=Conversation)
         )
@@ -881,7 +892,7 @@ async def _locked_turn_context(db: AsyncSession, conversation_id: str, request_i
 
 
 async def _locked_turn_context_for_session(
-    db: AsyncSession, session_id: str, request_id: str, *, room_name: str | None
+    db: AsyncSession, session_id: str, request_id: str, *, room_name: str | None, lessons: bool = False
 ):
     """The locked context plus the active session, in one statement; None when any precondition fails.
 
@@ -889,14 +900,17 @@ async def _locked_turn_context_for_session(
     part of the query so an inactive session never takes the conversation lock.
     """
     statuses, cutoff = _session_window(False)
+    statement = (
+        select(Conversation, Turn, UserSetting, VoiceSession, UsageWindow, DevelopmentBudget.reserved_units)
+        .join(VoiceSession, VoiceSession.conversation_id == Conversation.id)
+        .outerjoin(Turn, and_(Turn.conversation_id == Conversation.id, Turn.request_id == request_id))
+        .outerjoin(UserSetting, UserSetting.owner_id == Conversation.owner_id)
+        .outerjoin(UsageWindow, UsageWindow.owner_id == Conversation.owner_id)
+        .outerjoin(DevelopmentBudget, _todays_deepseek_row())
+    )
     return (
         await db.execute(
-            select(Conversation, Turn, UserSetting, VoiceSession, UsageWindow, DevelopmentBudget.reserved_units)
-            .join(VoiceSession, VoiceSession.conversation_id == Conversation.id)
-            .outerjoin(Turn, and_(Turn.conversation_id == Conversation.id, Turn.request_id == request_id))
-            .outerjoin(UserSetting, UserSetting.owner_id == Conversation.owner_id)
-            .outerjoin(UsageWindow, UsageWindow.owner_id == Conversation.owner_id)
-            .outerjoin(DevelopmentBudget, _todays_deepseek_row())
+            _with_lesson(statement, lessons)
             .where(
                 VoiceSession.id == session_id,
                 VoiceSession.room_name == room_name,
@@ -909,7 +923,9 @@ async def _locked_turn_context_for_session(
     ).one_or_none()
 
 
-async def _turn_start_context(db: AsyncSession, request: Request, request_id: str, *, guard, config: Settings):
+async def _turn_start_context(
+    db: AsyncSession, request: Request, request_id: str, *, guard, config: Settings, wordle_open: bool | None = None
+):
     """Resolve the locked turn context and its session in one statement when the session is live.
 
     A missing or inactive session falls back to the guard so its 401/403 codes and
@@ -917,16 +933,18 @@ async def _turn_start_context(db: AsyncSession, request: Request, request_id: st
     """
     _require_agent_secret(request, config)
     room_name = request.headers.get("x-room-name")
+    # Teach-me mode reads the active lesson in the same statement; Wordle mode replaces the prompt, so not then.
+    lessons = config.lessons_enabled and wordle_open is not True
     locked = await _locked_turn_context_for_session(
-        db, request.headers.get("x-session-id", ""), request_id, room_name=room_name
+        db, request.headers.get("x-session-id", ""), request_id, room_name=room_name, lessons=lessons
     )
     if locked is not None and _session_is_active(locked[3], room_name, allow_ended=False):
-        return locked
+        return (*locked, None) if not lessons else tuple(locked)
     voice = await guard(request, db)
-    conversation, existing, settings_row, usage_window, spent = await _locked_turn_context(
-        db, voice.conversation_id, request_id
-    )
-    return conversation, existing, settings_row, voice, usage_window, spent
+    row = await _locked_turn_context(db, voice.conversation_id, request_id, lessons=lessons)
+    conversation, existing, settings_row, usage_window, spent = row[:5]
+    # The active lesson (LESSONS_ENABLED) rides on the same statement; None when off.
+    return conversation, existing, settings_row, voice, usage_window, spent, row[5] if lessons else None
 
 
 def _user_settings(settings_row: UserSetting | None) -> UserSettings:
@@ -967,8 +985,8 @@ def _register_turn_routes(app, *, config: Settings, database, guard, sessions, e
     @app.post("/internal/agent/turn/start")
     async def turn_start(body: AgentInput, request: Request, db: AsyncSession = Depends(database)):
         # Serializes worker retries and preserves the conversation's authoritative order.
-        conversation, existing, settings_row, voice, usage_window, spent = await _turn_start_context(
-            db, request, body.request_id, guard=guard, config=config
+        conversation, existing, settings_row, voice, usage_window, spent, lesson = await _turn_start_context(
+            db, request, body.request_id, guard=guard, config=config, wordle_open=body.wordle_open
         )
         if existing:
             return await _replayed_turn_response(
@@ -978,12 +996,6 @@ def _register_turn_routes(app, *, config: Settings, database, guard, sessions, e
             )
         _refuse_if_used_up(usage_window, config)
         _refuse_if_spent(spent, config)
-        # Teach-me mode: one indexed read, only with the switch on; Wordle mode replaces the prompt, so no lesson then.
-        lesson = (
-            await active_lesson(db, voice.conversation_id)
-            if config.lessons_enabled and body.wordle_open is not True
-            else None
-        )
         _start_early_classification(app, voice.conversation_id, body, lesson_active=lesson is not None)
         turn = Turn(
             id=str(uuid4()),
@@ -1312,8 +1324,12 @@ def _register_command_peek_route(app, *, config, database, guard):
         _, _, turn = await _tool_turn(guard, config, db, request, body.turn_id)
         if turn.role != "user":
             raise HTTPException(404)
+        # A lesson turn's early classification also asked the lesson question; take it with the same flag.
+        lesson_active = config.lessons_enabled and turn_in_lesson(turn)
         task = app.state.classification_store.take(
-            classification_key(turn.conversation_id, turn.request_id), turn.text or ""
+            classification_key(turn.conversation_id, turn.request_id),
+            turn.text or "",
+            **({"lesson_active": True} if lesson_active else {}),
         )
         if task is None:
             return {"memory_op": None, "answer": None}

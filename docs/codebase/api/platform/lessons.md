@@ -7,7 +7,7 @@ the answer. The feature is one switch, `Settings.lessons_enabled` (env `LESSONS_
 When the switch is off, nothing changes:
 - the tool route is not registered (404);
 - the bootstrap sends no `lessons` key, so the worker never lists `start_lesson`;
-- no lesson is read at turn start;
+- turn start's locked statement has no lesson column;
 - the Jev request, the snapshot and the prompt are byte-identical to before.
 
 | Source | Role |
@@ -43,15 +43,21 @@ two steps in one turn, so it now reports the highest step understood.
    not to teach yet. The tool result is not a permitted context tool, so it does not reach later turns.
 2. **Map.** After the response, `write_lesson_map` asks DeepSeek for 4 to 6 steps (each a title, one key point
    and one check question), while the user answers the opening question.
-3. **Teach.** At each `turn/start`, `active_lesson` (one indexed read, switch on and not in Wordle mode) loads the
-   lesson. `lesson_text` renders `lesson_instructions`, the rule plus `lesson_block`, and `_context_instructions`
+3. **Teach.** At each `turn/start`, the lesson comes with the conversation in the same locked statement:
+   `_with_lesson` adds a `Lesson` column joined on `active_lesson_id` (switch on and not in Wordle mode), so no extra
+   database round trip runs before Jev starts. `active_lesson_id` picks the newest active lesson moved within
+   `IDLE_HOURS` (`idle_cutoff`); an older one is left behind and the chat is ordinary conversation again. `lesson_text` renders `lesson_instructions`, the rule plus `lesson_block`, and `_context_instructions`
    appends it last, after the memory rules, so the fixed prompt before it stays in DeepSeek's cached prefix. The
    snapshot records `lesson_id`.
 4. **Track.** `finalize` calls `_schedule_lesson_tracker` for a completed turn whose snapshot carries `lesson_id`.
    `track_lesson_turn` sends the steps, the count done, the tutor's previous question (`_previous_question`), the
    learner's answer and the reply. `next_done` moves `steps_done` forward only on a right answer, never backwards and
    never past the last step. When every step is done the block asks Sarjy to congratulate, sum up and ask whether
-   to go on or stop.
+   to go on or stop; the tracker after that summing-up turn ends the lesson, so "nah, I'm good" needs no stop
+   command and the summary is never repeated.
+
+   A lesson whose map is still missing (both attempts timed out, the budget said no, or the API restarted before
+   the task ran) gets `write_lesson_map` again from the tracker instead, at most `MAX_MAP_ROUNDS` times per lesson.
 5. **Stop.** In `/internal/agent/command`, `handle_finalized_utterance(..., lesson_active=True)` (from the frozen
    `lesson_id`) runs `_stop_lesson` after open questions and chat renames and before the command tree:
    - the exact rows (`parse_lesson_stop`: "stop the lesson", "let's stop here", "that's enough for now" and so on)
@@ -80,12 +86,13 @@ two steps in one turn, so it now reports the highest step understood.
 - **Prompts:** `map_writer_messages` and `tracker_messages` build them; `next_done` reads the tracker's
   `{"done", "result"}`.
 - **`clean_topic` and `clean_goal`:** one line, bounded.
-- **`parse_lesson_stop`:** generated stop rows through `normalize_utterance`; "stop", "stop talking" and "stop,
+- **`parse_lesson_stop`:** the stop rows `_stop_rows` generates, through `normalize_utterance`; "stop", "stop talking" and "stop,
   that's wrong" are not rows.
 
 ## Service: `app/services/lessons.py`
 
-- `active_lesson`, `start_lesson` and `end_active_lesson` (the caller commits).
+- `active_lesson`, `start_lesson` and `end_active_lesson` (the caller commits); `active_lesson_id` is the scalar
+  subquery both `active_lesson` and turn start use.
 - `turn_in_lesson` reads `lesson_id` from a turn's snapshot.
 - `ask_deepseek` is one JSON-mode `deepseek-flash` call; any failure is `None`.
 - `_reserved` reserves the request in the DeepSeek daily ledger first, like titles.
@@ -96,6 +103,9 @@ two steps in one turn, so it now reports the highest step understood.
     read, and never to an ended lesson;
   - they never raise.
 
+`track_lesson_turn` holds the `_IN_FLIGHT` slot and calls `_track`, which reads the lesson and either ends a
+finished lesson, reports `_NEEDS_MAP`, or asks the tracker. The map writer runs after the slot is released.
+
 ## Jev
 
 `build_ui_request(..., lesson_active=True)` adds `LESSON_QUESTION` (`stop` or `none`) to the turn's one Jev
@@ -104,7 +114,9 @@ request, as `wordle_game` does for Wordle; `parse_ui_response` then requires the
 
 The flag is passed through `JevUiClient.classify`, `ClassificationStore.start` and `ClassificationStore.take` (an
 entry is reused only for the same text and the same flag), `StoredClassifier.classify` and `_RecordingClassifier`.
-`turn/start`'s early classification passes it, so a lesson turn still makes one Jev request.
+`turn/start`'s early classification passes it, so a lesson turn still makes one Jev request. `/command` and
+`/internal/agent/command/peek` take the stored entry with the same flag (from the turn's frozen `lesson_id`), so the
+worker's early memory choice and its yes/no answer keep working during a lesson.
 
 `ui_decision_record` logs `lesson` and `lesson_p`. The criteria say that an answer to the lesson's question,
 "stop, that's wrong" and "stop talking" are `none`.
