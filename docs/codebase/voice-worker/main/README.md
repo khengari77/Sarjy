@@ -117,6 +117,7 @@ Grouped by where the symbol lives; each row points at the file that explains it.
 | `SarjyAgent._schedule_persistence` | method | Start the background finalize and metrics task for one speech handle. | [`turn-lifecycle.md`](turn-lifecycle.md) |
 | `SarjyAgent.get_current_weather` | method | Model tool that proxies the weather route. | [`tools-memory-and-commands.md`](tools-memory-and-commands.md) |
 | `SarjyAgent.web_search` | method | Model tool that proxies the web search route (`WEB_SEARCH_ENABLED`). | [`tools-memory-and-commands.md`](tools-memory-and-commands.md) |
+| `LessonTools.start_lesson` | method | Model tool that starts a teach-me lesson through the lesson route (`LESSONS_ENABLED`); mixed in from `lessons.py`. | [`../../api/platform/lessons.md`](../../api/platform/lessons.md) |
 | `SarjyAgent.propose_memory` | method | Model tool that proposes a memory: arms its confirmation question, or publishes the change when `auto` mode saved it at once. | [`tools-memory-and-commands.md`](tools-memory-and-commands.md) |
 | `SarjyAgent.propose_forget` | method | Model tool that previews a forget and arms the server's spoken question. | [`tools-memory-and-commands.md`](tools-memory-and-commands.md) |
 | `SarjyAgent.recall` | method | Model tool that returns saved facts as JSON. | [`tools-memory-and-commands.md`](tools-memory-and-commands.md) |

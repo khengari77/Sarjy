@@ -340,6 +340,25 @@ class WordleGuess(Base):
     created_at: Mapped[str] = mapped_column(String(40), default=now)
 
 
+class Lesson(Base):
+    """One teach-me lesson in a conversation (``LESSONS_ENABLED``); at most one is active per conversation."""
+
+    __tablename__ = "lessons"
+    __table_args__ = (Index("ix_lessons_conversation_status", "conversation_id", "status"),)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    owner_id: Mapped[str] = mapped_column(ForeignKey("identities.id"), index=True)
+    conversation_id: Mapped[str] = mapped_column(ForeignKey("conversations.id"))
+    topic: Mapped[str] = mapped_column(String(120))
+    goal: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    # app.domain.lessons.LessonPlan.as_json(); NULL until the map writer has written it.
+    plan: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    steps_done: Mapped[int] = mapped_column(Integer, default=0)
+    status: Mapped[str] = mapped_column(String(20), default="active")
+    created_at: Mapped[str] = mapped_column(String(40), default=now)
+    updated_at: Mapped[str] = mapped_column(String(40), default=now)
+    ended_at: Mapped[str | None] = mapped_column(String(40), nullable=True)
+
+
 class SettingRevision(Base):
     __tablename__ = "setting_revisions"
     __table_args__ = (UniqueConstraint("owner_id", "revision"),)
