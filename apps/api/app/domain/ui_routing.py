@@ -109,6 +109,27 @@ WORDLE_GAME_QUESTION: Final[dict[str, Any]] = {
     },
 }
 
+# Teach-me mode (LESSONS_ENABLED): asked only while a lesson is active in the chat, like the Wordle game question.
+LESSON_OPTIONS: Final = ("stop", "none")
+LESSON_QUESTION: Final[dict[str, Any]] = {
+    "type": "choice",
+    "instructions": (
+        "The assistant is teaching the user a lesson in this chat right now, one small piece and one question at a "
+        "time. Does the current instruction ask to stop or end the lesson? Judge only the instruction itself, "
+        "including casual or indirect phrasing."
+    ),
+    "criteria": {
+        "stop": (
+            "Asks to stop, end, finish or pause the lesson, or says they have had enough learning for now ('let's "
+            "leave it there', 'I'm done for today', 'can we stop the lesson')."
+        ),
+        "none": (
+            "Anything else: an answer to the lesson's question, a guess, a question about the topic, 'stop, that's "
+            "wrong', asking the assistant to stop talking or slow down, or another request."
+        ),
+    },
+}
+
 # Tones (PERSONA_ENABLED): how the assistant talks, from the wheel of emotions (app.domain.emotion_wheel). While tones
 # are on the same request carries a ``tone`` family option and this detail question; off, the request is unchanged.
 # "unsupported" is a negative tone Sarjy will not take on (answered honestly); "default" is Sarjy's own character.
@@ -393,6 +414,8 @@ class UiClassification(Contract):
     wordle_game: UiAnswer | None = None
     # Asked only while tones are on (``build_ui_request(..., tones=True)``); ``None`` otherwise.
     tone: UiAnswer | None = None
+    # Asked only while a lesson is active (``build_ui_request(..., lesson_active=True)``); ``None`` otherwise.
+    lesson: UiAnswer | None = None
 
 
 class UiActionDecision(Contract):
@@ -457,15 +480,20 @@ UiDecision = (
 )
 
 
-def build_ui_request(instruction: str, *, wordle_open: bool = False, tones: bool = False) -> dict[str, Any]:
+def build_ui_request(
+    instruction: str, *, wordle_open: bool = False, tones: bool = False, lesson_active: bool = False
+) -> dict[str, Any]:
     """The single systemone request body; a fresh copy on every call.
 
-    With the Wordle popup open the same request also asks :data:`WORDLE_GAME_QUESTION`, and with tones on it offers
-    the ``tone`` family and asks :data:`TONE_QUESTION`: no extra round trip. Off, the body is exactly as before.
+    With the Wordle popup open the same request also asks :data:`WORDLE_GAME_QUESTION`, with tones on it offers
+    the ``tone`` family and asks :data:`TONE_QUESTION`, and during a lesson it asks :data:`LESSON_QUESTION`: no extra
+    round trip. Off, the body is exactly as before.
     """
     questions = json.loads(json.dumps(UI_QUESTIONS))
     if wordle_open:
         questions["wordle_game"] = json.loads(json.dumps(WORDLE_GAME_QUESTION))
+    if lesson_active:
+        questions["lesson"] = json.loads(json.dumps(LESSON_QUESTION))
     if tones:
         _add_tone_questions(questions)
     return {
@@ -496,11 +524,13 @@ def ui_text_is_eligible(text: str) -> bool:
     return bool(stripped) and len(stripped) <= MAX_UI_COMMAND_CHARS and len(stripped.split()) <= MAX_UI_COMMAND_WORDS
 
 
-def parse_ui_response(body: object, *, wordle_open: bool = False, tones: bool = False) -> UiClassification | None:
+def parse_ui_response(
+    body: object, *, wordle_open: bool = False, tones: bool = False, lesson_active: bool = False
+) -> UiClassification | None:
     """Validate a vendor payload; any deviation returns ``None``.
 
-    ``wordle_open`` says the request asked the Wordle game question, and ``tones`` the tone question (and offered the
-    ``tone`` family), so those answers are required too.
+    ``wordle_open`` says the request asked the Wordle game question, ``tones`` the tone question (and offered the
+    ``tone`` family), and ``lesson_active`` the lesson question, so those answers are required too.
     """
     if not isinstance(body, Mapping) or body.get("model") != JEV_MODEL:
         return None
@@ -525,6 +555,11 @@ def parse_ui_response(body: object, *, wordle_open: bool = False, tones: bool = 
         if tone is None:
             return None
         parsed["tone"] = tone
+    if lesson_active:
+        lesson = _parse_answer(answers.get("lesson"), LESSON_OPTIONS)
+        if lesson is None:
+            return None
+        parsed["lesson"] = lesson
     return UiClassification(**parsed)
 
 
@@ -713,6 +748,12 @@ def evaluate_wordle_game(result: UiClassification) -> UiWordleGameDecision | Non
     return None if action is None else UiWordleGameDecision(action=action)
 
 
+def lesson_stop_heard(result: UiClassification | None) -> bool:
+    """Jev is confident the user asked to stop the active lesson."""
+    lesson = None if result is None else result.lesson
+    return lesson is not None and lesson.choice == "stop" and _confident(lesson)
+
+
 def ui_decision_record(result: UiClassification, decision: UiDecision | None) -> dict[str, str | float]:
     """Jev's answers and the resulting decision for one turn, for a log line: choices and probabilities, never text."""
     family = result.family.choice
@@ -744,4 +785,7 @@ def ui_decision_record(result: UiClassification, decision: UiDecision | None) ->
     if result.tone is not None:
         record["tone"] = result.tone.choice
         record["tone_p"] = round(result.tone.probability, 3)
+    if result.lesson is not None:
+        record["lesson"] = result.lesson.choice
+        record["lesson_p"] = round(result.lesson.probability, 3)
     return record

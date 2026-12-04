@@ -54,6 +54,7 @@ from app.domain.contracts import (
     SetTone,
     UserSettings,
 )
+from app.domain.lessons import ENDED_SPOKEN, parse_lesson_stop
 from app.domain.ui_routing import (
     WORDLE_GAME_DETAILS,
     WORDLE_GAME_SPOKEN,
@@ -71,6 +72,7 @@ from app.domain.ui_routing import (
     answered_family,
     evaluate_ui_classification,
     evaluate_wordle_game,
+    lesson_stop_heard,
     memory_op_is_none,
     memory_tool_wanted,
     memory_undo_heard,
@@ -91,6 +93,7 @@ from app.services.call_confirmations import (
 from app.services.command_classification import should_classify_early
 from app.services.context_operations import ContextOperationError, MemorySearcher
 from app.services.jev_ui import UiClassifier
+from app.services.lessons import end_active_lesson
 from app.services.memory_visibility import HIDE_OPERATION
 from app.services.titles import rename_conversation
 from app.services.voice_exclusions import (
@@ -106,6 +109,8 @@ from app.services.voices import VoiceCatalogError
 
 # A dedicated INFO logger: uvicorn leaves app loggers at WARNING, so a plain module logger would print nothing.
 ui_decision_logger = timing_logger("sarjy.jev_ui")
+# CommandResult.action for a stopped lesson (LESSONS_ENABLED); the web refreshes its lesson view on it.
+END_LESSON_ACTION = "EndLesson"
 
 
 @dataclass(frozen=True)
@@ -135,12 +140,16 @@ class _TurnClassification:
         *,
         wordle_open: bool = False,
         tones: bool = False,
+        lesson_active: bool = False,
     ) -> None:
         self._classifier = classifier
         self._text = text
         self._request_id = request_id
-        # The game question is added only while the Wordle popup is open, so classifiers without it keep working.
-        self._extra = {"wordle_open": True} if wordle_open else {}
+        # The game and lesson questions are added only while the Wordle popup is open or a lesson is active, so
+        # classifiers without them keep working.
+        self._extra: dict[str, bool] = {"wordle_open": True} if wordle_open else {}
+        if lesson_active:
+            self._extra["lesson_active"] = True
         self._tones = tones
         self._asked = False
         self._result: UiClassification | None = None
@@ -197,6 +206,7 @@ async def handle_finalized_utterance(
     temporary_memory_producer: bool = False,
     asked_at: str | None = None,
     tones_enabled: bool = False,
+    lesson_active: bool = False,
 ) -> CommandResult | None:
     """Interpret and, when deterministic, execute exactly one action.
 
@@ -210,7 +220,12 @@ async def handle_finalized_utterance(
     ``asked_at`` is the source turn's stored time: a call question counts its "next turn" from it.
     """
     classification = _TurnClassification(
-        ui_classifier, text, request_id, wordle_open=wordle_enabled and wordle_open, tones=tones_enabled
+        ui_classifier,
+        text,
+        request_id,
+        wordle_open=wordle_enabled and wordle_open,
+        tones=tones_enabled,
+        lesson_active=lesson_active,
     )
     answered = await _answer_pending(
         db,
@@ -225,6 +240,15 @@ async def handle_finalized_utterance(
         classification=classification,
         asked_at=asked_at,
     ) or await _rename_chat(db, owner_id=owner_id, conversation_id=conversation_id, request_id=request_id, text=text)
+    if answered is None and lesson_active:
+        answered = await _stop_lesson(
+            db,
+            owner_id=owner_id,
+            conversation_id=conversation_id,
+            request_id=request_id,
+            text=text,
+            classification=classification,
+        )
     if answered is not None:
         return answered
 
@@ -486,6 +510,29 @@ async def _jev_ui_action(
         # The worker intercepts WORDLE_OPEN and runs the real play; an older worker just speaks the hint.
         return unsupported_result(request_id=request_id, detail=WORDLE_OPEN_DETAIL, spoken=WORDLE_OPEN_SPOKEN)
     return None
+
+
+async def _stop_lesson(
+    db, *, owner_id: str, conversation_id: str, request_id: str, text: str, classification: _TurnClassification
+) -> CommandResult | None:
+    """During a lesson (LESSONS_ENABLED): the exact stop rows, then Jev's lesson answer from the turn's one request.
+
+    A replay after the lesson already ended reports it unchanged with the same words.
+    """
+    if not parse_lesson_stop(text):
+        result = await classification.get()
+        if not lesson_stop_heard(result):
+            return None
+        _log_ui_decision({"request_id": request_id, **ui_decision_record(result, None), "decision": "lesson_stop"})
+    ended = await end_active_lesson(db, owner_id=owner_id, conversation_id=conversation_id)
+    await db.commit()
+    return CommandResult(
+        request_id=request_id,
+        kind=CommandKind.EXECUTED if ended else CommandKind.UNCHANGED,
+        action=END_LESSON_ACTION,
+        changed=ended,
+        spoken=ENDED_SPOKEN,
+    )
 
 
 def _log_ui_decision(fields: dict[str, str | float]) -> None:

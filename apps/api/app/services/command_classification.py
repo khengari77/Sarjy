@@ -65,6 +65,8 @@ class _Entry:
     text: str
     task: asyncio.Task[UiClassification | None]
     created: float
+    # Whether the request also asked the lesson question; /command reuses it only when it asks the same.
+    lesson_active: bool = False
 
 
 class ClassificationStore:
@@ -85,14 +87,14 @@ class ClassificationStore:
         self._ttl = ttl_seconds
         self._clock = clock
 
-    def start(self, key: str, text: str, classifier: UiClassifier | None) -> None:
+    def start(self, key: str, text: str, classifier: UiClassifier | None, *, lesson_active: bool = False) -> None:
         """Begin the one classification of this turn; a repeat for the same key and text keeps the running one."""
         if classifier is None or not should_classify_early(text, tones=self._tones):
             return
         self._expire()
         existing = self._entries.get(key)
         if existing is not None:
-            if existing.text == text:
+            if existing.text == text and existing.lesson_active == lesson_active:
                 return
             self._discard(key)
         while len(self._entries) >= self._capacity:
@@ -102,16 +104,16 @@ class ClassificationStore:
         # must not count toward that request's ``x-db-ms`` / ``x-db-statements``: detach the statement timer.
         context = contextvars.copy_context()
         context.run(current_statement_timing.set, None)
-        task = asyncio.create_task(_classify(classifier, request_id, text), context=context)
+        task = asyncio.create_task(_classify(classifier, request_id, text, lesson_active), context=context)
         self._running.add(task)
         task.add_done_callback(self._running.discard)
-        self._entries[key] = _Entry(text, task, self._clock())
+        self._entries[key] = _Entry(text, task, self._clock(), lesson_active)
 
-    def take(self, key: str, text: str) -> asyncio.Task[UiClassification | None] | None:
-        """The running (or finished) classification for exactly this text, shared by every caller."""
+    def take(self, key: str, text: str, *, lesson_active: bool = False) -> asyncio.Task[UiClassification | None] | None:
+        """The running (or finished) classification for exactly this text and questions, shared by every caller."""
         self._expire()
         entry = self._entries.get(key)
-        if entry is None or entry.text != text:
+        if entry is None or entry.text != text or entry.lesson_active != lesson_active:
             return None
         return entry.task
 
@@ -126,9 +128,13 @@ class ClassificationStore:
         self._entries.pop(key)
 
 
-async def _classify(classifier: UiClassifier, request_id: str, text: str) -> UiClassification | None:
+async def _classify(
+    classifier: UiClassifier, request_id: str, text: str, lesson_active: bool = False
+) -> UiClassification | None:
+    # The lesson question is passed only when asked, so classifiers without it keep working.
+    extra = {"lesson_active": True} if lesson_active else {}
     try:
-        return await classifier.classify(request_id=request_id, instruction=text)
+        return await classifier.classify(request_id=request_id, instruction=text, **extra)
     except Exception:
         return None
 
@@ -142,13 +148,14 @@ class StoredClassifier:
         self._key = key
 
     async def classify(
-        self, *, request_id: str, instruction: str, wordle_open: bool = False
+        self, *, request_id: str, instruction: str, wordle_open: bool = False, lesson_active: bool = False
     ) -> UiClassification | None:
         if wordle_open:
             # turn/start starts no early classification in Wordle mode, and an early one would lack the game question.
             return await self._inner.classify(request_id=request_id, instruction=instruction, wordle_open=True)
-        task = self._store.take(self._key, instruction)
+        extra = {"lesson_active": True} if lesson_active else {}
+        task = self._store.take(self._key, instruction, lesson_active=lesson_active)
         if task is None:
-            return await self._inner.classify(request_id=request_id, instruction=instruction)
+            return await self._inner.classify(request_id=request_id, instruction=instruction, **extra)
         # Shielded: a cancelled /command must not cancel the classification a retry of it will reuse.
         return await asyncio.shield(task)
