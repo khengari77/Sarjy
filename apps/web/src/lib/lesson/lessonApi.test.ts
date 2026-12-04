@@ -1,5 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createLessonClient, normalizeActiveLesson, progressLabel, turnsKey, type Lesson } from './lessonApi';
+import {
+  besideOrb,
+  createLessonClient,
+  normalizeActiveLesson,
+  progressLabel,
+  turnsKey,
+  type Lesson,
+} from './lessonApi';
 
 const view = {
   id: 'l1',
@@ -83,5 +90,12 @@ describe('createLessonClient', () => {
     expect((await client.active('c/1'))?.topic).toBe('how espresso works');
     expect(await client.end('c/1')).toBe(true);
     expect(send.mock.calls).toEqual([['conversations/c%2F1/lesson'], ['conversations/c%2F1/lesson/end', {}]]);
+  });
+});
+
+describe('besideOrb', () => {
+  it('puts the full card beside the orb only when the stage has room on both sides of the caption column', () => {
+    expect(besideOrb(1199)).toBe(false);
+    expect(besideOrb(1200)).toBe(true);
   });
 });

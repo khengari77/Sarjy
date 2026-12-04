@@ -1,17 +1,29 @@
-/* The lesson card: beside the orb on wide screens, above it on phones. */
+/*
+ * The lesson card has two layouts, chosen from the stage's width (besideOrb):
+ * - strip (default): a compact row in the stage's flow, after the voice stage (`order: 1`), so it sits under the
+ *   captions and above the call controls. The orb's size follows the stage's height, so the orb shrinks to make room
+ *   instead of being covered, and the onboarding checklist keeps the top-right corner.
+ * - beside: the full card with step titles, in the stage's top-left gutter, clear of the caption column.
+ */
 .lesson-card {
-  position: absolute;
-  top: var(--space-xl);
-  right: var(--space-xl);
-  z-index: 5;
-  width: min(280px, 32vw);
-  max-height: calc(100% - 2 * var(--space-xl));
-  overflow-y: auto;
-  padding: var(--space-lg);
+  order: 1;
+  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs) var(--space-md);
+  width: min(var(--stage-max-width), calc(100% - 2 * var(--space-lg)));
+  margin: var(--space-sm) auto;
+  padding: var(--space-sm) var(--space-md);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-panel);
   background: var(--surface-elevated);
   color: var(--text-primary);
+}
+
+.lesson-head {
+  flex: 1 1 12rem;
+  min-width: 0;
 }
 
 .lesson-kicker {
@@ -36,7 +48,7 @@
 }
 
 .lesson-steps {
-  display: grid;
+  display: none;
   gap: var(--space-sm);
   margin: var(--space-md) 0 0;
   padding: 0;
@@ -73,31 +85,58 @@
 }
 
 .lesson-error {
-  margin: var(--space-md) 0 0;
+  flex-basis: 100%;
+  margin: 0;
   color: var(--status-error-text);
   font-size: 0.85rem;
 }
 
 .lesson-end {
-  width: 100%;
+  flex: 0 0 auto;
+  min-height: var(--min-tap-target);
+}
+
+/* Strip: one line of topic and progress beside End. */
+.lesson-card:not(.beside) .lesson-kicker {
+  display: none;
+}
+
+.lesson-card:not(.beside) .lesson-topic {
+  margin: 0;
+  overflow: hidden;
+  font-size: 0.95rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lesson-card:not(.beside) .lesson-progress {
+  margin: 0;
+  font-size: 0.85rem;
+}
+
+.lesson-card.beside {
+  position: absolute;
+  top: var(--space-xl);
+  left: var(--space-xl);
+  z-index: 5;
+  display: block;
+  width: 280px;
+  margin: 0;
+  /* Clear of the call controls along the stage's bottom edge. */
+  max-height: calc(100% - 160px);
+  overflow-y: auto;
+  padding: var(--space-lg);
+}
+
+.lesson-card.beside .lesson-steps {
+  display: grid;
+}
+
+.lesson-card.beside .lesson-error {
   margin-top: var(--space-md);
 }
 
-@media (max-width: 767px) {
-  .lesson-card {
-    position: static;
-    width: auto;
-    max-height: none;
-    margin: var(--space-sm) var(--space-lg) 0;
-    padding: var(--space-md);
-  }
-
-  /* On a phone the card is a single line of context: topic, progress and End. */
-  .lesson-steps {
-    display: none;
-  }
-
-  .lesson-end {
-    min-height: var(--min-tap-target);
-  }
+.lesson-card.beside .lesson-end {
+  width: 100%;
+  margin-top: var(--space-md);
 }

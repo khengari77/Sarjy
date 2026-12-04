@@ -36,7 +36,7 @@ Commands work as whole sentences, with nothing else in the same breath. Say
 | "hide captions", "show captions" | Turns captions off or on. |
 | "dark mode", "light mode", "system theme" | Switches the theme. |
 | "be more critical", "be serious", "stop joking", "be yourself again" | Changes how Sarjy talks, from the next reply. Tones come from the wheel of emotions (for example joyful, curious, calm, excited, critical); Sarjy says honestly when it will not take one on ("be angry"). Also in Settings, under Tone. |
-| "teach me how espresso works", "I want to learn about black holes" | Starts a lesson: Sarjy asks what you already know, then teaches one small piece at a time and checks you got it with a question. A wrong answer gets a hint rather than the answer. A card beside the orb shows the topic, which step you are on and the steps done so far. Say "stop the lesson" or "let's stop here", or press End lesson on the card, to end it. |
+| "teach me how espresso works", "I want to learn about black holes" | Starts a lesson: Sarjy asks what you already know, then teaches one small piece at a time and checks you got it with a question. A wrong answer gets a hint rather than the answer. A card on the screen shows the topic and which step you are on (on a wide screen, beside the orb with every step and the ones done). Say "stop the lesson" or "let's stop here", or press End lesson on the card, to end it. |
 | "help", "help memory" | Lists the commands, or the memory commands. |
 
 Plain conversation is just conversation: "goodbye" or "thanks" does not hang up.

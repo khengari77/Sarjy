@@ -69,6 +69,18 @@ export function turnsKey(turns: readonly { id: string; status: string }[]): stri
   return last ? `${turns.length}:${last.id}:${last.status}` : '0';
 }
 
+/**
+ * The narrowest stage that fits the card beside the orb: the centred caption column (556 px, wider than the orb) plus
+ * a card gutter (24 + 280 + 16 px) on each side, so the card sits clear of the orb and captions on the left while the
+ * onboarding checklist (18rem) keeps the top-right corner.
+ */
+export const BESIDE_ORB_MIN_STAGE_PX = 1200;
+
+/** Whether a stage this wide shows the full card beside the orb; narrower stages get the compact strip below it. */
+export function besideOrb(stageWidth: number): boolean {
+  return stageWidth >= BESIDE_ORB_MIN_STAGE_PX;
+}
+
 export function createLessonClient(send: RequestFn = (path, body) => request(path, body)) {
   const base = (conversationId: string) => `conversations/${encodeURIComponent(conversationId)}/lesson`;
   return {

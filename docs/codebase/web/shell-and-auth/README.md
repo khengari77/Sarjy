@@ -282,10 +282,10 @@ this area; adjacent web modules are referenced from the module pages.
 
 | file | role |
 | --- | --- |
-| [`lessonApi.ts`](../../../../apps/web/src/lib/lesson/lessonApi.ts) | `createLessonClient`, `normalizeActiveLesson`, `progressLabel`, `turnsKey`. |
+| [`lessonApi.ts`](../../../../apps/web/src/lib/lesson/lessonApi.ts) | `createLessonClient`, `normalizeActiveLesson`, `progressLabel`, `turnsKey`, `besideOrb`. |
 | [`lessonCard.svelte.ts`](../../../../apps/web/src/lib/lesson/lessonCard.svelte.ts) | `LessonCardState`: reads, follow-up, End and stale-answer guards. |
 | [`LessonCard.svelte`](../../../../apps/web/src/lib/lesson/LessonCard.svelte) | The card: topic, progress, step titles and End. |
-| [`lesson.css`](../../../../apps/web/src/lib/lesson/lesson.css) | Beside the orb on desktop, a compact line above it on phones. |
+| [`lesson.css`](../../../../apps/web/src/lib/lesson/lesson.css) | Full card beside the orb on a wide stage, a compact strip under it otherwise. |
 
 ### `lib/wordle`
 

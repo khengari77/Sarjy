@@ -1,6 +1,6 @@
 # The lesson card
 
-`apps/web/src/lib/lesson/` shows the open chat's teach-me lesson beside the orb: the topic, "Step n of m", the step
+`apps/web/src/lib/lesson/` shows the open chat's teach-me lesson on the stage: the topic, "Step n of m", the step
 titles with a tick on each one done, and an End button. The API owns the lesson; the card only reads it and can end
 it. It shows the step titles and never a step's point or check question, so it can't give an answer away before Sarjy
 asks.
@@ -33,6 +33,7 @@ File: [`lessonApi.ts`](../../../../apps/web/src/lib/lesson/lessonApi.ts).
   - `null` is no lesson.
   - It throws `API_RESPONSE_INVALID` on anything malformed: a missing field, an empty title, `total` not equal to the
     number of steps, or `steps_done` above `total`.
+- **`besideOrb(stageWidth)` and `BESIDE_ORB_MIN_STAGE_PX`:** the layout rule (below).
 - **`progressLabel(lesson)`:** "Step 2 of 4", "Planning the steps…" while the map is written, or "All steps done".
 - **`turnsKey(turns)`:** the refresh key, `length:lastId:lastStatus`.
 - **`LESSONS_DISABLED`:** the error code that turns the card off.
@@ -65,13 +66,21 @@ Files: [`LessonCard.svelte`](../../../../apps/web/src/lib/lesson/LessonCard.svel
 
 - **Markup:** an `aside` labelled "Lesson", with the topic as a heading and a polite live progress line. The ordered
   step list marks done steps with ✓ and a hidden "(done)", and the current step in bold.
-- **Desktop:** the card sits at the stage's top right and never covers the orb.
-- **Phones (under 768 px):** it sits in the flow above the orb, without the step list. The End button is a full
-  44 px target.
+- **Layout:** it is chosen from the stage's width, never the viewport's, because docked side panels narrow the
+  stage. A `ResizeObserver` on `.stage` feeds `besideOrb(width)`, and the result shows in `data-layout`.
+  - **`beside`:** a stage of at least `BESIDE_ORB_MIN_STAGE_PX` (1200 px). That is the 556 px caption column plus a
+    24 + 280 + 16 px gutter on each side. The full card with its step list sits in the top-left gutter, clear of the
+    orb and captions; the onboarding checklist keeps the top-right corner.
+  - **`strip`:** every narrower stage, including phones and a 1280 px desktop with a docked panel. It is a compact
+    row in the stage's flow, after the voice stage (`order: 1`), with the topic, progress and End, and no step list.
+    The orb's size follows the stage's height, so the orb shrinks to make room rather than being covered.
+  - **No flip-flopping:** the stage's width never depends on the card, so changing layout cannot feed back into the
+    measurement.
 
 ## Tests
 
-- `lessonApi.test.ts`: the normalizer's accept and reject cases, the labels, `turnsKey`, and the client paths.
+- `lessonApi.test.ts`: the normalizer's accept and reject cases, the labels, `turnsKey`, `besideOrb`, and the client
+  paths.
 - `lessonCard.svelte.test.ts`:
   - the follow-up read;
   - a late answer for an earlier chat is dropped;
@@ -80,9 +89,10 @@ Files: [`LessonCard.svelte`](../../../../apps/web/src/lib/lesson/LessonCard.svel
   - End hides the card even with a read in flight;
   - a failed End shows its message.
 - `test/lesson-card.spec.ts` (Playwright):
-  - the card for a chat with a lesson, clear of the orb;
+  - the full card on a wide stage;
   - the follow-up picks up the tracker's move;
   - End hides it;
   - no card for another chat;
   - with the switch off it is never shown and asked only once;
-  - the compact phone layout.
+  - at eight sizes, with and without the right panel docked and with the onboarding checklist shown, the card covers
+    neither the orb, the call controls nor the checklist, and the orb's own area still answers a tap.
