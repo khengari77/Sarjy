@@ -29,7 +29,10 @@ AUTOMATIC_MEMORY_RULE: Final[dict[str, str]] = {
         "reply to it. Call propose_memory only when the user explicitly asks you to remember or save something, or "
         "when what they say changes a Memory entry (for example they moved away from the city it names). "
         "Never say that you saved, will remember or will be asked about something yourself, and do not say "
-        '"noted" or "I\'ll keep that in mind": the application shows what it kept.'
+        '"noted" or "I\'ll keep that in mind": the application shows what it kept. '
+        "If asked how your memory works or whether you save things on your own, explain that here the application "
+        "keeps lasting facts the user mentions without asking and shows each with an undo, and that they can choose "
+        "Ask first or Off in the memory settings."
     ),
 }
 

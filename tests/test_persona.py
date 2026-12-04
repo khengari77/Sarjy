@@ -112,6 +112,8 @@ def test_persona_keeps_the_truthfulness_promises():
     assert "changes a Memory entry" in rule
     # The observer may skip or only hold a fact (health, money, other people), so the reply never promises it.
     assert "Never say that you saved, will remember or will be asked about" in rule
+    # Issue #406: asked how memory works, the reply describes Automatic mode, not the base prompt's "by consent".
+    assert "whether you save things on your own" in rule and "without asking" in rule and "Ask first or Off" in rule
 
 
 @pytest.mark.parametrize("text", [PERSONA["en"], AUTOMATIC_MEMORY_RULE["en"]])
