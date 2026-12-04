@@ -9,6 +9,7 @@ One `POST /v1/systemone` carries seven choice questions (`route`, `family`, `the
 - theme / captions / speed produce `SetTheme` / `SetCaptionsVisible` / `AdjustSpeakingSpeed` (+-0.1) and reuse the exact-command effect path.
 - voice male/female reuses the gendered-voice path; `named`/`other` fall through.
 - `multiple_commands` answers "I can only make one change at a time".
+- tones (only while `PERSONA_ENABLED` is on): the same request offers a `tone` family and asks a `tone` question (the 12 kept wheel-of-emotions tones, `default`, `unsupported`, `none`). A confident tone produces `SetTone` through the same settings path as the exact rows; `default` goes back to Sarjy's own character; `unsupported` (angry, mean, sarcastic …) is refused honestly ("I can't take on that tone, but I can be peaceful, joyful, interested or serious."). Common phrasings ("be more serious", "calm mode", "stop joking", "back to normal") are exact rows generated from the wheel's words and never reach Jev; Jev hears the rest ("could you cheer up a bit?"). With tones off the request is exactly as before.
 - Everything else (chat, negation, low confidence, mismatch) falls through to the main model.
 
 Failures never block a turn: a missing key, open circuit (3 failures, 5 minute bypass), budget denial, 1200 ms timeout (`UI_DEADLINE_SECONDS`, separate from the 750 ms routing deadline because seven questions are slower), HTTP error or malformed body all return no classification.

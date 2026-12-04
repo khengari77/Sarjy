@@ -8,8 +8,9 @@ conversational path.
 
 import re
 import unicodedata
+from dataclasses import dataclass
 from enum import StrEnum
-from typing import Literal
+from typing import Final, Literal
 
 from pydantic import Field
 
@@ -28,11 +29,13 @@ from app.domain.contracts import (
     SetMemoryMode,
     SetSpeakingSpeed,
     SetTheme,
+    SetTone,
     ShowConversationHistory,
     ShowHelp,
     ThemeName,
     UserSettings,
 )
+from app.domain.emotion_wheel import OFFERED, resolve, spoken_tone_words
 
 # §5.7 parity rows that the current typed actions genuinely support.  Two
 # navigation spellings are accepted because the specification uses "Open my
@@ -689,6 +692,7 @@ def is_app_command(text: str) -> bool:
         parse_exact_command(text) is not None
         or unsupported_command(text) is not None
         or parse_chat_rename(text) is not None
+        or parse_tone_command(text) is not None
     )
 
 
@@ -831,8 +835,8 @@ def spoken_outcome(
         if kind is CommandKind.UNCHANGED:
             return "Captions are already on." if action.visible else "Captions are already hidden."
         return "Captions shown." if action.visible else "Captions hidden."
-    if isinstance(action, SetMemoryMode):
-        return _memory_mode_outcome(action, kind)
+    if isinstance(action, (SetMemoryMode, SetTone)):
+        return _tone_outcome(action, kind) if isinstance(action, SetTone) else _memory_mode_outcome(action, kind)
     if isinstance(action, SetTheme):
         return {
             "dark": "Dark mode on.",
@@ -849,7 +853,96 @@ def spoken_outcome(
     return "Done."
 
 
+# Tones (PERSONA_ENABLED). The exact rows are the instant path and the fallback when Jev is unavailable; Jev's tone
+# family (app.domain.ui_routing) hears every other wording. Rows are whole utterances generated from the wheel's own
+# words (app.domain.emotion_wheel), never a pattern, so "are you serious?", "I'm so excited" or "my boss is too
+# critical" are never a command, and outer-ring words ("be honest with me", "be open with me") are not tone words.
+TONE_REFUSED_DETAIL: Final = "TONE_UNSUPPORTED"
+_TONE_LEADS: Final = (
+    "be",
+    "be more",
+    "be a bit",
+    "be a little",
+    "be a bit more",
+    "be a little more",
+    "be a lot more",
+    "be much more",
+    "sound",
+    "sound more",
+    "try to be",
+    "try to be more",
+)
+_TONE_TAILS: Final = ("", " with me", " again", " from now on", " today", " for me")
+_TONE_MODES: Final = ("{} mode", "switch to {} mode", "use {} mode", "go {} mode", "turn on {} mode")
+_TONE_SERIOUS_ROWS: Final = ("stop joking", "no more jokes", "no jokes", "stop being funny", "stop the jokes")
+_TONE_DEFAULT_ROWS: Final = (
+    "back to normal",
+    "go back to normal",
+    "be your usual self",
+    "be your normal self",
+    "back to your usual self",
+    "go back to your usual self",
+    "be your old self",
+    "drop the tone",
+)
+
+
+@dataclass(frozen=True)
+class ToneRefusal:
+    """A tone Sarjy will not take on (a negative emotion of the wheel): answered honestly, nothing changes."""
+
+    word: str
+
+
+def _tone_rows() -> dict[str, SetTone | ToneRefusal]:
+    rows: dict[str, SetTone | ToneRefusal] = {}
+    for word in spoken_tone_words():
+        resolution = resolve(word)
+        if resolution is None:
+            continue
+        outcome: SetTone | ToneRefusal = ToneRefusal(word=word) if resolution.refused else SetTone(tone=resolution.tone)
+        phrases = [f"{lead} {word}{tail}" for lead in _TONE_LEADS for tail in _TONE_TAILS]
+        phrases += [mode.format(word) for mode in _TONE_MODES]
+        rows.update(dict.fromkeys(phrases, outcome))
+    rows.update(dict.fromkeys(_TONE_SERIOUS_ROWS, SetTone(tone="serious")))
+    rows.update(dict.fromkeys(_TONE_DEFAULT_ROWS, SetTone(tone=None)))
+    return rows
+
+
+_TONE_COMMANDS: Final = _tone_rows()
+
+
+def parse_tone_command(text: str) -> SetTone | ToneRefusal | None:
+    """The tone a whole utterance asks for, an honest refusal, or ``None``. A lookup in the generated rows.
+
+    The command service asks only while tones are on (``PERSONA_ENABLED``); with them off the phrase stays chat.
+    """
+    return _TONE_COMMANDS.get(collapse_repetition(normalize_utterance(text)))
+
+
+def tone_refusal_spoken(word: str | None = None) -> str:
+    """The honest no: names the refused word when the exact rows heard it, and the tones Sarjy offers instead."""
+    offered = ", ".join(OFFERED[:-1]) + f" or {OFFERED[-1]}"
+    return (
+        f"I can't do {word}, but I can be {offered}." if word else f"I can't take on that tone, but I can be {offered}."
+    )
+
+
+def _tone_outcome(action: SetTone, kind: CommandKind) -> str:
+    if action.tone is None:
+        if kind is CommandKind.UNCHANGED:
+            return "I'm already my usual self."
+        return "Back to my usual self from my next reply."
+    if kind is CommandKind.UNCHANGED:
+        return f"I'm already {action.tone}."
+    return f"Okay, {action.tone} from my next reply."
+
+
 __all__ = [
+    "TONE_REFUSED_DETAIL",
+    "ToneRefusal",
+    "parse_tone_command",
+    "tone_refusal_spoken",
     "is_app_command",
     "CHAT_TITLE_MAX_CHARS",
     "RENAME_CHAT_ACTION",

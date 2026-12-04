@@ -3,6 +3,8 @@
   import TranscriptPanel from '../chat/TranscriptPanel.svelte';
   import type { ProvisionalTranscript } from '../voice/connection';
   import VoiceSettings from '../chat/VoiceSettings.svelte';
+  import ToneSetting from '../chat/ToneSetting.svelte';
+  import type { ToneControl } from '../commands/tone';
   import ResetAccountSection from '../account/ResetAccountSection.svelte';
   import type { CatalogState } from '../voice/catalog';
   import type { MemoryControl, MemoryMode } from '../commands/commandStore';
@@ -18,6 +20,8 @@
     speakingSpeed: number;
     captionsVisible: boolean;
     memory: MemoryControl;
+    /** The wheel-of-emotions tone control; shown only while the server offers tones. */
+    tone: ToneControl;
     turns: Turn[];
     provisional?: ProvisionalTranscript | null;
     tools: { id: string; name: string; result: unknown }[];
@@ -40,6 +44,7 @@
     speakingSpeed,
     captionsVisible,
     memory,
+    tone,
     turns,
     provisional = null,
     tools,
@@ -81,6 +86,7 @@
       {ontoggleCaptions}
       {onmemorymode}
     />
+    <ToneSetting {tone} />
     <!-- The last block of the settings drawer (owner, 2 Dec). -->
     <ResetAccountSection {live} />
   {/snippet}

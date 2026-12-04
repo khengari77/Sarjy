@@ -32,7 +32,13 @@ export interface SessionConfig {
   intro?: SessionIntro | null;
 }
 export interface SettingsActionResult {
-  kind: 'SelectApprovedVoice' | 'AdjustSpeakingSpeed' | 'SetSpeakingSpeed' | 'SetCaptionsVisible' | 'SetMemoryMode';
+  kind:
+    | 'SelectApprovedVoice'
+    | 'AdjustSpeakingSpeed'
+    | 'SetSpeakingSpeed'
+    | 'SetCaptionsVisible'
+    | 'SetMemoryMode'
+    | 'SetTone';
   settings: UserSettings;
   changed: boolean;
 }

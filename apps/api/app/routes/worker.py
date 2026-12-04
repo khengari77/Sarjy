@@ -410,6 +410,7 @@ def _context_instructions(
     memory_mode: str = "auto",
     wordle_open: bool | None = None,
     observer_ready: bool = False,
+    tone: str | None = None,
 ) -> tuple[str, dict | None, bool]:
     """The turn's instructions, the proposal to record, and whether facts in passing were left to the observer."""
     # With memory off nothing is ever proposed, so there is no question to ask and nothing to arm.
@@ -432,7 +433,11 @@ def _context_instructions(
         # fact and the app shows it with Undo, so no "should I remember?" question is armed.
         proposal = None
     instructions = pipeline_instructions(
-        pipeline, wordle_open=wordle_open, persona=config.persona_enabled, web_search=config.web_search_enabled
+        pipeline,
+        wordle_open=wordle_open,
+        persona=config.persona_enabled,
+        tone=tone,
+        web_search=config.web_search_enabled,
     )
     # With the persona on and the observer running, Automatic mode leaves facts mentioned in passing to the observer,
     # so the reply reacts to them in one model call instead of a save tool call and a second call.
@@ -950,6 +955,8 @@ def _register_turn_routes(app, *, config: Settings, database, guard, sessions, e
             wordle_open=body.wordle_open,
             # The observer needs both its flag and Jev; without either, facts still go through the save tool.
             observer_ready=config.memory_observer_enabled and getattr(app.state, "ui_classifier", None) is not None,
+            # The user's wheel-of-emotions tone; only used with the persona on.
+            tone=settings_row.tone if settings_row is not None else None,
         )
         inputs = await read_context_inputs(
             db, owner_id=conversation.owner_id, conversation_id=voice.conversation_id, combined_read=True
@@ -1213,6 +1220,8 @@ def _register_command_routes(app, *, config, database, guard, catalog, approved_
             wordle_open=config.wordle_enabled and wordle_open,
             temporary_memory_producer=config.temporary_memory_producer_enabled,
             asked_at=asked_at,
+            # Tones ride on the persona (PERSONA_ENABLED): the tone rows and Jev's tone family exist only then.
+            tones_enabled=config.persona_enabled,
         )
         return {
             "command": result.model_dump(mode="json") if result is not None else None,

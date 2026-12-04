@@ -31,9 +31,11 @@ from app.domain.contracts import (
     SetCaptionsVisible,
     SetMemoryMode,
     SetTheme,
+    SetTone,
     ShowConversationHistory,
     ShowHelp,
 )
+from app.domain.emotion_wheel import TONES, Tone
 from app.domain.routing import JEV_MODEL
 
 CONFIDENCE_THRESHOLD: Final = 0.85
@@ -104,6 +106,47 @@ WORDLE_GAME_QUESTION: Final[dict[str, Any]] = {
             "Anything else: chat, a question about the rules or a word's meaning, a hint request, thanks, or an "
             "unclear remark."
         ),
+    },
+}
+
+# Tones (PERSONA_ENABLED): how the assistant talks, from the wheel of emotions (app.domain.emotion_wheel). While tones
+# are on the same request carries a ``tone`` family option and this detail question; off, the request is unchanged.
+# "unsupported" is a negative tone Sarjy will not take on (answered honestly); "default" is Sarjy's own character.
+TONE_OPTIONS: Final = (*TONES, "default", "unsupported", "none")
+TONE_FAMILY_CRITERION: Final = (
+    "A request to change how the assistant talks: its mood, manner or attitude ('be more serious', 'could you cheer "
+    "up a bit?', 'stop joking around', 'be gentler with me', 'go back to your normal self'). Not the sound of its "
+    "voice (male, female, a named voice), not how fast it speaks, not the user's own feelings ('I'm so excited'), "
+    "not someone else's behaviour ('my boss is too critical'), not a question ('are you serious?'), not a request "
+    "for honesty or openness ('be honest with me'), and not edits to the user's own text ('make my email more "
+    "positive')."
+)
+TONE_QUESTION: Final[dict[str, Any]] = {
+    "type": "choice",
+    "instructions": (
+        "Which way of talking does the current instruction ask the assistant to take on from now on, even politely "
+        "or indirectly? Judge only the instruction itself. Not the user's own feelings, someone else's behaviour, a "
+        "question, the sound or speed of the voice, or edits to the user's own text."
+    ),
+    "criteria": {
+        "serious": "Serious, businesslike, no jokes ('stop joking', 'can you be serious for a second').",
+        "joyful": "Happy, cheerful, sunny ('cheer up', 'be happier').",
+        "interested": "Curious, interested in details ('be more curious').",
+        "proud": "Proud of the user, praising their effort.",
+        "accepted": "Supportive, validating, on the user's side ('be more supportive').",
+        "powerful": "Confident, decisive, direct recommendations.",
+        "peaceful": "Calm, gentle, soothing ('calm down a bit', 'be gentler').",
+        "intimate": "Warm and caring like a close friend; never romantic ('be warmer with me').",
+        "optimistic": "Positive, looking on the bright side.",
+        "excited": "Enthusiastic, energetic, eager ('get excited with me', 'more energy').",
+        "amazed": "Full of wonder and amazement.",
+        "critical": "Critical, sceptical, honest critique of ideas ('tear my idea apart', 'be tougher on my plan').",
+        "default": "Back to the assistant's own usual way of talking ('be yourself again', 'drop the act').",
+        "unsupported": (
+            "A negative or hurtful way of talking: angry, sad, scared, rude, mean, sarcastic, bored, disgusted "
+            "('be mean to me', 'act grumpy')."
+        ),
+        "none": "Does not ask the assistant to change how it talks.",
     },
 }
 
@@ -331,7 +374,7 @@ class UiAnswer(Contract):
 
 
 class UiClassification(Contract):
-    """Validated answers to all nine questions; immutable."""
+    """Validated answers to all nine questions (plus the optional Wordle and tone ones); immutable."""
 
     route: UiAnswer
     family: UiAnswer
@@ -348,6 +391,8 @@ class UiClassification(Contract):
     answer: UiAnswer = UiAnswer(choice="other", probability=0.0)
     # Asked only while the Wordle popup is open (``build_ui_request(..., wordle_open=True)``); ``None`` otherwise.
     wordle_game: UiAnswer | None = None
+    # Asked only while tones are on (``build_ui_request(..., tones=True)``); ``None`` otherwise.
+    tone: UiAnswer | None = None
 
 
 class UiActionDecision(Contract):
@@ -388,6 +433,12 @@ class UiConfirmDecision(Contract):
     action: CallControl
 
 
+class UiToneRefusedDecision(Contract):
+    """A negative tone Jev heard (tones on): Sarjy says honestly that it will not take it on; nothing changes."""
+
+    kind: Literal["tone_refused"] = "tone_refused"
+
+
 class UiMemoryUndoDecision(Contract):
     """Undo the last memory change: the same path as the exact "undo"."""
 
@@ -402,22 +453,41 @@ UiDecision = (
     | UiWordleGameDecision
     | UiConfirmDecision
     | UiMemoryUndoDecision
+    | UiToneRefusedDecision
 )
 
 
-def build_ui_request(instruction: str, *, wordle_open: bool = False) -> dict[str, Any]:
+def build_ui_request(instruction: str, *, wordle_open: bool = False, tones: bool = False) -> dict[str, Any]:
     """The single systemone request body; a fresh copy on every call.
 
-    With the Wordle popup open the same request also asks :data:`WORDLE_GAME_QUESTION`: no extra round trip.
+    With the Wordle popup open the same request also asks :data:`WORDLE_GAME_QUESTION`, and with tones on it offers
+    the ``tone`` family and asks :data:`TONE_QUESTION`: no extra round trip. Off, the body is exactly as before.
     """
     questions = json.loads(json.dumps(UI_QUESTIONS))
     if wordle_open:
         questions["wordle_game"] = json.loads(json.dumps(WORDLE_GAME_QUESTION))
+    if tones:
+        _add_tone_questions(questions)
     return {
         "model": JEV_MODEL,
         "state": {"current_instruction": instruction, "recent_context": [], "context_truncated": False},
         "questions": questions,
     }
+
+
+def _add_tone_questions(questions: dict[str, Any]) -> None:
+    """Offer the tone family (before ``none``, so the options keep their order), name it in the route, ask the tone."""
+    family = questions["family"]["criteria"]
+    none = family.pop("none")
+    family["tone"] = TONE_FAMILY_CRITERION
+    family["none"] = none
+    family_question = questions["family"]
+    family_question["instructions"] = family_question["instructions"].replace(
+        "or does it ask to open", "or does it ask to change how the assistant talks, open", 1
+    )
+    route = questions["route"]["criteria"]
+    route["ui_command"] += " Also a request to change how the assistant talks: its mood, manner or attitude."
+    questions["tone"] = json.loads(json.dumps(TONE_QUESTION))
 
 
 def ui_text_is_eligible(text: str) -> bool:
@@ -426,10 +496,11 @@ def ui_text_is_eligible(text: str) -> bool:
     return bool(stripped) and len(stripped) <= MAX_UI_COMMAND_CHARS and len(stripped.split()) <= MAX_UI_COMMAND_WORDS
 
 
-def parse_ui_response(body: object, *, wordle_open: bool = False) -> UiClassification | None:
+def parse_ui_response(body: object, *, wordle_open: bool = False, tones: bool = False) -> UiClassification | None:
     """Validate a vendor payload; any deviation returns ``None``.
 
-    ``wordle_open`` says the request asked the Wordle game question, so its answer is required too.
+    ``wordle_open`` says the request asked the Wordle game question, and ``tones`` the tone question (and offered the
+    ``tone`` family), so those answers are required too.
     """
     if not isinstance(body, Mapping) or body.get("model") != JEV_MODEL:
         return None
@@ -438,6 +509,8 @@ def parse_ui_response(body: object, *, wordle_open: bool = False) -> UiClassific
         return None
     parsed: dict[str, UiAnswer] = {}
     for name, options in QUESTION_OPTIONS.items():
+        if tones and name == "family":
+            options = (*options[:-1], "tone", options[-1])
         answer = _parse_answer(answers.get(name), options)
         if answer is None:
             return None
@@ -447,6 +520,11 @@ def parse_ui_response(body: object, *, wordle_open: bool = False) -> UiClassific
         if game is None:
             return None
         parsed["wordle_game"] = game
+    if tones:
+        tone = _parse_answer(answers.get("tone"), TONE_OPTIONS)
+        if tone is None:
+            return None
+        parsed["tone"] = tone
     return UiClassification(**parsed)
 
 
@@ -538,6 +616,21 @@ def _detail_decision(family: str, detail: UiAnswer) -> UiDecision | None:
     return None
 
 
+_TONE_CHOICES: Final[dict[str, Tone]] = {tone: tone for tone in TONES}
+
+
+def _tone_decision(tone: UiAnswer | None) -> UiDecision | None:
+    """A confident tone answer: set it (``default`` clears it), or refuse a negative one; anything else decides nothing."""
+    if tone is None or not _confident(tone):
+        return None
+    if tone.choice == "unsupported":
+        return UiToneRefusedDecision()
+    if tone.choice == "default":
+        return UiActionDecision(action=SetTone(tone=None))
+    chosen = _TONE_CHOICES.get(tone.choice)
+    return UiActionDecision(action=SetTone(tone=chosen)) if chosen is not None else None
+
+
 def evaluate_ui_classification(result: UiClassification) -> UiDecision | None:
     """Walk the tree; ``None`` means fall through to the main model.
 
@@ -567,6 +660,8 @@ def evaluate_ui_classification(result: UiClassification) -> UiDecision | None:
         return UiConfirmDecision(action=call_control)
     if family == "memory_undo":
         return UiMemoryUndoDecision()
+    if family == "tone":
+        return _tone_decision(result.tone)
     panel = PANEL_FAMILIES.get(family)
     if panel is not None:
         return UiActionDecision(action=panel)
@@ -646,4 +741,7 @@ def ui_decision_record(result: UiClassification, decision: UiDecision | None) ->
         detail: UiAnswer = getattr(result, family)
         record["detail"] = detail.choice
         record["detail_p"] = round(detail.probability, 3)
+    if result.tone is not None:
+        record["tone"] = result.tone.choice
+        record["tone_p"] = round(result.tone.probability, 3)
     return record

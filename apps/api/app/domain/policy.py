@@ -28,7 +28,7 @@ BASE_INSTRUCTIONS: Final[dict[str, str]] = {
         "You are Sarjy, a warm, concise voice assistant. Reply in English. You can: tell the current weather, remember "
         "things the user chooses to share, play the daily Wordle with them, and the app changes "
         "settings by voice. When asked what you can do, answer in two short sentences naming only those "
-        "four things. "
+        "four things. Those are app features, not limits: talk about any other subject as usual. "
         "Weather: use the weather tool for current weather. Ask for a city when absent; never invent weather. "
         "On a weather tool error, follow its message; never say a lookup failed unless a tool result says so. "
         "Never claim to have changed a setting, deleted or restored a memory, or opened a panel "
@@ -272,19 +272,25 @@ def pipeline_language(pipeline: Mapping[str, Any]) -> str:
 
 
 def pipeline_instructions(
-    pipeline: Mapping[str, Any], *, wordle_open: bool | None = None, persona: bool = False, web_search: bool = False
+    pipeline: Mapping[str, Any],
+    *,
+    wordle_open: bool | None = None,
+    persona: bool = False,
+    tone: str | None = None,
+    web_search: bool = False,
 ) -> str:
     """System instructions for a stored pipeline, independent of provider code.
 
-    ``persona=True`` adds Sarjy's character where one exists for the language (``PERSONA_ENABLED``), and
-    ``web_search=True`` the web search rule (``WEB_SEARCH_ENABLED``).
+    ``persona=True`` adds Sarjy's character where one exists for the language (``PERSONA_ENABLED``), with the user's
+    chosen ``tone`` (app.domain.emotion_wheel) when there is one; without the persona the tone is ignored.
+    ``web_search=True`` adds the web search rule (``WEB_SEARCH_ENABLED``).
     """
     language = pipeline_language(pipeline)
     return compose_system_message(
         language,
         pipeline_policy(pipeline),
         wordle_open=wordle_open,
-        persona=persona_text(language) if persona else None,
+        persona=persona_text(language, tone) if persona else None,
         web_search=search_rule(language) if web_search else None,
     )
 

@@ -216,7 +216,8 @@ def _jev_ui_classifier(config: Settings, sessions) -> JevUiClient | None:
     async def reserve(_request) -> bool:
         return await reserve_jev_request(sessions, limit=config.jev_daily_requests)
 
-    return JevUiClient(config.jev_api_key, reserve)
+    # Tones (PERSONA_ENABLED) add the tone family and question to the one request each turn already makes.
+    return JevUiClient(config.jev_api_key, reserve, tones=config.persona_enabled)
 
 
 def engine_options(url: str, *, pool_size: int = 15) -> dict:
@@ -358,7 +359,7 @@ def create_app(
     app.state.settings = config
     set_global_limits(config.global_limits_enabled)
     app.state.ui_classifier = ui_classifier or classifier
-    app.state.classification_store = ClassificationStore()
+    app.state.classification_store = ClassificationStore(tones=config.persona_enabled)
     database, identity, cleanup_user, owned = build_dependencies(sessions, settings=config, clock=now)
 
     from app.routes.actions import register_action_routes
@@ -405,6 +406,7 @@ def create_app(
         memory_router,
     )
     from app.routes.onboarding import onboarding_router
+    from app.routes.tones import tones_router
     from app.routes.usage import usage_router
 
     app.include_router(memory_router(database, identity, embedder))
@@ -418,6 +420,7 @@ def create_app(
     )
     app.include_router(changes_router(database, identity))
     app.include_router(usage_router(database, identity, config=config))
+    app.include_router(tones_router(identity, config=config))
     app.include_router(onboarding_router(database, identity))
 
     from app.routes.context import register_context_routes

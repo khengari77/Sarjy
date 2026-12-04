@@ -454,5 +454,113 @@
  {
   "text": "Can I undo a sent email?",
   "expected": "NONE"
+ },
+ {
+  "text": "Could you cheer up a bit?",
+  "expected": "tone:joyful"
+ },
+ {
+  "text": "Can you be serious for a second?",
+  "expected": "tone:serious"
+ },
+ {
+  "text": "Stop joking around, this matters.",
+  "expected": "tone:serious"
+ },
+ {
+  "text": "Be gentler with me please.",
+  "expected": "tone:peaceful"
+ },
+ {
+  "text": "Calm down a little, you're making me nervous.",
+  "expected": "tone:peaceful"
+ },
+ {
+  "text": "Tear my idea apart, don't hold back.",
+  "expected": "tone:critical"
+ },
+ {
+  "text": "Be tougher on my plans from now on.",
+  "expected": "tone:critical"
+ },
+ {
+  "text": "Get excited with me!",
+  "expected": "tone:excited"
+ },
+ {
+  "text": "More energy please!",
+  "expected": "tone:excited"
+ },
+ {
+  "text": "Could you be a bit more supportive?",
+  "expected": "tone:accepted"
+ },
+ {
+  "text": "Be warmer with me, like a friend.",
+  "expected": "tone:intimate"
+ },
+ {
+  "text": "Look on the bright side for once.",
+  "expected": "tone:optimistic"
+ },
+ {
+  "text": "Be more decisive, just tell me what to do.",
+  "expected": "tone:powerful"
+ },
+ {
+  "text": "Show more curiosity about what I tell you.",
+  "expected": "tone:interested"
+ },
+ {
+  "text": "Go back to your normal self.",
+  "expected": "tone:default"
+ },
+ {
+  "text": "Drop the act and be yourself.",
+  "expected": "tone:default"
+ },
+ {
+  "text": "Be mean to me.",
+  "expected": "tone:refused"
+ },
+ {
+  "text": "Can you act all grumpy?",
+  "expected": "tone:refused"
+ },
+ {
+  "text": "Talk to me like you're angry.",
+  "expected": "tone:refused"
+ },
+ {
+  "text": "I'm so excited about my trip!",
+  "expected": "NONE"
+ },
+ {
+  "text": "My boss is way too critical.",
+  "expected": "NONE"
+ },
+ {
+  "text": "Are you serious?",
+  "expected": "NONE"
+ },
+ {
+  "text": "Be honest with me, is my essay good?",
+  "expected": "NONE"
+ },
+ {
+  "text": "Make my email sound more positive.",
+  "expected": "NONE"
+ },
+ {
+  "text": "I feel really calm today.",
+  "expected": "NONE"
+ },
+ {
+  "text": "Why are you so cheerful?",
+  "expected": "NONE"
+ },
+ {
+  "text": "Use a deeper voice.",
+  "expected": "NONE"
  }
 ]
