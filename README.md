@@ -110,6 +110,11 @@ DeepSeek's search API ($0.75 per 1,000 searches that find something, added to
 the day's DeepSeek spend; at most two searches per turn). Results are DeepSeek's
 and may be wrong or out of date; see
 [web-search.md](docs/codebase/api/platform/web-search.md).
+`LESSONS_ENABLED` (default off, needs migration `0028_lessons`) turns on teach-me
+mode: "teach me how espresso works" starts a spoken lesson that teaches one small
+piece and one check question at a time. A map writer and a per-turn tracker each
+cost one small DeepSeek call; "stop the lesson" ends it; see
+[lessons.md](docs/codebase/api/platform/lessons.md).
 
 TTS characters are reserved before text reaches the synthesis provider; when the
 ledger refuses, no text is forwarded. Model reservations are issued in the

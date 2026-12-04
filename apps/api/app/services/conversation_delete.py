@@ -19,6 +19,7 @@ from app.infrastructure.database import (
     ContextOperation,
     ContextSnapshot,
     Conversation,
+    Lesson,
     Memory,
     MemoryCaptureDecision,
     MemoryWriteRequest,
@@ -90,6 +91,8 @@ async def _blank_conversation_text(db: AsyncSession, owner_id: str, conversation
         )
     )
     await db.execute(update(Turn).where(Turn.conversation_id == conversation_id).values(text="", snapshot=None))
+    # A lesson's topic and map came from this chat, so they leave with it.
+    await db.execute(delete(Lesson).where(Lesson.owner_id == owner_id, Lesson.conversation_id == conversation_id))
     await db.execute(update(ToolCall).where(ToolCall.turn_id.in_(turns)).values(result=None))
     operations = (
         await db.scalars(

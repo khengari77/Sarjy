@@ -55,6 +55,9 @@ class Settings(BaseSettings):
     # The web_search tool through DeepSeek's search API (app.domain.web_search). Off offers no tool, sends exactly
     # the earlier prompt and leaves the route unregistered.
     web_search_enabled: bool = False
+    # Teach-me mode (app.domain.lessons): the start_lesson tool, the lesson block and the stop command. Off offers
+    # no tool, sends exactly the earlier prompt and Jev request, and leaves the lesson routes unregistered.
+    lessons_enabled: bool = False
     # Per-user usage window (Sarjy tokens = completion tokens + prompt tokens / divisor). Off by default.
     usage_limit_enabled: bool = False
     usage_tokens_per_window: int = Field(default=40_000, ge=1)

@@ -38,6 +38,7 @@ from dotenv import load_dotenv
 from endpointing import endpointing_kwargs
 from generation import DeepSeekAdapter, GenerationCancelled, GenerationEvent, GenerationFailure, livekit_chunk
 from held_stream import EarlyReply
+from lessons import LessonTools
 from livekit import rtc
 from livekit.agents import (
     Agent,
@@ -482,7 +483,7 @@ def _saved_voice(context) -> object:
     return settings.get("approved_voice_id") if isinstance(settings, Mapping) else None
 
 
-class SarjyAgent(WordleTools, Agent):
+class SarjyAgent(LessonTools, WordleTools, Agent):
     def __init__(
         self,
         backend: httpx.AsyncClient,
@@ -502,10 +503,13 @@ class SarjyAgent(WordleTools, Agent):
         client_state=None,
         wordle_finished=None,
         web_search: bool = False,
+        lessons: bool = False,
     ):
         super().__init__(instructions=instructions)
         # WEB_SEARCH_ENABLED on the API (sent in the bootstrap): offer the web_search tool. Off, it is never sent.
         self.web_search_enabled = web_search
+        # LESSONS_ENABLED on the API (sent in the bootstrap): offer the start_lesson tool. Off, it is never sent.
+        self.lessons_enabled = lessons
         # The browser's newest report for the app-state block (theme, microphone, open panel, a Wordle guess awaiting
         # yes or no), as enums and booleans only; the popup flag is added from ``wordle_active``.
         self.client_state = client_state or (lambda: {})
@@ -2026,10 +2030,11 @@ class SarjyAgent(WordleTools, Agent):
         return await self._wordle_direct("wordle-guess", word=word, confirm=not counts_at_once(text))
 
     def _offered_tools(self, tools):
-        """The tools this turn's request lists: web_search only when the API turned it on, then the Wordle filter."""
+        """The tools this turn's request lists: web_search and start_lesson only when the API turned them on, then the
+        Wordle filter."""
         if not self.web_search_enabled:
             tools = [tool for tool in tools if getattr(getattr(tool, "info", None), "name", "") != "web_search"]
-        return self._wordle_tools(tools)
+        return self._wordle_tools(self._lesson_tools(tools))
 
     def _wordle_tools(self, tools):
         """Offer Wordle tools only while the popup is open, and then only the ones that fit.
@@ -2904,6 +2909,7 @@ async def entrypoint(ctx: JobContext):
             speculative_start=speculative_start(values),
             client_state=lambda: {**ui.values, "wordle_guess_pending": wordle_state.pending_guess},
             web_search=bootstrap.get("web_search") is True,
+            lessons=bootstrap.get("lessons") is True,
         )
         agent.loop_lag.start()
         # Pay for the greeting's speech now, so its first words do not wait for a reserve round trip.

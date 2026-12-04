@@ -51,6 +51,7 @@ from app.infrastructure.database import (
     VoiceSession,
 )
 from app.infrastructure.upsert import insert_ignore
+from app.routes.lessons import register_lesson_tool_route
 from app.routes.web_search_tool import WEB_MEMORY_NOTE, register_web_search_route, turn_searched_web
 from app.routes.wordle_tools import register_wordle_latest_route, register_wordle_tool_routes
 from app.services.app_state import server_app_state
@@ -60,6 +61,8 @@ from app.services.command_classification import StoredClassifier, classification
 from app.services.commands import command_request_id, handle_finalized_utterance
 from app.services.context_assembly import location_evidence, read_context_inputs
 from app.services.intro import mark_intro_seen
+from app.services.lessons import SNAPSHOT_KEY as LESSON_SNAPSHOT_KEY
+from app.services.lessons import active_lesson, lesson_text, track_lesson_turn, turn_in_lesson
 from app.services.memory import MemoryService
 from app.services.memory_capture import (
     MemoryCaptureError,
@@ -338,7 +341,9 @@ def register_worker_routes(
     guard = _session_guard(config)
     _register_budget_routes(app, config=config, database=database)
     _register_warm_route(app, config=config, database=database, sessions=sessions)
-    _register_session_routes(app, database=database, guard=guard, web_search=config.web_search_enabled)
+    _register_session_routes(
+        app, database=database, guard=guard, web_search=config.web_search_enabled, lessons=config.lessons_enabled
+    )
     _register_turn_routes(app, config=config, database=database, guard=guard, sessions=sessions, embedder=embedder)
     _register_command_routes(
         app,
@@ -353,6 +358,15 @@ def register_worker_routes(
     _register_tool_routes(app, config=config, database=database, guard=guard)
     register_web_search_route(
         app, config=config, database=database, guard=guard, tool_turn=_tool_turn, claim_replay=_claim_replay
+    )
+    register_lesson_tool_route(
+        app,
+        config=config,
+        database=database,
+        guard=guard,
+        sessions=sessions,
+        tool_turn=_tool_turn,
+        claim_replay=_claim_replay,
     )
     _register_memory_tool_routes(app, config=config, database=database, guard=guard, embedder=embedder)
     _register_memory_routes(app, config=config, database=database, guard=guard, embedder=embedder)
@@ -411,6 +425,7 @@ def _context_instructions(
     wordle_open: bool | None = None,
     observer_ready: bool = False,
     tone: str | None = None,
+    lesson: str | None = None,
 ) -> tuple[str, dict | None, bool]:
     """The turn's instructions, the proposal to record, and whether facts in passing were left to the observer."""
     # With memory off nothing is ever proposed, so there is no question to ask and nothing to arm.
@@ -443,7 +458,13 @@ def _context_instructions(
     # so the reply reacts to them in one model call instead of a save tool call and a second call.
     rule = (
         automatic_memory_rule(pipeline_language(pipeline))
-        if config.persona_enabled and observer_ready and memory_mode == "auto" and wordle_open is not True
+        if config.persona_enabled
+        and observer_ready
+        and memory_mode == "auto"
+        and wordle_open is not True
+        # The observer skips lesson turns (an answer to a check question is not a fact about the user), so facts
+        # mentioned during a lesson go through the save tool as before.
+        and lesson is None
         else None
     )
     if rule is not None:
@@ -453,6 +474,9 @@ def _context_instructions(
     elif sensitive:
         # Without this the model may claim it saved the secret; nothing was proposed or recorded.
         instructions = f"{instructions}\n\n{SENSITIVE_MEMORY_INSTRUCTION}"
+    if lesson is not None:
+        # Last, so everything before it stays in the provider's cached prefix (LESSONS_ENABLED).
+        instructions = f"{instructions}\n\n{lesson}"
     return instructions, proposal, rule is not None
 
 
@@ -609,6 +633,26 @@ async def _warm_jev(warm) -> None:
         logging.getLogger(__name__).debug("jev warm-up failed", exc_info=True)
 
 
+def _schedule_lesson_tracker(config, background, sessions, user_turn, body) -> None:
+    """After a completed lesson turn: let the tracker move the lesson's progress (LESSONS_ENABLED)."""
+    if not config.lessons_enabled or body.status != "completed" or user_turn.role != "user":
+        return
+    lesson_id = (user_turn.snapshot or {}).get(LESSON_SNAPSHOT_KEY)
+    if not isinstance(lesson_id, str):
+        return
+    background.add_task(
+        track_lesson_turn,
+        sessions,
+        lesson_id,
+        user_turn_id=user_turn.id,
+        reply_text=body.text,
+        api_key=config.deepseek_api_key,
+        reserve_budget=config.deepseek_budget_enabled,
+        budget_units=config.deepseek_request_micro_usd,
+        budget_limit=config.deepseek_daily_micro_usd,
+    )
+
+
 def _schedule_temporary_memory_producer(config, background, sessions, voice, user_turn, turn, body) -> None:
     """Queue the automatic temporary-fact pass only for a normal completed conversational reply.
 
@@ -616,7 +660,7 @@ def _schedule_temporary_memory_producer(config, background, sessions, voice, use
     """
     if not config.temporary_memory_producer_enabled or body.status != "completed" or user_turn.role != "user":
         return
-    if turn_in_wordle(user_turn):
+    if turn_in_wordle(user_turn) or turn_in_lesson(user_turn):
         return
     if is_app_command(user_turn.text):
         return
@@ -655,7 +699,7 @@ def _register_budget_routes(app, *, config: Settings, database):
             raise HTTPException(429, detail={"code": str(exc)}) from exc
 
 
-def _register_session_routes(app, *, database, guard, web_search: bool = False):
+def _register_session_routes(app, *, database, guard, web_search: bool = False, lessons: bool = False):
     @app.post("/internal/agent/bootstrap")
     async def bootstrap(request: Request, db: AsyncSession = Depends(database)):
         voice = await guard(request, db)
@@ -689,6 +733,8 @@ def _register_session_routes(app, *, database, guard, web_search: bool = False):
             "intro": intro,
             # The worker offers its web_search tool only when this is true; an older API sends no key (off).
             **({"web_search": True} if web_search else {}),
+            # The worker offers its start_lesson tool only when this is true (LESSONS_ENABLED).
+            **({"lessons": True} if lessons else {}),
         }
 
     @app.post("/internal/agent/intro-played")
@@ -902,14 +948,18 @@ def _supersede_fragment(body: AgentOutput, user_turn: Turn) -> None:
         user_turn.status = "superseded"
 
 
-def _start_early_classification(app, conversation_id: str, body: AgentInput) -> None:
+def _start_early_classification(app, conversation_id: str, body: AgentInput, *, lesson_active: bool = False) -> None:
     """Authorized and not a replay: Jev needs only the text, so it runs while the rest of turn/start compiles.
 
-    Not in Wordle mode: the worker answers a guess locally and never asks /command about that turn.
+    Not in Wordle mode: the worker answers a guess locally and never asks /command about that turn. During a lesson the
+    same request also asks whether the user wants to stop it, as ``/command`` will.
     """
     if not body.wordle_open:
         app.state.classification_store.start(
-            classification_key(conversation_id, body.request_id), body.text, app.state.ui_classifier
+            classification_key(conversation_id, body.request_id),
+            body.text,
+            app.state.ui_classifier,
+            **({"lesson_active": True} if lesson_active else {}),
         )
 
 
@@ -928,7 +978,13 @@ def _register_turn_routes(app, *, config: Settings, database, guard, sessions, e
             )
         _refuse_if_used_up(usage_window, config)
         _refuse_if_spent(spent, config)
-        _start_early_classification(app, voice.conversation_id, body)
+        # Teach-me mode: one indexed read, only with the switch on; Wordle mode replaces the prompt, so no lesson then.
+        lesson = (
+            await active_lesson(db, voice.conversation_id)
+            if config.lessons_enabled and body.wordle_open is not True
+            else None
+        )
+        _start_early_classification(app, voice.conversation_id, body, lesson_active=lesson is not None)
         turn = Turn(
             id=str(uuid4()),
             conversation_id=voice.conversation_id,
@@ -957,6 +1013,7 @@ def _register_turn_routes(app, *, config: Settings, database, guard, sessions, e
             observer_ready=config.memory_observer_enabled and getattr(app.state, "ui_classifier", None) is not None,
             # The user's wheel-of-emotions tone; only used with the persona on.
             tone=settings_row.tone if settings_row is not None else None,
+            lesson=lesson_text(lesson) if lesson is not None else None,
         )
         inputs = await read_context_inputs(
             db, owner_id=conversation.owner_id, conversation_id=voice.conversation_id, combined_read=True
@@ -1007,6 +1064,9 @@ def _register_turn_routes(app, *, config: Settings, database, guard, sessions, e
             # No save tool runs for a fact in passing, so the observer must see this turn even if the reply is cut off.
             # Absent unless the rule was sent, so every other snapshot stays as it was.
             **({AUTOMATIC_MEMORY_SNAPSHOT_KEY: True} if left_to_observer else {}),
+            # The lesson this turn's instructions carried: /command may stop it, finalize tracks it, the memory
+            # observer and producer skip the turn. Absent outside a lesson, so those snapshots stay as they were.
+            **({LESSON_SNAPSHOT_KEY: lesson.id} if lesson is not None else {}),
         }
         memory_rows = await _model_request_memories(
             db, conversation.owner_id, voice.conversation_id, compiled.included_ids, inputs.memories
@@ -1117,6 +1177,7 @@ def _register_turn_routes(app, *, config: Settings, database, guard, sessions, e
             budget_limit=config.deepseek_daily_micro_usd,
         )
         _schedule_temporary_memory_producer(config, background, sessions, voice, user_turn, turn, body)
+        _schedule_lesson_tracker(config, background, sessions, user_turn, body)
         return {"id": turn.id}
 
     @app.post("/internal/agent/turn/metrics")
@@ -1148,6 +1209,7 @@ def _register_command_routes(app, *, config, database, guard, catalog, approved_
                     Turn.snapshot["revision"].as_integer().label("expected_revision"),
                     Turn.snapshot["model_request"]["settings_revision"].as_integer().label("settings_revision"),
                     Turn.snapshot["wordle_open"].as_boolean().label("wordle_open"),
+                    Turn.snapshot[LESSON_SNAPSHOT_KEY].as_string().label("lesson_id"),
                     Conversation,
                 )
                 .join(Turn, Turn.conversation_id == VoiceSession.conversation_id)
@@ -1181,6 +1243,7 @@ def _register_command_routes(app, *, config, database, guard, catalog, approved_
             text = turn.text
             asked_at = turn.created_at
             wordle_open = snapshot.get("wordle_open") is True
+            lesson_id = snapshot.get(LESSON_SNAPSHOT_KEY)
         else:
             conversation = row[-1]
             expected_revision = row.expected_revision
@@ -1191,6 +1254,7 @@ def _register_command_routes(app, *, config, database, guard, catalog, approved_
             text = row.text
             asked_at = row.turn_created_at
             wordle_open = row.wordle_open is True
+            lesson_id = row.lesson_id
         if not isinstance(expected_revision, int):
             expected_revision = conversation.revision
         if not isinstance(settings_revision, int):
@@ -1222,6 +1286,8 @@ def _register_command_routes(app, *, config, database, guard, catalog, approved_
             asked_at=asked_at,
             # Tones ride on the persona (PERSONA_ENABLED): the tone rows and Jev's tone family exist only then.
             tones_enabled=config.persona_enabled,
+            # The turn's own frozen lesson: only then are the stop rows read and Jev asked about stopping.
+            lesson_active=config.lessons_enabled and isinstance(lesson_id, str),
         )
         return {
             "command": result.model_dump(mode="json") if result is not None else None,
@@ -1275,9 +1341,13 @@ class _RecordingClassifier:
         self.inner = inner
         self.result = None
 
-    async def classify(self, *, request_id: str, instruction: str, wordle_open: bool = False):
-        # The game question is added only while the popup is open, so classifiers without it keep working.
+    async def classify(
+        self, *, request_id: str, instruction: str, wordle_open: bool = False, lesson_active: bool = False
+    ):
+        # The game and lesson questions are added only when asked, so classifiers without them keep working.
         extra = {"wordle_open": True} if wordle_open else {}
+        if lesson_active:
+            extra["lesson_active"] = True
         self.result = await self.inner.classify(request_id=request_id, instruction=instruction, **extra)
         return self.result
 
