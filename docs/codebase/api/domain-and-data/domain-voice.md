@@ -121,6 +121,10 @@ can run: the reply just answers a fact mentioned in passing, and the observer
 saves it after the reply. The tool is still called for an explicit "remember
 …" and for a change to a stored Memory (a retraction the observer would only
 hold). The reply never says it saved or will remember anything.
+Asked how its memory works or whether it saves things on its own, the reply
+says the application keeps lasting facts without asking, shows each with an
+undo, and offers Ask first or Off in the memory settings. This overrides the
+base prompt's "memory is by consent" for these chats (issue #406).
 
 **Walkthrough.** `policy.pipeline_instructions(..., persona=True)` places
 `persona_text(language)` right after `BASE_INSTRUCTIONS`. `routes/worker.py`
