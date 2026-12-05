@@ -8,14 +8,16 @@ build a terminal response.
 import time
 from collections import deque
 from datetime import UTC, date, datetime
+from typing import Literal
 
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings
-from app.domain.wordle import WordleValidationError, resolve_puzzle_date
+from app.domain.wordle import PlayMode, WordleKind, WordleValidationError, resolve_puzzle_date
 from app.services.wordle import (
+    WORDLE_GAME_CHANGED,
     WordleServiceError,
     WordleSource,
     allowed_words,
@@ -26,6 +28,7 @@ from app.services.wordle import (
     reset_game,
     submit_guess,
 )
+from app.services.wordle_rounds import current_game, play, reset_round
 from app.services.wordle_tools import give_up_speech
 
 GUESS_LIMIT = 30
@@ -36,6 +39,14 @@ class GuessInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     guess: str = Field(min_length=1, max_length=20)
     request_id: str = Field(min_length=1, max_length=100)
+    # The game the board shows (sent while random rounds are on): a guess never lands on another game.
+    game_id: str | None = Field(default=None, min_length=1, max_length=36)
+
+
+class PlayInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    # "any": resume, else today's daily, else a random round; "daily": today's daily; "new": another word.
+    mode: Literal["any", "daily", "new"] = "any"
 
 
 class GuessCheckInput(BaseModel):
@@ -72,7 +83,43 @@ def _game_payload(view) -> dict:
     }
     if view.answer is not None:
         payload["answer"] = view.answer
+    if view.kind == WordleKind.RANDOM.value:
+        payload["kind"] = view.kind
     return payload
+
+
+def _shown(puzzle_date: str, view, *, rounds: bool) -> dict:
+    """The today/play/reset body; ``rounds`` tells the board it may offer another word (absent while off)."""
+    body = {"date": puzzle_date, "available": True, "game": _game_payload(view)}
+    if rounds:
+        body["rounds"] = True
+    return body
+
+
+def _error(exc: WordleServiceError) -> HTTPException:
+    return HTTPException(exc.status, detail={"code": exc.code})
+
+
+async def _current_or_error(db: AsyncSession, *, owner_id: str, puzzle):
+    try:
+        return await current_game(db, owner_id=owner_id, puzzle=puzzle)
+    except WordleServiceError as exc:
+        raise _error(exc) from exc
+
+
+async def _guess_target(
+    db: AsyncSession, *, rounds: bool, owner_id: str, puzzle, game_id: str | None
+) -> tuple[str, str | None]:
+    """The answer a guess is scored against and, for a random round, the round's id (``None`` for the daily).
+
+    With rounds on, a guess sent for a game that is no longer on screen is refused rather than moved to it.
+    """
+    if not rounds:
+        return puzzle.answer, None
+    shown = await current_game(db, owner_id=owner_id, puzzle=puzzle)
+    if game_id is not None and game_id != shown.game.id:
+        raise WordleServiceError(WORDLE_GAME_CHANGED, 409)
+    return (shown.answer, shown.game.id) if shown.is_round else (puzzle.answer, None)
 
 
 async def _game_or_unavailable(db: AsyncSession, *, owner_id: str, day: date):
@@ -107,13 +154,16 @@ def _register_reset_route(app, *, config: Settings, database, identity, source: 
         except WordleServiceError as exc:
             raise HTTPException(exc.status, detail={"code": exc.code}) from exc
         day = date.fromisoformat(puzzle.puzzle_date)
+        if config.wordle_rounds:
+            shown = await _current_or_error(db, owner_id=user.id, puzzle=puzzle)
+            if shown.is_round:
+                game = await reset_round(db, shown.game)
+                view = await game_view(db, game, answer=shown.answer)
+                return _shown(puzzle.puzzle_date, view, rounds=True)
         await reset_game(db, owner_id=user.id, day=day)
         game = await _game_or_unavailable(db, owner_id=user.id, day=day)
-        return {
-            "date": puzzle.puzzle_date,
-            "available": True,
-            "game": _game_payload(await game_view(db, game, answer=puzzle.answer)),
-        }
+        view = await game_view(db, game, answer=puzzle.answer)
+        return _shown(puzzle.puzzle_date, view, rounds=config.wordle_rounds)
 
 
 async def _ensure_today(db: AsyncSession, *, config: Settings, source: WordleSource):
@@ -129,7 +179,28 @@ def register_wordle_routes(app, *, config: Settings, database, identity, source:
     _register_player_routes(app, config=config, database=database, identity=identity, source=source, limiter=limiter)
     _register_check_route(app, config=config, database=database, identity=identity, source=source)
     _register_hint_route(app, config=config, database=database, identity=identity, source=source)
+    _register_play_route(app, config=config, database=database, identity=identity, source=source, limiter=limiter)
+    _register_stats_route(app, config=config, database=database, identity=identity)
     return limiter
+
+
+def _register_play_route(app, *, config: Settings, database, identity, source: WordleSource, limiter):
+    @app.post("/v1/wordle/play")
+    async def play_wordle(body: PlayInput, user=Depends(identity), db: AsyncSession = Depends(database)):
+        """Show the game the user asked for: today's daily first, then random rounds (WORDLE_RANDOM_ENABLED)."""
+        if not config.wordle_enabled:
+            raise HTTPException(503, detail={"code": "WORDLE_DISABLED"})
+        if not config.wordle_random_enabled:
+            raise HTTPException(404, detail={"code": "WORDLE_RANDOM_DISABLED"})
+        if not limiter.allow(user.id):
+            raise HTTPException(429, detail={"code": "WORDLE_RATE_LIMITED"})
+        puzzle = await _ensure_today(db, config=config, source=source)
+        try:
+            played = await play(db, owner_id=user.id, puzzle=puzzle, mode=PlayMode(body.mode))
+        except WordleServiceError as exc:
+            raise _error(exc) from exc
+        view = await game_view(db, played.current.game, answer=played.current.answer)
+        return _shown(puzzle.puzzle_date, view, rounds=True)
 
 
 def _register_player_routes(app, *, config: Settings, database, identity, source: WordleSource, limiter):
@@ -146,6 +217,10 @@ def _register_player_routes(app, *, config: Settings, database, identity, source
         except HTTPException as exc:
             day = _scheduled_day(config.wordle_timezone)
             return {"date": day.isoformat(), "available": False, "game": None, "code": exc.detail["code"]}
+        if config.wordle_rounds:
+            # Today's daily or the random round on screen.
+            shown = await _current_or_error(db, owner_id=user.id, puzzle=puzzle)
+            return _shown(puzzle.puzzle_date, await game_view(db, shown.game, answer=shown.answer), rounds=True)
         # The ingested row carries the publisher's date; never recompute it.
         game = await _game_or_unavailable(db, owner_id=user.id, day=date.fromisoformat(puzzle.puzzle_date))
         return {
@@ -162,13 +237,17 @@ def _register_player_routes(app, *, config: Settings, database, identity, source
             raise HTTPException(429, detail={"code": "WORDLE_RATE_LIMITED"})
         puzzle = await ensure(db)
         try:
+            answer, game_id = await _guess_target(
+                db, rounds=config.wordle_rounds, owner_id=user.id, puzzle=puzzle, game_id=body.game_id
+            )
             outcome = await submit_guess(
                 db,
                 owner_id=user.id,
                 day=date.fromisoformat(puzzle.puzzle_date),
-                answer=puzzle.answer,
+                answer=answer,
                 guess=body.guess,
                 request_id=body.request_id,
+                game_id=game_id,
             )
         except WordleServiceError as exc:
             raise HTTPException(exc.status, detail={"code": exc.code}) from exc
@@ -176,6 +255,8 @@ def _register_player_routes(app, *, config: Settings, database, identity, source
         payload["marks"] = list(outcome.marks)
         return payload
 
+
+def _register_stats_route(app, *, config: Settings, database, identity):
     @app.get("/v1/wordle/stats")
     async def stats(user=Depends(identity), db: AsyncSession = Depends(database)):
         if not config.wordle_enabled:
@@ -196,6 +277,9 @@ def _register_hint_route(app, *, config: Settings, database, identity, source: W
         if not config.wordle_enabled:
             raise HTTPException(503, detail={"code": "WORDLE_DISABLED"})
         puzzle = await _ensure_today(db, config=config, source=source)
+        if config.wordle_rounds:
+            shown = await _current_or_error(db, owner_id=user.id, puzzle=puzzle)
+            return {"spoken": give_up_speech(await game_view(db, shown.game, answer=shown.answer), shown.answer)}
         game = await _game_or_unavailable(db, owner_id=user.id, day=date.fromisoformat(puzzle.puzzle_date))
         return {"spoken": give_up_speech(await game_view(db, game, answer=puzzle.answer), puzzle.answer)}
 

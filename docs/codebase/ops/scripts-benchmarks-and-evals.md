@@ -164,7 +164,9 @@ None is part of CI.
 - **Purpose**: score in-game Wordle intent on `tests/fixtures/jev_wordle_live_cases.json` (utterances said with
   the popup open, labelled guess, reveal, reset, quit, status, history or other). Manual, never in CI.
 - **Usage**: `PYTHONPATH=apps/api uv run python scripts/jev_wordle_eval.py --grammar-only` (free), or with
-  `JEV_API_KEY=...` and optional `--limit N --out PATH` for the paid run.
+  `JEV_API_KEY=...` and optional `--limit N --out PATH` for the paid run. `--rounds` asks the random-round options
+  (`WORDLE_RANDOM_ENABLED`: `another` for a new word, `reset` for the same word) over
+  `tests/fixtures/jev_wordle_rounds_game_live_cases.json`.
 - **What it does**: scores three predictions per case: `grammar` (the shipped grammar and the worker's guess and
   close parsers alone), `jev` (the confident `wordle_game` answer of the same request the API sends) and
   `combined` (what ships: a grammar hit first, then Jev's game action). Each score reports `correct`,
@@ -190,7 +192,9 @@ None is part of CI.
   `tests/fixtures/jev_ui_live_cases.json`, with misses and latency recorded; the docstring
   says manual, never in CI, paid-quota calls.
 - **Usage**: `PYTHONPATH=apps/api JEV_API_KEY=... uv run python scripts/jev_ui_eval.py
-  [--limit N] [--out PATH]`. The script imports `app.domain.ui_routing` and
+  [--limit N] [--out PATH] [--tones] [--lessons] [--rounds]`. `--rounds` sends the random-round request and runs
+  `tests/fixtures/jev_wordle_rounds_open_live_cases.json`, where naming today's puzzle is `wordle:daily` and any
+  other request to play is `wordle:open`. The script imports `app.domain.ui_routing` and
   `app.services.jev` at module level without inserting `apps/api` on `sys.path`, so the
   prefix is required even though the module docstring omits it. `--limit` must be at least
   1; `--out` is created before the first paid call so a bad path cannot discard results.
@@ -218,7 +222,8 @@ None is part of CI.
 | `build_report` | The report described above, counting errors separately from clean misses. |
 | `_valid_case` | Text is a string and `expected` is `NONE`, `MULTI` or a known action label. |
 | `load_cases` | Reads the fixture, applies `--limit`, refuses an empty or malformed set. |
-| `label` | Turns a decision object into the report label (`MULTI`, `voice:...`, `wordle:open`, `theme:...`, `captions:...`, `speed:+` or `speed:-`, or the action class name). |
+| `_action_label` | The label of a `UiActionDecision`'s action (`theme:...`, `captions:on`, `speed:+`, `tone:...`, `memory_mode:...`, or the class name). |
+| `label` | Turns a decision object into the report label (`MULTI`, `voice:...`, `wordle:open` or `wordle:daily`, `theme:...`, `captions:...`, `speed:+` or `speed:-`, or the action class name). |
 | `main` | argparse, key guard, paid loop, miss output, report writing. |
 
 ## `scripts/memory_policy_baseline.py`

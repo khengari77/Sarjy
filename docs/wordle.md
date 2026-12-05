@@ -11,6 +11,7 @@ narrow API that withholds the answer until the game is terminal.
 | `WORDLE_SOURCE_URL` | `https://www.nytimes.com/svc/wordle/v2/{date}.json` | JSON source template; `{date}` is `YYYY-MM-DD`. |
 | `WORDLE_TIMEZONE` | `America/New_York` | Publisher's publication schedule used to resolve "today" and the refresh hour. Not the player's local zone. |
 | `WORDLE_REFRESH_HOUR` | unset | Optional `0`-`23` local hour for the in-process pre-warm. |
+| `WORDLE_RANDOM_ENABLED` | `false` | Random rounds once the daily is won or lost (needs migration `0029_wordle_rounds`). Off: every response is as before and `POST /v1/wordle/play` is `404`. See [codebase/api/platform/wordle-rounds.md](codebase/api/platform/wordle-rounds.md). |
 
 The source must return a JSON object with `solution` (five A-Z letters in any
 case; stored canonicalised uppercase) and `print_date` equal to the requested
@@ -100,6 +101,8 @@ adapter drives the same `createWordleGame` store the stage renders.
 | Utterance | Behavior |
 |---|---|
 | "Play Wordle" / "Play today's Wordle" | Opens the stage and resumes today's game once (`GET /v1/wordle/today`). |
+| "Play the daily Wordle" (random rounds on) | Always today's puzzle, finished or not (`POST /v1/wordle/play {mode: "daily"}`). |
+| "Play another Wordle" / "Play Wordle again" (random rounds on) | Today's puzzle until it is won or lost, then a random round (`mode: "any"`). "Give me another word" in a game (Jev) or **New word** on a finished board asks for a new word (`mode: "new"`). |
 | "Guess CRANE" / "C R A N E" | Normalizes to five A–Z letters and posts once with a replay-safe `request_id`. |
 | "How many guesses left?" | Reads the shared server state. |
 | "What did I guess?" | Reads the stored guesses; never the answer. |

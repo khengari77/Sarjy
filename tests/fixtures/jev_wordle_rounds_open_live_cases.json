@@ -1,0 +1,78 @@
+[
+ {
+  "text": "Can we play the daily Wordle?",
+  "expected": "wordle:daily"
+ },
+ {
+  "text": "I want to do today's Wordle.",
+  "expected": "wordle:daily"
+ },
+ {
+  "text": "Let me try today's puzzle again.",
+  "expected": "wordle:daily"
+ },
+ {
+  "text": "Show me the daily Wordle, I want to see how I did.",
+  "expected": "wordle:daily"
+ },
+ {
+  "text": "Open today's Wordle please.",
+  "expected": "wordle:daily"
+ },
+ {
+  "text": "Back to the daily one.",
+  "expected": "wordle:daily"
+ },
+ {
+  "text": "Let's have a go at Wordle.",
+  "expected": "wordle:open"
+ },
+ {
+  "text": "Could you open the Wordle game for me?",
+  "expected": "wordle:open"
+ },
+ {
+  "text": "Time for some Wordle!",
+  "expected": "wordle:open"
+ },
+ {
+  "text": "Can I continue my Wordle?",
+  "expected": "wordle:open"
+ },
+ {
+  "text": "Can we play a random Wordle round?",
+  "expected": "wordle:open"
+ },
+ {
+  "text": "I want another Wordle.",
+  "expected": "wordle:open"
+ },
+ {
+  "text": "Give me a new Wordle word.",
+  "expected": "wordle:open"
+ },
+ {
+  "text": "One more Wordle, please.",
+  "expected": "wordle:open"
+ },
+ {
+  "text": "I played Wordle yesterday.",
+  "expected": "NONE"
+ },
+ {
+  "text": "Is the daily Wordle hard today?",
+  "expected": "NONE"
+ },
+ {
+  "text": "My mom does the daily Wordle every morning.",
+  "expected": "NONE"
+ },
+ {
+  "text": "I don't want to play Wordle right now.",
+  "expected": "NONE"
+ },
+ {
+  "text": "What's a random word that starts with Q?",
+  "expected": "NONE"
+ }
+]

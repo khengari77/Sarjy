@@ -235,6 +235,21 @@ and three latency-reporting tools. Only `reconcile_voice_sessions.py` calls a ho
 | `write_charts` | Writes the chart files and returns their paths. |
 | `main` | argparse (`--data`, `--out-dir`), load, write, print paths. |
 
+## `scripts/build_wordle_round_words.py`
+
+- **Purpose**: build `apps/api/app/data/wordle_round_words.txt`, the answers a random Wordle round may pick
+  ([wordle-rounds.md](../api/platform/wordle-rounds.md)): everyday words that read like a puzzle answer.
+- **Usage**: `uv run python scripts/build_wordle_round_words.py`. No dependencies; run when the hint list changes.
+- **What it does**: `round_word` keeps a hint word unless it is a plural in S (SS, US and IS endings stay: GLASS,
+  BONUS), a past tense in ED (EED stays: SPEED), or in `EXCLUDED` (names, places and peoples, brands and titles,
+  religion and myth, foreign or rare words, spoken forms such as GONNA, offensive words, other inflections). 1,726
+  words on 4 Dec 2026; `tests/test_wordle_rounds.py` checks the file matches the script.
+
+| Symbol | What it does |
+|---|---|
+| `round_word` | True when a hint word may be a round answer. |
+| `EXCLUDED` | The hand-picked words left out, by group. |
+
 ## `scripts/build_wordle_hint_words.py`
 
 - **Purpose**: build `apps/api/app/data/wordle_hint_words.txt`, the everyday words of the allowed-guess list, so a

@@ -38,9 +38,10 @@ from app.services.jev import JEV_ENDPOINT
 
 CASES = Path(__file__).resolve().parent.parent / "tests" / "fixtures" / "jev_ui_live_cases.json"
 LESSON_CASES = CASES.with_name("jev_lesson_live_cases.json")
+ROUNDS_CASES = CASES.with_name("jev_wordle_rounds_open_live_cases.json")
 # confirm:<action> is a call control the application asks about first; it is never applied without a "yes".
 ACTION_LABEL = re.compile(
-    r"^(theme:(light|dark|system)|captions:(on|off)|speed:[+-]|voice:(male|female)|wordle:open"
+    r"^(theme:(light|dark|system)|captions:(on|off)|speed:[+-]|voice:(male|female)|wordle:(open|daily)"
     r"|ShowHelp|OpenMemoryExplorer|ShowConversationHistory"
     r"|confirm:(EndCall|NewConversation|MuteMicrophone)|memory_mode:(off|ask|auto|default)|memory:undo"
     r"|tone:(serious|joyful|interested|proud|accepted|powerful|peaceful|intimate|optimistic|excited|amazed"
@@ -99,15 +100,18 @@ def _valid_case(case: object) -> bool:
     )
 
 
-def load_cases(limit: int | None, *, tones: bool = False, lessons: bool = False) -> list[dict[str, str]]:
+def load_cases(
+    limit: int | None, *, tones: bool = False, lessons: bool = False, rounds: bool = False
+) -> list[dict[str, str]]:
     """Read and validate the fixture; a malformed row must fail before the first paid call.
 
     Without ``tones`` the request has no tone family, so the cases that expect a tone are left out. ``lessons`` reads
-    the lesson fixture instead.
+    the lesson fixture instead, and ``rounds`` the random-round fixture (today's daily by name, or any Wordle).
     """
+    fixture = LESSON_CASES if lessons else ROUNDS_CASES if rounds else CASES
     cases = [
         case
-        for case in json.loads((LESSON_CASES if lessons else CASES).read_text())
+        for case in json.loads(fixture.read_text())
         if tones or not (isinstance(case, dict) and str(case.get("expected", "")).startswith("tone:"))
     ][:limit]
     if not cases:
@@ -126,7 +130,7 @@ def label(decision: UiDecision | None) -> str:
     if isinstance(decision, UiVoiceGenderDecision):
         return f"voice:{decision.gender}"
     if isinstance(decision, UiWordleOpenDecision):
-        return "wordle:open"
+        return "wordle:daily" if decision.daily else "wordle:open"
     if isinstance(decision, UiConfirmDecision):
         return f"confirm:{decision.action.kind}"
     if isinstance(decision, UiMemoryUndoDecision):
@@ -167,13 +171,14 @@ def main() -> None:
     parser.add_argument("--out", type=Path, default=None)
     parser.add_argument("--tones", action="store_true", help="ask the tone family and question (PERSONA_ENABLED)")
     parser.add_argument("--lessons", action="store_true", help="run the lesson cases with the lesson question")
+    parser.add_argument("--rounds", action="store_true", help="run the random-round cases (WORDLE_RANDOM_ENABLED)")
     args = parser.parse_args()
     if args.limit is not None and args.limit < 1:
         parser.error("--limit must be at least 1")
     key = os.environ.get("JEV_API_KEY", "")
     if not key:
         raise SystemExit("JEV_API_KEY is not set")
-    cases = load_cases(args.limit, tones=args.tones, lessons=args.lessons)
+    cases = load_cases(args.limit, tones=args.tones, lessons=args.lessons, rounds=args.rounds)
     if args.out:
         # Fail before the paid run, not after it: a bad path must not discard the results.
         args.out.parent.mkdir(parents=True, exist_ok=True)
@@ -190,13 +195,19 @@ def main() -> None:
                     response = client.post(
                         JEV_ENDPOINT,
                         headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"},
-                        json=build_ui_request(case["text"], tones=args.tones, lesson_active=args.lessons),
+                        json=build_ui_request(
+                            case["text"], tones=args.tones, lesson_active=args.lessons, rounds=args.rounds
+                        ),
                     )
                     body = response.json() if response.status_code == 200 else None
                 except (httpx.HTTPError, ValueError):
                     body = None
                 latencies.append(round((time.monotonic() - started) * 1000))
-                result = parse_ui_response(body, tones=args.tones, lesson_active=args.lessons) if body else None
+                result = (
+                    parse_ui_response(body, tones=args.tones, lesson_active=args.lessons, rounds=args.rounds)
+                    if body
+                    else None
+                )
                 got = outcome(result, lessons=args.lessons)
                 records.append({"text": case["text"], "expected": case["expected"], "got": got, "ms": latencies[-1]})
                 if got == case["expected"]:

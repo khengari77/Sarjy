@@ -115,11 +115,13 @@
       {timezone}
       onclose={close}
       onreset={() => (confirmingReset = true)}
+      round={Boolean(gameState.round)}
     />
 
     {#if confirmingReset}
       <WordleResetConfirm
         busy={gameState.busy}
+        round={Boolean(gameState.round)}
         onconfirm={() => void confirmReset()}
         oncancel={() => (confirmingReset = false)}
       />
@@ -140,6 +142,8 @@
         attempts={gameState.guesses.length}
         answer={gameState.answer}
         {remaining}
+        busy={gameState.busy}
+        onnew={gameState.rounds ? () => void game.play('new') : undefined}
       />
 
       {#if gameState.voiceReply}<p class="wordle-voice" data-voice="true">{gameState.voiceReply}</p>{/if}

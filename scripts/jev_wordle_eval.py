@@ -30,6 +30,7 @@ sys.path.insert(0, str(ROOT / "services" / "voice-agent"))
 import httpx  # noqa: E402
 from app.domain.ui_routing import (  # noqa: E402
     WORDLE_GAME_OPTIONS,
+    WORDLE_ROUNDS_GAME_OPTIONS,
     build_ui_request,
     evaluate_wordle_game,
     parse_ui_response,
@@ -40,6 +41,8 @@ from wordle_tools import extract_guess  # noqa: E402
 
 CASES = ROOT / "tests" / "fixtures" / "jev_wordle_live_cases.json"
 LABELS = frozenset(WORDLE_GAME_OPTIONS)
+ROUNDS_CASES = CASES.with_name("jev_wordle_rounds_game_live_cases.json")
+ROUNDS_LABELS = frozenset(WORDLE_ROUNDS_GAME_OPTIONS)
 # The grammar's command kinds, as game labels. "play" with the game open reads the board back, like status.
 GRAMMAR_LABELS = {
     "remaining": "status",
@@ -52,18 +55,19 @@ GRAMMAR_LABELS = {
 }
 
 
-def load_cases(limit: int | None) -> list[dict[str, str]]:
-    """Read and validate the fixture; a malformed row fails before the first paid call."""
-    cases = json.loads(CASES.read_text(encoding="utf-8"))[:limit]
+def load_cases(limit: int | None, *, rounds: bool = False) -> list[dict[str, str]]:
+    """Read and validate the fixture (``rounds``: the random-round one); a malformed row fails before a paid call."""
+    labels = ROUNDS_LABELS if rounds else LABELS
+    cases = json.loads((ROUNDS_CASES if rounds else CASES).read_text(encoding="utf-8"))[:limit]
     if not cases:
         raise SystemExit("no cases to run")
     bad = [
         index
         for index, case in enumerate(cases)
-        if not isinstance(case, dict) or not isinstance(case.get("text"), str) or case.get("expected") not in LABELS
+        if not isinstance(case, dict) or not isinstance(case.get("text"), str) or case.get("expected") not in labels
     ]
     if bad:
-        raise SystemExit(f"fixture rows {bad} need a string 'text' and an 'expected' in {sorted(LABELS)}")
+        raise SystemExit(f"fixture rows {bad} need a string 'text' and an 'expected' in {sorted(labels)}")
     return cases
 
 
@@ -103,20 +107,20 @@ def score(records: list[dict[str, object]], key: str) -> dict[str, object]:
     }
 
 
-def jev_label(client: httpx.Client, key: str, text: str) -> tuple[str, int]:
+def jev_label(client: httpx.Client, key: str, text: str, *, rounds: bool = False) -> tuple[str, int]:
     """Jev's confident game action ("guess"/"other" and unsure answers decide nothing), and the call's latency."""
     started = time.monotonic()
     try:
         response = client.post(
             JEV_ENDPOINT,
             headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"},
-            json=build_ui_request(text, wordle_open=True),
+            json=build_ui_request(text, wordle_open=True, rounds=rounds),
         )
         body = response.json() if response.status_code == 200 else None
     except (httpx.HTTPError, ValueError):
         body = None
     elapsed = round((time.monotonic() - started) * 1000)
-    result = parse_ui_response(body, wordle_open=True) if body else None
+    result = parse_ui_response(body, wordle_open=True, rounds=rounds) if body else None
     if result is None or result.wordle_game is None:
         return "ERR", elapsed
     decision = evaluate_wordle_game(result)
@@ -131,10 +135,11 @@ def main() -> None:
     parser.add_argument("--limit", type=int, default=None)
     parser.add_argument("--out", type=Path, default=None)
     parser.add_argument("--grammar-only", action="store_true", help="score the grammar alone; no paid calls")
+    parser.add_argument("--rounds", action="store_true", help="the random-round cases and options (another word)")
     args = parser.parse_args()
     if args.limit is not None and args.limit < 1:
         parser.error("--limit must be at least 1")
-    cases = load_cases(args.limit)
+    cases = load_cases(args.limit, rounds=args.rounds)
     key = "" if args.grammar_only else os.environ.get("JEV_API_KEY", "")
     if not args.grammar_only and not key:
         raise SystemExit("JEV_API_KEY is not set (or pass --grammar-only)")
@@ -151,7 +156,7 @@ def main() -> None:
                     "grammar": grammar_label(case["text"]),
                 }
                 if key:
-                    jev, elapsed = jev_label(client, key, case["text"])
+                    jev, elapsed = jev_label(client, key, case["text"], rounds=args.rounds)
                     latencies.append(elapsed)
                     record.update(jev=jev, combined=combined_label(case["text"], jev), ms=elapsed)
                 records.append(record)

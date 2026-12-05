@@ -2052,22 +2052,6 @@
         }
       }
     },
-    "/v1/wordle/stats": {
-      "get": {
-        "summary": "Stats",
-        "operationId": "stats_v1_wordle_stats_get",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          }
-        }
-      }
-    },
     "/v1/wordle/guesses/check": {
       "post": {
         "summary": "Check",
@@ -2110,6 +2094,59 @@
         "summary": "Hint",
         "description": "What \"reveal the answer\" or \"I give up\" says: a hint mid-game, the answer only once the game is over.",
         "operationId": "hint_v1_wordle_hint_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/wordle/play": {
+      "post": {
+        "summary": "Play Wordle",
+        "description": "Show the game the user asked for: today's daily first, then random rounds (WORDLE_RANDOM_ENABLED).",
+        "operationId": "play_wordle_v1_wordle_play_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlayInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/wordle/stats": {
+      "get": {
+        "summary": "Stats",
+        "operationId": "stats_v1_wordle_stats_get",
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -2759,6 +2796,19 @@
             "maxLength": 100,
             "minLength": 1,
             "title": "Request Id"
+          },
+          "game_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 36,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Game Id"
           }
         },
         "additionalProperties": false,
@@ -3578,6 +3628,23 @@
         },
         "title": "OpenMemoryExplorer",
         "type": "object"
+      },
+      "PlayInput": {
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "any",
+              "daily",
+              "new"
+            ],
+            "title": "Mode",
+            "default": "any"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "PlayInput"
       },
       "ProposeContextExclusion": {
         "additionalProperties": false,
@@ -5190,6 +5257,22 @@
             "type": "boolean",
             "title": "Confirm",
             "default": false
+          },
+          "mode": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "any",
+                  "daily",
+                  "new"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mode"
           }
         },
         "type": "object",

@@ -390,6 +390,39 @@ internal scroll inside `100dvh`, the correct/present tiles from tokens and the
 derived absent pair, the keyboard, stats, status, confirmation and reveal
 animation, with breakpoints at 767 px and 389 px and reduced-motion rules.
 
+## Random rounds
+
+With `WORDLE_RANDOM_ENABLED` the server adds `rounds: true` to the today, play and reset bodies, and
+`kind: 'random'` to a round's game ([API side](../../api/platform/wordle-rounds.md)). The client reads both only when
+present, so with the switch off every state, request and spoken line is as before.
+
+- **API.** `WordleToday.rounds?`, `WordleGame.kind?: 'random'`, `PlayMode` (`'any' | 'daily' | 'new'`),
+  `client.play(mode)` (`POST wordle/play {mode}`) and `client.guess(word, requestId, gameId?)`, which sends
+  `game_id` only when given.
+- **State.** `WordleGameState` gains `rounds`, `gameId` and `round` (the round's id, absent for the daily);
+  `applyGameIdentity` (`state, today`) sets them from a today body (`applyToday` and the reset path call it).
+  `game.play(mode)` waits for an in-flight request, clears a pending guess and loads the body `client.play`
+  returns. A typed or spoken guess sends `gameId` while rounds are on (`gameFor`), so a guess for a replaced round
+  is refused (409 `WORDLE_GAME_CHANGED`) instead of landing on the new one; the guess actions then reload the board
+  and say "The game changed. Here's the current board." (a board left open past the puzzle rollover, or a game
+  changed in another tab), so a retry never repeats the same refusal. Spoken guess request ids are keyed on
+  `state.round ?? state.puzzleDate`, so the same word in two rounds of one day is two guesses.
+- **Phrases.** `wordle_commands.json` has a `rounds` object with two rows the web client checks around the earlier
+  play row: `play_daily` ("play today's Wordle", "play the daily Wordle") gives `{kind: 'play', mode: 'daily'}`;
+  `play_round` ("play another Wordle", "play Wordle again", "start a new Wordle game") gives `mode: 'any'`. Each
+  carries `fallback`, what the earlier rows made of the same words (often `ambiguous`), which the adapter uses when
+  the server has rounds off. Every text they match is already a worker command, so the worker stays silent for it
+  (`test_every_phrase_a_round_row_claims_is_already_a_worker_command`).
+- **Voice lines.** [`wordleVoiceLines.ts`](../../../../apps/web/src/lib/wordle/wordleVoiceLines.ts) holds the
+  adapter's spoken lines and helpers: `Say` (the speak callback type), `releasedAnswer`, `guessesLeft`,
+  `statusLine`, `unavailableText`, `roundsOn` (rounds are on for the loaded game) and `playCommand(game, say,
+  mode)`: open, load, and with rounds on `game.play(mode)`, then "Here's a random Wordle." or the daily line. A
+  restart in a round asks "Start this round over? Say yes to confirm." (`ROUND_RESET_PROMPT`).
+- **Board.** `WordleHeader` titles a round "Random Wordle" (the daily stays "Daily Wordle"), `WordleResetConfirm`
+  words a round's restart as "same word", and `WordleStatus` shows a **New word** button on a finished game
+  (`onnew`, wired by `WordleStage` only while rounds are on) that calls `game.play('new')`. `.wordle-result` does
+  not shrink, so the button stays above the keyboard on a short screen.
+
 ## Invariants and gotchas
 
 - The server owns marks and the answer. The UI never derives a mark from the

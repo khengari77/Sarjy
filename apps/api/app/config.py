@@ -95,6 +95,13 @@ class Settings(BaseSettings):
     # Optional pre-warm hour (0-23) in ``wordle_timezone``.  When unset only
     # the protected refresh endpoint and lazy request-time fetch run.
     wordle_refresh_hour: int | None = Field(default=None, ge=0, le=23)
+    # Random rounds after today's daily (app.services.wordle_rounds). Off sends exactly the earlier Wordle responses,
+    # Jev request and prompts; it does nothing while Wordle itself is off.
+    wordle_random_enabled: bool = False
+
+    @property
+    def wordle_rounds(self) -> bool:
+        return self.wordle_enabled and self.wordle_random_enabled
 
     @field_validator("database_url")
     @classmethod

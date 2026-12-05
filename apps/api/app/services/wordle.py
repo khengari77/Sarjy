@@ -28,6 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.wordle import (
     MAX_ATTEMPTS,
+    WordleKind,
     WordleStatus,
     WordleValidationError,
     guess_allowed,
@@ -37,7 +38,7 @@ from app.domain.wordle import (
     status_after_guess,
     validate_answer,
 )
-from app.infrastructure.database import WordleGame, WordleGuess, WordlePuzzle
+from app.infrastructure.database import WORDLE_DAILY_WHERE, WordleGame, WordleGuess, WordlePuzzle
 from app.infrastructure.upsert import insert_ignore
 
 logger = logging.getLogger(__name__)
@@ -100,6 +101,10 @@ class WordleSourceError(Exception):
         self.code = code
 
 
+# The game on screen is no longer the one a request was for (a random round was replaced).
+WORDLE_GAME_CHANGED = "WORDLE_GAME_CHANGED"
+
+
 class WordleServiceError(Exception):
     def __init__(self, code: str, status: int = 409):
         super().__init__(code)
@@ -134,6 +139,8 @@ class GameView:
     guesses: tuple[GuessView, ...]
     answer: str | None
     attempts_remaining: int
+    # "daily", or "random" for a random round (WORDLE_RANDOM_ENABLED).
+    kind: str = WordleKind.DAILY.value
 
 
 @dataclass(frozen=True)
@@ -560,6 +567,13 @@ async def _wait_for_answer(
     return None
 
 
+def _daily_game(owner_id: str, key: str):
+    """The owner's daily game for one puzzle date (a random round started that day is not it)."""
+    return select(WordleGame).where(
+        WordleGame.owner_id == owner_id, WordleGame.puzzle_date == key, WordleGame.kind == WordleKind.DAILY.value
+    )
+
+
 async def ensure_game(
     db: AsyncSession,
     *,
@@ -578,17 +592,15 @@ async def ensure_game(
             "owner_id": owner_id,
             "puzzle_date": key,
             "status": WordleStatus.IN_PROGRESS.value,
+            "kind": WordleKind.DAILY.value,
             "created_at": now_iso,
             "updated_at": now_iso,
         },
         index_elements=["owner_id", "puzzle_date"],
+        index_where=WORDLE_DAILY_WHERE,
     )
     await db.commit()
-    game = await db.scalar(
-        select(WordleGame)
-        .where(WordleGame.owner_id == owner_id, WordleGame.puzzle_date == key)
-        .execution_options(populate_existing=True)
-    )
+    game = await db.scalar(_daily_game(owner_id, key).execution_options(populate_existing=True))
     if game is None:
         raise WordleServiceError(WORDLE_UNAVAILABLE, 503)
     return game
@@ -600,11 +612,7 @@ async def reset_game(db: AsyncSession, *, owner_id: str, day: date) -> bool:
     Idempotent: with no game this is a no-op returning ``False``.  Deleting the game also removes it
     from the player's stats, so a finished daily result can be replayed.  Nothing else is touched.
     """
-    game = await db.scalar(
-        select(WordleGame)
-        .where(WordleGame.owner_id == owner_id, WordleGame.puzzle_date == day.isoformat())
-        .execution_options(populate_existing=True)
-    )
+    game = await db.scalar(_daily_game(owner_id, day.isoformat()).execution_options(populate_existing=True))
     if game is None:
         return False
     await db.execute(delete(WordleGuess).where(WordleGuess.game_id == game.id))
@@ -625,6 +633,7 @@ async def game_view(db: AsyncSession, game: WordleGame, *, answer: str) -> GameV
         guesses=tuple(GuessView(word=row.word, marks=tuple(row.marks)) for row in rows),
         answer=answer if terminal else None,
         attempts_remaining=max(0, MAX_ATTEMPTS - len(rows)),
+        kind=game.kind or WordleKind.DAILY.value,
     )
 
 
@@ -655,24 +664,30 @@ async def _replay_guess(
     )
 
 
-async def _locked_game(db: AsyncSession, *, owner_id: str, day: date, key: str, instant: datetime) -> WordleGame:
-    """Acquire the game's row lock, creating the game first when necessary.
+async def _locked_game(
+    db: AsyncSession, *, owner_id: str, day: date, key: str, instant: datetime, game_id: str | None = None
+) -> WordleGame:
+    """Acquire the game's row lock, creating the daily game first when necessary.
 
     ``ensure_game`` commits and returns an unlocked row, so first-guess requests
     must re-select it here.  Every guess path therefore takes the game-row lock
     before touching guess rows; a mixed lock order deadlocks PostgreSQL (40P01)
-    against the unique guess index.
+    against the unique guess index.  ``game_id`` locks that game instead (a random round, which always exists).
     """
-    statement = (
-        select(WordleGame)
-        .where(WordleGame.owner_id == owner_id, WordleGame.puzzle_date == key)
-        .with_for_update()
-        .execution_options(populate_existing=True)
+    chosen = (
+        _daily_game(owner_id, key)
+        if game_id is None
+        else select(WordleGame).where(WordleGame.id == game_id, WordleGame.owner_id == owner_id)
     )
+    statement = chosen.with_for_update().execution_options(populate_existing=True)
     game = await db.scalar(statement)
-    if game is None:
+    if game is None and game_id is None:
         await ensure_game(db, owner_id=owner_id, day=day, now=instant)
         game = await db.scalar(statement)
+    if game is None and game_id is not None:
+        # The round was replaced (a new one started) while this guess was on its way.
+        await db.rollback()
+        raise WordleServiceError(WORDLE_GAME_CHANGED, 409)
     if game is None:
         raise WordleServiceError(WORDLE_UNAVAILABLE, 503)
     return game
@@ -687,11 +702,13 @@ async def submit_guess(
     guess: str,
     request_id: str,
     now: datetime | None = None,
+    game_id: str | None = None,
     _race_hook: Callable[[], Awaitable[object]] | None = None,
 ) -> GuessOutcome:
     """Score one guess atomically, replaying a duplicate ``request_id``.
 
-    ``_race_hook`` is a deterministic test seam fired after the status read and
+    The guess goes to the owner's daily game for ``day``, or to the game ``game_id`` (a random round, whose own
+    ``answer`` the caller passes). ``_race_hook`` is a deterministic test seam fired after the status read and
     before the insert; production callers never pass it.
     """
     try:
@@ -703,7 +720,7 @@ async def submit_guess(
     key = day.isoformat()
 
     for _ in range(SUBMIT_RETRIES):
-        game = await _locked_game(db, owner_id=owner_id, day=day, key=key, instant=instant)
+        game = await _locked_game(db, owner_id=owner_id, day=day, key=key, instant=instant, game_id=game_id)
         replay = await _replay_guess(db, game=game, owner_id=owner_id, request_id=request_id, word=word, answer=answer)
         if replay is not None:
             await db.rollback()
@@ -796,6 +813,8 @@ async def player_stats(db: AsyncSession, *, owner_id: str) -> WordleStats:
             select(WordleGame)
             .where(
                 WordleGame.owner_id == owner_id,
+                # Random rounds are practice: only the daily puzzle counts toward played, won and the streaks.
+                WordleGame.kind == WordleKind.DAILY.value,
                 WordleGame.status.in_((WordleStatus.WON.value, WordleStatus.LOST.value)),
             )
             .order_by(WordleGame.puzzle_date)

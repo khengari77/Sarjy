@@ -302,6 +302,11 @@
   color: var(--text-muted);
 }
 
+.wordle-result {
+  /* The stage scrolls when it is short; the result never shrinks under the keyboard. */
+  flex-shrink: 0;
+}
+
 .wordle-result p {
   margin: 0;
 }
@@ -315,6 +320,15 @@
   color: var(--text-muted);
   font-size: 12px;
   text-align: center;
+}
+
+.wordle-new {
+  margin-top: 10px;
+}
+
+.wordle-new:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 .wordle-answer {
