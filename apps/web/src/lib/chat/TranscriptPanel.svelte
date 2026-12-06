@@ -44,7 +44,7 @@
     <article class="turn" class:assistant={turn.role === 'assistant'} dir="auto">
       <small>
         <span class="speaker">{speaker(turn.role)}</span>{#if note}<span class="note" data-status={turn.status}
-            >{` · ${note}`}</span
+            >{variant === 'stage' ? note : ` · ${note}`}</span
           >{/if}
       </small>
       <p>{turn.text}</p>

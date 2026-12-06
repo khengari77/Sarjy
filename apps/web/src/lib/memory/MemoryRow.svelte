@@ -65,9 +65,9 @@
     <p class="memory-row-error" role="status" data-testid="memory-row-error">{error}</p>
   {/if}
   <p class="memory-provenance">
-    {formatTimestamp(row.item.updated_at)} · revision {row.item.version}
+    {formatTimestamp(row.item.updated_at)}<span class="memory-revision"> · revision {row.item.version}</span>
     · {statusLabel(row.item.status)}
   </p>
-  <p class="memory-provenance">{provenance(row.item)}</p>
+  <p class="memory-provenance memory-source">{provenance(row.item)}</p>
   <p class="memory-provenance memory-id" aria-label="Record id"><code>{shortId(row.item.id)}</code></p>
 </li>

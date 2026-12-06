@@ -39,8 +39,8 @@
     if (scroller) scroller.scrollTop = scroller.scrollHeight;
   }
 
-  // The list is hidden above 655px; when it appears (a phone turned from landscape to portrait) or changes size, a
-  // list that was following the newest message shows it again instead of starting at the oldest.
+  // The list is hidden above 655px; when it appears (a phone turned from landscape to portrait), changes size or its
+  // content grows, a list that was following the newest message shows it again instead of stopping short of it.
   $effect(() => {
     const element = scroller;
     if (!element) return;
@@ -48,6 +48,8 @@
       if (following) toNewest();
     });
     observer.observe(element);
+    // The content too: it can grow after the first scroll (a reply arriving, a font or a receipt button loading).
+    if (element.firstElementChild) observer.observe(element.firstElementChild);
     return () => observer.disconnect();
   });
 

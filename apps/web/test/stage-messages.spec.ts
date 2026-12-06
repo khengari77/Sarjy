@@ -142,6 +142,57 @@ test('turning a phone to portrait shows the newest message, not the oldest', asy
   await expect(list.getByText('Message number 29', { exact: false })).toBeInViewport();
 });
 
+test('the newest message ends fully inside the list, even when the content grows after it opened', async ({ page }) => {
+  await open(page, 390, manyTurns(30), 664);
+  const list = page.getByTestId('stage-messages');
+  const fullyInside = () =>
+    list.evaluate((el) => {
+      const last = [...el.querySelectorAll('.turn')].at(-1)!.getBoundingClientRect();
+      return last.bottom <= el.getBoundingClientRect().bottom + 0.5;
+    });
+  await expect.poll(fullyInside).toBe(true);
+  // Late growth (a reply arriving, fonts or receipt buttons loading): the list follows it down.
+  await list.evaluate((el) => {
+    const last = [...el.querySelectorAll('.turn p')].at(-1) as HTMLElement;
+    last.textContent += ' And a much longer ending that wraps onto several more lines on a phone screen.'.repeat(3);
+  });
+  await expect.poll(fullyInside).toBe(true);
+});
+
+test('Why this answer opens a full-screen sheet on a phone, and closing it returns to the chat', async ({ page }) => {
+  await page.route('**/api/v1/conversations/*/turns/*/context', (route) =>
+    route.fulfill({
+      json: {
+        turn_id: 't2',
+        revision: 1,
+        prompt_sha256: 'abcdef123456',
+        history_count: 1,
+        included: [],
+        excluded: [],
+        budget: { used_chars: 20, limit_chars: 100 },
+        previous_turn_id: null,
+        diff: { added: [], removed: [] },
+      },
+    }),
+  );
+  await open(page, 390, TURNS, 664);
+  const why = page.getByTestId('stage-messages').getByRole('button', { name: /Why this answer/ });
+  await why.click();
+  const sheet = page.getByRole('dialog');
+  await expect(sheet).toBeVisible();
+  // Full screen, outside the message list, with its close button in view.
+  // It slides in; measured once settled.
+  await expect.poll(async () => (await sheet.boundingBox())!.y).toBeLessThanOrEqual(2);
+  const box = await sheet.boundingBox();
+  expect(box!.width).toBeGreaterThanOrEqual(380);
+  expect(box!.height).toBeGreaterThanOrEqual(650);
+  const close = sheet.getByRole('button', { name: /close/i });
+  await expect(close).toBeInViewport();
+  await close.click();
+  await expect(sheet).toHaveCount(0);
+  await expect(why).toBeFocused();
+});
+
 test('the compact orb starts a call and grows while it is live', async ({ page }) => {
   await installFakeRuntime(page);
   await open(page, 390, TURNS, 844);

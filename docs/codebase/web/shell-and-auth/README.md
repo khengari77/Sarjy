@@ -180,6 +180,13 @@ place, so the bar is ☰, the name, Memory and More.
   circle instead of being squeezed.
 - **Above 559 px** the header is unchanged.
 
+**Settings without a gap.** The Settings tab stacks `VoiceSettings` (its root is
+a `.sidebar-inner`), then `ToneSetting` and Reset account. `.sidebar-inner` has
+`min-height: 100%` for the left rail, which stretched the voice settings to the
+drawer's height and left about 340 px of blank space above Tone. `shell.css`
+sets `.sidebar-right .sidebar-inner { min-height: 0 }`, so the block is only as
+tall as its content (`tone-setting.spec.ts` checks it at 390 px and 1280 px).
+
 **Close after a choice.** `drawerCloseContext.ts` also provides
 `DRAWER_DISMISS_CONTEXT` (`DismissOverlay`). The shell's `dismissOverlay(panel)`
 closes a drawer only while it is an overlay and no stage dialog has taken over.

@@ -264,8 +264,13 @@ this answer" receipts come from one component.
   whenever its size changes. Above 655 px the list is hidden, with `scrollTop` 0.
   So when a phone turns from landscape to portrait, the list appears at the
   newest message instead of the oldest.
-- **Edges.** A mask fades the list's top and bottom edges, so messages are never
-  cut hard by the header or the orb's halo.
+- **Edges.** There is no mask on the scroller. WebKit (every iPhone browser)
+  mis-sizes masks on scrolling boxes, which left the newest message half hidden.
+  A mask also traps fixed-position children such as the "Why this answer" sheet.
+  24 px of bottom padding keeps the newest message clear of the orb's halo.
+- **Growing content.** The `ResizeObserver` also watches the list's content, so a
+  reply arriving or a late font or receipt button keeps a following list at the
+  bottom.
 
 ## chat/TranscriptPanel.svelte
 
