@@ -18,6 +18,14 @@
   let open = $state(false);
   let button = $state<HTMLButtonElement | null>(null);
 
+  // The inspector is a full-screen sheet on a phone. It renders on <body>, like the help dialog: inside the phone chat
+  // screen its stage ancestors (size containment) would otherwise confine it to the message list, with its close
+  // button out of view.
+  function portal(node: HTMLElement) {
+    document.body.appendChild(node);
+    return { destroy: () => node.remove() };
+  }
+
   function toggle() {
     open = !open;
     if (open) void receipts.open(turnId);
@@ -29,7 +37,7 @@
     {words.why}
   </button>
   {#if open && entry.data}
-    <InspectorDialog data={entry.data} returnFocus={button} onclose={() => (open = false)} />
+    <div use:portal><InspectorDialog data={entry.data} returnFocus={button} onclose={() => (open = false)} /></div>
   {:else if open}
     <div id={panelId} class="why-panel" role="region" aria-label={words.why}>
       {#if entry.status === 'loading'}

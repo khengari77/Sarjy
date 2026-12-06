@@ -59,6 +59,13 @@ Once `entry.data` exists, the toggle opens `InspectorDialog.svelte` instead of t
 inline region. While the entry is loading, missing or in error, the old inline
 region still shows. The receipts store is unchanged.
 
+The dialog renders on `<body>` (a `portal` action, like the help dialog). Inside
+the phone chat screen (`StageMessages`), its stage ancestors use size
+containment, which would make the dialog's fixed position relative to the
+message list. It would then be confined there, with its close button out of
+view. On `<body>` it is a full-screen sheet on a phone, and its × returns focus
+to the "Why this answer" button.
+
 ### The "What Sarjy saw" inspector
 
 `inspector.ts` holds the pure logic. `groupBlocks` returns the blocks in the
