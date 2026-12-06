@@ -35,6 +35,22 @@
     following = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= FOLLOW_SLACK_PX;
   }
 
+  function toNewest() {
+    if (scroller) scroller.scrollTop = scroller.scrollHeight;
+  }
+
+  // The list is hidden above 655px; when it appears (a phone turned from landscape to portrait) or changes size, a
+  // list that was following the newest message shows it again instead of starting at the oldest.
+  $effect(() => {
+    const element = scroller;
+    if (!element) return;
+    const observer = new ResizeObserver(() => {
+      if (following) toNewest();
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  });
+
   $effect(() => {
     // Track what can grow the list: a new turn, a new chat, the live line.
     void turns.length;
@@ -44,9 +60,7 @@
     shownConversation = conversationId;
     if (chatChanged) following = true;
     if (!following) return;
-    void tick().then(() => {
-      if (scroller) scroller.scrollTop = scroller.scrollHeight;
-    });
+    void tick().then(toNewest);
   });
 </script>
 

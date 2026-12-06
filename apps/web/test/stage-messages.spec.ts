@@ -133,6 +133,15 @@ test('a long chat opens on its newest message, and only the list scrolls', async
   await expect(page.getByPlaceholder('Write a message…')).toBeInViewport();
 });
 
+test('turning a phone to portrait shows the newest message, not the oldest', async ({ page }) => {
+  // Wider than 655px first (a phone held sideways), so the list is hidden while the chat opens.
+  await open(page, 700, manyTurns(30), 844);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const list = page.getByTestId('stage-messages');
+  await expect(list).toBeVisible();
+  await expect(list.getByText('Message number 29', { exact: false })).toBeInViewport();
+});
+
 test('the compact orb starts a call and grows while it is live', async ({ page }) => {
   await installFakeRuntime(page);
   await open(page, 390, TURNS, 844);

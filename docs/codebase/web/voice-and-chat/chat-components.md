@@ -260,6 +260,10 @@ this answer" receipts come from one component.
   scrolls to the bottom after `tick()`.
 - **Reading history.** Scrolling up to read stops the following until the user
   scrolls back down.
+- **Appearing.** A `ResizeObserver` scrolls a following list to the bottom
+  whenever its size changes. Above 655 px the list is hidden, with `scrollTop` 0.
+  So when a phone turns from landscape to portrait, the list appears at the
+  newest message instead of the oldest.
 - **Edges.** A mask fades the list's top and bottom edges, so messages are never
   cut hard by the header or the orb's halo.
 
