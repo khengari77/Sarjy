@@ -201,6 +201,8 @@
       provisional={voice.provisional}
       greeting={voice.greeting}
       captionsVisible={commands.state.settings.captions_visible}
+      waitingAfterGreeting={voice.waitingAfterGreeting}
+      slowConnect={voice.slowConnect}
       learnedKey={learnedPulseKey(commands.change)}
       {busy}
       {words}

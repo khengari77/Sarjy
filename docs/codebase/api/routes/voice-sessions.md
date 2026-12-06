@@ -173,6 +173,26 @@ does nothing. Either way the response is 204.
 - This is stricter than the worker's `/internal/agent/intro-played`, which trusts
   the worker; see [`worker-routes.md`](worker-routes.md).
 
+### `GET /v1/voice/connect-hint` and `POST /v1/voice/sessions/{session_id}/start-timing` (adaptive greeting)
+
+Both are registered by `_register_greeting_timing_routes`.
+
+**`connect_hint`** returns a `ConnectHint`.
+- While `adaptive_greeting_enabled` is off, it returns `{"enabled": false}` and
+  names no URL, so the browser runs no probe.
+- While it is on, it also returns `livekit_url`, the same URL every session
+  response already carries, so the browser can time HEAD requests to the
+  LiveKit edge (`connectProbe.ts`).
+
+**`start_timing`** takes a `StartTiming`: millisecond offsets from the
+greeting hold's start, keyed by `START_TIMING_FIELDS`, plus the greeting kind
+and the estimate's source.
+- It returns 404 for a missing session or another person's.
+- It writes one `voice_start_timing` log line, with each value clamped to
+  0–600 000 ms.
+- Nothing is stored. The numbers exist to tune `PROBE_BASE_MS` and
+  `PROBE_ROUND_TRIPS` from real calls.
+
 ## Invariants and gotchas
 
 - **Two is the system cap, one is the owner cap**; "live" means status

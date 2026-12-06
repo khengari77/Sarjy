@@ -158,6 +158,61 @@ def _browser_intro_is_complete(voice: VoiceSession) -> bool:
     )
 
 
+class ConnectHint(BaseModel):
+    """What the browser needs to time the greeting on a slow network (ADAPTIVE_GREETING_ENABLED)."""
+
+    enabled: bool
+    # The LiveKit URL, which every call's session response carries anyway; only sent while the switch is on.
+    livekit_url: str | None = None
+
+
+# Browser call-start timings (milliseconds since the hold started); a bounded, known set so the log line stays small.
+START_TIMING_FIELDS = (
+    "session_response_ms",
+    "room_joined_ms",
+    "agent_ready_ms",
+    "greeting_started_ms",
+    "greeting_ended_ms",
+    "estimate_ms",
+    "probe_rtt_ms",
+)
+
+
+class StartTiming(BaseModel):
+    """One call's browser start timings, for tuning the adaptive greeting. Logged, never stored."""
+
+    timings: dict[Literal[START_TIMING_FIELDS], int] = Field(max_length=len(START_TIMING_FIELDS))
+    greeting_kind: Literal["full", "short", "none"] = "none"
+    source: Literal["history", "probe", "fixed"] = "fixed"
+
+
+def _register_greeting_timing_routes(app, *, config: Settings, database, identity):
+    @app.get("/v1/voice/connect-hint", response_model=ConnectHint)
+    async def connect_hint(user=Depends(identity)):
+        """Whether to time the greeting adaptively, and where the rooms live for the browser's probe."""
+        if not config.adaptive_greeting_enabled or not config.livekit_url:
+            return {"enabled": False}
+        return {"enabled": True, "livekit_url": config.livekit_url}
+
+    @app.post("/v1/voice/sessions/{session_id}/start-timing", status_code=204)
+    async def start_timing(
+        session_id: str, body: StartTiming, user=Depends(identity), db: AsyncSession = Depends(database)
+    ):
+        """The browser's start timings for one of the user's calls, as one log line (another user's session: 404)."""
+        voice = await db.get(VoiceSession, session_id)
+        if not voice or voice.owner_id != user.id:
+            raise HTTPException(404)
+        fields = {
+            "session_id": session_id,
+            "greeting_kind": body.greeting_kind,
+            "source": body.source,
+            **{name: max(0, min(value, 600_000)) for name, value in body.timings.items()},
+        }
+        with contextlib.suppress(Exception):
+            logger.info("voice_start_timing %s", json.dumps(fields, sort_keys=True, separators=(",", ":")))
+        return None
+
+
 def _register_intro_complete_route(app, *, database, identity):
     @app.post("/v1/voice/sessions/{session_id}/intro-complete", status_code=204)
     async def intro_complete(session_id: str, user=Depends(identity), db: AsyncSession = Depends(database)):
@@ -338,3 +393,4 @@ def register_voice_routes(
         return {"status": voice.status, "cleanup": outcome}
 
     _register_intro_complete_route(app, database=database, identity=identity)
+    _register_greeting_timing_routes(app, config=config, database=database, identity=identity)

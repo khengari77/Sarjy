@@ -55,12 +55,19 @@ export interface GreetingHoldDeps {
   maxHoldMs?: number;
   /** The intro remembered from the previous successful call. */
   remembered?(): GreetingIntro | null;
+  /**
+   * Adaptive timing (ADAPTIVE_GREETING_ENABLED): the hold for a clip of this kind (null: not known yet), measured
+   * from `pressedAt`. Absent, every clip uses `maxHoldMs` exactly as before.
+   */
+  delayFor?(kind: GreetingIntro['kind'] | null): number;
 }
 
 export interface GreetingHold {
   readonly greeting: ActiveGreeting | null;
   readonly promise: Promise<'ended' | 'failed'> | null;
   readonly outcome: 'ended' | 'failed' | null;
+  /** When the clip started (the hold's clock), or null before it does. */
+  readonly startedAt: number | null;
   /** The room connected: start the held clip now, if one is known. */
   connected(): void;
   /** The session response arrived; null means it carries no intro. */
@@ -80,6 +87,7 @@ export function createGreetingHold(deps: GreetingHoldDeps): GreetingHold {
   let cancelled = false;
   let serverIntro: GreetingIntro | null | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let startedAt: number | null = null;
 
   const clearTimer = () => {
     if (timer !== undefined) clearTimeout(timer);
@@ -88,6 +96,7 @@ export function createGreetingHold(deps: GreetingHoldDeps): GreetingHold {
 
   const play = (intro: GreetingIntro, reason: GreetingHoldReason) => {
     if (cancelled || greeting) return;
+    startedAt = now();
     deps.timer?.mark(`greeting_hold_released_${reason}`);
     const started = startBrowserGreeting(
       deps.state,
@@ -123,9 +132,14 @@ export function createGreetingHold(deps: GreetingHoldDeps): GreetingHold {
     play(intro, 'timeout');
   };
 
-  const remaining = deps.pressedAt + maxHoldMs - now();
-  if (remaining <= 0) deadline();
-  else timer = setTimeout(deadline, remaining);
+  const holdFor = (kind: GreetingIntro['kind'] | null) => (deps.delayFor ? deps.delayFor(kind) : maxHoldMs);
+  const arm = (kind: GreetingIntro['kind'] | null) => {
+    clearTimer();
+    const remaining = deps.pressedAt + holdFor(kind) - now();
+    if (remaining <= 0) deadline();
+    else timer = setTimeout(deadline, remaining);
+  };
+  arm(deps.delayFor ? (deps.remembered?.()?.kind ?? null) : null);
 
   return {
     get greeting() {
@@ -136,6 +150,9 @@ export function createGreetingHold(deps: GreetingHoldDeps): GreetingHold {
     },
     get outcome() {
       return outcome;
+    },
+    get startedAt() {
+      return startedAt;
     },
 
     connected() {
@@ -175,6 +192,12 @@ export function createGreetingHold(deps: GreetingHoldDeps): GreetingHold {
       if (!serverIntro) {
         resolved = true;
         clearTimer();
+        return;
+      }
+      // Adaptive timing: the kind is known now, so a pending hold is re-armed for it (a full intro keeps the floor,
+      // a short clip may wait longer so it ends near Sarjy being ready).
+      if (deps.delayFor && timer !== undefined) {
+        arm(serverIntro.kind);
         return;
       }
       // The timer is gone either because the deadline passed or because the

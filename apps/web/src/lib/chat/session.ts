@@ -78,6 +78,19 @@ export async function markIntroComplete(sessionId: string): Promise<void> {
   });
 }
 
+/** Adaptive greeting: one call's browser start timings, for tuning (the API logs them; nothing is stored). */
+export interface StartTimingReport {
+  timings: Record<string, number>;
+  greeting_kind: 'full' | 'short' | 'none';
+  source: 'history' | 'probe' | 'fixed';
+}
+
+export async function sendStartTiming(sessionId: string, report: StartTimingReport): Promise<void> {
+  await request<null>(`voice/sessions/${encodeURIComponent(sessionId)}/start-timing`, report, undefined, {
+    emptyBody: null,
+  });
+}
+
 /**
  * Persist the voice preference owner-side. No conversation is created: a fresh
  * browser must be able to save a preference before its first call.

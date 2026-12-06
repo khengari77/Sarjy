@@ -505,6 +505,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/voice/connect-hint": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Connect Hint
+         * @description Whether to time the greeting adaptively, and where the rooms live for the browser's probe.
+         */
+        get: operations["connect_hint_v1_voice_connect_hint_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/voice/sessions/{session_id}/start-timing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Timing
+         * @description The browser's start timings for one of the user's calls, as one log line (another user's session: 404).
+         */
+        post: operations["start_timing_v1_voice_sessions__session_id__start_timing_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/internal/development/reserve": {
         parameters: {
             query?: never;
@@ -1312,6 +1352,16 @@ export interface components {
             /** Operation Id */
             operation_id?: string | null;
         };
+        /**
+         * ConnectHint
+         * @description What the browser needs to time the greeting on a slow network (ADAPTIVE_GREETING_ENABLED).
+         */
+        ConnectHint: {
+            /** Enabled */
+            enabled: boolean;
+            /** Livekit Url */
+            livekit_url?: string | null;
+        };
         /** ContextBlock */
         ContextBlock: {
             /** Id */
@@ -1904,6 +1954,28 @@ export interface components {
              * @enum {string}
              */
             topic: "general" | "memory";
+        };
+        /**
+         * StartTiming
+         * @description One call's browser start timings, for tuning the adaptive greeting. Logged, never stored.
+         */
+        StartTiming: {
+            /** Timings */
+            timings: {
+                [key: string]: number;
+            };
+            /**
+             * Greeting Kind
+             * @default none
+             * @enum {string}
+             */
+            greeting_kind: "full" | "short" | "none";
+            /**
+             * Source
+             * @default fixed
+             * @enum {string}
+             */
+            source: "history" | "probe" | "fixed";
         };
         /** StartVoice */
         StartVoice: {
@@ -3208,6 +3280,59 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    connect_hint_v1_voice_connect_hint_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectHint"];
+                };
+            };
+        };
+    };
+    start_timing_v1_voice_sessions__session_id__start_timing_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StartTiming"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             204: {

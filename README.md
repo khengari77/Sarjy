@@ -120,6 +120,12 @@ someone who finished today's Wordle keep playing: asking to play gives the daily
 first and then random rounds with their own word; "play today's Wordle" always
 gives the daily, and rounds never count toward the streak; see
 [wordle-rounds.md](docs/codebase/api/platform/wordle-rounds.md).
+`ADAPTIVE_GREETING_ENABLED` (default off, no migration) makes the browser's
+pre-recorded greeting wait on a slow network, so the short "Hi again" clip ends
+near the moment Sarjy is ready rather than leaving silence after it. The browser
+learns how long its recent calls took to connect, probes the LiveKit edge once
+when the page opens, and says "Almost ready…" if Sarjy is slower still; see
+[greeting.md](docs/codebase/web/voice-and-chat/greeting.md).
 
 TTS characters are reserved before text reaches the synthesis provider; when the
 ledger refuses, no text is forwarded. Model reservations are issued in the

@@ -233,7 +233,67 @@ immediately, otherwise a timer is set.
 | `GreetingHoldReason` | Why the hold released. | — | `'connected'` or `'timeout'`; used in a timer mark. |
 | `GreetingHoldDeps` | Hold inputs. | — | `pressedAt` anchors the deadline; `remembered`, `now` and `maxHoldMs` are injectable. |
 | `GreetingHold` | Hold handle. | — | `connected`, `responded`, `cancel`; getters `greeting`, `promise`, `outcome`. |
-| `createGreetingHold(deps)` | Implements the hold. | deps -> `GreetingHold` | At most one clip; a cancelled hold can never play. |
+| `createGreetingHold(deps)` | Implements the hold. | deps -> `GreetingHold` | At most one clip; a cancelled hold can never play. With `deps.delayFor` (adaptive timing) the deadline is per clip kind: armed from the remembered kind, and re-armed when the server's intro names its kind. `startedAt` reports when the clip began. |
+
+## Adaptive greeting timing (`ADAPTIVE_GREETING_ENABLED`)
+
+**The problem.** On a slow network the fixed rule starts the short "Hi again"
+clip (1.8–2.7 s) at 1.5 s. The clip ends long before Sarjy is ready, leaving
+silence under "Connecting…" with the microphone still closed. Silence before
+the greeting reads as the call dialling; silence after it reads as a broken
+call. So with the switch on, the clip is scheduled to end about when Sarjy is
+expected to be ready.
+
+**Off.** The connect hint is `{enabled: false}`, so no probe runs,
+`greetingTiming()` is null, the hold gets no `delayFor`, and everything stays
+as described above.
+
+**Pieces:**
+- [`voice/connectHistory.ts`](../../../../apps/web/src/lib/voice/connectHistory.ts):
+  - It stores this browser's recent call starts in localStorage
+    (`CONNECT_HISTORY_KEY`, `ConnectSample`): the milliseconds from the hold's
+    start to Sarjy listening.
+  - `MAX_SAMPLES` is 8, `MAX_SAMPLE_AGE_MS` is 7 days, and samples over 60 s
+    are dropped as failed starts.
+  - `recordConnect` keeps one sample and `readConnectHistory` reads them.
+  - `historyEstimateMs` returns the 75th percentile once there are
+    `MIN_SAMPLES` (3).
+- [`voice/connectProbe.ts`](../../../../apps/web/src/lib/voice/connectProbe.ts):
+  - `startConnectProbe` runs once per page, called from `studio.ts` after the
+    settings load. It asks `GET /v1/voice/connect-hint` (`ConnectHint`).
+  - When adaptive timing is on, `measureRtt` times two HEAD requests to the
+    LiveKit edge (`edgeUrl` turns `wss://` into `https://`) and keeps the
+    faster. The first warms DNS and TLS, which also speeds the real call's
+    connect. `navigator.connection.rtt` is the fallback.
+  - `greetingTiming()` returns a `GreetingTiming`: the expected readiness, its
+    source (`history`, `probe` or `fixed`) and the probe round trip.
+  - `resetConnectProbe` is for tests.
+- [`voice/greetingSchedule.ts`](../../../../apps/web/src/lib/voice/greetingSchedule.ts) (pure):
+  - `expectedReadyMs` uses the history first, then
+    `PROBE_BASE_MS + PROBE_ROUND_TRIPS × rtt`, else unknown.
+  - `holdDelayMs` keeps `MIN_HOLD_MS` (1.5 s) for an unknown estimate or the
+    full introduction.
+  - For a short clip (`GreetingKind`) it returns
+    the expected time minus `SHORT_CLIP_MS` (2.3 s) and `LEAD_MS` (0.3 s), clamped between `MIN_HOLD_MS` and
+    `MAX_HOLD_MS` (6 s).
+  - Sarjy becoming ready still releases the clip at once.
+
+**During a call**
+([`voice/adaptiveStart.ts`](../../../../apps/web/src/lib/voice/adaptiveStart.ts),
+used by `sessionAttempt.ts`): `createAdaptiveStart` returns an `AdaptiveStart`
+for a microphone call while adaptive timing is on, and null otherwise.
+- The hold's clock starts when the hold does, after any microphone prompt, not
+  at the press.
+- When Sarjy is ready, the start is recorded with `recordConnect`, and the
+  timings are sent with `sendStartTiming` (`StartTimingReport`).
+- If the clip ended first, `waitingAfterGreeting` makes the stage say "Almost
+  ready…". After `SLOW_CONNECT_AFTER_MS` (8 s), `slowConnect` says "Slow
+  connection, still connecting…".
+- `responded`, `greetingSettled`, `ready` and `finish` are the attempt's hooks
+  into it. `startSessionAttempt` calls `finish` in a `finally`, so a cancelled,
+  failed or superseded attempt never leaves its label behind. Only the attempt
+  that raised the label, and only while it is still current, clears it; cancel
+  (`cancelConnection`) and `resetCallState` clear both flags themselves.
 
 ## voice/greetingHarness.ts
 
