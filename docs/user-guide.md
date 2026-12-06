@@ -22,6 +22,8 @@ settings and retry.
 
 On a phone the top bar shows the conversations button (☰), the name, **Memory** and **More** (⋯). More holds the
 light/dark theme, **Settings**, **What you can say** and **Sign out**. Picking a chat from the list closes the list.
+Opening a chat that already has messages shows them on the main screen, with a small orb above the message box; tap it
+to talk. During a call the orb grows and the messages stay in view.
 
 ## Things you can say
 

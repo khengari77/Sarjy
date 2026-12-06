@@ -714,3 +714,73 @@ select {
   justify-content: flex-end;
   gap: 8px;
 }
+
+/* The phone chat screen. Measured: below 656px the 328px drawer covers more
+   than half the screen, so a chat's messages belong on the stage itself rather
+   than only in the Transcript tab. At ≤655px a chat with messages lists them
+   above a compact orb docked over the composer; the orb grows during a call and
+   the one-line caption steps aside (the list already shows it). Wider screens
+   never show the list. */
+.stage-messages {
+  display: none;
+}
+
+@media (max-width: 655px) {
+  .voice-stage[data-messages='true'] {
+    justify-content: flex-start;
+    padding-top: 12px;
+    /* Only the message list scrolls; the orb stays put above the composer. */
+    overflow-y: hidden;
+  }
+
+  .voice-stage[data-messages='true'] .stage-messages {
+    display: block;
+    flex: 1 1 auto;
+    width: 100%;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 12px 2px 16px;
+    text-align: start;
+    /* Messages fade out at the list's edges instead of being cut by the header or the orb's halo. */
+    mask-image: linear-gradient(to bottom, transparent 0, #000 12px, #000 calc(100% - 16px), transparent 100%);
+  }
+
+  .voice-stage[data-messages='true'] .orb-zone {
+    flex: 0 0 auto;
+  }
+
+  .voice-stage[data-messages='true'] .orb-block {
+    margin-top: 0;
+    padding-top: 12px;
+  }
+
+  .voice-stage[data-messages='true'] .orb-wrap {
+    --orb-size: var(--orb-compact);
+  }
+
+  .voice-stage[data-messages='true'][data-call='true'] .orb-wrap {
+    --orb-size: var(--orb-call);
+  }
+
+  .voice-stage[data-messages='true'] .status-line {
+    margin-top: var(--space-sm);
+  }
+
+  .voice-stage[data-messages='true'] .caption-slot {
+    min-height: 0;
+    margin-top: 0;
+    padding-top: var(--space-sm);
+  }
+
+  .voice-stage[data-messages='true'] .caption-bubble {
+    display: none;
+  }
+}
+
+/* Short phones keep more of the conversation visible during a call. */
+@media (max-width: 655px) and (max-height: 699px) {
+  .voice-stage[data-messages='true'][data-call='true'] .orb-wrap {
+    --orb-size: calc(var(--orb-call) * 0.8);
+  }
+}

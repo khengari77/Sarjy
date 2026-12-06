@@ -92,6 +92,9 @@
   --header-height: 68px;
   --orb-desktop: 290px;
   --orb-mobile: 220px;
+  /* The phone chat screen (≤655px with messages): a docked orb, larger during a call. */
+  --orb-compact: 72px;
+  --orb-call: 140px;
   --font-size-caption: 12px;
   --font-size-body: 14px;
   --font-size-heading: 25px;
