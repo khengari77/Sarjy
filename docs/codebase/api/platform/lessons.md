@@ -17,6 +17,9 @@ When the switch is off, nothing changes:
 | [`apps/api/app/routes/lessons.py`](../../../../apps/api/app/routes/lessons.py) | `POST /internal/agent/tool/start_lesson`, the worker's tool route. |
 | [`migrations/versions/0028_lessons.py`](../../../../migrations/versions/0028_lessons.py) | The `lessons` table (`Lesson` in `infrastructure/database.py`), closed to the Data API by RLS. |
 | [`services/voice-agent/lessons.py`](../../../../services/voice-agent/lessons.py) | `LessonTools`, mixed into `SarjyAgent`: the `start_lesson` model tool. |
+| [`apps/api/app/domain/lesson_reviews.py`](../../../../apps/api/app/domain/lesson_reviews.py) | Pure: review greeting, review block, grader prompt and parser, Leitner boxes. |
+| [`apps/api/app/services/lesson_reviews.py`](../../../../apps/api/app/services/lesson_reviews.py) | Choose a call's due point, the background grader, list and delete points. |
+| [`migrations/versions/0030_lesson_points.py`](../../../../migrations/versions/0030_lesson_points.py) | The `lesson_points` table (`LessonPoint`), closed to the Data API by RLS. |
 
 ## Why it was built this way
 
@@ -95,7 +98,10 @@ two steps in one turn, so it now reports the highest step understood.
   subquery both `active_lesson` and turn start use.
 - `turn_in_lesson` reads `lesson_id` from a turn's snapshot.
 - `ask_deepseek` is one JSON-mode `deepseek-flash` call; any failure is `None`.
-- `_reserved` reserves the request in the DeepSeek daily ledger first, like titles.
+- `reserve_spend` reserves the request in the DeepSeek daily ledger first, like titles (the review grader uses it
+  too).
+- `save_passed_points` keeps the steps the tracker just passed as review points (see below), in the same commit as
+  the progress; `insert_ignore` on `(lesson_id, step_index)` means a replay never resets a point's schedule.
 - `write_lesson_map` and `track_lesson_turn` are background tasks modelled on `generate_conversation_title`:
   - one at a time per lesson (`_IN_FLIGHT`);
   - no database connection held across the provider call;
@@ -168,6 +174,56 @@ fixed instructions.
 - **Erasing.** `delete_conversation` deletes the chat's lessons (`_blank_conversation_text`), and `reset_account`
   deletes the owner's.
 
+## Review in later chats (`lesson_points`)
+
+Every step the tracker marks passed becomes a point: its topic, key point and check question, in Leitner box 1 and
+due a day later. A later call can open with one due point's question, and the answer moves the point.
+
+**Domain (`app/domain/lesson_reviews.py`, pure):**
+- `REVIEW_DAYS = (1, 3, 7, 21)`: the wait for boxes 1 to 4. `next_review` moves a point up a box on `passed`, back
+  to box 1 on `missed`, and keeps the box but waits a day on `none` (the user talked about something else) or on a
+  failed grade. `clamp_box` keeps a stored box in range; `first_due` dates a new point.
+- `CallReview` is what a call carries: point id, topic, question and point. `call_review_from_json` validates the
+  stored copy.
+- `review_greeting` is "Hi again! Quick one from your {topic} lesson: {question}", built from the stored words with
+  no model call (`_sentence` adds the question mark). The bounded texts keep it one short spoken line.
+- `review_block` is the code-owned frame for the first turn after it: the question, the point it checks, "say in a
+  few words whether they got it; if not, give the point back kindly", no further review question, and leave it if
+  the user talks about something else.
+- `grader_messages` and `parse_review_result` are the grader's prompt and strict parser.
+
+**Choosing the call's point (call start, not the turn path).** `register_voice_routes`'s session start calls
+`_plan_greeting`: for a returning user (the short greeting) with the switch on, `due_review` reads the most overdue
+point (one read on `ix_lesson_points_owner_due`). When there is one, `CallReview.as_json()` is stored on the voice
+session's pipeline under `lesson_review`, and the browser gets `intro: null`: its greeting clips are fixed
+recordings, so the worker speaks this one. Otherwise `_plan_intro` runs as before.
+
+**The greeting.** The bootstrap reads it back with `call_review` and replaces the short greeting's text with
+`review_greeting`. The worker speaks it with `play_greeting` like any greeting; no worker change was needed.
+
+**The review turn.** Turn start's `_take_review` takes `unclaimed_review` from the voice session row the locked
+statement already loaded, so no extra read is added. `_lesson_extra` appends the block last, after any lesson
+block, and the snapshot gets `lesson_review_point`. While the Wordle popup is open the block is left out.
+Finalize's `_claim_review` uses the review up (`lesson_review_turn` on the pipeline, in finalize's own commit) at
+the first reply finalized as `completed`, whether or not that turn carried the block. So an early turn that is
+retired (finalized as `failed`) never uses it up, and a question asked at call start is never brought up several
+turns later.
+
+**Grading.** `_schedule_review_grader` runs `grade_review` after a completed review turn. It is built like the
+tracker: one per point (`_IN_FLIGHT`), no connection held across the provider call, and it never raises. `_grade`
+writes through an `UPDATE` guarded on the box and due time it read.
+
+**Memory.** `turn_in_review` makes the memory observer and the temporary-memory producer skip the turn, and the
+automatic-memory rule is left out of it, as in a lesson turn.
+
+**Points in the API.** `GET /v1/lesson-points` (`list_points`, newest first, as `LessonPoints` of `LessonPointView`)
+and `DELETE /v1/lesson-points/{id}` (`delete_point`, 404 for another person's or a missing point). Both answer 404
+`LESSONS_DISABLED` while the switch is off. Deleting a chat deletes its lessons' points, and resetting the account
+deletes all of them.
+
+**Off.** No point is saved (the tracker never runs), session start reads nothing, the greeting, the prompt and the
+snapshot are unchanged, and a `lesson_review` left on a session is ignored.
+
 ## Worker
 
 The bootstrap carries `"lessons": true` only when the switch is on, and the worker passes
@@ -184,4 +240,5 @@ not predicted: the lesson block changes the next prompt.
 
 - Writing a map takes one `deepseek-flash` call (two if the first answer is invalid).
 - Each lesson turn takes one small tracker call.
+- Each review takes one small grader call (at most one per call).
 - Each call reserves `deepseek_request_micro_usd` in the daily ledger, like titles.

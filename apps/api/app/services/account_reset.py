@@ -23,6 +23,7 @@ from app.infrastructure.database import (
     ContextSnapshot,
     Conversation,
     Lesson,
+    LessonPoint,
     Memory,
     MemoryCaptureDecision,
     MemoryTerm,
@@ -68,6 +69,7 @@ async def reset_account(db: AsyncSession, *, owner_id: str) -> None:
         await db.execute(delete(UserSetting).where(UserSetting.owner_id == owner_id))
         await db.execute(delete(WordleGuess).where(WordleGuess.owner_id == owner_id))
         await db.execute(delete(WordleGame).where(WordleGame.owner_id == owner_id))
+        await db.execute(delete(LessonPoint).where(LessonPoint.owner_id == owner_id))
         await db.execute(delete(Lesson).where(Lesson.owner_id == owner_id))
         await db.execute(delete(ToolCall).where(ToolCall.turn_id.in_(turns)))
         await db.execute(delete(ContextSnapshot).where(ContextSnapshot.turn_id.in_(turns)))

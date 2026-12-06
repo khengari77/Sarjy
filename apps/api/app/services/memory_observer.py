@@ -28,6 +28,7 @@ from app.domain.memory_observer import (
 from app.domain.memory_policy import Decision, Sensitivity, classify_sensitivity, combine, has_long_number
 from app.infrastructure.database import ContextOperation, Conversation, MemoryWriteRequest, ToolCall, Turn
 from app.services.budget import reserve
+from app.services.lesson_reviews import turn_in_review
 from app.services.lessons import turn_in_lesson
 from app.services.memory import MemoryService
 from app.services.memory_capture import MemoryCaptureError, decided_proposal_token
@@ -252,7 +253,7 @@ async def _eligible_text(
         if turn is None or turn.conversation_id != conversation_id or turn.role != "user":
             return None
         # A Wordle guess or an answer to a lesson's check question is never a fact about the user.
-        if turn_armed_memory_proposal(turn) or turn_in_wordle(turn) or turn_in_lesson(turn):
+        if turn_armed_memory_proposal(turn) or turn_in_wordle(turn) or turn_in_lesson(turn) or turn_in_review(turn):
             return None
         if is_app_command(turn.text):
             return None
