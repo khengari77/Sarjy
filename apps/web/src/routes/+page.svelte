@@ -197,6 +197,7 @@
       audioBlocked={voice.audioBlocked}
       {pendingIntent}
       turns={conversation.turns}
+      conversationId={conversation.current}
       provisional={voice.provisional}
       greeting={voice.greeting}
       captionsVisible={commands.state.settings.captions_visible}
