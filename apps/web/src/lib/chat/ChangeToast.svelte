@@ -2,6 +2,7 @@
   import { onDestroy } from 'svelte';
   import type { CommandSession } from '../commands/commandSession.svelte';
   import { createChangeToastTiming } from './changeToastTiming';
+  import CloseButton from '../ui/CloseButton.svelte';
   import { wordsFor } from './words';
 
   let { session }: { session: CommandSession } = $props();
@@ -52,9 +53,7 @@
             {words.undo}
           </button>
         {/if}
-        <button type="button" class="change-dismiss" aria-label={words.dismiss} onclick={() => session.dismissChange()}>
-          ×
-        </button>
+        <CloseButton class="change-dismiss" label={words.dismiss} onclick={() => session.dismissChange()} />
         {#if session.changeError}
           <p class="change-error" role="alert">{session.changeError}</p>
         {/if}
@@ -157,26 +156,6 @@
   }
 
   .change-undo:hover:enabled {
-    background: var(--surface-hover);
-  }
-
-  .change-dismiss {
-    width: 26px;
-    height: 26px;
-    font-size: var(--text-lg);
-    line-height: 1;
-    color: var(--text-muted);
-  }
-
-  /* Touch pointers get the same 44px target as Undo. */
-  @media (pointer: coarse) {
-    .change-dismiss {
-      width: 44px;
-      height: 44px;
-    }
-  }
-
-  .change-dismiss:hover {
     background: var(--surface-hover);
   }
 

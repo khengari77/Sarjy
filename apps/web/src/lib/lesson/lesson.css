@@ -59,6 +59,11 @@
   font-weight: 600;
 }
 
+.lesson-mark svg {
+  width: 14px;
+  height: 14px;
+}
+
 .lesson-mark {
   display: inline-grid;
   flex: 0 0 auto;

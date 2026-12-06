@@ -1,4 +1,7 @@
 <script lang="ts">
+  import Plus from '../ui/icons/Plus.svelte';
+  import Chat from '../ui/icons/Chat.svelte';
+  import More from '../ui/icons/More.svelte';
   import { getContext, tick } from 'svelte';
   import './history.css';
   import type { Conversation } from '../api';
@@ -198,9 +201,7 @@
   <DrawerCloseButton panel="left" />
 
   <button class="new-chat" disabled={busy} onclick={create}>
-    <svg class="new-chat-icon" aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none">
-      <path d="M12 5.5v13M5.5 12h13" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
-    </svg>
+    <span class="new-chat-icon"><Plus /></span>
     <span>New conversation</span>
   </button>
 
@@ -236,14 +237,7 @@
             disabled={busy}
             onclick={() => select(chat.id)}
           >
-            <svg class="chat-glyph" aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none">
-              <path
-                d="M20.4 11.6a7.6 7.6 0 0 1-7.6 7.6H6.2L3.4 21.5v-9.9a7.6 7.6 0 0 1 7.6-7.6h1.8a7.6 7.6 0 0 1 7.6 7.6Z"
-                stroke="currentColor"
-                stroke-width="1.6"
-                stroke-linejoin="round"
-              />
-            </svg>
+            <span class="chat-glyph"><Chat /></span>
             <span class="title" dir="auto">{chat.title}</span>
           </button>
           <button
@@ -255,10 +249,10 @@
             onclick={(event) => toggleMenu(chat.id, event)}
             onkeydown={(event) => onTriggerKeydown(chat.id, event)}
           >
-            ⋯
+            <More />
           </button>
           {#if menuOpenFor === chat.id}
-            <div class="menu" role="menu" tabindex="-1" bind:this={menuElement} onkeydown={onMenuKeydown}>
+            <div class="menu popover-menu" role="menu" tabindex="-1" bind:this={menuElement} onkeydown={onMenuKeydown}>
               <ChatRowMenu
                 {chat}
                 {words}

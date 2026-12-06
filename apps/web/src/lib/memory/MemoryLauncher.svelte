@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Memory from '../ui/icons/Memory.svelte';
   interface Props {
     open?: boolean;
     /** Exposes the button so the dialog can restore focus to it. */
@@ -20,6 +21,6 @@
   aria-expanded={open}
   onclick={activate}
 >
-  <span aria-hidden="true">◈</span>
+  <Memory />
   <span class="memory-button-label" aria-hidden="true">Memory</span>
 </button>

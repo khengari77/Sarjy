@@ -3,6 +3,7 @@
   import { page } from '$app/state';
   import type { ShellProps } from './shellTypes';
   import ThemeSwitch from './ThemeSwitch.svelte';
+  import { Menu, Sliders } from './icons';
   import HeaderMenu from './HeaderMenu.svelte';
   import SignOut from '../auth/SignOut.svelte';
   import { wordleDialogOpen } from '../wordle/wordleOpen.svelte';
@@ -246,7 +247,7 @@
               aria-controls="shell-left"
               onclick={() => toggle('left')}
             >
-              <span aria-hidden="true">☰</span>
+              <Menu />
             </button>
           {/if}
           <span class="context-label">Voice Context Studio</span>
@@ -272,7 +273,7 @@
               aria-controls="shell-right"
               onclick={() => toggle('right')}
             >
-              <span aria-hidden="true">☷</span>
+              <Sliders />
             </button>
             <HeaderMenu {theme} signOut={Boolean(page.data.protectedMode)} onsettings={openSettings} />
           {/if}

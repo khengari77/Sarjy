@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Check from '../ui/icons/Check.svelte';
   import { onDestroy } from 'svelte';
   import { besideOrb, progressLabel } from './lessonApi';
   import { LessonCardState } from './lessonCard.svelte';
@@ -55,7 +56,9 @@
       <ol class="lesson-steps">
         {#each lesson.steps as step, index (index)}
           <li class:done={step.done} class:current={index === lesson.stepsDone}>
-            <span class="lesson-mark" aria-hidden="true">{step.done ? '✓' : index + 1}</span>
+            <span class="lesson-mark" aria-hidden="true"
+              >{#if step.done}<Check />{:else}{index + 1}{/if}</span
+            >
             <span class="lesson-step-title">{step.title}</span>
             {#if step.done}<span class="sr-only">(done)</span>{/if}
           </li>
