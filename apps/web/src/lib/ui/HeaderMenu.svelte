@@ -5,7 +5,7 @@
   import type { ThemeSession } from './themeSession.svelte';
 
   /**
-   * The phone top bar's "More" menu (≤539px, where the full header no longer fits): the theme, Settings, "What you
+   * The phone top bar's "More" menu (≤559px, where the full header no longer fits): the theme, Settings, "What you
    * can say" and Sign out move here, so the bar keeps only the conversations button, the name, Memory and this
    * button. A WAI-ARIA menu button like the chat row menu: it opens on click or ArrowDown/ArrowUp, moves with the
    * arrow keys, and closes on a choice, Escape, Tab or a tap outside.

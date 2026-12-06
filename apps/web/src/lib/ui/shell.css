@@ -194,9 +194,11 @@
   flex: none;
 }
 
-/* The phone header (≤539px, measured: below 540px the label no longer fits
-   beside the full button cluster) shows the name and a More menu instead of the
-   label, the theme switch, help, settings and Sign out. */
+/* The phone header (≤559px) shows the name and a More menu instead of the
+   label, the theme switch, help, settings and Sign out. Measured on the live
+   site with touch sizing and Sign out shown: the full header needs 540.4px (the
+   label is 134.4px wide); 20px of margin covers phones whose fonts render a
+   little wider. */
 .topbar-brand,
 .header-menu {
   display: none;
@@ -259,7 +261,7 @@
   background: var(--surface-hover);
 }
 
-@media (max-width: 539px) {
+@media (max-width: 559px) {
   .topbar .context-label,
   .topbar .theme-control,
   .topbar .help-button,

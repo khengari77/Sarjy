@@ -2,7 +2,7 @@ import { expect, type Page } from '@playwright/test';
 
 /**
  * Open the right drawer the way a user can at the current width: the header's settings button where it is shown, or
- * More → Settings in the phone header (≤539px), where that button lives in the menu.
+ * More → Settings in the phone header (≤559px), where that button lives in the menu.
  */
 export async function openRightDrawer(page: Page) {
   const toggle = page.getByRole('button', { name: 'Show settings and transcript', exact: true });
