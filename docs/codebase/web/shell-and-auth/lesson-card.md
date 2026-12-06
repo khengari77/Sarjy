@@ -77,6 +77,36 @@ Files: [`LessonCard.svelte`](../../../../apps/web/src/lib/lesson/LessonCard.svel
   - **No flip-flopping:** the stage's width never depends on the card, so changing layout cannot feed back into the
     measurement.
 
+## The "Learned" list (teach-me review)
+
+The memory popup lists the points kept from lessons for a later review (API: `GET /v1/lesson-points` and
+`DELETE /v1/lesson-points/{id}`, see `docs/codebase/api/platform/lessons.md`). `MemoryPanel.svelte` mounts it after
+the saved facts.
+
+### `learnedApi.ts`
+
+- `LearnedPoint` is the read shape: id, topic, point, question, `box` (1 to 4) and `dueAt`.
+- `normalizeLearnedPoints` reads `{points: […]}` strictly. A box outside 1 to 4, a due time that is not a date or a
+  missing field throws `API_RESPONSE_INVALID`.
+- `reviewLabel` turns the due time into "Review due", "Review tomorrow" or "Review in N days" (whole days, rounded
+  up).
+- `createLearnedClient` gives `list()` and `remove(id)`. The default `LearnedRequest` passes `emptyBody: null`, so
+  the delete's 204 is a success. `LearnedClient` is its type.
+
+### `learnedPoints.svelte.ts`
+
+`LearnedPointsState` holds `points`, `loaded`, `disabled`, `error` and `removing` (the ids being deleted).
+- `refresh` reads the list. An older answer never replaces a newer one, and `LESSONS_DISABLED` stops every later
+  read.
+- `remove` deletes one point. It drops the point from the list (also on `LESSON_POINT_NOT_FOUND`, when another tab
+  deleted it first) and bumps the read sequence, so a read already in flight cannot bring it back.
+
+### `LearnedPoints.svelte`
+
+It re-reads when the popup opens or a turn finalises (`active`, `revision`). It renders nothing while the switch is
+off or there are no points. Otherwise it shows a "Learned" heading, a one-line hint, and per point the topic, the
+point, `reviewLabel` and a Delete button. Its styles are the `.learned*` rules in `lesson.css`.
+
 ## Tests
 
 - `lessonApi.test.ts`: the normalizer's accept and reject cases, the labels, `turnsKey`, `besideOrb`, and the client
@@ -88,6 +118,12 @@ Files: [`LessonCard.svelte`](../../../../apps/web/src/lib/lesson/LessonCard.svel
   - a failed read keeps the card;
   - End hides the card even with a read in flight;
   - a failed End shows its message.
+- `learnedApi.test.ts`: the normalizer's accept and reject cases, `reviewLabel`'s day counts, and the client
+  paths.
+- `learnedPoints.svelte.test.ts`: list and delete, the switch-off stop, a failed delete keeps the list, a point
+  already deleted elsewhere is dropped, and an older read never brings back a deleted point.
+- `test/learned-points.spec.ts` (Playwright): the popup lists the points and deletes one; with the switch off the
+  list never shows and is asked only once.
 - `test/lesson-card.spec.ts` (Playwright):
   - the full card on a wide stage;
   - the follow-up picks up the tracker's move;

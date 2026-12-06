@@ -1,5 +1,6 @@
 <script lang="ts">
   import ContextStrip from '../context/ContextStrip.svelte';
+  import LearnedPoints from '../lesson/LearnedPoints.svelte';
   import ChatMemoryMode from './ChatMemoryMode.svelte';
   import DeleteMemoryDialog from './DeleteMemoryDialog.svelte';
   import MemoryCandidateList from './MemoryCandidateList.svelte';
@@ -88,6 +89,8 @@
     onrestore={(row) => void explorer.restore(row.item.id)}
     ondelete={askDelete}
   />
+
+  <LearnedPoints {active} {revision} />
 
   {#if pendingDelete}
     <DeleteMemoryDialog
