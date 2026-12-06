@@ -202,11 +202,12 @@ recordings, so the worker speaks this one. Otherwise `_plan_intro` runs as befor
 `review_greeting`. The worker speaks it with `play_greeting` like any greeting; no worker change was needed.
 
 **The review turn.** Turn start's `_take_review` takes `unclaimed_review` from the voice session row the locked
-statement already loaded, so no extra read is added. It claims the review in the same commit (`lesson_review_turn`
-on the pipeline, under the conversation lock), so a call carries it at most once. A retried turn/start replays the
-snapshot. `_lesson_extra` appends the block last, after any lesson block, and the snapshot gets
-`lesson_review_point`. While the Wordle popup is open the review is claimed and dropped, not carried into a later
-turn.
+statement already loaded, so no extra read is added. `_lesson_extra` appends the block last, after any lesson
+block, and the snapshot gets `lesson_review_point`. While the Wordle popup is open the block is left out.
+Finalize's `_claim_review` uses the review up (`lesson_review_turn` on the pipeline, in finalize's own commit) at
+the first reply finalized as `completed`, whether or not that turn carried the block. So an early turn that is
+retired (finalized as `failed`) never uses it up, and a question asked at call start is never brought up several
+turns later.
 
 **Grading.** `_schedule_review_grader` runs `grade_review` after a completed review turn. It is built like the
 tracker: one per point (`_IN_FLIGHT`), no connection held across the provider call, and it never raises. `_grade`

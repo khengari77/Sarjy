@@ -293,9 +293,33 @@ def test_with_wordle_open_the_review_is_dropped_not_carried_later(tmp_path, grad
         _, headers, _turn = _session(client, file, text="Hello there.")
         _arm_review(file)
         wordle = _next_turn(client, headers, "crane", "request-2", wordle_open=True)
+        _finalize(client, headers, wordle["turn_id"], "C is in the word.")
         later = _next_turn(client, headers, "Back to chatting.", "request-3")
     assert "lesson_review_point" not in wordle["context"] and "lesson_review_point" not in later["context"]
     assert "Review, kept by the application" not in later["context"]["model_request"]["instructions"]
+    assert grader[1] == []
+
+
+def test_a_retired_early_turn_does_not_use_the_review_up(tmp_path, grader):
+    grader[0].append('{"result": "passed"}')
+    file, settings = _enabled(tmp_path)
+    with TestClient(create_app(settings)) as client:
+        _, headers, _turn = _session(client, file, text="Hello there.")
+        _seed_point(file)
+        _arm_review(file)
+        early = _next_turn(client, headers, "Fine grounds", "request-2")
+        retired = client.post(
+            "/internal/agent/turn/finalize",
+            headers=headers,
+            json={"turn_id": early["turn_id"], "text": "", "status": "failed"},
+        )
+        assert retired.status_code == 200, retired.text
+        real = _next_turn(client, headers, "Fine grounds give more surface.", "request-3")
+        assert real["context"]["lesson_review_point"] == "point-1"
+        _finalize(client, headers, real["turn_id"], "Yes, that's it.")
+        after = _next_turn(client, headers, "Thanks.", "request-4")
+    assert "lesson_review_point" not in after["context"]
+    assert len(grader[1]) == 1 and _points(file)[0][5] == 3
 
 
 def test_switched_off_a_stored_review_is_ignored(tmp_path, grader):

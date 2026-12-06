@@ -683,17 +683,24 @@ def _schedule_review_grader(config, background, sessions, user_turn, body) -> No
     )
 
 
-def _take_review(config, voice, turn_id: str, *, wordle_open: bool | None):
-    """Teach-me review: the first turn of a call that opened with a recall question carries its block.
+def _take_review(config, voice, *, wordle_open: bool | None):
+    """Teach-me review: a call that opened with a recall question carries its block until a turn completes.
 
-    The review is claimed with this turn's commit (the conversation is locked), so a call carries it at most once.
-    While Wordle mode replaces the prompt it is dropped, not carried into a later turn.
+    ``_claim_review`` marks it used when a reply is finalized as completed, so an early turn that is retired (finalized
+    as failed) never uses it up. While Wordle mode replaces the prompt the block is left out.
     """
-    pending = unclaimed_review(voice.pipeline) if config.lessons_enabled else None
-    if pending is None:
+    if not config.lessons_enabled or wordle_open is True:
         return None
-    voice.pipeline = {**voice.pipeline, REVIEW_CLAIMED_KEY: turn_id}
-    return pending if wordle_open is not True else None
+    return unclaimed_review(voice.pipeline)
+
+
+def _claim_review(config, voice, user_turn, body) -> None:
+    """The first completed reply of a review call uses the review up (written with finalize's own commit), whether or
+    not that turn carried the block, so a question asked at call start is never brought up several turns later."""
+    if not config.lessons_enabled or body.status != "completed" or user_turn.role != "user":
+        return
+    if unclaimed_review(voice.pipeline) is not None:
+        voice.pipeline = {**voice.pipeline, REVIEW_CLAIMED_KEY: user_turn.id}
 
 
 def _lesson_extra(lesson, review) -> str | None:
@@ -1063,7 +1070,7 @@ def _register_turn_routes(app, *, config: Settings, database, guard, sessions, e
             status="completed",
         )
         pipeline = normalize_pipeline(voice.pipeline)
-        review = _take_review(config, voice, turn.id, wordle_open=body.wordle_open)
+        review = _take_review(config, voice, wordle_open=body.wordle_open)
         instructions, proposal, left_to_observer = _context_instructions(
             config,
             pipeline,
@@ -1226,6 +1233,7 @@ def _register_turn_routes(app, *, config: Settings, database, guard, sessions, e
         if isinstance(record_ids, list) and all(isinstance(value, str) for value in record_ids):
             turn.snapshot = {"derivation": {"turn_id": user_turn.id, "record_ids": record_ids}}
         _supersede_fragment(body, user_turn)
+        _claim_review(config, voice, user_turn, body)
         conversation_id = voice.conversation_id
         db.add(turn)
         try:
