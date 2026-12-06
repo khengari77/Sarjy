@@ -93,7 +93,8 @@ ticked or the user presses Skip.
 | `ticked` | Optimistic tick; no-op when hidden or already ticked; the last step sets `done`, hides it and starts `celebrating`. |
 | `skipped` | Hide and mark skipped. |
 | `celebrationOver` | End the "You're set" moment. |
-| `GET_STARTED_IN_FLOW_MAX_PX` | 897. At this width and below, the open card would cover the orb (measured on the live site at every width from 1199 px down, 6 Dec), so the card moves into the stage's flow. |
+| `GET_STARTED_IN_FLOW_MAX_PX` | 897. At this stage width and below, the open card would cover the orb (measured on the live site at every width from 1199 px down, 6 Dec), so the card moves into the stage's flow. It is the stage's width (the shell's `stage` container), so docked drawers count: at 1280 px with both docked the stage is ~688 px. |
+| `stageInFlow` | Whether a stage element is at most `GET_STARTED_IN_FLOW_MAX_PX` wide; decides whether the card starts folded. |
 
 [`onboarding.svelte.ts`](../../../../apps/web/src/lib/onboarding/onboarding.svelte.ts):
 
@@ -106,8 +107,10 @@ ticked or the user presses Skip.
 
 [`GetStarted.svelte`](../../../../apps/web/src/lib/onboarding/GetStarted.svelte) — no
 props. Loads on mount and renders the steps, the Skip button and the celebration.
-- **Above 897 px** it floats in the stage's top-right corner, as before.
-- **At ≤ `GET_STARTED_IN_FLOW_MAX_PX`** it sits in the stage's flow under the orb
+Placement is a container query on the stage (`.stage-content` is the `stage`
+container), not a viewport media query.
+- **On a stage wider than 897 px** it floats in the stage's top-right corner, as before.
+- **On a stage ≤ `GET_STARTED_IN_FLOW_MAX_PX`** it sits in the stage's flow under the orb
   (`order: 1`, like the lesson strip). The orb shrinks to make room instead of
   being covered, and the card starts folded to its "Get started · n/4" chip.
 - **Opened there,** "Show me what to say" takes the full row as the main action,

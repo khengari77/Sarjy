@@ -32,6 +32,5 @@
   padding: 0.35rem 0.6rem;
   border-radius: var(--radius-control);
   background: var(--surface-hover);
-  border: 1px solid var(--border-subtle);
   color: var(--text-primary);
 }

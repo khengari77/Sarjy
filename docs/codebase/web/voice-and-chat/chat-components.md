@@ -488,7 +488,7 @@ controls, composer dock, side panels and settings widgets. It has no logic.
 
 ### What it groups
 
-- Buttons: `.ghost-button`, `.primary-button`.
+- Buttons: defined once in `lib/ui/controls.css` (`.ghost-button`, `.primary-button` and the rest); chat.css only keeps the compact `.stage-notice` variant.
 - Stage: `.voice-stage`, `.stage-waves`, `.orb-wrap`, `.orb-glow` (one soft
   filled halo, "no outline rings"), `.status-line` (error/offline colours),
   `.icon-action` (44 px targets and a hover/focus label through `::after`),
