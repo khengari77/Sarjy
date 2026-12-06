@@ -48,6 +48,6 @@ export function voiceStatusText(input: VoiceStatusInput): string {
     case 'selected':
       return `Selected voice: ${name}`;
     case 'default':
-      return 'The server-approved default voice is used.';
+      return 'Sarjy uses the default voice.';
   }
 }

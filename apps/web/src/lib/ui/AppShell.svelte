@@ -3,13 +3,15 @@
   import { page } from '$app/state';
   import type { ShellProps } from './shellTypes';
   import ThemeSwitch from './ThemeSwitch.svelte';
+  import HeaderMenu from './HeaderMenu.svelte';
   import SignOut from '../auth/SignOut.svelte';
   import { wordleDialogOpen } from '../wordle/wordleOpen.svelte';
   import { createDrawerSession } from './drawerSession.svelte';
   import { createThemeSession } from './themeSession.svelte';
   import { wrapTab } from './drawerFocus';
   import { observeDockGeometry } from './dockGeometry';
-  import { DRAWER_CLOSE_CONTEXT, type ClosePanel } from './drawerCloseContext';
+  import { DRAWER_CLOSE_CONTEXT, DRAWER_DISMISS_CONTEXT } from './drawerCloseContext';
+  import type { ClosePanel, DismissOverlay } from './drawerCloseContext';
   import MemoryDialog from '../memory/MemoryDialog.svelte';
   import MemoryLauncher from '../memory/MemoryLauncher.svelte';
   import { HelpButton, helpOpen } from '../help';
@@ -30,6 +32,7 @@
     rightOpener = $bindable(null),
     onthemechange,
     onthemeready,
+    onopensettings,
   }: ShellProps = $props();
 
   // SSR renders both panels closed. The saved theme was already stamped on
@@ -69,6 +72,7 @@
   // Both drawer close controls call this one implementation, so focus restore
   // and the pending-close token behave identically for Escape and the button.
   setContext<ClosePanel>(DRAWER_CLOSE_CONTEXT, closePanel);
+  setContext<DismissOverlay>(DRAWER_DISMISS_CONTEXT, dismissOverlay);
 
   // A panel below the dock breakpoint is a modal drawer: the rest of the shell
   // leaves the accessibility tree and the tab order (see `inert` below), and
@@ -108,13 +112,16 @@
   // reopened inside the same tick (open → close → open must not steal focus).
   let focusRestoreToken = 0;
 
-  function opening(panel: 'left' | 'right') {
+  function opening(panel: 'left' | 'right', opener: HTMLElement | null = null) {
     focusRestoreToken += 1;
     if (panel === 'left') leftOpen = true;
-    else [rightOpen, rightOpener] = [true, null]; // the header toggle opens it now
+    else [rightOpen, rightOpener] = [true, opener]; // the header toggle (no opener) or the More menu opens it now
     // Below the dock breakpoint only one overlay drawer can be open at a time.
     if (!docked) [leftOpen, rightOpen] = panel === 'left' ? [true, false] : [false, true];
   }
+
+  // The phone header's More menu: Settings opens the right drawer on that tab; closing returns focus to More.
+  const openSettings = (trigger: HTMLElement | null) => (onopensettings?.(), opening('right', trigger));
 
   function toggle(panel: 'left' | 'right') {
     if (panel === 'left' ? leftOpen : rightOpen) void closePanel(panel);
@@ -139,6 +146,15 @@
     // after the call ends); focus must land on a live element, never <body>.
     const target = opener?.isConnected ? opener : fallback;
     target?.focus({ preventScroll: true });
+  }
+
+  /**
+   * After a choice inside an overlay drawer (a chat picked on a phone), close it so the choice is visible. A docked
+   * rail stays open, and a stage dialog that took over (the live-call switch confirmation) already closed it.
+   */
+  async function dismissOverlay(panel: 'left' | 'right') {
+    await tick();
+    if (overlayPanel === panel && !stageDialogOpen) await closePanel(panel);
   }
 
   const onViewportChange = (event: MediaQueryListEvent) => {
@@ -234,6 +250,7 @@
             </button>
           {/if}
           <span class="context-label">Voice Context Studio</span>
+          <span class="topbar-brand" aria-hidden="true">SARJY</span>
         </div>
         <div class="header-actions">
           <!-- The protected deployment's session control belongs to the header
@@ -249,7 +266,7 @@
           {#if right}
             <button
               bind:this={rightButton}
-              class="icon-button"
+              class="icon-button settings-button"
               aria-label="Show settings and transcript"
               aria-expanded={rightOpen}
               aria-controls="shell-right"
@@ -257,6 +274,7 @@
             >
               <span aria-hidden="true">☷</span>
             </button>
+            <HeaderMenu {theme} signOut={Boolean(page.data.protectedMode)} onsettings={openSettings} />
           {/if}
         </div>
       </header>

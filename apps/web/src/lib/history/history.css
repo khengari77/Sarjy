@@ -439,6 +439,22 @@
   .chat-history .menu-toggle {
     opacity: 0.72;
   }
+
+  /* The always-visible "⋯" sits at the row's end: the title stops before it. */
+  .chat-history .chat-row .chat-item {
+    padding-inline-end: calc(var(--min-tap-target) + 4px);
+  }
+}
+
+/* Overlay drawer (<1200px): the close button sits in the brand row's free end
+   instead of on its own row under the logo. It stays first in focus order. */
+@media (max-width: 1199px) {
+  .sidebar-left .chat-history .drawer-close {
+    position: absolute;
+    top: max(12px, env(safe-area-inset-top));
+    inset-inline-end: 12px;
+    z-index: 1;
+  }
 }
 
 @media (pointer: coarse) {

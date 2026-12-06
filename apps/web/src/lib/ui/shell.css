@@ -188,6 +188,95 @@
   }
 }
 
+/* Header buttons keep their tap size: the label beside them truncates instead
+   (the menu button used to be squeezed into an oval at phone widths). */
+.topbar .icon-button {
+  flex: none;
+}
+
+/* The phone header (≤539px, measured: below 540px the label no longer fits
+   beside the full button cluster) shows the name and a More menu instead of the
+   label, the theme switch, help, settings and Sign out. */
+.topbar-brand,
+.header-menu {
+  display: none;
+}
+
+.topbar-brand {
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.22em;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.header-menu {
+  position: relative;
+}
+
+.header-menu-button span {
+  font-size: 20px;
+  letter-spacing: 0.04em;
+}
+
+.header-menu-list {
+  position: absolute;
+  inset-inline-end: 0;
+  top: calc(100% + 6px);
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  min-width: 200px;
+  padding: 6px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--surface-elevated);
+  box-shadow: 0 10px 30px rgb(0 0 0 / 0.25);
+}
+
+.header-menu-form {
+  display: contents;
+}
+
+.header-menu-list [role='menuitem'] {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: var(--min-tap-target);
+  padding: 0 12px;
+  border: 0;
+  border-radius: calc(var(--radius-control) - 4px);
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 15px;
+  text-align: start;
+  cursor: pointer;
+}
+
+.header-menu-list [role='menuitem']:hover,
+.header-menu-list [role='menuitem']:focus-visible {
+  background: var(--surface-hover);
+}
+
+@media (max-width: 539px) {
+  .topbar .context-label,
+  .topbar .theme-control,
+  .topbar .help-button,
+  .topbar .settings-button,
+  .topbar .signout-form {
+    display: none;
+  }
+
+  .topbar-brand {
+    display: inline;
+  }
+
+  .header-menu {
+    display: inline-flex;
+  }
+}
+
 /* The dock breakpoint keeps the left rail permanently docked, so the drawer
    trigger only belongs to the narrow layouts where it opens an overlay. */
 @media (min-width: 1200px) {

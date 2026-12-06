@@ -134,7 +134,7 @@
         maxlength="120"
         placeholder="Search by voice name or language"
       />
-      <button type="submit" class="ghost-button" disabled={voiceLoading}> Load voices / Search </button>
+      <button type="submit" class="ghost-button" disabled={voiceLoading}> Find voices </button>
     </form>
     <label class="field-label" for="assistant-voice">Choose voice</label>
     <select id="assistant-voice" bind:value={voiceId} disabled={voiceSaving} onchange={onremember}>

@@ -39,4 +39,6 @@ export interface ShellProps {
    * command applies through the same session that persists and resolves it.
    */
   onthemeready?: (control: ThemeControl) => void;
+  /** The phone header's More menu opened the right drawer for Settings: show that tab. */
+  onopensettings?: () => void;
 }

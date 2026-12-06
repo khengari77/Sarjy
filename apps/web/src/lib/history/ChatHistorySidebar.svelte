@@ -1,10 +1,11 @@
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { getContext, tick } from 'svelte';
   import './history.css';
   import type { Conversation } from '../api';
   import { wordsFor } from '../chat/words';
   import ChatRowMenu from './ChatRowMenu.svelte';
   import DrawerCloseButton from '../ui/DrawerCloseButton.svelte';
+  import { DRAWER_DISMISS_CONTEXT, type DismissOverlay } from '../ui/drawerCloseContext';
   import WordleEntry from '../wordle/WordleEntry.svelte';
   import { requestWordleOpen } from '../wordle/wordleOpen.svelte';
   import { deleteFocusIndex, focusAfterDelete, focusConfirmAction } from './deleteFlow';
@@ -64,9 +65,18 @@
   const hasConversations = $derived(conversations.length > 0);
   const noMatches = $derived(hasConversations && filtered.length === 0);
 
+  // Outside the shell (tests, other hosts) there is no overlay to dismiss.
+  const dismissOverlay = getContext<DismissOverlay | undefined>(DRAWER_DISMISS_CONTEXT);
+
   function select(id: string) {
     closeMenu();
     onselect(id);
+    void dismissOverlay?.('left');
+  }
+
+  function create() {
+    oncreate();
+    void dismissOverlay?.('left');
   }
 
   function closeMenu(restoreFocus = false) {
@@ -187,7 +197,7 @@
 <div class="sidebar-inner chat-history" bind:this={listElement}>
   <DrawerCloseButton panel="left" />
 
-  <button class="new-chat" disabled={busy} onclick={oncreate}>
+  <button class="new-chat" disabled={busy} onclick={create}>
     <svg class="new-chat-icon" aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none">
       <path d="M12 5.5v13M5.5 12h13" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
     </svg>

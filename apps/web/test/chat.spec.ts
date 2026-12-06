@@ -95,7 +95,7 @@ test('voice picker search, pagination, saved preference and call payload', async
   await expect(page.locator('.orb-button')).toBeEnabled();
   await page.getByRole('button', { name: 'Show settings and transcript', exact: true }).click();
   await page.getByRole('textbox', { name: 'Search voices' }).fill('British');
-  await page.getByRole('button', { name: 'Load voices / Search', exact: true }).click();
+  await page.getByRole('button', { name: 'Find voices', exact: true }).click();
   await page.getByRole('button', { name: 'Load more', exact: true }).click();
   await page.getByLabel('Choose voice').selectOption('lady-voice');
   await page.reload();

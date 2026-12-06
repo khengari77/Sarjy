@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { openRightDrawer } from './support/header';
 import {
   boxOf,
   boot,
@@ -162,8 +163,7 @@ test('the toast sits below an open drawer', async ({ page }) => {
   await boot(page);
   await showChangeToast(page);
 
-  await page.getByRole('button', { name: 'Show settings and transcript' }).click();
-  await expect(page.locator('#shell-right')).toHaveAttribute('data-open', 'true');
+  await openRightDrawer(page);
   // data-open flips at once but the drawer slides in: hit-testing before the
   // transition ends sees the toast still on top (a flake on slow CI runners).
   // Reading the computed transform forces the style flush that starts the slide, so an empty
@@ -211,7 +211,7 @@ test.describe('the toast stays inside short viewports', () => {
       await showChangeToast(page);
 
       const toast = await expectToastInsideViewport(page);
-      const buttons = page.locator('.topbar button');
+      const buttons = page.locator('.topbar button:visible');
       for (let index = 0; index < (await buttons.count()); index += 1) {
         const button = await boxOf(buttons.nth(index));
         expect(intersects(toast, button), `toast must not cover topbar button ${index}`).toBe(false);

@@ -37,7 +37,7 @@ test('GUI picker and voice selection converge on the same approved-voice state',
 
   await withPage(browser, async (page, backend) => {
     await page.getByRole('button', { name: 'Show settings and transcript', exact: true }).click();
-    await page.getByRole('button', { name: 'Load voices / Search', exact: true }).click();
+    await page.getByRole('button', { name: 'Find voices', exact: true }).click();
     await page.getByLabel('Choose voice').selectOption('approved');
     await expect(page.locator('[data-settings-revision]')).toHaveAttribute('data-settings-revision', '1');
     guiState = await snapshot(page);
