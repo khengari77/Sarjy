@@ -5,6 +5,8 @@ import type { ThemeControl } from './themeSession.svelte';
 export interface ShellProps {
   leftLabel?: string;
   rightLabel?: string;
+  /** The open chat's title for the desktop header ("New chat" when none is open or it has no title yet). */
+  title?: string;
   left?: Snippet;
   stage?: Snippet;
   /** Always-reachable control surface (call controls, composer). */

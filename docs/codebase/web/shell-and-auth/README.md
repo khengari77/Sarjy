@@ -162,7 +162,8 @@ Wordle is left to that dialog.
 
 **Phone header (≤559 px).** The width was measured on the live site (6 Dec)
 with touch sizing and Sign out shown: the full header needs 540.4 px, because
-the "Voice Context Studio" label is 134.4 px wide beside the button cluster.
+the header label (then "Voice Context Studio", 134.4 px wide; since U3 the open chat's
+title, "New chat" by default, truncated with an ellipsis) sits beside the button cluster.
 The first release used ≤539 px, which left the label cut by 0.4 px at 540 px.
 20 px of margin covers phones whose fonts render a little wider. So from 559 px
 down, `shell.css` hides the label, the theme switch, help, the

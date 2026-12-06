@@ -59,6 +59,11 @@
     getConversations: () => conversations!,
   });
   const words = $derived(wordsFor());
+  // The desktop header names the open chat, so it shows where you are. The server's placeholder reads "New chat".
+  const chatTitle = $derived.by(() => {
+    const title = conversation.conversations.find((chat) => chat.id === conversation.current)?.title?.trim();
+    return title && title !== 'New conversation' ? title : 'New chat';
+  });
   // Any finalised turn can save a memory server-side; the panel uses this to
   // invalidate a list it loaded before the save.
   // Panel state is a top-level reactive object so the shell bindings and the
@@ -173,6 +178,7 @@
   stageDialogOpen={pendingIntent !== null}
   leftLabel="Conversations"
   rightLabel="Settings and transcript"
+  title={chatTitle}
   onthemechange={(value) => (theme = value)}
   onthemeready={(control) => (shellTheme = control)}
   onopensettings={() => (commands.state.panelTab = 'controls')}
