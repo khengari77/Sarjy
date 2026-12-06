@@ -122,19 +122,19 @@
     padding: 12px;
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-control);
-    background: color-mix(in srgb, var(--orb-memory) 12%, transparent);
+    background: color-mix(in srgb, var(--text-muted) 12%, transparent);
   }
 
   .proposal-heading {
     margin: 0;
-    font-size: 12px;
+    font-size: var(--text-xs);
     font-weight: 600;
     color: var(--text-muted);
   }
 
   .proposal-text {
     margin: 0;
-    font-size: 14px;
+    font-size: var(--text-md);
     line-height: 1.5;
   }
 
@@ -146,7 +146,7 @@
 
   .proposal-button {
     font: inherit;
-    font-size: 13px;
+    font-size: var(--text-sm);
     min-height: var(--control-height);
     min-width: 44px;
     padding: 0 16px;
@@ -169,12 +169,12 @@
 
   .proposal-button:disabled {
     cursor: progress;
-    opacity: 0.7;
+    opacity: var(--disabled-opacity);
   }
 
   .proposal-error {
     margin: 0;
-    font-size: 12px;
+    font-size: var(--text-xs);
     color: var(--text-primary);
   }
 </style>

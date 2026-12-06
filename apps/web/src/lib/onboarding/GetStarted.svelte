@@ -89,7 +89,7 @@
     color: var(--text-primary);
     background: var(--surface-elevated);
     border: 1px solid var(--border-subtle);
-    border-radius: 12px;
+    border-radius: var(--radius-control);
   }
   .get-started {
     width: min(18rem, calc(100% - 2rem));
@@ -103,7 +103,7 @@
   }
   h2 {
     margin: 0 0 0.5rem;
-    font-size: 1rem;
+    font-size: var(--text-md);
   }
   ul {
     margin: 0;

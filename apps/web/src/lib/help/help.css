@@ -7,7 +7,7 @@
 .help-note {
   margin: 0;
   color: var(--text-muted);
-  font-size: 0.9rem;
+  font-size: var(--text-md);
 }
 
 /* Category titles read as labels, not as things to say: accent bar, small caps, divider. */
@@ -16,11 +16,6 @@
   padding: 0 0 0.35rem 0.6rem;
   border-inline-start: 3px solid var(--accent, var(--focus-ring));
   border-bottom: 1px solid var(--border-subtle);
-  color: var(--accent-text, var(--text-primary));
-  font-size: 0.78rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
 }
 
 .help-section ul {

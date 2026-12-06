@@ -67,7 +67,7 @@
     border-radius: var(--radius-pill);
     background: transparent;
     color: var(--text-muted);
-    font-size: 11px;
+    font-size: var(--text-xs);
     cursor: pointer;
   }
 

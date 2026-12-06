@@ -1,6 +1,6 @@
 .account-title {
   margin: 0 0 var(--space-lg);
-  font-size: 1.4rem;
+  font-size: var(--text-2xl);
   color: var(--text-primary);
 }
 

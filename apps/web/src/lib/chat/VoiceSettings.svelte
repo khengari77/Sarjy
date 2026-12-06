@@ -102,7 +102,7 @@
 <div class="sidebar-inner">
   {#if usage?.enabled}
     <section class="panel-block usage-block">
-      <h2 id="usage-label">Usage</h2>
+      <h2 id="usage-label" class="section-label">Usage</h2>
       <meter
         class="usage-meter"
         min="0"
@@ -119,7 +119,7 @@
     </section>
   {/if}
   <section class="panel-block">
-    <h2>Voice</h2>
+    <h2 class="section-label">Voice</h2>
     <p class="voice-status" data-voice-status={status}>{statusText}</p>
     <form
       class="voice-search"
@@ -175,7 +175,7 @@
   </section>
 
   <section class="panel-block">
-    <h2>Speed</h2>
+    <h2 class="section-label">Speed</h2>
     <label class="field-label" for="assistant-speed">Speaking speed</label>
     <select
       id="assistant-speed"
@@ -198,7 +198,7 @@
   </section>
 
   <section class="panel-block">
-    <h2>{words.memoryMode}</h2>
+    <h2 class="section-label">{words.memoryMode}</h2>
     <span class="field-label" id="memory-mode-label"> Memory capture </span>
     <div class="segmented-control" role="group" aria-labelledby="memory-mode-label">
       {#each MEMORY_MODES as option (option.mode)}
@@ -221,7 +221,7 @@
   </section>
 
   <section class="panel-block">
-    <h2>Display</h2>
+    <h2 class="section-label">Display</h2>
     <label class="toggle-row">
       <input type="checkbox" checked={captionsVisible} onchange={ontoggleCaptions} />
       <span>Show captions</span>
@@ -236,7 +236,7 @@
   .usage-meter {
     width: 100%;
     height: 8px;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     background: var(--surface-elevated);
     border: 1px solid var(--border-subtle);
     accent-color: var(--accent);

@@ -247,7 +247,7 @@ this area; adjacent web modules are referenced from the module pages.
 | file | role |
 | --- | --- |
 | [`apps/web/src/app.html`](../../../../apps/web/src/app.html) | HTML shell, viewport and theme-color metas, pre-paint theme script. |
-| [`apps/web/src/app.css`](../../../../apps/web/src/app.css) | Global stylesheet: Tailwind, tokens, viewport lock, skip link, `sr-only`. |
+| [`apps/web/src/app.css`](../../../../apps/web/src/app.css) | Global stylesheet: Tailwind, tokens, viewport lock, skip link, `sr-only`, and the shared `.section-label`, `.danger-button`, `.error-text` and `.panel-error` classes. |
 | [`apps/web/src/env.ts`](../../../../apps/web/src/env.ts) | `variables`: the server env schema registry. |
 | [`apps/web/src/hooks.server.ts`](../../../../apps/web/src/hooks.server.ts) | `handle`: the request gate and security headers for all three modes. |
 | [`apps/web/src/lib/api.ts`](../../../../apps/web/src/lib/api.ts) | `request<T>`: the browser's JSON client for `/api/v1/`. |

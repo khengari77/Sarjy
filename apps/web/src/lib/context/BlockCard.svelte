@@ -70,7 +70,7 @@
   }
   h3 {
     margin: 0 0 8px;
-    font-size: 14px;
+    font-size: var(--text-md);
   }
   ul {
     display: grid;
@@ -83,11 +83,11 @@
     margin: 4px 0 0;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
-    font-size: 13px;
+    font-size: var(--text-sm);
   }
   .muted {
     margin: 4px 0 0;
-    font-size: 12px;
+    font-size: var(--text-xs);
     color: var(--text-muted);
   }
   .chip {
@@ -96,7 +96,7 @@
     margin-inline-end: 6px;
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-pill);
-    font-size: 11px;
+    font-size: var(--text-xs);
     color: var(--text-muted);
   }
   .chip.new {
@@ -106,7 +106,7 @@
   .link {
     margin-top: 8px;
     font: inherit;
-    font-size: 12px;
+    font-size: var(--text-xs);
     min-height: 32px;
     padding: 4px 10px;
     border: 1px solid var(--border-subtle);

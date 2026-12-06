@@ -47,7 +47,7 @@
     bind:this={element}
   >
     <div class="lesson-head">
-      <p class="lesson-kicker" id="lesson-card-title">Lesson</p>
+      <p class="lesson-kicker section-label" id="lesson-card-title">Lesson</p>
       <h2 class="lesson-topic">{lesson.topic}</h2>
       <p class="lesson-progress" aria-live="polite">{progressLabel(lesson)}</p>
     </div>

@@ -89,7 +89,7 @@
 
   .turn small {
     color: var(--text-muted);
-    font-size: 11px;
+    font-size: var(--text-xs);
     font-weight: 600;
     letter-spacing: 0.04em;
   }
@@ -109,7 +109,7 @@
     margin: 4px 0 0;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
-    font-size: 14px;
+    font-size: var(--text-md);
     line-height: 1.45;
   }
 
@@ -142,7 +142,7 @@
 
   .transcript.stage .turn p {
     margin: 0;
-    font-size: 15px;
+    font-size: var(--text-md);
   }
 
   .traces {
@@ -154,6 +154,6 @@
   .empty {
     margin: 0;
     color: var(--text-muted);
-    font-size: 14px;
+    font-size: var(--text-md);
   }
 </style>

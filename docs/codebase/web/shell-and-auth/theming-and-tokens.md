@@ -125,6 +125,19 @@ keeping scroll containers functional (`scrollbar-width: none`,
 `:focus-visible`, and `.sr-only`, the visually-hidden utility used by the live
 region.
 
+It also holds the shared component classes:
+
+- `.section-label`: the one small-caps heading style (`--text-xs`,
+  `--weight-semibold`, 0.08em tracking, uppercase, `--text-muted`). Used by the
+  sidebar RECENT label, the Settings section titles, the Help category headings
+  and the lesson kicker.
+- `.danger-button`: the destructive action (Reset account, Delete memory): a
+  pill at least `--min-tap-target` tall with `--status-error-text` text and
+  border over a light `--status-error` tint; disabled uses `--disabled-opacity`.
+- `.error-text` and `.panel-error`: `--status-error-text` at `--text-sm`;
+  `.panel-error` is a column block that can carry a Retry button (the history
+  list error).
+
 ## Design tokens — tokens.css
 
 File: [`apps/web/src/lib/ui/tokens.css`](../../../../apps/web/src/lib/ui/tokens.css).
@@ -208,16 +221,23 @@ sets `--wordle-absent-text: var(--text-primary)`.
 | `--header-height` | Topbar and sidebar brand height (68 px). |
 | `--orb-desktop` | Desktop orb diameter (290 px). |
 | `--orb-mobile` | Mobile orb diameter (220 px). |
-| `--font-size-caption` | Caption size (12 px). |
-| `--font-size-body` | Body size (14 px). |
-| `--font-size-heading` | Heading size (25 px). |
+| `--text-xs` … `--text-2xl`, `--text-hero` | Type scale: 12, 13, 15, 17, 20, 24 and 28 px. Components use these, not literal sizes. |
+| `--font-size-caption` | Caption size (`--text-xs`). |
+| `--font-size-body` | Body size (`--text-md`). |
+| `--font-size-heading` | Heading size (`--text-2xl`). |
+| `--weight-regular`, `--weight-medium`, `--weight-semibold` | 400, 500, 600. |
+| `--line-tight`, `--line-body` | Line heights 1.25 (headings) and 1.5 (body). |
+| `--radius-sm` | Small radius (8 px): menu items, chips, small buttons. |
+| `--shadow-sm`, `--shadow-md`, `--shadow-lg` | Elevation: raised controls, menus and toasts, dialogs and drawers. |
+| `--scrim` | Backdrop behind dialogs, sheets and the drawer overlay. |
+| `--disabled-opacity` | Opacity of every disabled control (0.45). |
 | `--font-ui` | UI stack: Inter, system UI, Segoe UI, Roboto, Helvetica, Arial, Noto Sans, Noto Sans Arabic, Noto Naskh Arabic. |
 | `--transition-quick` | 160 ms ease-out for hover and tabs; 0 under reduced motion. |
 | `--transition-state` | 280 ms ease-in-out for surfaces and theme changes; 0 under reduced motion. |
 
-Light overrides only the colour tokens (and sets `color-scheme: light`):
+Light overrides the colour tokens (and sets `color-scheme: light`):
 surfaces, text, borders, accent, status, the Wordle pairs, the orb phases and
-the orb palette.
+the orb palette, plus the lighter `--shadow-*` and `--scrim` recipes.
 
 `apps/web/src/lib/ui/tokens.contrast.test.ts` parses all three blocks and
 enforces `--on-accent` ≥ 4.5:1 on `--accent` and `--accent-hover`, both Wordle

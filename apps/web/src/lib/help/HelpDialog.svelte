@@ -78,7 +78,7 @@
         </p>
         {#each sections as section (section.id)}
           <section class="help-section" aria-labelledby={`help-${section.id}`}>
-            <h3 id={`help-${section.id}`}>{section.label}</h3>
+            <h3 class="section-label" id={`help-${section.id}`}>{section.label}</h3>
             <ul lang="en" dir="ltr">
               {#each section.phrases as phrase (phrase)}
                 <li>&ldquo;{phrase}&rdquo;</li>
