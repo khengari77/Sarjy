@@ -23,6 +23,8 @@ export async function cancelConnection(ctx: CancelContext): Promise<void> {
   state.voiceErrorCode = '';
   state.transportStatus = 'idle';
   state.agentState = null;
+  state.waitingAfterGreeting = false;
+  state.slowConnect = false;
   const session = ctx.takeSession();
   if (session) ctx.clearOwnedLive(session.id);
   // Start the local teardown without awaiting it: media detach happens

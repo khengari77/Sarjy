@@ -24,4 +24,6 @@ export function resetCallState(state: VoiceState) {
   state.activeVoiceName = '';
   state.activeVoiceId = '';
   state.voiceErrorCode = '';
+  state.waitingAfterGreeting = false;
+  state.slowConnect = false;
 }

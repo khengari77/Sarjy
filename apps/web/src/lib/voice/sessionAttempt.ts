@@ -117,7 +117,10 @@ function startHold(
     attempt: context.attempt,
     pressedAt: adaptive ? adaptive.holdStartedAt : (context.pressedAt ?? Date.now()),
     warn,
-    onOutcome,
+    onOutcome: (outcome) => {
+      onOutcome(outcome);
+      adaptive?.greetingSettled(outcome);
+    },
     remembered: readLastIntro,
     ...(adaptive ? { delayFor: adaptive.delayFor } : {}),
   });
@@ -126,14 +129,25 @@ function startHold(
 }
 
 export async function startSessionAttempt(state: VoiceState, deps: ConnectionDeps, context: SessionAttemptContext) {
+  const adaptive = createAdaptiveStart(state, context);
+  try {
+    return await runSessionAttempt(state, deps, context, adaptive);
+  } finally {
+    // Ready, failed, cancelled or superseded: this attempt's waiting label never outlives it.
+    adaptive?.finish();
+  }
+}
+
+async function runSessionAttempt(
+  state: VoiceState,
+  deps: ConnectionDeps,
+  context: SessionAttemptContext,
+  adaptive: AdaptiveStart | null,
+) {
   const voice = deps.getVoice();
   let greetingOutcome: 'ended' | 'failed' | null = null;
   const warnGreetingFailure = greetingWarner();
-  const adaptive = createAdaptiveStart(state, context);
-  const hold = startHold(state, context, adaptive, warnGreetingFailure, (outcome) => {
-    greetingOutcome = outcome;
-    adaptive?.greetingSettled(outcome);
-  });
+  const hold = startHold(state, context, adaptive, warnGreetingFailure, (outcome) => (greetingOutcome = outcome));
   const stopMine = () => stopOwnedGreeting(state, hold?.greeting ?? null, context.greetingPlayer);
   context.timer?.mark('session_request_start');
   // The text-only path keeps the worker greeting; only a microphone call has
@@ -244,7 +258,6 @@ export async function startSessionAttempt(state: VoiceState, deps: ConnectionDep
     // "did not connect"; a live-call failure (such as the microphone) keeps
     // its own code, and a clip cut off mid-way is an ordinary startup error.
     const greetingPlayed = state.live?.id !== config.id && greetingOutcome === 'ended';
-    adaptive?.failed();
     hold?.cancel();
     stopMine();
     if (context.isCurrent()) {

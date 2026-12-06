@@ -174,7 +174,8 @@ is off), the attempt does four things:
   the browser timings to `POST …/start-timing`.
 - If the clip ended while still connecting, it sets `waitingAfterGreeting`,
   then `slowConnect` after `SLOW_CONNECT_AFTER_MS`.
-- It clears both flags on ready or on failure.
+- It clears both flags on ready and on every other exit (failure, cancel,
+  superseded), through a `finally` around `runSessionAttempt`.
 
 See [greeting.md](greeting.md#adaptive-greeting-timing-adaptive_greeting_enabled).
 

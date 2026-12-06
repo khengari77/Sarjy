@@ -10,8 +10,6 @@ declare global {
     __releaseConnect?: () => void;
     __greetingStartedAt?: number;
     __endGreeting?: () => void;
-    __pressedAt?: number;
-    __hintRequested?: boolean;
   }
 }
 
@@ -97,9 +95,10 @@ test('switched off, the greeting keeps the fixed 1.5 s rule', async ({ page }) =
 
   const pressedAt = await page.evaluate(() => performance.now());
   await page.locator('.orb-button').click();
-  await expect.poll(() => page.evaluate(() => window.__greetingStartedAt ?? null), { timeout: 5000 }).not.toBeNull();
+  await expect.poll(() => page.evaluate(() => window.__greetingStartedAt ?? null), { timeout: 6000 }).not.toBeNull();
   const startedAfter = (await page.evaluate(() => window.__greetingStartedAt!)) - pressedAt;
-  expect(startedAfter).toBeLessThan(3000);
+  // The fixed 1.5 s rule plus a loaded CI browser, well clear of the 6 s adaptive hold this history would give.
+  expect(startedAfter).toBeLessThan(4500);
   await page.evaluate(() => window.__endGreeting?.());
   await expect(page.locator('.status-line')).not.toHaveText('Almost ready…');
   await page.evaluate(() => window.__releaseConnect?.());

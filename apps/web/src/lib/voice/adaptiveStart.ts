@@ -24,9 +24,13 @@ export function createAdaptiveStart(
   let sessionResponseAt: number | null = null;
   let greetingEndedAt: number | null = null;
   let slowTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Only the attempt that raised the label clears it, so a superseded attempt never wipes a newer call's label. */
+  let labelled = false;
 
   const clearWait = () => {
     clearTimeout(slowTimer);
+    if (!labelled) return;
+    labelled = false;
     state.waitingAfterGreeting = false;
     state.slowConnect = false;
   };
@@ -43,9 +47,10 @@ export function createAdaptiveStart(
     greetingSettled(outcome: 'ended' | 'failed') {
       greetingEndedAt = Date.now();
       if (outcome !== 'ended' || !options.isCurrent() || state.live !== null || !state.connecting) return;
+      labelled = true;
       state.waitingAfterGreeting = true;
       slowTimer = setTimeout(() => {
-        if (state.waitingAfterGreeting) state.slowConnect = true;
+        if (labelled && options.isCurrent() && state.waitingAfterGreeting) state.slowConnect = true;
       }, SLOW_CONNECT_AFTER_MS);
     },
     /** Sarjy is ready: this start becomes history, so the next call on this network waits about as long. */
@@ -69,7 +74,8 @@ export function createAdaptiveStart(
         source: timing.source,
       }).catch(() => undefined);
     },
-    failed: clearWait,
+    /** Every exit of the attempt (ready, failure, cancel, superseded) ends here; safe to call twice. */
+    finish: clearWait,
   };
 }
 

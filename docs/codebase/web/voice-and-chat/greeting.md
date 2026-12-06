@@ -289,8 +289,10 @@ for a microphone call while adaptive timing is on, and null otherwise.
 - If the clip ended first, `waitingAfterGreeting` makes the stage say "Almost
   ready…". After `SLOW_CONNECT_AFTER_MS` (8 s), `slowConnect` says "Slow
   connection, still connecting…".
-- `ready`, `failed`, `responded` and `greetingSettled` are the attempt's hooks
-  into it.
+- `responded`, `greetingSettled`, `ready` and `finish` are the attempt's hooks
+  into it. `startSessionAttempt` calls `finish` in a `finally`, so a cancelled,
+  failed or superseded attempt never leaves its label behind. Only the attempt
+  that raised the label clears it, and `resetCallState` also clears both flags.
 
 ## voice/greetingHarness.ts
 

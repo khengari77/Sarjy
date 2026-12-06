@@ -88,4 +88,27 @@ describe('adaptive greeting during a call start', () => {
       }),
     );
   });
+
+  it('on: cancelling after the clip ended leaves no label behind, now or later', async () => {
+    vi.useFakeTimers();
+    mocks.greetingTiming.mockReturnValue({ expectedMs: 7000, source: 'history', probeRttMs: 180 });
+    mocks.start.mockResolvedValueOnce(short);
+    const { state, runtime, player, connection } = harness();
+    const gate = deferred();
+    runtime.connectGate = gate.promise;
+    const connecting = connection.connect(true).catch(() => undefined);
+    await vi.advanceTimersByTimeAsync(holdDelayMs(7000, 'short'));
+    player.finish('ended');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(state.waitingAfterGreeting).toBe(true);
+
+    await connection.cancelConnect();
+    expect(state.waitingAfterGreeting).toBe(false);
+    gate.resolve();
+    await connecting;
+    await vi.advanceTimersByTimeAsync(SLOW_CONNECT_AFTER_MS + 100);
+    expect(state.waitingAfterGreeting).toBe(false);
+    expect(state.slowConnect).toBe(false);
+    expect(mocks.record).not.toHaveBeenCalled();
+  });
 });
