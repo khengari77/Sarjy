@@ -160,10 +160,12 @@ except a stage dialog or the Memory popup, so Mute and End keep working while a
 drawer is open. Escape closes only an overlay drawer; Escape in the stage or in
 Wordle is left to that dialog.
 
-**Phone header (≤539 px).** The width was measured on the live site (6 Dec):
-with touch sizing, the "Voice Context Studio" label starts to truncate below
-540 px beside the full button cluster, and it is unreadable below 469 px. So
-from 539 px down, `shell.css` hides the label, the theme switch, help, the
+**Phone header (≤559 px).** The width was measured on the live site (6 Dec)
+with touch sizing and Sign out shown: the full header needs 540.4 px, because
+the "Voice Context Studio" label is 134.4 px wide beside the button cluster.
+The first release used ≤539 px, which left the label cut by 0.4 px at 540 px.
+20 px of margin covers phones whose fonts render a little wider. So from 559 px
+down, `shell.css` hides the label, the theme switch, help, the
 settings toggle and Sign out. It shows the `SARJY` name (`.topbar-brand`) and
 [`HeaderMenu.svelte`](../../../../apps/web/src/lib/ui/HeaderMenu.svelte) in their
 place, so the bar is ☰, the name, Memory and More.
@@ -176,7 +178,7 @@ place, so the bar is ☰, the name, Memory and More.
 - **Help** focuses More before opening, so closing help returns focus there too.
 - **Tap size.** Header buttons have `flex: none`, so the ☰ button keeps its
   circle instead of being squeezed.
-- **Above 539 px** the header is unchanged.
+- **Above 559 px** the header is unchanged.
 
 **Close after a choice.** `drawerCloseContext.ts` also provides
 `DRAWER_DISMISS_CONTEXT` (`DismissOverlay`). The shell's `dismissOverlay(panel)`
@@ -287,7 +289,7 @@ this area; adjacent web modules are referenced from the module pages.
 | [`ThemeSwitch.svelte`](../../../../apps/web/src/lib/ui/ThemeSwitch.svelte) | Header light/dark segmented control. |
 | [`dockGeometry.ts`](../../../../apps/web/src/lib/ui/dockGeometry.ts) | `observeDockGeometry`, `publishDockGeometry`: toast geometry vars. |
 | [`drawerCloseContext.ts`](../../../../apps/web/src/lib/ui/drawerCloseContext.ts) | `DRAWER_CLOSE_CONTEXT`, `ClosePanel`; `DRAWER_DISMISS_CONTEXT`, `DismissOverlay` (close an overlay drawer after a choice). |
-| [`HeaderMenu.svelte`](../../../../apps/web/src/lib/ui/HeaderMenu.svelte) | The phone header's More menu (≤539 px): theme, Settings, "What you can say", Sign out. |
+| [`HeaderMenu.svelte`](../../../../apps/web/src/lib/ui/HeaderMenu.svelte) | The phone header's More menu (≤559 px): theme, Settings, "What you can say", Sign out. |
 | [`drawerFocus.ts`](../../../../apps/web/src/lib/ui/drawerFocus.ts) | `focusableWithin`, `firstFocusable`, `wrapTab`. |
 | [`drawerSession.svelte.ts`](../../../../apps/web/src/lib/ui/drawerSession.svelte.ts) | `createDrawerSession`: focus, Tab, breakpoint and handoff rules. |
 | [`revealTranscript.ts`](../../../../apps/web/src/lib/ui/revealTranscript.ts) | `revealTranscript`: open the Transcript tab and focus it. |
