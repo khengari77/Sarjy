@@ -1,7 +1,18 @@
 import type { VoiceEvent } from '../audio/voice-runtime';
 import { alreadyGuessed, guessRequestId, parseWordleCommand, type WordleCommand } from './wordleCommands';
-import type { WordleGamePort, WordleGameState } from './wordleGamePort';
-import { describeGuess, friendlyError, statusText } from './wordleState';
+import type { WordleGamePort } from './wordleGamePort';
+import { describeGuess, friendlyError } from './wordleState';
+import {
+  guessesLeft,
+  playCommand,
+  releasedAnswer,
+  roundsOn,
+  statusLine,
+  unavailableText,
+  type Say,
+} from './wordleVoiceLines';
+
+export { releasedAnswer } from './wordleVoiceLines';
 
 export interface WordleVoiceDeps {
   game: WordleGamePort;
@@ -48,45 +59,7 @@ interface FinalInput {
   epoch?: number;
 }
 
-type Say = (text: string) => string;
-
 const MAX_SEEN = 200;
-const SIX_GUESSES = 6;
-
-/** The only place that may expose an answer: a terminal state the server released. */
-export function releasedAnswer(state: WordleGameState): string | undefined {
-  return state.view === 'won' || state.view === 'lost' ? state.answer : undefined;
-}
-
-function guessesLeft(state: WordleGameState): number {
-  return state.attemptsRemaining ?? Math.max(0, SIX_GUESSES - state.guesses.length);
-}
-
-function statusLine(state: WordleGameState): string {
-  const status = state.view === 'won' || state.view === 'lost' ? state.view : 'in_progress';
-  return statusText(status, state.guesses.length, releasedAnswer(state), guessesLeft(state));
-}
-
-function unavailableText(state: WordleGameState): string | null {
-  if (state.view !== 'unavailable' && state.view !== 'error') return null;
-  return state.notice || friendlyError(state.view === 'unavailable' ? 'WORDLE_UNAVAILABLE' : 'NETWORK_ERROR');
-}
-
-async function playCommand(deps: WordleVoiceDeps, say: Say): Promise<string> {
-  deps.game.open();
-  await deps.game.ensureLoaded();
-  const state = deps.game.state;
-  const unavailable = unavailableText(state);
-  if (unavailable) return say(unavailable);
-  if (state.view === 'won' || state.view === 'lost') {
-    return say(`Today's Wordle is finished. ${statusLine(state)}`);
-  }
-  return say(
-    state.guesses.length === 0
-      ? "Today's Wordle is ready. Six guesses. Say guess, then a five-letter word."
-      : `Back to today's Wordle. ${statusLine(state)}`,
-  );
-}
 
 async function guessCommand(deps: WordleVoiceDeps, say: Say, word: string): Promise<string> {
   await deps.game.ensureLoaded();
@@ -96,7 +69,8 @@ async function guessCommand(deps: WordleVoiceDeps, say: Say, word: string): Prom
   if (state.view !== 'playing') return say(statusLine(state));
   if (alreadyGuessed(state.guesses, word)) return say(`You already guessed ${word}. ${statusLine(state)}`);
   if (state.busy) return say('One moment, the last guess is still saving.');
-  const outcome = await deps.game.guessWord(word, guessRequestId(deps.scope(), state.puzzleDate, word));
+  // A random round has its own key: the same word in another round of the same day is a new guess.
+  const outcome = await deps.game.guessWord(word, guessRequestId(deps.scope(), state.round ?? state.puzzleDate, word));
   if (outcome.status === 'busy') return say('One moment, the last guess is still saving.');
   if (outcome.status === 'error') return say(state.notice || friendlyError(outcome.code));
   const line = `${describeGuess(outcome.guess)} ${statusLine(state)}`;
@@ -127,6 +101,7 @@ async function guessesCommand(deps: WordleVoiceDeps, say: Say): Promise<string> 
 const PROMPTS: Record<Exclude<PendingKind, 'guess'>, string> = {
   reset: "Reset today's game? Say yes to confirm.",
 };
+const ROUND_RESET_PROMPT = 'Start this round over? Say yes to confirm.';
 const DECLINED: Record<PendingKind, string> = {
   reset: "Okay, I won't reset it.",
   guess: 'Okay, not that one. Say your guess again, or spell it.',
@@ -167,6 +142,15 @@ async function revealCommand(deps: WordleVoiceDeps, say: Say): Promise<string> {
  * command is deterministic, idempotent by segment id, and speaks from the
  * server-owned state shared with the stage.
  */
+/** Keep the newest MAX_SEEN transcript keys, so a replayed segment is ignored. */
+function remember(seen: Set<string>, key: string) {
+  seen.add(key);
+  if (seen.size > MAX_SEEN) {
+    const oldest = seen.values().next().value;
+    if (oldest !== undefined) seen.delete(oldest);
+  }
+}
+
 export function createWordleVoice(deps: WordleVoiceDeps) {
   const seen = new Set<string>();
   let pending: PendingKind | null = null;
@@ -177,14 +161,6 @@ export function createWordleVoice(deps: WordleVoiceDeps) {
     deps.speak(text);
     return text;
   };
-
-  function remember(key: string) {
-    seen.add(key);
-    if (seen.size > MAX_SEEN) {
-      const oldest = seen.values().next().value;
-      if (oldest !== undefined) seen.delete(oldest);
-    }
-  }
 
   function setPending(kind: PendingKind | null, word: string | null = null) {
     pending = kind;
@@ -209,7 +185,7 @@ export function createWordleVoice(deps: WordleVoiceDeps) {
 
   function ask(kind: Exclude<PendingKind, 'guess'>): string {
     setPending(kind);
-    return say(PROMPTS[kind]);
+    return say(kind === 'reset' && deps.game.state.round ? ROUND_RESET_PROMPT : PROMPTS[kind]);
   }
 
   async function confirm(): Promise<string> {
@@ -223,7 +199,15 @@ export function createWordleVoice(deps: WordleVoiceDeps) {
   async function execute(command: WordleCommand): Promise<VoiceResult> {
     switch (command.kind) {
       case 'play':
-        return { handled: true, command: command.kind, spoken: await playCommand(deps, say) };
+        // A random-rounds row means what it did before while the server has rounds off.
+        if (command.fallback !== undefined && !(await roundsOn(deps.game))) {
+          return command.fallback ? execute(command.fallback) : { handled: false, ignored: 'unrecognized' };
+        }
+        return {
+          handled: true,
+          command: command.kind,
+          spoken: await playCommand(deps.game, say, command.mode ?? 'any'),
+        };
       case 'guess':
         if (!command.spelled) {
           return { handled: true, command: command.kind, spoken: await askGuess(command.word) };
@@ -272,7 +256,7 @@ export function createWordleVoice(deps: WordleVoiceDeps) {
   async function handleFinalized(input: FinalInput): Promise<VoiceResult> {
     const key = input.segmentId ? `${input.epoch ?? 0}:${input.segmentId}` : null;
     if (key && seen.has(key)) return { handled: false, ignored: 'duplicate' };
-    if (key) remember(key);
+    if (key) remember(seen, key);
 
     const command = parseWordleCommand(input.text, { active: deps.game.state.open });
     if (!command) {

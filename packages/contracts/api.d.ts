@@ -1061,23 +1061,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/wordle/stats": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Stats */
-        get: operations["stats_v1_wordle_stats_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/wordle/guesses/check": {
         parameters: {
             query?: never;
@@ -1110,6 +1093,43 @@ export interface paths {
          * @description What "reveal the answer" or "I give up" says: a hint mid-game, the answer only once the game is over.
          */
         get: operations["hint_v1_wordle_hint_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/wordle/play": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Play Wordle
+         * @description Show the game the user asked for: today's daily first, then random rounds (WORDLE_RANDOM_ENABLED).
+         */
+        post: operations["play_wordle_v1_wordle_play_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/wordle/stats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Stats */
+        get: operations["stats_v1_wordle_stats_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1342,6 +1362,8 @@ export interface components {
             guess: string;
             /** Request Id */
             request_id: string;
+            /** Game Id */
+            game_id?: string | null;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -1628,6 +1650,15 @@ export interface components {
              * @enum {string}
              */
             kind: "OpenMemoryExplorer";
+        };
+        /** PlayInput */
+        PlayInput: {
+            /**
+             * Mode
+             * @default any
+             * @enum {string}
+             */
+            mode: "any" | "daily" | "new";
         };
         /** ProposeContextExclusion */
         ProposeContextExclusion: {
@@ -2121,6 +2152,8 @@ export interface components {
              * @default false
              */
             confirm: boolean;
+            /** Mode */
+            mode?: ("any" | "daily" | "new") | null;
         };
         /**
          * ResponsePolicy
@@ -4040,26 +4073,6 @@ export interface operations {
             };
         };
     };
-    stats_v1_wordle_stats_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-        };
-    };
     check_v1_wordle_guesses_check_post: {
         parameters: {
             query?: never;
@@ -4094,6 +4107,59 @@ export interface operations {
         };
     };
     hint_v1_wordle_hint_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    play_wordle_v1_wordle_play_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlayInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    stats_v1_wordle_stats_get: {
         parameters: {
             query?: never;
             header?: never;

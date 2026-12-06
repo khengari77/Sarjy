@@ -96,3 +96,14 @@ def test_tone_labels_round_trip_and_tone_cases_run_only_with_tones():
     assert not _valid_case({"text": "x", "expected": "tone:grumpy"})
     assert not any(case["expected"].startswith("tone:") for case in load_cases(None))
     assert any(case["expected"].startswith("tone:") for case in load_cases(None, tones=True))
+
+
+def test_round_labels_and_cases_run_only_with_rounds():
+    from app.domain.ui_routing import UiWordleOpenDecision
+    from jev_ui_eval import _valid_case, label, load_cases
+
+    assert label(UiWordleOpenDecision(daily=True)) == "wordle:daily"
+    assert label(UiWordleOpenDecision()) == "wordle:open"
+    assert _valid_case({"text": "x", "expected": "wordle:daily"})
+    assert not any(case["expected"] == "wordle:daily" for case in load_cases(None))
+    assert any(case["expected"] == "wordle:daily" for case in load_cases(None, rounds=True))

@@ -115,6 +115,11 @@ mode: "teach me how espresso works" starts a spoken lesson that teaches one smal
 piece and one check question at a time. A map writer and a per-turn tracker each
 cost one small DeepSeek call; "stop the lesson" ends it; see
 [lessons.md](docs/codebase/api/platform/lessons.md).
+`WORDLE_RANDOM_ENABLED` (default off, needs migration `0029_wordle_rounds`) lets
+someone who finished today's Wordle keep playing: asking to play gives the daily
+first and then random rounds with their own word; "play today's Wordle" always
+gives the daily, and rounds never count toward the streak; see
+[wordle-rounds.md](docs/codebase/api/platform/wordle-rounds.md).
 
 TTS characters are reserved before text reaches the synthesis provider; when the
 ledger refuses, no text is forwarded. Model reservations are issued in the

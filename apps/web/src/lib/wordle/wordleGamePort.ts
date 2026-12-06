@@ -1,4 +1,4 @@
-import type { WordleGuess, WordleStats } from './wordleApi';
+import type { PlayMode, WordleGuess, WordleStats } from './wordleApi';
 
 export type WordleView = 'loading' | 'playing' | 'won' | 'lost' | 'unavailable' | 'error';
 
@@ -25,6 +25,12 @@ export interface WordleGameState {
   loaded: boolean;
   /** Last reply produced by the voice adapter, for the visible voice status line. */
   voiceReply: string;
+  /** Random rounds are on (the server said so); false until a game is loaded. */
+  rounds: boolean;
+  /** The id of the game on screen. */
+  gameId?: string;
+  /** Set while the game on screen is a random round (its id); undefined for today's daily. */
+  round?: string;
 }
 
 export type GuessOutcome =
@@ -49,4 +55,6 @@ export interface WordleGamePort {
   checkWord(word: string): Promise<boolean | null>;
   /** The server's give-up line: a hint mid-game, the answer once over; null when it could not be fetched. */
   hint(): Promise<string | null>;
+  /** Random rounds on: show the game `mode` asks for (the server decides) and load it. */
+  play(mode: PlayMode): Promise<void>;
 }

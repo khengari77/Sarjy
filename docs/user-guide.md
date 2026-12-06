@@ -85,7 +85,11 @@ Deleting a conversation also removes any memories that belong only to that conve
 - **Settings and transcript:** the right drawer holds your settings and the
   full transcript of the current conversation.
 - **Wordle:** a daily word puzzle opens from the left rail, or by voice during
-  a call. The server keeps the answer and the score.
+  a call. The server keeps the answer and the score. When random rounds are
+  on, asking to play once today's puzzle is done gives you a random word
+  ("play another Wordle", or **New word** on a finished board); "play today's
+  Wordle" always brings back the daily. Random rounds don't count toward your
+  streak.
 
 ## Limits worth knowing
 

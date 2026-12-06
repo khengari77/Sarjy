@@ -343,7 +343,12 @@ def register_worker_routes(
     _register_budget_routes(app, config=config, database=database)
     _register_warm_route(app, config=config, database=database, sessions=sessions)
     _register_session_routes(
-        app, database=database, guard=guard, web_search=config.web_search_enabled, lessons=config.lessons_enabled
+        app,
+        database=database,
+        guard=guard,
+        web_search=config.web_search_enabled,
+        lessons=config.lessons_enabled,
+        wordle_rounds=config.wordle_rounds,
     )
     _register_turn_routes(app, config=config, database=database, guard=guard, sessions=sessions, embedder=embedder)
     _register_command_routes(
@@ -700,7 +705,9 @@ def _register_budget_routes(app, *, config: Settings, database):
             raise HTTPException(429, detail={"code": str(exc)}) from exc
 
 
-def _register_session_routes(app, *, database, guard, web_search: bool = False, lessons: bool = False):
+def _register_session_routes(
+    app, *, database, guard, web_search: bool = False, lessons: bool = False, wordle_rounds: bool = False
+):
     @app.post("/internal/agent/bootstrap")
     async def bootstrap(request: Request, db: AsyncSession = Depends(database)):
         voice = await guard(request, db)
@@ -736,6 +743,8 @@ def _register_session_routes(app, *, database, guard, web_search: bool = False, 
             **({"web_search": True} if web_search else {}),
             # The worker offers its start_lesson tool only when this is true (LESSONS_ENABLED).
             **({"lessons": True} if lessons else {}),
+            # Random Wordle rounds (WORDLE_RANDOM_ENABLED): the worker opens today's daily by name and offers "another".
+            **({"wordle_rounds": True} if wordle_rounds else {}),
         }
 
     @app.post("/internal/agent/intro-played")

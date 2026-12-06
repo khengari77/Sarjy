@@ -85,6 +85,11 @@
     { "text": "guess again", "client": null, "worker": false },
     { "text": "try again", "client": null, "worker": false },
     { "text": "show me the answer", "client": null, "worker": false },
-    { "text": "", "client": null, "worker": false }
+    { "text": "", "client": null, "worker": false },
+    { "text": "Play the daily Wordle.", "client": "play", "worker": true },
+    { "text": "play another wordle", "client": "play", "worker": true },
+    { "text": "Let's play a random Wordle round", "client": null, "worker": false },
+    { "text": "let's play today's Wordle", "client": "play", "worker": true },
+    { "text": "play wordle again", "client": "play", "worker": true }
   ]
 }

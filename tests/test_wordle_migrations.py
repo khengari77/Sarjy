@@ -76,6 +76,8 @@ def test_wordle_migration_upgrades_downgrades_and_matches_models(tmp_path):
         "owner_id",
         "puzzle_date",
         "status",
+        "kind",
+        "answer",
         "created_at",
         "updated_at",
     }
@@ -156,3 +158,50 @@ def test_wordle_uniqueness_constraints(tmp_path):
             except sqlite3.IntegrityError:
                 continue
             raise AssertionError(f"constraint missing for: {statement}")
+
+
+GAME = (
+    "INSERT INTO wordle_games (id, owner_id, puzzle_date, status, created_at, updated_at{extra})"
+    " VALUES ('{id}','owner-1','2026-12-04','{status}','now','now'{values})"
+)
+
+
+def _game(game_id: str, status: str = "in_progress", *, kind: str | None = None) -> str:
+    if kind is None:
+        return GAME.format(id=game_id, status=status, extra="", values="")
+    return GAME.format(id=game_id, status=status, extra=", kind, answer", values=f",'{kind}','CRANE'")
+
+
+def test_rounds_migration_keeps_daily_games_and_allows_rounds(tmp_path):
+    path = tmp_path / "wordle-rounds.db"
+    url = f"sqlite+aiosqlite:///{path}"
+    run_alembic(url, "upgrade", "0028_lessons")
+    with closing(sqlite3.connect(path)) as connection, connection:
+        connection.execute(
+            "INSERT INTO identities (id, token_hash, expires_at) VALUES ('owner-1','hash-1','2030-01-01T00:00:00+00:00')"
+        )
+        connection.execute(_game("daily-1", "won"))
+    run_alembic(url, "upgrade", "head")
+    with closing(sqlite3.connect(path)) as connection, connection:
+        assert connection.execute("SELECT kind, answer FROM wordle_games").fetchall() == [("daily", None)]
+        # Any number of finished rounds on one day, beside the day's one daily game.
+        connection.execute(_game("round-1", "won", kind="random"))
+        connection.execute(_game("round-2", "lost", kind="random"))
+        connection.execute(_game("round-3", kind="random"))
+        for statement in (_game("daily-2"), _game("round-4", kind="random")):
+            try:
+                connection.execute(statement)
+            except sqlite3.IntegrityError:
+                continue
+            raise AssertionError(f"constraint missing for: {statement}")
+        connection.execute(
+            "INSERT INTO wordle_guesses (id, game_id, owner_id, attempt, word, marks, request_id, created_at)"
+            " VALUES ('guess-1','round-3','owner-1',1,'SLATE','[]','request-1','now')"
+        )
+    run_alembic(url, "downgrade", "0028_lessons")
+    with closing(sqlite3.connect(path)) as connection:
+        assert connection.execute("SELECT id FROM wordle_games").fetchall() == [("daily-1",)]
+        assert connection.execute("SELECT count(*) FROM wordle_guesses").fetchone() == (0,)
+        assert "kind" not in columns(path, "wordle_games")
+    run_alembic(url, "upgrade", "head")
+    run_alembic(url, "check")

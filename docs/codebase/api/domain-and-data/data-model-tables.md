@@ -463,18 +463,22 @@ Writers and readers: `services/wordle.py`.
 
 ### `wordle_games` (`WordleGame`)
 
-Writers and readers: `services/wordle.py`.
+Writers and readers: `services/wordle.py`, `services/wordle_rounds.py`.
 
 | Column | Type | Null | Default | Key / notes |
 |---|---|---|---|---|
 | `id` | VARCHAR(36) | no | — | PK |
 | `owner_id` | VARCHAR(64) | no | — | FK -> `identities.id`; no single-column index |
-| `puzzle_date` | VARCHAR(10) | no | — | U with `owner_id` |
+| `puzzle_date` | VARCHAR(10) | no | — | U with `owner_id` for dailies |
 | `status` | VARCHAR(20) | no | "in_progress" | — |
+| `kind` | VARCHAR(10) | no | "daily" | `daily` or `random` (a random round, `WORDLE_RANDOM_ENABLED`) |
+| `answer` | VARCHAR(5) | yes | — | A round's own word; null for a daily (its answer is the puzzle's). Released only once the game is over |
 | `created_at` | VARCHAR(40) | no | `now` | — |
 | `updated_at` | VARCHAR(40) | no | `now` | — |
 
-Constraints/indexes: `uq_wordle_games_owner_date` `(owner_id, puzzle_date)`;
+Constraints/indexes: `uq_wordle_games_owner_daily` `(owner_id, puzzle_date)` WHERE `kind = 'daily'`;
+`uq_wordle_games_owner_open_round` `(owner_id)` WHERE `kind = 'random' AND status = 'in_progress'` (since 0029;
+before it, `uq_wordle_games_owner_date`);
 `ix_wordle_games_owner_status` `(owner_id, status)`;
 `ix_wordle_games_puzzle_date` `(puzzle_date)`.
 

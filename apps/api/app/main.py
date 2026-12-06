@@ -217,7 +217,7 @@ def _jev_ui_classifier(config: Settings, sessions) -> JevUiClient | None:
         return await reserve_jev_request(sessions, limit=config.jev_daily_requests)
 
     # Tones (PERSONA_ENABLED) add the tone family and question to the one request each turn already makes.
-    return JevUiClient(config.jev_api_key, reserve, tones=config.persona_enabled)
+    return JevUiClient(config.jev_api_key, reserve, tones=config.persona_enabled, rounds=config.wordle_rounds)
 
 
 def engine_options(url: str, *, pool_size: int = 15) -> dict:

@@ -76,9 +76,11 @@ from wordle_tools import (
     NO_GUESS_WAITING,
     WORDLE_ALREADY_OPEN,
     WORDLE_FINISHED_NUDGE,
+    WORDLE_FINISHED_ROUNDS_NUDGE,
     WORDLE_GAME_ACTIONS,
     WORDLE_GAME_TOOLS,
     WORDLE_MODE_NUDGE,
+    WORDLE_OPEN_DAILY_DETAIL,
     WORDLE_OPEN_DETAIL,
     WordleTools,
     claims_game_state,
@@ -504,8 +506,11 @@ class SarjyAgent(LessonTools, WordleTools, Agent):
         wordle_finished=None,
         web_search: bool = False,
         lessons: bool = False,
+        wordle_rounds: bool = False,
     ):
         super().__init__(instructions=instructions)
+        # WORDLE_RANDOM_ENABLED on the API (sent in the bootstrap): open today's daily by name, offer another word.
+        self.wordle_rounds = wordle_rounds
         # WEB_SEARCH_ENABLED on the API (sent in the bootstrap): offer the web_search tool. Off, it is never sent.
         self.web_search_enabled = web_search
         # LESSONS_ENABLED on the API (sent in the bootstrap): offer the start_lesson tool. Off, it is never sent.
@@ -1339,12 +1344,15 @@ class SarjyAgent(LessonTools, WordleTools, Agent):
             and self.memory_outcome is None  # the answer to a consent question is still spoken
             and is_yes_or_no(user.text_content or "")
         ):
-            return WORDLE_FINISHED_NUDGE if self.wordle_finished() else NO_GUESS_WAITING
+            return self._finished_nudge() if self.wordle_finished() else NO_GUESS_WAITING
         return None
 
     def _wordle_nudge(self) -> str:
         """The line back to the game: never ask for a guess once today's game is won or lost."""
-        return WORDLE_FINISHED_NUDGE if self.wordle_finished() else WORDLE_MODE_NUDGE
+        return self._finished_nudge() if self.wordle_finished() else WORDLE_MODE_NUDGE
+
+    def _finished_nudge(self) -> str:
+        return WORDLE_FINISHED_ROUNDS_NUDGE if self.wordle_rounds else WORDLE_FINISHED_NUDGE
 
     async def _command_speech(self, command: Mapping[str, Any], turn_id: str) -> str:
         """Apply a command result for ``turn_id`` and return the line to speak.
@@ -1353,6 +1361,9 @@ class SarjyAgent(LessonTools, WordleTools, Agent):
         tool, which opens the popup; the command is not published and its spoken hint covers a failed play.
         With the popup already open it reads the board instead, so the user is never told to open it.
         """
+        if command.get("detail") == WORDLE_OPEN_DAILY_DETAIL:
+            # Today's puzzle by name: shown even when it is done or a random round is on screen.
+            return await self._wordle_direct("wordle-play", turn=turn_id, mode="daily") or command["spoken"]
         if command.get("detail") == WORDLE_OPEN_DETAIL:
             if self.wordle_active():
                 return await self._wordle_direct("wordle-status", turn=turn_id) or WORDLE_ALREADY_OPEN
@@ -1377,6 +1388,8 @@ class SarjyAgent(LessonTools, WordleTools, Agent):
         """
         if not self.wordle_active():
             return None
+        if action == "another":
+            return await self._wordle_direct("wordle-play", turn=turn_id, mode="new")
         return await self._wordle_direct("wordle-hint" if action == "reveal" else action, turn=turn_id)
 
     async def _publish_command(self, command: Mapping[str, Any]) -> None:
@@ -1913,7 +1926,7 @@ class SarjyAgent(LessonTools, WordleTools, Agent):
         if claims_game_state(said):
             return await self._wordle_direct("wordle-status")
         if self.wordle_finished() and ASKS_FOR_GUESS.search(said):
-            return WORDLE_FINISHED_NUDGE
+            return self._finished_nudge()
         return None
 
     async def _wordle_reply_text(self, user, snapshot, chat_ctx, tools) -> str | None:
@@ -2910,6 +2923,7 @@ async def entrypoint(ctx: JobContext):
             client_state=lambda: {**ui.values, "wordle_guess_pending": wordle_state.pending_guess},
             web_search=bootstrap.get("web_search") is True,
             lessons=bootstrap.get("lessons") is True,
+            wordle_rounds=bootstrap.get("wordle_rounds") is True,
         )
         agent.loop_lag.start()
         # Pay for the greeting's speech now, so its first words do not wait for a reserve round trip.

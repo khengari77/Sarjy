@@ -58,6 +58,7 @@ from app.domain.lessons import ENDED_SPOKEN, parse_lesson_stop
 from app.domain.ui_routing import (
     WORDLE_GAME_DETAILS,
     WORDLE_GAME_SPOKEN,
+    WORDLE_OPEN_DAILY_DETAIL,
     WORDLE_OPEN_DETAIL,
     WORDLE_OPEN_SPOKEN,
     UiActionDecision,
@@ -507,8 +508,10 @@ async def _jev_ui_action(
     if isinstance(decision, UiVoiceGenderDecision):
         return await _gendered_voice(decision.gender, request_id, catalog, approved)
     if isinstance(decision, UiWordleOpenDecision) and wordle_enabled:
-        # The worker intercepts WORDLE_OPEN and runs the real play; an older worker just speaks the hint.
-        return unsupported_result(request_id=request_id, detail=WORDLE_OPEN_DETAIL, spoken=WORDLE_OPEN_SPOKEN)
+        # The worker intercepts WORDLE_OPEN (WORDLE_OPEN_DAILY: today's puzzle by name) and runs the real play; an
+        # older worker just speaks the hint.
+        detail = WORDLE_OPEN_DAILY_DETAIL if decision.daily else WORDLE_OPEN_DETAIL
+        return unsupported_result(request_id=request_id, detail=detail, spoken=WORDLE_OPEN_SPOKEN)
     return None
 
 

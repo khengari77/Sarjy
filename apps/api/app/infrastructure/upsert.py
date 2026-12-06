@@ -19,13 +19,20 @@ def insert_for(db: AsyncSession):
     return _insert_for(db)
 
 
-async def insert_ignore(db: AsyncSession, model, values: dict, *, index_elements: list[str] | None = None):
-    """Insert one row and ignore a conflicting row on the backend's dialect."""
+async def insert_ignore(
+    db: AsyncSession, model, values: dict, *, index_elements: list[str] | None = None, index_where=None
+):
+    """Insert one row and ignore a conflicting row on the backend's dialect.
+
+    ``index_where`` names a partial unique index's condition, so the conflict target can infer that index.
+    """
     statement = _insert_for(db)(model).values(**values)
     if index_elements is None:
         statement = statement.on_conflict_do_nothing()
-    else:
+    elif index_where is None:
         statement = statement.on_conflict_do_nothing(index_elements=index_elements)
+    else:
+        statement = statement.on_conflict_do_nothing(index_elements=index_elements, index_where=index_where)
     return await db.execute(statement)
 
 

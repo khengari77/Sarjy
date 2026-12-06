@@ -128,6 +128,8 @@ export function friendlyError(code: string): string {
     case 'WORDLE_RATE_LIMITED':
     case 'RATE_LIMITED':
       return 'Too many guesses just now. Try again in a moment.';
+    case 'WORDLE_GAME_CHANGED':
+      return "The game changed. Here's the current board.";
     case 'WORDLE_REQUEST_CONFLICT':
     case 'WORDLE_GUESS_CONFLICT':
       return 'That guess did not save cleanly. Reload today’s puzzle and check your board.';

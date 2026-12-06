@@ -1,7 +1,19 @@
 from datetime import UTC, datetime
 
 from pgvector.sqlalchemy import Vector
-from sqlalchemy import JSON, BigInteger, Boolean, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import (
+    JSON,
+    BigInteger,
+    Boolean,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    text,
+)
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from app.domain.contracts import SCOPE_GLOBAL
@@ -308,17 +320,40 @@ class WordlePuzzle(Base):
     last_attempt_at: Mapped[str | None] = mapped_column(String(40), nullable=True)
 
 
+# One daily game per owner and puzzle date, and at most one random round in progress per owner (0029).
+WORDLE_DAILY_WHERE = text("kind = 'daily'")
+WORDLE_OPEN_ROUND_WHERE = text("kind = 'random' AND status = 'in_progress'")
+
+
 class WordleGame(Base):
     __tablename__ = "wordle_games"
     __table_args__ = (
-        UniqueConstraint("owner_id", "puzzle_date", name="uq_wordle_games_owner_date"),
+        Index(
+            "uq_wordle_games_owner_daily",
+            "owner_id",
+            "puzzle_date",
+            unique=True,
+            sqlite_where=WORDLE_DAILY_WHERE,
+            postgresql_where=WORDLE_DAILY_WHERE,
+        ),
+        Index(
+            "uq_wordle_games_owner_open_round",
+            "owner_id",
+            unique=True,
+            sqlite_where=WORDLE_OPEN_ROUND_WHERE,
+            postgresql_where=WORDLE_OPEN_ROUND_WHERE,
+        ),
         Index("ix_wordle_games_owner_status", "owner_id", "status"),
         Index("ix_wordle_games_puzzle_date", "puzzle_date"),
     )
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
     owner_id: Mapped[str] = mapped_column(ForeignKey("identities.id"))
+    # The daily puzzle's date; a random round keeps the date of the daily it was started beside.
     puzzle_date: Mapped[str] = mapped_column(String(10))
     status: Mapped[str] = mapped_column(String(20), default="in_progress")
+    kind: Mapped[str] = mapped_column(String(10), default="daily", server_default="daily")
+    # A random round's own answer (never sent while the round is in progress); NULL for a daily game.
+    answer: Mapped[str | None] = mapped_column(String(5), nullable=True)
     created_at: Mapped[str] = mapped_column(String(40), default=now)
     updated_at: Mapped[str] = mapped_column(String(40), default=now)
 

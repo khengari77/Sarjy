@@ -185,3 +185,50 @@ def test_postgres_first_guess_does_not_deadlock_on_game_creation():
             await engine.dispose()
 
     asyncio.run(run())
+
+
+def test_postgres_concurrent_new_rounds_leave_one_open_round():
+    """Two "another word" requests at once: the partial unique index keeps one round in progress, no error."""
+    from app.domain.wordle import PlayMode, WordleStatus
+    from app.infrastructure.database import WordlePuzzle
+    from app.services.wordle_rounds import play
+    from sqlalchemy import update
+
+    async def run():
+        engine = await _engine()
+        sessions = async_sessionmaker(engine, expire_on_commit=False)
+        try:
+            owner = await _owner(sessions)
+            puzzle = WordlePuzzle(puzzle_date=DAY.isoformat(), answer=CRANE, source="test")
+            async with sessions() as db:
+                daily = await ensure_game(db, owner_id=owner, day=DAY)
+                await db.execute(
+                    update(WordleGame).where(WordleGame.id == daily.id).values(status=WordleStatus.LOST.value)
+                )
+                await db.commit()
+
+            async def another():
+                async with sessions() as db:
+                    return await play(db, owner_id=owner, puzzle=puzzle, mode=PlayMode.NEW)
+
+            results = await asyncio.gather(*(another() for _ in range(4)), return_exceptions=True)
+            assert not [result for result in results if isinstance(result, BaseException)], results
+            async with sessions() as db:
+                open_rounds = (
+                    await db.scalars(
+                        select(WordleGame).where(
+                            WordleGame.owner_id == owner,
+                            WordleGame.kind == "random",
+                            WordleGame.status == WordleStatus.IN_PROGRESS.value,
+                        )
+                    )
+                ).all()
+            assert len(open_rounds) == 1
+            # The daily is still one game; a second daily insert for the day is ignored.
+            async with sessions() as db:
+                again = await ensure_game(db, owner_id=owner, day=DAY)
+            assert again.id == daily.id
+        finally:
+            await engine.dispose()
+
+    asyncio.run(run())
