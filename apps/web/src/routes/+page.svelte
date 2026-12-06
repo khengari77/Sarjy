@@ -175,6 +175,7 @@
   rightLabel="Settings and transcript"
   onthemechange={(value) => (theme = value)}
   onthemeready={(control) => (shellTheme = control)}
+  onopensettings={() => (commands.state.panelTab = 'controls')}
 >
   {#snippet left()}
     <HistoryPanel {conversation} {voice} {busy} {selection} onreload={() => run(() => conversations!.retry())} />

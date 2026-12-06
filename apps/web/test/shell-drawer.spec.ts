@@ -69,8 +69,10 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('opening a drawer moves focus inside, makes the shell inert and Escape restores focus', async ({ page }) => {
+  // The overlay drawers below the dock breakpoint; at ≤539px the right trigger lives in the More menu, which
+  // phone-header.spec.ts covers.
   for (const viewport of [
-    { width: 390, height: 844 },
+    { width: 600, height: 844 },
     { width: 900, height: 720 },
   ]) {
     await page.setViewportSize(viewport);
@@ -151,7 +153,7 @@ test('opening a drawer moves focus inside, makes the shell inert and Escape rest
 
 test('every drawer trigger exposes aria-controls that resolves to its own live region', async ({ page }) => {
   for (const viewport of [
-    { width: 390, height: 844 },
+    { width: 600, height: 844 },
     { width: 900, height: 720 },
     { width: 1280, height: 720 },
   ]) {

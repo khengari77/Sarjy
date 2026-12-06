@@ -5,6 +5,8 @@ export type Words = {
   title: string;
   welcomeBack: string;
   intro: string;
+  /** The same line for touch screens ("Tap"). */
+  introTouch: string;
   conversationTitle: string;
   connected: string;
   greeting: string;
@@ -55,6 +57,7 @@ const EN: BaseWords = {
   title: 'Meet Sarjy',
   welcomeBack: 'Welcome back',
   intro: 'Click the orb to start talking.',
+  introTouch: 'Tap the orb to start talking.',
   conversationTitle: 'Your conversation',
   connected: 'Connected',
   greeting: 'Playing the greeting.',
