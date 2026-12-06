@@ -7,7 +7,7 @@ stays listed where you can hide, restore or delete it.
 ## Start
 
 1. Open the app and sign in or create an account when the page asks.
-2. Click the orb (or **Start call**) and allow microphone access when the
+2. Click or tap the orb (or **Start call**) and allow microphone access when the
    browser asks.
 3. Wait for the greeting, then talk. The orb shows what Sarjy is doing:
    listening, thinking or speaking. Captions appear under it.
@@ -19,6 +19,9 @@ stays listed where you can hide, restore or delete it.
 
 If the microphone is blocked, the page says so. Allow it in the browser's site
 settings and retry.
+
+On a phone the top bar shows the conversations button (☰), the name, **Memory** and **More** (⋯). More holds the
+light/dark theme, **Settings**, **What you can say** and **Sign out**. Picking a chat from the list closes the list.
 
 ## Things you can say
 

@@ -22,7 +22,7 @@ test('English smoke selectors reach real controls without starting a call', asyn
       return settings.getAttribute('aria-expanded');
     })
     .toBe('true');
-  await expect(page.getByRole('button', { name: 'Load voices / Search', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Find voices', exact: true })).toBeVisible();
   await expect(page.getByLabel('Choose voice', { exact: true })).toBeVisible();
   const composer = page.getByRole('textbox', { name: 'Write a message…' });
   await expect(composer).toBeEnabled();

@@ -20,8 +20,10 @@ export async function openStoredChat(page: Page, title: string) {
     await expect(toggle).toHaveAttribute('aria-expanded', 'true');
   }
   await item.click();
-  await expect(item).toHaveAttribute('aria-current', 'page');
-  // An overlay drawer left open makes the stage inert; close it so the stage is what the test sees.
+  // An overlay drawer closes itself after the choice (its rows leave the accessibility tree then), so the selection is
+  // read from the DOM rather than by role.
+  await expect(page.locator('#shell-left [aria-current="page"]').filter({ hasText: title })).toHaveCount(1);
+  // A drawer still open makes the stage inert; close it so the stage is what the test sees.
   if ((await toggle.count()) && (await toggle.getAttribute('aria-expanded')) === 'true') {
     await page.keyboard.press('Escape');
     await expect(toggle).toHaveAttribute('aria-expanded', 'false');

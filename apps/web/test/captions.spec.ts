@@ -277,7 +277,7 @@ test('a voice-catalog failure stays in the settings panel and leaves the orb liv
   await startCall(page);
 
   await page.getByRole('button', { name: 'Show settings and transcript', exact: true }).click();
-  await page.getByRole('button', { name: 'Load voices / Search', exact: true }).click();
+  await page.getByRole('button', { name: 'Find voices', exact: true }).click();
   await expect(page.locator('.voice-error')).toBeVisible();
   await expect(page.locator('.status-line')).toHaveAttribute('data-phase', 'listening');
   await expect(page.locator('[data-code="API_UNAVAILABLE"]')).toHaveCount(0);

@@ -9,6 +9,17 @@
   import type { VoiceGreeting } from '../voice/greeting';
   import type { PendingIntent } from './intent';
 
+  // "Tap the orb" on a touch screen, "Click the orb" with a mouse. Read after hydration, so the server's text and
+  // the first client render match; only the words change, never the markup.
+  let touch = $state(false);
+  $effect(() => {
+    const coarse = window.matchMedia('(pointer: coarse)');
+    touch = coarse.matches;
+    const update = (event: MediaQueryListEvent) => (touch = event.matches);
+    coarse.addEventListener('change', update);
+    return () => coarse.removeEventListener('change', update);
+  });
+
   let {
     presentation,
     micLevel,
@@ -170,7 +181,7 @@
         <p class="sr-only" role="status">{words.greeting}</p>
       {/if}
       {#if idleHero && !hasNotice}
-        <p class="intro">{words.intro}</p>
+        <p class="intro">{touch ? words.introTouch : words.intro}</p>
       {/if}
     </div>
 
