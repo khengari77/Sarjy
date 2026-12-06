@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { installRuntime, mockApi } from './support/layoutHarness';
+import { openRightDrawer } from './support/header';
 
 const SETTINGS = {
   speaking_speed: 1,
@@ -76,3 +77,28 @@ test('with tones off the control is not shown', async ({ page }) => {
   await expect(page.getByRole('checkbox', { name: 'Show captions' })).toBeVisible();
   await expect(page.getByLabel('How Sarjy talks')).toHaveCount(0);
 });
+
+for (const viewport of [
+  { width: 390, height: 844 },
+  { width: 1280, height: 800 },
+]) {
+  test(`at ${viewport.width}px Tone follows the voice settings without a blank gap`, async ({ page }) => {
+    await mockData(page, OFFER);
+    await page.setViewportSize(viewport);
+    await page.goto('/');
+    await expect(page.locator('.orb-button[data-renderer]:not([data-renderer="static"])')).toBeVisible({
+      timeout: 30_000,
+    });
+    await openRightDrawer(page);
+    const drawer = page.locator('#shell-right');
+    const tone = drawer.locator('.tone-setting');
+    await tone.scrollIntoViewIfNeeded();
+    const gap = await drawer.evaluate((el) => {
+      const blocks = [...el.querySelectorAll('.sidebar-inner > .panel-block')];
+      const lastVoiceBlock = blocks.at(-1)!.getBoundingClientRect();
+      return el.querySelector('.tone-setting')!.getBoundingClientRect().top - lastVoiceBlock.bottom;
+    });
+    // The sections' own spacing (padding and the 14px gap), not hundreds of pixels of nothing.
+    expect(gap).toBeLessThanOrEqual(48);
+  });
+}

@@ -360,6 +360,14 @@
   overflow: hidden;
 }
 
+/* The Settings tab stacks the voice settings (a .sidebar-inner), Tone and Reset
+   account. The rail's full-height rule would stretch the first block to the
+   drawer's height and leave a blank gap above Tone, so here it is only as tall
+   as its content. */
+.sidebar-right .sidebar-inner {
+  min-height: 0;
+}
+
 .stage {
   flex: 1;
   min-width: 0;

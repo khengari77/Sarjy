@@ -40,3 +40,10 @@ export function skipped(state: OnboardingState): OnboardingState {
 export function celebrationOver(state: OnboardingState): OnboardingState {
   return { ...state, celebrating: false };
 }
+
+/**
+ * At this width and below the open Get started card would cover the orb (measured on the live site at every width
+ * from 1199px down, 6 Dec: it overlaps from 897px), so it sits in the stage's flow under the orb and starts folded.
+ * GetStarted.svelte's media query uses the same number.
+ */
+export const GET_STARTED_IN_FLOW_MAX_PX = 897;

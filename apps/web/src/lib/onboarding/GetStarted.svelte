@@ -1,13 +1,17 @@
 <script lang="ts">
   import { setHelpOpen } from '../help/helpOpen.svelte';
   import { onMount } from 'svelte';
-  import { STEPS, type OnboardingStep } from './onboarding';
+  import { GET_STARTED_IN_FLOW_MAX_PX, STEPS, type OnboardingStep } from './onboarding';
   import { onboarding } from './onboarding.svelte';
 
   // "Later" is a per-page collapse only; the server keeps showing the card.
   let collapsed = $state(false);
 
-  onMount(() => void onboarding.load());
+  onMount(() => {
+    // At ≤897px the card sits in the stage's flow under the orb (CSS below) and starts folded to its chip.
+    if (window.matchMedia(`(max-width: ${GET_STARTED_IN_FLOW_MAX_PX}px)`).matches) collapsed = true;
+    void onboarding.load();
+  });
 
   const copy = $derived({
     title: 'Get started',
@@ -65,11 +69,11 @@
         {/each}
       </ul>
       <div class="actions">
-        <button type="button" class="ghost-button" aria-expanded="true" onclick={() => (collapsed = true)}
+        <button type="button" class="ghost-button later" aria-expanded="true" onclick={() => (collapsed = true)}
           >{copy.later}</button
         >
-        <button type="button" class="ghost-button" onclick={() => setHelpOpen(true)}>{copy.showMe}</button>
-        <button type="button" class="ghost-button" onclick={() => void onboarding.skip()}>{copy.skip}</button>
+        <button type="button" class="ghost-button show-me" onclick={() => setHelpOpen(true)}>{copy.showMe}</button>
+        <button type="button" class="ghost-button skip" onclick={() => void onboarding.skip()}>{copy.skip}</button>
       </div>
     </section>
   {/if}
@@ -131,6 +135,45 @@
   .set {
     margin: 0;
     font-weight: 600;
+  }
+  /* ≤897px (GET_STARTED_IN_FLOW_MAX_PX): in the stage's flow under the orb, like the lesson strip, so the orb shrinks to make
+     room instead of being covered. Open, the main action takes the full width and Later and Skip become plain text. */
+  @media (max-width: 897px) {
+    .get-started,
+    .get-started-chip {
+      position: static;
+      order: 1;
+      flex: 0 0 auto;
+      align-self: center;
+      margin: var(--space-sm) auto;
+    }
+    .get-started {
+      width: min(28rem, calc(100% - 2 * var(--space-lg)));
+    }
+    .get-started-chip {
+      min-height: var(--min-tap-target);
+      padding-inline: var(--space-lg);
+      border-radius: var(--radius-pill);
+    }
+    ul {
+      gap: 0.35rem;
+    }
+    .actions {
+      flex-wrap: wrap;
+      justify-content: space-between;
+    }
+    .actions .show-me {
+      order: -1;
+      flex: 1 1 100%;
+      border-color: var(--accent);
+      color: var(--accent-text);
+      font-weight: 600;
+    }
+    .actions .later,
+    .actions .skip {
+      border-color: transparent;
+      color: var(--text-muted);
+    }
   }
   @keyframes fade-in {
     from {

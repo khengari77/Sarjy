@@ -740,10 +740,10 @@ select {
     min-height: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
-    padding: 12px 2px 16px;
+    /* Room after the newest message, so it always ends clear of the orb's halo. No mask on this scroller: WebKit
+       (every iPhone browser) mis-sizes masks on scrolling boxes, which left the newest message half hidden. */
+    padding: 8px 2px 24px;
     text-align: start;
-    /* Messages fade out at the list's edges instead of being cut by the header or the orb's halo. */
-    mask-image: linear-gradient(to bottom, transparent 0, #000 12px, #000 calc(100% - 16px), transparent 100%);
   }
 
   .voice-stage[data-messages='true'] .orb-zone {
