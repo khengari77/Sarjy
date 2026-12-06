@@ -37,6 +37,8 @@
     provisional = null,
     greeting = null,
     captionsVisible,
+    waitingAfterGreeting = false,
+    slowConnect = false,
     busy,
     words,
     returning = false,
@@ -66,6 +68,10 @@
     provisional?: ProvisionalTranscript | null;
     greeting?: VoiceGreeting | null;
     captionsVisible: boolean;
+    /** Adaptive greeting: the clip ended and Sarjy is still connecting. */
+    waitingAfterGreeting?: boolean;
+    /** Adaptive greeting: still connecting well after the clip ended. */
+    slowConnect?: boolean;
     busy: boolean;
     words: Words;
     returning?: boolean;
@@ -94,7 +100,11 @@
       ? words.offline
       : live && presentation.effectivePhase === 'connecting'
         ? words.reconnecting
-        : statusText,
+        : !live && slowConnect
+          ? words.slowConnect
+          : !live && waitingAfterGreeting
+            ? words.almostReady
+            : statusText,
   );
 
   // The shell owns the modal layer; this dialog is moved into its region so it

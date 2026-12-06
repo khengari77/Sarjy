@@ -6,6 +6,10 @@ import type { CallTimer } from './callTiming';
 import { errorCode } from './errors';
 import { readLastIntro, rememberLastIntro, type ActiveGreeting, type GreetingPlayer } from './greeting';
 import { createGreetingHold } from './greetingStart';
+import type { GreetingTiming } from './connectProbe';
+import { createAdaptiveStart, type AdaptiveStart } from './adaptiveStart';
+
+export { SLOW_CONNECT_AFTER_MS } from './adaptiveStart';
 
 /** Measured from the room becoming live, not from when the clip started. */
 export const GREETING_MAX_WAIT_MS = 25_000;
@@ -87,11 +91,17 @@ export interface SessionAttemptContext {
   pressedAt?: number;
   /** Register the hold timer so cancel/end can clear it on every exit path. */
   registerHold?(clear: () => void): void;
+  /**
+   * Adaptive greeting timing (ADAPTIVE_GREETING_ENABLED), or null/absent for the fixed rule. With it, the hold's clock
+   * starts when the hold does (after any microphone prompt) and the clip is scheduled to end near Sarjy being ready.
+   */
+  greetingTiming?: GreetingTiming | null;
 }
 
 function startHold(
   state: VoiceState,
   context: SessionAttemptContext,
+  adaptive: AdaptiveStart | null,
   warn: () => void,
   onOutcome: (outcome: 'ended' | 'failed') => void,
 ) {
@@ -105,10 +115,11 @@ function startHold(
     player: context.greetingPlayer,
     timer: context.timer,
     attempt: context.attempt,
-    pressedAt: context.pressedAt ?? Date.now(),
+    pressedAt: adaptive ? adaptive.holdStartedAt : (context.pressedAt ?? Date.now()),
     warn,
     onOutcome,
     remembered: readLastIntro,
+    ...(adaptive ? { delayFor: adaptive.delayFor } : {}),
   });
   context.registerHold?.(() => hold.cancel());
   return hold;
@@ -118,7 +129,11 @@ export async function startSessionAttempt(state: VoiceState, deps: ConnectionDep
   const voice = deps.getVoice();
   let greetingOutcome: 'ended' | 'failed' | null = null;
   const warnGreetingFailure = greetingWarner();
-  const hold = startHold(state, context, warnGreetingFailure, (outcome) => (greetingOutcome = outcome));
+  const adaptive = createAdaptiveStart(state, context);
+  const hold = startHold(state, context, adaptive, warnGreetingFailure, (outcome) => {
+    greetingOutcome = outcome;
+    adaptive?.greetingSettled(outcome);
+  });
   const stopMine = () => stopOwnedGreeting(state, hold?.greeting ?? null, context.greetingPlayer);
   context.timer?.mark('session_request_start');
   // The text-only path keeps the worker greeting; only a microphone call has
@@ -131,6 +146,7 @@ export async function startSessionAttempt(state: VoiceState, deps: ConnectionDep
     throw error;
   }
   context.timer?.mark('session_response');
+  adaptive?.responded();
   rememberLastIntro(config.intro);
   if (config.saved_voice_unavailable) deps.onVoiceFallback?.(config.saved_voice_unavailable);
   // Register the server session before awaiting the transport so cancel/end
@@ -168,6 +184,7 @@ export async function startSessionAttempt(state: VoiceState, deps: ConnectionDep
       return;
     }
     hold?.connected();
+    if (adaptive) adaptive.ready(config, hold?.startedAt ?? null, hold?.greeting?.kind ?? null);
     state.live = config;
     state.activeVoiceName = voice.name;
     state.activeVoiceId = '';
@@ -227,6 +244,7 @@ export async function startSessionAttempt(state: VoiceState, deps: ConnectionDep
     // "did not connect"; a live-call failure (such as the microphone) keeps
     // its own code, and a clip cut off mid-way is an ordinary startup error.
     const greetingPlayed = state.live?.id !== config.id && greetingOutcome === 'ended';
+    adaptive?.failed();
     hold?.cancel();
     stopMine();
     if (context.isCurrent()) {

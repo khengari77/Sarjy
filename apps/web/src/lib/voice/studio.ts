@@ -10,6 +10,7 @@ import type { ConversationState } from './conversations';
 import { createConversationStore } from './conversations';
 import { bindVoicePage } from './pageLifecycle';
 import { createMeterController } from './meters';
+import { startConnectProbe } from './connectProbe';
 import { prefetchGreetings } from './greeting';
 import { browserStorage } from '../storage';
 
@@ -58,6 +59,8 @@ export function bootStudio(options: StudioBoot) {
       options.hydrateSettings(settings);
       // The saved voice (or the server default) is the one this call will hear.
       prefetchGreetings(settings.approved_voice_id);
+      // Adaptive greeting timing: probe the network once, off the critical path (a no-op while the switch is off).
+      void startConnectProbe();
     },
     onVoiceSaved: (result) => options.applyCommand(result),
   });

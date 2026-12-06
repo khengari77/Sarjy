@@ -1035,6 +1035,68 @@
         }
       }
     },
+    "/v1/voice/connect-hint": {
+      "get": {
+        "summary": "Connect Hint",
+        "description": "Whether to time the greeting adaptively, and where the rooms live for the browser's probe.",
+        "operationId": "connect_hint_v1_voice_connect_hint_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectHint"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/voice/sessions/{session_id}/start-timing": {
+      "post": {
+        "summary": "Start Timing",
+        "description": "The browser's start timings for one of the user's calls, as one log line (another user's session: 404).",
+        "operationId": "start_timing_v1_voice_sessions__session_id__start_timing_post",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartTiming"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/internal/development/reserve": {
       "post": {
         "summary": "Development Reservation",
@@ -2608,6 +2670,31 @@
         ],
         "title": "CommandResult",
         "description": "The single result the UI applies and the worker speaks once."
+      },
+      "ConnectHint": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "livekit_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Livekit Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "enabled"
+        ],
+        "title": "ConnectHint",
+        "description": "What the browser needs to time the greeting on a slow network (ADAPTIVE_GREETING_ENABLED)."
       },
       "ContextBlock": {
         "properties": {
@@ -4191,6 +4278,55 @@
         },
         "title": "ShowHelp",
         "type": "object"
+      },
+      "StartTiming": {
+        "properties": {
+          "timings": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "enum": [
+                "session_response_ms",
+                "room_joined_ms",
+                "agent_ready_ms",
+                "greeting_started_ms",
+                "greeting_ended_ms",
+                "estimate_ms",
+                "probe_rtt_ms"
+              ]
+            },
+            "type": "object",
+            "maxProperties": 7,
+            "title": "Timings"
+          },
+          "greeting_kind": {
+            "type": "string",
+            "enum": [
+              "full",
+              "short",
+              "none"
+            ],
+            "title": "Greeting Kind",
+            "default": "none"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "history",
+              "probe",
+              "fixed"
+            ],
+            "title": "Source",
+            "default": "fixed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "timings"
+        ],
+        "title": "StartTiming",
+        "description": "One call's browser start timings, for tuning the adaptive greeting. Logged, never stored."
       },
       "StartVoice": {
         "properties": {
