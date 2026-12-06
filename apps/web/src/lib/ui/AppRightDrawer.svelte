@@ -87,7 +87,7 @@
       {onmemorymode}
     />
     <ToneSetting {tone} />
-    <!-- The last block of the settings drawer (owner, 2 Dec). -->
+    <!-- Settings order (U3): Voice, Speech, Memory, Display, Tone, then Account (usage and Reset account) last. -->
     <ResetAccountSection {live} />
   {/snippet}
 </RightDrawer>

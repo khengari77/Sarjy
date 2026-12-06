@@ -86,9 +86,7 @@ const EN: BaseWords = {
   memoryModeOff: 'Off',
   memoryModeAsk: 'Ask first',
   memoryModeAuto: 'Automatic',
-  memoryModeNote:
-    'Controls whether new facts are saved to your memory from all chats. Each chat can follow this default or set ' +
-    'its own mode. Off still keeps facts from a chat in that chat until you delete it.',
+  memoryModeNote: 'Your default for every chat. A chat can set its own in What Sarjy remembers.',
   undo: 'Undo',
   dismiss: 'Dismiss',
   delete: 'Delete',
