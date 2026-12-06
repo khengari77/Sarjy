@@ -394,6 +394,28 @@ class Lesson(Base):
     ended_at: Mapped[str | None] = mapped_column(String(40), nullable=True)
 
 
+class LessonPoint(Base):
+    """One lesson step the learner passed, scheduled for recall in a later call (``LESSONS_ENABLED``)."""
+
+    __tablename__ = "lesson_points"
+    __table_args__ = (
+        UniqueConstraint("lesson_id", "step_index", name="uq_lesson_points_lesson_step"),
+        Index("ix_lesson_points_owner_due", "owner_id", "due_at"),
+    )
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    owner_id: Mapped[str] = mapped_column(ForeignKey("identities.id"))
+    lesson_id: Mapped[str] = mapped_column(ForeignKey("lessons.id"))
+    step_index: Mapped[int] = mapped_column(Integer)
+    topic: Mapped[str] = mapped_column(String(120))
+    point: Mapped[str] = mapped_column(String(400))
+    question: Mapped[str] = mapped_column(String(400))
+    # Leitner box 1 to 4 (app.domain.lesson_reviews.REVIEW_DAYS); due_at is an ISO UTC instant.
+    box: Mapped[int] = mapped_column(Integer, default=1)
+    due_at: Mapped[str] = mapped_column(String(40))
+    created_at: Mapped[str] = mapped_column(String(40), default=now)
+    updated_at: Mapped[str] = mapped_column(String(40), default=now)
+
+
 class SettingRevision(Base):
     __tablename__ = "setting_revisions"
     __table_args__ = (UniqueConstraint("owner_id", "revision"),)

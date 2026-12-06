@@ -26,6 +26,7 @@ from app.domain.contracts import (
     resolve_response_policy,
 )
 from app.domain.intro import intro_for
+from app.domain.lesson_reviews import review_block, review_greeting
 from app.domain.memory_policy import (
     Decision,
     Sensitivity,
@@ -62,6 +63,9 @@ from app.services.command_classification import StoredClassifier, classification
 from app.services.commands import command_request_id, handle_finalized_utterance
 from app.services.context_assembly import location_evidence, read_context_inputs
 from app.services.intro import mark_intro_seen
+from app.services.lesson_reviews import CLAIMED_KEY as REVIEW_CLAIMED_KEY
+from app.services.lesson_reviews import SNAPSHOT_KEY as REVIEW_SNAPSHOT_KEY
+from app.services.lesson_reviews import call_review, grade_review, turn_in_review, unclaimed_review
 from app.services.lessons import SNAPSHOT_KEY as LESSON_SNAPSHOT_KEY
 from app.services.lessons import active_lesson_id, lesson_text, track_lesson_turn, turn_in_lesson
 from app.services.memory import MemoryService
@@ -659,6 +663,52 @@ def _schedule_lesson_tracker(config, background, sessions, user_turn, body) -> N
     )
 
 
+def _schedule_review_grader(config, background, sessions, user_turn, body) -> None:
+    """After a completed review turn: grade the answer and reschedule the point (LESSONS_ENABLED)."""
+    if not config.lessons_enabled or body.status != "completed" or user_turn.role != "user":
+        return
+    point_id = (user_turn.snapshot or {}).get(REVIEW_SNAPSHOT_KEY)
+    if not isinstance(point_id, str):
+        return
+    background.add_task(
+        grade_review,
+        sessions,
+        point_id,
+        user_turn_id=user_turn.id,
+        reply_text=body.text,
+        api_key=config.deepseek_api_key,
+        reserve_budget=config.deepseek_budget_enabled,
+        budget_units=config.deepseek_request_micro_usd,
+        budget_limit=config.deepseek_daily_micro_usd,
+    )
+
+
+def _take_review(config, voice, *, wordle_open: bool | None):
+    """Teach-me review: a call that opened with a recall question carries its block until a turn completes.
+
+    ``_claim_review`` marks it used when a reply is finalized as completed, so an early turn that is retired (finalized
+    as failed) never uses it up. While Wordle mode replaces the prompt the block is left out.
+    """
+    if not config.lessons_enabled or wordle_open is True:
+        return None
+    return unclaimed_review(voice.pipeline)
+
+
+def _claim_review(config, voice, user_turn, body) -> None:
+    """The first completed reply of a review call uses the review up (written with finalize's own commit), whether or
+    not that turn carried the block, so a question asked at call start is never brought up several turns later."""
+    if not config.lessons_enabled or body.status != "completed" or user_turn.role != "user":
+        return
+    if unclaimed_review(voice.pipeline) is not None:
+        voice.pipeline = {**voice.pipeline, REVIEW_CLAIMED_KEY: user_turn.id}
+
+
+def _lesson_extra(lesson, review) -> str | None:
+    """The teach-me text appended last to this turn's instructions: the active lesson, then a recall review."""
+    parts = [lesson_text(lesson) if lesson is not None else None, review_block(review) if review is not None else None]
+    return "\n\n".join(part for part in parts if part) or None
+
+
 def _schedule_temporary_memory_producer(config, background, sessions, voice, user_turn, turn, body) -> None:
     """Queue the automatic temporary-fact pass only for a normal completed conversational reply.
 
@@ -666,7 +716,7 @@ def _schedule_temporary_memory_producer(config, background, sessions, voice, use
     """
     if not config.temporary_memory_producer_enabled or body.status != "completed" or user_turn.role != "user":
         return
-    if turn_in_wordle(user_turn) or turn_in_lesson(user_turn):
+    if turn_in_wordle(user_turn) or turn_in_lesson(user_turn) or turn_in_review(user_turn):
         return
     if is_app_command(user_turn.text):
         return
@@ -734,6 +784,11 @@ def _register_session_routes(
                 seen=row is not None and row.intro_seen_at is not None,
                 tts_provider=(pipeline.get("tts") or {}).get("provider"),
             )
+        # Teach-me review (LESSONS_ENABLED): the call chosen to open with a due lesson point says its question in
+        # place of the one-line greeting.
+        review = call_review(stored) if lessons else None
+        if review is not None and intro is not None and intro["kind"] == "short":
+            intro = {"kind": "short", "text": review_greeting(review)}
         return {
             "pipeline": pipeline,
             "instructions": pipeline_instructions(pipeline),
@@ -1015,6 +1070,7 @@ def _register_turn_routes(app, *, config: Settings, database, guard, sessions, e
             status="completed",
         )
         pipeline = normalize_pipeline(voice.pipeline)
+        review = _take_review(config, voice, wordle_open=body.wordle_open)
         instructions, proposal, left_to_observer = _context_instructions(
             config,
             pipeline,
@@ -1034,7 +1090,7 @@ def _register_turn_routes(app, *, config: Settings, database, guard, sessions, e
             observer_ready=config.memory_observer_enabled and getattr(app.state, "ui_classifier", None) is not None,
             # The user's wheel-of-emotions tone; only used with the persona on.
             tone=settings_row.tone if settings_row is not None else None,
-            lesson=lesson_text(lesson) if lesson is not None else None,
+            lesson=_lesson_extra(lesson, review),
         )
         inputs = await read_context_inputs(
             db, owner_id=conversation.owner_id, conversation_id=voice.conversation_id, combined_read=True
@@ -1088,6 +1144,8 @@ def _register_turn_routes(app, *, config: Settings, database, guard, sessions, e
             # The lesson this turn's instructions carried: /command may stop it, finalize tracks it, the memory
             # observer and producer skip the turn. Absent outside a lesson, so those snapshots stay as they were.
             **({LESSON_SNAPSHOT_KEY: lesson.id} if lesson is not None else {}),
+            # The recall point this turn reviewed: finalize grades it, the observer and producer skip the turn.
+            **({REVIEW_SNAPSHOT_KEY: review.point_id} if review is not None else {}),
         }
         memory_rows = await _model_request_memories(
             db, conversation.owner_id, voice.conversation_id, compiled.included_ids, inputs.memories
@@ -1175,6 +1233,7 @@ def _register_turn_routes(app, *, config: Settings, database, guard, sessions, e
         if isinstance(record_ids, list) and all(isinstance(value, str) for value in record_ids):
             turn.snapshot = {"derivation": {"turn_id": user_turn.id, "record_ids": record_ids}}
         _supersede_fragment(body, user_turn)
+        _claim_review(config, voice, user_turn, body)
         conversation_id = voice.conversation_id
         db.add(turn)
         try:
@@ -1199,6 +1258,7 @@ def _register_turn_routes(app, *, config: Settings, database, guard, sessions, e
         )
         _schedule_temporary_memory_producer(config, background, sessions, voice, user_turn, turn, body)
         _schedule_lesson_tracker(config, background, sessions, user_turn, body)
+        _schedule_review_grader(config, background, sessions, user_turn, body)
         return {"id": turn.id}
 
     @app.post("/internal/agent/turn/metrics")

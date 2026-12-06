@@ -5,6 +5,7 @@ replay returns the stored result and never starts a second lesson. The lesson ma
 the background, while the user answers the opening question.
 
 ``GET /v1/conversations/{id}/lesson`` and ``POST /v1/conversations/{id}/lesson/end`` serve the card beside the orb.
+``GET /v1/lesson-points`` and ``DELETE /v1/lesson-points/{id}`` list and delete the points kept for later review.
 """
 
 from collections.abc import Awaitable, Callable
@@ -17,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import Settings
 from app.domain.lessons import STARTED_NOTE, TOOL_NAME, clean_goal, clean_topic
 from app.services.authorization import owned_conversation
+from app.services.lesson_reviews import delete_point, list_points
 from app.services.lessons import active_lesson, end_active_lesson, lesson_view, start_lesson, write_lesson_map
 from app.services.tool_operations import ToolOperationError, claim_tool_operation, complete_tool_operation
 
@@ -53,6 +55,21 @@ class EndedLesson(BaseModel):
     ended: bool
 
 
+class LessonPointView(BaseModel):
+    id: str
+    topic: str
+    point: str
+    question: str
+    # Leitner box 1 to 4; due_at is when a call may next open with its question.
+    box: int
+    due_at: str
+    created_at: str
+
+
+class LessonPoints(BaseModel):
+    points: list[LessonPointView]
+
+
 def _require_lessons(config: Settings) -> None:
     if not config.lessons_enabled:
         raise HTTPException(404, detail={"code": "LESSONS_DISABLED"})
@@ -78,6 +95,35 @@ def register_lesson_routes(app, *, config: Settings, database, identity) -> None
         ended = await end_active_lesson(db, owner_id=user.id, conversation_id=conversation_id)
         await db.commit()
         return {"ended": ended}
+
+    @app.get("/v1/lesson-points", response_model=LessonPoints)
+    async def get_lesson_points(user=Depends(identity), db: AsyncSession = Depends(database)):
+        """The points kept from the user's lessons for later review, newest first."""
+        _require_lessons(config)
+        rows = await list_points(db, user.id)
+        return {
+            "points": [
+                {
+                    "id": row.id,
+                    "topic": row.topic,
+                    "point": row.point,
+                    "question": row.question,
+                    "box": row.box,
+                    "due_at": row.due_at,
+                    "created_at": row.created_at,
+                }
+                for row in rows
+            ]
+        }
+
+    @app.delete("/v1/lesson-points/{point_id}", status_code=204)
+    async def remove_lesson_point(point_id: str, user=Depends(identity), db: AsyncSession = Depends(database)):
+        """Delete one kept point; another person's point or a missing one is a 404."""
+        _require_lessons(config)
+        if not await delete_point(db, user.id, point_id):
+            raise HTTPException(404, detail={"code": "LESSON_POINT_NOT_FOUND"})
+        await db.commit()
+        return None
 
 
 def register_lesson_tool_route(
@@ -141,6 +187,8 @@ def register_lesson_tool_route(
 __all__ = [
     "ActiveLesson",
     "EndedLesson",
+    "LessonPointView",
+    "LessonPoints",
     "LessonStepView",
     "LessonView",
     "StartLessonInput",

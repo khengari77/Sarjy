@@ -53,6 +53,7 @@ Because `env.py` reads the URL through `Settings()`, the environment variable
 | `migrations/versions/0027_user_tone.py` | `0027_user_tone` | `0026_capture_confirmation_width` | The user's wheel-of-emotions tone | Batch-adds nullable `user_settings.tone` (VARCHAR(20)); no backfill (null is Sarjy's own character) | Drops the column |
 | `migrations/versions/0028_lessons.py` | `0028_lessons` | `0027_user_tone` | Teach-me lessons | Creates `lessons`, RLS on ([lessons.md](../platform/lessons.md)) | Drops the table |
 | `migrations/versions/0029_wordle_rounds.py` | `0029_wordle_rounds` | `0028_lessons` | Random Wordle rounds | Batch-adds `wordle_games.kind` (server default `daily`) and `answer`; replaces `uq_wordle_games_owner_date` with the partial unique indexes `uq_wordle_games_owner_daily` and `uq_wordle_games_owner_open_round` ([wordle-rounds.md](../platform/wordle-rounds.md)) | Deletes rounds and their guesses, drops the indexes, restores the constraint and drops the columns |
+| `migrations/versions/0030_lesson_points.py` | `0030_lesson_points` | `0029_wordle_rounds` | Teach-me review | Creates `lesson_points` (unique `(lesson_id, step_index)`, index `ix_lesson_points_owner_due`), RLS on and Data API roles revoked on PostgreSQL ([lessons.md](../platform/lessons.md)) | Drops the index and the table |
 
 ## Tricky details
 
