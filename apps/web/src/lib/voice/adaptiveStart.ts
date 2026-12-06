@@ -24,13 +24,15 @@ export function createAdaptiveStart(
   let sessionResponseAt: number | null = null;
   let greetingEndedAt: number | null = null;
   let slowTimer: ReturnType<typeof setTimeout> | undefined;
-  /** Only the attempt that raised the label clears it, so a superseded attempt never wipes a newer call's label. */
+  /** Whether this attempt raised the label. Only the current attempt touches it: a superseded one was already
+   *  cleared by cancel/end, and the label on screen now belongs to a newer call. */
   let labelled = false;
 
   const clearWait = () => {
     clearTimeout(slowTimer);
-    if (!labelled) return;
+    const mine = labelled && options.isCurrent();
     labelled = false;
+    if (!mine) return;
     state.waitingAfterGreeting = false;
     state.slowConnect = false;
   };

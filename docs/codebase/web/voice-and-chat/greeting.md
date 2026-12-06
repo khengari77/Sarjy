@@ -292,7 +292,8 @@ for a microphone call while adaptive timing is on, and null otherwise.
 - `responded`, `greetingSettled`, `ready` and `finish` are the attempt's hooks
   into it. `startSessionAttempt` calls `finish` in a `finally`, so a cancelled,
   failed or superseded attempt never leaves its label behind. Only the attempt
-  that raised the label clears it, and `resetCallState` also clears both flags.
+  that raised the label, and only while it is still current, clears it; cancel
+  (`cancelConnection`) and `resetCallState` clear both flags themselves.
 
 ## voice/greetingHarness.ts
 
