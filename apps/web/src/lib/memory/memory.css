@@ -285,9 +285,45 @@
   gap: 4px;
 }
 
-@media (max-width: 480px) {
-  .memory-search-row {
-    flex-direction: column;
+/* "About memory": open with its summary hidden on wide popups (they look as before);
+   folded at the end of the panel on a phone (MemoryIntro.svelte). */
+.memory-about > summary {
+  display: none;
+}
+
+.memory-about {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+@media (max-width: 640px) {
+  /* The phone popup leads with the facts: the explanations and the context box
+     move below them, and rows drop the revision number and raw ids. */
+  .memory-panel > .memory-about {
+    order: 2;
+  }
+
+  .memory-panel > .mind-strip {
+    order: 1;
+  }
+
+  .memory-about > summary {
+    display: list-item;
+    min-height: var(--min-tap-target);
+    padding-block: 10px;
+    color: var(--text-muted);
+    cursor: pointer;
+  }
+
+  .memory-about:not([open]) {
+    gap: 0;
+  }
+
+  .memory-revision,
+  .memory-source,
+  .memory-id {
+    display: none;
   }
 }
 
