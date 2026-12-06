@@ -247,7 +247,7 @@ this area; adjacent web modules are referenced from the module pages.
 
 | file | role |
 | --- | --- |
-| [`lesson-card.md`](lesson-card.md) | Module page for `apps/web/src/lib/lesson/`: the teach-me card beside the orb. |
+| [`lesson-card.md`](lesson-card.md) | Module page for `apps/web/src/lib/lesson/`: the teach-me card beside the orb and the memory popup's "Learned" list. |
 
 ### `lib/ui`
 
@@ -286,6 +286,9 @@ this area; adjacent web modules are referenced from the module pages.
 | [`lessonCard.svelte.ts`](../../../../apps/web/src/lib/lesson/lessonCard.svelte.ts) | `LessonCardState`: reads, follow-up, End and stale-answer guards. |
 | [`LessonCard.svelte`](../../../../apps/web/src/lib/lesson/LessonCard.svelte) | The card: topic, progress, step titles and End. |
 | [`lesson.css`](../../../../apps/web/src/lib/lesson/lesson.css) | Full card beside the orb on a wide stage, a compact strip under it otherwise. |
+| [`learnedApi.ts`](../../../../apps/web/src/lib/lesson/learnedApi.ts) | `createLearnedClient`, `normalizeLearnedPoints`, `reviewLabel`: the memory popup's "Learned" list. |
+| [`learnedPoints.svelte.ts`](../../../../apps/web/src/lib/lesson/learnedPoints.svelte.ts) | `LearnedPointsState`: list, delete, switch-off stop and stale-read guards. |
+| [`LearnedPoints.svelte`](../../../../apps/web/src/lib/lesson/LearnedPoints.svelte) | The "Learned" section in `MemoryPanel`: each kept point with its next review and Delete. |
 
 ### `lib/wordle`
 
