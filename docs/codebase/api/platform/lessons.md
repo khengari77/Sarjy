@@ -219,7 +219,8 @@ automatic-memory rule is left out of it, as in a lesson turn.
 **Points in the API.** `GET /v1/lesson-points` (`list_points`, newest first, as `LessonPoints` of `LessonPointView`)
 and `DELETE /v1/lesson-points/{id}` (`delete_point`, 404 for another person's or a missing point). Both answer 404
 `LESSONS_DISABLED` while the switch is off. Deleting a chat deletes its lessons' points, and resetting the account
-deletes all of them.
+deletes all of them. The memory popup's "Learned" list shows them, each with a Delete button
+(`docs/codebase/web/shell-and-auth/lesson-card.md`).
 
 **Off.** No point is saved (the tracker never runs), session start reads nothing, the greeting, the prompt and the
 snapshot are unchanged, and a `lesson_review` left on a session is ignored.

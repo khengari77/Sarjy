@@ -140,3 +140,59 @@
   width: 100%;
   margin-top: var(--space-md);
 }
+
+/* The memory panel's "Learned" list (LearnedPoints.svelte). */
+.learned {
+  margin-top: 1rem;
+}
+
+.learned h3 {
+  margin: 0 0 0.25rem;
+  font-size: 1rem;
+}
+
+.learned-hint,
+.learned-due {
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+
+.learned-hint {
+  margin: 0 0 0.5rem;
+}
+
+.learned ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.learned-row {
+  display: flex;
+  gap: 0.75rem;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: 0.5rem 0;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.learned-text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.learned-topic {
+  font-weight: 600;
+  font-size: 0.85rem;
+}
+
+.learned-point {
+  overflow-wrap: anywhere;
+}
+
+.learned-error {
+  color: var(--status-error-text);
+  font-size: 0.85rem;
+}
