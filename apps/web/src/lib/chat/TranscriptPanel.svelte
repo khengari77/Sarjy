@@ -10,9 +10,11 @@
     turns: Turn[];
     tools: { id: string; name: string; result: unknown }[];
     provisional?: ProvisionalTranscript | null;
+    /** `stage`: the phone chat screen's bubbles (StageMessages); `drawer` (default): the Transcript tab. */
+    variant?: 'drawer' | 'stage';
   }
 
-  let { conversationId, turns, tools, provisional = null }: Props = $props();
+  let { conversationId, turns, tools, provisional = null, variant = 'drawer' }: Props = $props();
 
   const receipts = createTurnContextReceipts({ conversationId: () => conversationId });
 
@@ -29,7 +31,11 @@
   }
 </script>
 
-<section class="transcript" aria-label="Conversation transcript">
+<section
+  class="transcript"
+  class:stage={variant === 'stage'}
+  aria-label={variant === 'stage' ? 'Messages' : 'Conversation transcript'}
+>
   {#if turns.length === 0 && !provisional}
     <p class="empty">No messages yet.</p>
   {/if}
@@ -37,7 +43,9 @@
     {@const note = status(turn)}
     <article class="turn" class:assistant={turn.role === 'assistant'} dir="auto">
       <small>
-        {speaker(turn.role)}{#if note}<span class="note" data-status={turn.status}>{` · ${note}`}</span>{/if}
+        <span class="speaker">{speaker(turn.role)}</span>{#if note}<span class="note" data-status={turn.status}
+            >{` · ${note}`}</span
+          >{/if}
       </small>
       <p>{turn.text}</p>
       {#if turn.role === 'assistant' && conversationId}
@@ -47,7 +55,7 @@
   {/each}
   {#if provisional}
     <article class="turn provisional" dir="auto" aria-label="Provisional transcript">
-      <small>{speaker(provisional.speaker)}</small>
+      <small><span class="speaker">{speaker(provisional.speaker)}</span></small>
       <p>{provisional.text}…</p>
     </article>
   {/if}
@@ -103,6 +111,38 @@
     overflow-wrap: anywhere;
     font-size: 14px;
     line-height: 1.45;
+  }
+
+  /* Chat bubbles on the phone stage: yours on the inline end, Sarjy's on the start. */
+  .transcript.stage {
+    gap: 8px;
+  }
+
+  .transcript.stage .turn {
+    max-width: 85%;
+    align-self: flex-end;
+    padding: 8px 12px;
+    border-radius: var(--radius-panel) var(--radius-panel) 6px var(--radius-panel);
+  }
+
+  .transcript.stage .turn.assistant {
+    align-self: flex-start;
+    border-radius: var(--radius-panel) var(--radius-panel) var(--radius-panel) 6px;
+  }
+
+  /* The side shows who spoke; the name stays for screen readers, and a status note stays visible. */
+  .transcript.stage .speaker {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .transcript.stage .turn p {
+    margin: 0;
+    font-size: 15px;
   }
 
   .traces {

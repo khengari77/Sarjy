@@ -135,7 +135,8 @@ test('the composer re-fits a wrapped draft when the viewport narrows', async ({ 
 });
 
 test('a long caption caps at three lines and scrolls without truncation', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+  // Above 655px: narrower phones list a chat's messages instead of the one-line caption (stage-messages.spec.ts).
+  await page.setViewportSize({ width: 700, height: 844 });
   const text =
     'This is a deliberately long assistant reply that must remain complete in the caption bubble even when it ' +
     'runs well past three rendered lines on a narrow phone. It should scroll inside the bubble instead of being ' +
