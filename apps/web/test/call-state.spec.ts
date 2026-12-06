@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { allowMicrophone, installFakeRuntime, mockSessions, simulate, startCall } from './support/callStateHarness';
+import { gotoHistory } from './support/historyHarness';
 
 test.beforeEach(async ({ page }) => {
   test.setTimeout(90_000);
@@ -176,4 +177,33 @@ test('a generic microphone failure keeps the Retry microphone button', async ({ 
   );
   await expect(page.getByRole('button', { name: 'Retry microphone', exact: true })).toBeVisible();
   expect(ends).toHaveLength(0);
+});
+
+test('the stage says Connecting from the press, even while a slow network holds the session request', async ({
+  page,
+}) => {
+  let release: () => void = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route('**/api/v1/voice/sessions', async (route) => {
+    await held;
+    await route.fulfill({
+      json: {
+        id: 'sess-1',
+        url: 'ws://fake.invalid',
+        token: 'fake',
+        expires_at: new Date(Date.now() + 600_000).toISOString(),
+      },
+    });
+  });
+  await page.route('**/api/v1/voice/sessions/*/end', (route) => route.fulfill({ json: {} }));
+  await allowMicrophone(page);
+  await installFakeRuntime(page);
+  await gotoHistory(page);
+  await expect(page.locator('.status-line')).toHaveText('Ready');
+
+  await page.locator('.orb-button').click();
+  await expect(page.locator('.status-line')).toHaveText('Connecting…');
+  await expect(page.locator('.status-line')).toHaveAttribute('data-phase', 'connecting');
+  release();
+  await expect(page.locator('.status-line')).toHaveAttribute('data-phase', 'listening');
 });

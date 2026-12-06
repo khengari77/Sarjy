@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import type { VoiceRuntime } from '../lib/audio/voice-runtime';
-  import { activateOrb } from '../lib/orb/orbActions';
+  import { activateOrb, guardDoublePress } from '../lib/orb/orbActions';
   import type { ResolvedTheme } from '../lib/ui/theme';
   import type { ThemeControl } from '../lib/ui/themeSession.svelte';
   import AppShell from '../lib/ui/AppShell.svelte';
@@ -100,16 +100,18 @@
   const onVoiceError = (error: unknown) => setVoiceError(voice, errorCode(error));
 
   function handleOrb() {
-    activateOrb(view.presentation, {
-      start: startConnect,
-      cancel: () => void run(() => connection!.cancelConnect(), onVoiceError),
-      mute: () => void toggleMute(),
-      interrupt: () => void interrupt(),
-      retry: () => (voice.live ? reconnect() : startConnect()),
-      reconnect,
-      end: () => void run(() => connection!.end(), onVoiceError),
-    });
+    activateOrb(view.presentation, orbSurface);
   }
+
+  const orbSurface = guardDoublePress({
+    start: () => startConnect(),
+    cancel: () => void run(() => connection!.cancelConnect(), onVoiceError),
+    mute: () => void toggleMute(),
+    interrupt: () => void interrupt(),
+    retry: () => (voice.live ? reconnect() : startConnect()),
+    reconnect: () => reconnect(),
+    end: () => void run(() => connection!.end(), onVoiceError),
+  });
 
   /** The composer mic mirrors the orb: start the call, or mute/unmute a live one. */
   const handleMic = () => (voice.live ? toggleMute() : voice.connecting ? undefined : startConnect());

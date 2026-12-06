@@ -514,7 +514,7 @@ otherwise uses the presentation label. `canInterrupt` is true only for
 | symbol | what it does | inputs -> outputs | invariants, errors, side effects |
 | --- | --- | --- | --- |
 | `StageView` | Projection result. | — | `phase`, `canInterrupt`, `errorText`, `presentation`. |
-| `deriveStage(voice, overlay, theme)` | Derives the whole stage. | state, dev overlay, theme -> `StageView` | Pure; lost connection wins; fatal error wins the overlay. |
+| `deriveStage(voice, overlay, theme)` | Derives the whole stage. | state, dev overlay, theme -> `StageView` | Pure; lost connection wins; fatal error wins the overlay. While `voice.connecting` and not live, an idle or disconnected transport reads as `connecting`, so the stage says "Connecting…" from the press rather than "Ready" during the microphone, conversation and session steps. |
 
 ## voice/studio.ts
 

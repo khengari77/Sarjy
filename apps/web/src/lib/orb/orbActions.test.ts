@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ACTION_ARIA } from './labels';
-import { activateOrb, type OrbActionSurface } from './orbActions';
+import { DOUBLE_PRESS_MS, activateOrb, guardDoublePress, type OrbActionSurface } from './orbActions';
 import { INITIAL_STATE, ORB_OVERLAYS, VOICE_PHASES, deriveOrbPresentation, type OrbAction } from './orbState';
 import type { ThemeName } from './palette';
 
@@ -65,5 +65,31 @@ describe('activating the orb performs the advertised action', () => {
         }
       }
     }
+  });
+});
+
+describe('guardDoublePress', () => {
+  it('ignores a cancel right after a start, and allows one later', () => {
+    let clock = 0;
+    const calls: string[] = [];
+    const surface = guardDoublePress(
+      {
+        start: () => calls.push('start'),
+        cancel: () => calls.push('cancel'),
+        mute: () => {},
+        interrupt: () => {},
+        retry: () => {},
+        reconnect: () => {},
+        end: () => {},
+      },
+      () => clock,
+    );
+    surface.cancel();
+    surface.start();
+    clock = DOUBLE_PRESS_MS - 1;
+    surface.cancel();
+    clock = DOUBLE_PRESS_MS + 1;
+    surface.cancel();
+    expect(calls).toEqual(['cancel', 'start', 'cancel']);
   });
 });
