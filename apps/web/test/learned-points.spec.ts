@@ -3,7 +3,7 @@ import { mockApi as mockMemoryApi, waitForShell } from './memory-harness';
 
 // The memory popup's "Learned" list (teach-me review): the points kept from lessons, each deletable.
 
-const popup = (page: Page) => page.getByRole('dialog', { name: 'Memory', exact: true });
+const popup = (page: Page) => page.getByRole('dialog', { name: 'What Sarjy remembers', exact: true });
 const launcher = (page: Page) => page.getByRole('button', { name: 'Memory', exact: true });
 
 const POINTS = [

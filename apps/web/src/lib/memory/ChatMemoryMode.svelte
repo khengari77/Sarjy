@@ -95,22 +95,23 @@
 </script>
 
 {#if conversationId}
-  <section class="chat-memory-mode" data-testid="chat-memory-mode" aria-labelledby="chat-memory-mode-title">
-    <header class="mode-head">
       <h3 id="chat-memory-mode-title">{words.title}</h3>
-      {#if memoryState}
-        <p class="mode-current" data-testid="chat-memory-effective" data-override={!followsDefault(memoryState)}>
-          {words.current}<strong>{effectiveModeText(memoryState)}</strong>
-        </p>
-        <p class="mode-help">{modeDescription(memoryState.effective_memory_mode)}</p>
-      {:else if loading}
-        <p class="mode-help" role="status">Loading…</p>
-      {/if}
-    </header>
-
-    <Segmented {options} {selected} label={words.title} disabled={saving} fill onselect={pick} />
-
-    <p class="mode-scope">{words.scope}</p>
+    <!-- One compact row: the title and the choices; the current mode in one short line below. -->
+    <div class="mode-row">
+      <h3 id="chat-memory-mode-title">{words.title}</h3>
+      <div class="mode-options">
+        <Segmented {options} {selected} label={words.title} disabled={saving} fill onselect={pick} />
+      </div>
+    </div>
+    {#if memoryState}
+      <p class="mode-current" data-testid="chat-memory-effective" data-override={!followsDefault(memoryState)}>
+        {words.current}<strong>{effectiveModeText(memoryState)}</strong>. {modeDescription(
+          memoryState.effective_memory_mode,
+        )}
+      </p>
+    {:else if loading}
+      <p class="mode-help" role="status">Loading…</p>
+    {/if}
     {#if saving}
       <p class="mode-help" role="status">{words.saving}</p>
     {/if}
@@ -130,21 +131,26 @@
     background: color-mix(in srgb, var(--text-muted) 7%, transparent);
   }
 
-  .mode-head {
+  .mode-row {
     display: flex;
-    flex-direction: column;
-    gap: 4px;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 12px;
   }
 
-  .mode-head h3 {
+  .mode-options {
+    flex: 1 1 260px;
+    min-width: 0;
+  }
+
+  .mode-row h3 {
     margin: 0;
     font-size: var(--text-sm);
     letter-spacing: 0.02em;
   }
 
   .mode-current,
-  .mode-help,
-  .mode-scope {
+  .mode-help {
     margin: 0;
     font-size: var(--text-xs);
     line-height: 1.45;

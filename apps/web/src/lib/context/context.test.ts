@@ -96,23 +96,24 @@ describe('context blocks fetch', () => {
 });
 
 describe('memory chips', () => {
-  it('names included, hidden, forgotten and over-budget memory blocks', () => {
+  it('names included, hidden, forgotten and over-budget memory blocks, and never shows deleted ones', () => {
     const chips = memoryChips([
       block({ id: 'a', state: 'included' }),
       block({ id: 'b', state: 'blocked', reason: 'hidden' }),
       block({ id: 'c', state: 'excluded', reason: 'conversation_exclusion' }),
       block({ id: 'd', state: 'not_sent', reason: 'budget' }),
       block({ id: 'e', kind: 'turn', state: 'included' }),
+      block({ id: 'f', state: 'blocked', reason: 'deleted' }),
     ]);
 
     expect(chips.map((chip) => [chip.id, chip.state, chip.label])).toEqual([
-      ['a', 'included', 'Included'],
+      ['a', 'included', 'Used'],
       ['b', 'hidden', 'Hidden by you'],
       ['c', 'forgotten', 'Forgotten in this chat'],
-      ['d', 'over_budget', 'Over budget'],
+      ['d', 'over_budget', "Didn't fit"],
     ]);
-    expect(chips[3].reason).toBe('Over the character budget');
-    expect(chips[3].accessible).toContain('Over the character budget');
+    expect(chips[3].reason).toBe('Too long to fit this reply');
+    expect(chips[3].accessible).toContain('Too long to fit this reply');
     expect(chips[1].accessible).toContain('Hidden by you');
   });
 });
