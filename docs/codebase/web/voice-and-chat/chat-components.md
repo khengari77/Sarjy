@@ -13,6 +13,7 @@ Files covered in this doc:
 - `../../../../apps/web/src/lib/chat/CallControls.svelte`
 - `../../../../apps/web/src/lib/chat/Composer.svelte`
 - `../../../../apps/web/src/lib/chat/TranscriptPanel.svelte`
+- `../../../../apps/web/src/lib/chat/StageMessages.svelte`
 - `../../../../apps/web/src/lib/chat/ToolTraceChip.svelte`
 - `../../../../apps/web/src/lib/chat/ConversationList.svelte`
 - `../../../../apps/web/src/lib/chat/VoiceSettings.svelte`
@@ -92,6 +93,25 @@ for `PendingIntent`.
   `stageDialogOpen`, so this is the only Escape handler for it.
 - The component receives the presentation already theme-derived; it never reads
   the theme itself.
+
+### The phone chat screen (≤655 px)
+
+`VoiceStage` also takes `conversationId`. Once the chat has messages
+(`hasMessages`: a turn or a provisional line), it renders `StageMessages` above
+the orb zone and marks the section `data-messages`. It also sets `data-call`
+while live or connecting; `data-live` keeps its old meaning.
+
+`chat.css` shows that list only at ≤655 px. The width was measured: the 328 px
+drawer covers more than half the screen below 656 px, so hiding a chat's
+messages in its Transcript tab stops making sense there. In that layout:
+- the stage stops scrolling and only the list scrolls;
+- the orb shrinks to `--orb-compact` (72 px), or `--orb-call` (140 px) during a
+  call, or 80 % of that on screens shorter than 700 px;
+- the status line sits 8 px under the orb;
+- the caption bubble is hidden, because the list already shows the live line.
+
+Above 655 px nothing changes. A new, empty chat keeps the hero, the big orb and
+the intro at every width.
 
 ## chat/learnedPulse.ts
 
@@ -220,6 +240,33 @@ Only Svelte and its own styles.
   draft after a successful send.
 - The send button is disabled for a whitespace-only draft.
 
+## chat/StageMessages.svelte
+
+### Purpose
+
+The phone chat screen's message list (≤655 px; see VoiceStage above). It renders
+`TranscriptPanel` with `variant="stage"`, so the turns, status notes and "Why
+this answer" receipts come from one component.
+
+### Props
+
+`conversationId: string | null`, `turns: Turn[]`, `provisional = null`.
+
+### Behaviour
+
+- **Pinned to the newest message.** An `$effect` follows the number of turns,
+  the last turn's text, the provisional text and the chat id. While the list is
+  within `FOLLOW_SLACK_PX` (48 px) of the bottom, or the chat just changed, it
+  scrolls to the bottom after `tick()`.
+- **Reading history.** Scrolling up to read stops the following until the user
+  scrolls back down.
+- **Appearing.** A `ResizeObserver` scrolls a following list to the bottom
+  whenever its size changes. Above 655 px the list is hidden, with `scrollTop` 0.
+  So when a phone turns from landscape to portrait, the list appears at the
+  newest message instead of the oldest.
+- **Edges.** A mask fades the list's top and bottom edges, so messages are never
+  cut hard by the header or the orb's halo.
+
 ## chat/TranscriptPanel.svelte
 
 ### Purpose
@@ -230,7 +277,13 @@ traces.
 ### Props
 
 `conversationId: string | null`, `turns: Turn[]`, `tools: {id, name, result}[]`,
-`provisional = null`.
+`provisional = null`, `variant: 'drawer' | 'stage' = 'drawer'`.
+
+The `stage` variant (used by `StageMessages`) is labelled "Messages" and draws
+chat bubbles:
+- your turns sit on the inline end and Sarjy's on the start, at most 85 % wide;
+- the speaker name is only visually hidden, so screen readers still hear who spoke;
+- a status note ("Interrupted", "Failed") stays visible.
 
 ### What it renders
 

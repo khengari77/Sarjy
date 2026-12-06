@@ -248,7 +248,8 @@ test('icon controls show one tooltip from the accessible name', async ({ page })
 
 test('the caption stays quiet and caps at three lines', async ({ page }) => {
   const text = 'A long reply. '.repeat(80);
-  await page.setViewportSize({ width: 360, height: 640 });
+  // Above 655px: narrower phones list a chat's messages instead of the one-line caption (stage-messages.spec.ts).
+  await page.setViewportSize({ width: 700, height: 640 });
   await installRuntime(page);
   await boot(page, [{ id: 't1', role: 'assistant', text, status: 'completed' }]);
 

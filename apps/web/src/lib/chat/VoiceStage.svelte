@@ -4,6 +4,7 @@
   import type { OrbPresentation } from '../orb/orbState';
   import VoiceOrb from '../orb/VoiceOrb.svelte';
   import CaptionBubble from './CaptionBubble.svelte';
+  import StageMessages from './StageMessages.svelte';
   import type { Words } from './words';
   import type { ProvisionalTranscript } from '../voice/connection';
   import type { VoiceGreeting } from '../voice/greeting';
@@ -32,6 +33,7 @@
     audioBlocked,
     pendingIntent = null,
     turns,
+    conversationId = null,
     provisional = null,
     greeting = null,
     captionsVisible,
@@ -59,6 +61,8 @@
     audioBlocked: boolean;
     pendingIntent?: PendingIntent;
     turns: Turn[];
+    /** The open chat, for the phone message list's "Why this answer" receipts. */
+    conversationId?: string | null;
     provisional?: ProvisionalTranscript | null;
     greeting?: VoiceGreeting | null;
     captionsVisible: boolean;
@@ -80,6 +84,8 @@
 
   const idleHero = $derived(!live && !connecting && !turns.length && !provisional && !greeting);
   // The transcript stays reachable whenever there is, or could soon be, text.
+  // The phone chat screen (≤655px, chat.css) lists the messages above a compact orb once the chat has any.
+  const hasMessages = $derived(turns.length > 0 || provisional !== null);
   const showBubble = $derived(live || connecting || turns.length > 0 || provisional !== null || greeting !== null);
   const hasNotice = $derived(Boolean(voiceErrorText) || (connectionLost && live) || audioBlocked);
   const statusText = $derived(presentation.statusLabel.en);
@@ -125,7 +131,13 @@
 
 <svelte:window onkeydown={pendingIntent ? onDialogEscape : undefined} />
 
-<section class="voice-stage" data-live={live} data-idle={idleHero}>
+<section
+  class="voice-stage"
+  data-live={live}
+  data-call={live || connecting}
+  data-idle={idleHero}
+  data-messages={hasMessages}
+>
   <svg class="stage-waves" viewBox="0 0 1440 900" preserveAspectRatio="none" aria-hidden="true" focusable="false">
     <path class="wave wave-primary" d="M-40 560 C 220 470 420 650 720 610 S 1180 470 1480 545" />
     <path class="wave wave-accent" d="M-40 615 C 240 530 460 735 760 670 S 1200 525 1480 600" />
@@ -152,6 +164,10 @@
 
   {#if live}
     <h1 class="sr-only">{words.conversationTitle}</h1>
+  {/if}
+
+  {#if hasMessages}
+    <StageMessages {conversationId} {turns} {provisional} />
   {/if}
 
   <div class="orb-zone">
