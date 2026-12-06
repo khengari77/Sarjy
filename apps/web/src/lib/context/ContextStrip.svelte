@@ -48,7 +48,6 @@
     flex-direction: column;
     gap: 8px;
     padding: 10px 12px;
-    border: 1px solid var(--border-subtle);
     border-radius: var(--radius-control);
     background: color-mix(in srgb, var(--text-muted) 7%, transparent);
   }
@@ -74,17 +73,5 @@
 
   .mind-strip .ghost-button {
     align-self: flex-start;
-    font: inherit;
-    min-height: 36px;
-    padding: 6px 12px;
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-control);
-    background: transparent;
-    color: var(--text-primary);
-    cursor: pointer;
-  }
-
-  .mind-strip .ghost-button:hover {
-    background: var(--surface-hover);
   }
 </style>

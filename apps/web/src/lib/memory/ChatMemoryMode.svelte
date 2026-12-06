@@ -13,6 +13,7 @@
     type ChatMemoryState,
     type MemoryMode,
   } from './chatMemoryMode';
+  import Segmented from '../ui/Segmented.svelte';
 
   interface Props {
     conversationId: string | null;
@@ -34,6 +35,19 @@
   let generation = 0;
 
   const selected: ChatMemoryChoice | null = $derived(memoryState ? choiceFor(memoryState) : null);
+  const CHOICES: readonly ChatMemoryChoice[] = ['default', ...MODES];
+  const options = $derived(
+    CHOICES.map((choice) =>
+      choice === 'default'
+        ? { value: choice, label: words.follow, title: words.followHint }
+        : { value: choice, label: modeLabel(choice) },
+    ),
+  );
+
+  function pick(value: string) {
+    const choice = CHOICES.find((candidate) => candidate === value);
+    if (choice) void choose(choice);
+  }
 
   $effect(() => {
     const id = conversationId;
@@ -94,33 +108,7 @@
       {/if}
     </header>
 
-    <div class="mode-options" role="group" aria-label={words.title}>
-      <button
-        type="button"
-        class="mode-button"
-        data-choice="default"
-        data-active={selected === 'default'}
-        aria-pressed={selected === null ? undefined : selected === 'default'}
-        disabled={saving}
-        title={words.followHint}
-        onclick={() => void choose('default')}
-      >
-        {words.follow}
-      </button>
-      {#each MODES as mode (mode)}
-        <button
-          type="button"
-          class="mode-button"
-          data-choice={mode}
-          data-active={selected === mode}
-          aria-pressed={selected === null ? undefined : selected === mode}
-          disabled={saving}
-          onclick={() => void choose(mode)}
-        >
-          {modeLabel(mode)}
-        </button>
-      {/each}
-    </div>
+    <Segmented {options} {selected} label={words.title} disabled={saving} fill onselect={pick} />
 
     <p class="mode-scope">{words.scope}</p>
     {#if saving}
@@ -138,7 +126,6 @@
     flex-direction: column;
     gap: 8px;
     padding: 10px 12px;
-    border: 1px solid var(--border-subtle);
     border-radius: var(--radius-control);
     background: color-mix(in srgb, var(--text-muted) 7%, transparent);
   }
@@ -167,42 +154,6 @@
   .mode-current strong {
     color: var(--text-primary);
     font-weight: 600;
-  }
-
-  .mode-options {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
-  }
-
-  .mode-button {
-    font: inherit;
-    font-size: var(--text-sm);
-    flex: 1 1 auto;
-    min-height: var(--control-height);
-    min-width: 44px;
-    padding: 0 10px;
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-pill);
-    background: transparent;
-    color: var(--text-muted);
-    cursor: pointer;
-  }
-
-  .mode-button:hover:not(:disabled) {
-    background: var(--surface-hover);
-    color: var(--text-primary);
-  }
-
-  .mode-button[data-active='true'] {
-    background: var(--surface-raised);
-    color: var(--accent-text);
-    border-color: var(--accent-text);
-  }
-
-  .mode-button:disabled {
-    cursor: progress;
-    opacity: var(--disabled-opacity);
   }
 
   .mode-error {

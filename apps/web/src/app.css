@@ -1,5 +1,6 @@
 @import 'tailwindcss';
 @import './lib/ui/tokens.css';
+@import './lib/ui/controls.css';
 
 /* The shell owns the viewport: nothing at page level scrolls, and scroll
    containers keep their behaviour but never draw a bar. */

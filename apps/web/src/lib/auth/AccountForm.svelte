@@ -81,7 +81,7 @@
         />
         <button
           type="button"
-          class="password-toggle"
+          class="password-toggle has-tooltip"
           aria-pressed={showPassword}
           aria-label="Show password"
           onclick={() => (showPassword = !showPassword)}

@@ -33,7 +33,7 @@
 </script>
 
 <div class="why-answer">
-  <button type="button" class="why-button" aria-haspopup="dialog" bind:this={button} onclick={toggle}>
+  <button type="button" class="pill-sm why-button" aria-haspopup="dialog" bind:this={button} onclick={toggle}>
     {words.why}
   </button>
   {#if open && entry.data}
@@ -59,41 +59,7 @@
     margin-top: 8px;
   }
 
-  .why-button {
-    font: inherit;
-    min-height: 30px;
-    padding: 4px 10px;
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-pill);
-    background: transparent;
-    color: var(--text-muted);
-    font-size: var(--text-xs);
-    cursor: pointer;
-  }
-
-  .why-button:hover {
-    background: var(--surface-hover);
-    color: var(--text-primary);
-  }
-
-  .why-button:focus-visible {
-    outline: 2px solid var(--focus-ring);
-    outline-offset: 2px;
-  }
-
   .why-panel :global(.ghost-button) {
     align-self: flex-start;
-    font: inherit;
-    min-height: 36px;
-    padding: 6px 12px;
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-control);
-    background: transparent;
-    color: var(--text-primary);
-    cursor: pointer;
-  }
-
-  .why-panel :global(.ghost-button:hover) {
-    background: var(--surface-hover);
   }
 </style>
