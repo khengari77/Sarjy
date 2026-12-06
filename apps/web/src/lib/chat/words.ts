@@ -7,6 +7,10 @@ export type Words = {
   intro: string;
   /** The same line for touch screens ("Tap"). */
   introTouch: string;
+  /** Adaptive greeting: the clip ended and Sarjy is still connecting. */
+  almostReady: string;
+  /** Adaptive greeting: still connecting well after the clip ended. */
+  slowConnect: string;
   conversationTitle: string;
   connected: string;
   greeting: string;
@@ -58,6 +62,8 @@ const EN: BaseWords = {
   welcomeBack: 'Welcome back',
   intro: 'Click the orb to start talking.',
   introTouch: 'Tap the orb to start talking.',
+  almostReady: 'Almost ready…',
+  slowConnect: 'Slow connection, still connecting…',
   conversationTitle: 'Your conversation',
   connected: 'Connected',
   greeting: 'Playing the greeting.',

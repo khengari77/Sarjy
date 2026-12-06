@@ -164,6 +164,21 @@ stateDiagram-v2
 | `waitForGreetingOutcome` (internal) | Await the clip with the cap. | state, greeting, promise, player, timer, ms, warn -> `Promise<'ended' \| 'failed'>` | On timeout it never stops a newer attempt's shared player. |
 | `startHold` (internal) | Create the greeting hold for a microphone call. | state, context, warn, onOutcome -> `GreetingHold \| null` | Returns null for a text-only call. |
 
+### Adaptive greeting timing
+
+With `context.greetingTiming` (from `greetingTiming()`; null while the switch
+is off), the attempt does four things:
+- It passes `delayFor` to the hold, and starts the hold's clock now rather
+  than at the press.
+- When Sarjy is ready, it records the start in the connect history and sends
+  the browser timings to `POST …/start-timing`.
+- If the clip ended while still connecting, it sets `waitingAfterGreeting`,
+  then `slowConnect` after `SLOW_CONNECT_AFTER_MS`.
+- It clears both flags on ready and on every other exit (failure, cancel,
+  superseded), through a `finally` around `runSessionAttempt`.
+
+See [greeting.md](greeting.md#adaptive-greeting-timing-adaptive_greeting_enabled).
+
 ## Tests
 
 - `../../../../apps/web/src/lib/voice/connection-attempt-release.test.ts`

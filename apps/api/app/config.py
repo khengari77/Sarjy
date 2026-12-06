@@ -58,6 +58,10 @@ class Settings(BaseSettings):
     # Teach-me mode (app.domain.lessons): the start_lesson tool, the lesson block and the stop command. Off offers
     # no tool, sends exactly the earlier prompt and Jev request, and leaves the lesson routes unregistered.
     lessons_enabled: bool = False
+    # Adaptive greeting timing: the browser starts the pre-recorded greeting so it ends near the moment Sarjy is ready
+    # (from its own connect history and a probe of the LiveKit edge), instead of at a fixed 1.5 s. Off keeps the
+    # fixed rule, and the connect hint names no URL, so the browser runs no probe.
+    adaptive_greeting_enabled: bool = False
     # Per-user usage window (Sarjy tokens = completion tokens + prompt tokens / divisor). Off by default.
     usage_limit_enabled: bool = False
     usage_tokens_per_window: int = Field(default=40_000, ge=1)
