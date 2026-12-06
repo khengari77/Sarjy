@@ -3,6 +3,7 @@
   import type { ProvisionalTranscript } from '../voice/connection';
   import { createTurnContextReceipts } from '../context/receipt.svelte';
   import TurnContextReceipt from '../context/TurnContextReceipt.svelte';
+  import { contextWords } from '../context/copy';
   import ToolTraceChip from './ToolTraceChip.svelte';
 
   interface Props {
@@ -16,6 +17,7 @@
 
   let { conversationId, turns, tools, provisional = null, variant = 'drawer' }: Props = $props();
 
+  const FAILED_REPLY = contextWords().failedReply;
   const receipts = createTurnContextReceipts({ conversationId: () => conversationId });
 
   function speaker(role: string): string {
@@ -23,10 +25,15 @@
     return 'You';
   }
 
+  /** A reply that failed before saying anything: one plain line instead of an empty "Failed" card. */
+  function failedEmpty(turn: Turn): boolean {
+    return turn.role === 'assistant' && turn.status === 'failed' && !turn.text.trim();
+  }
+
   /** Only a turn that did not complete normally earns a status. */
   function status(turn: Turn): string | null {
     if (turn.status === 'interrupted') return 'Interrupted';
-    if (turn.status === 'failed') return 'Failed';
+    if (turn.status === 'failed' && !failedEmpty(turn)) return 'Failed';
     return null;
   }
 </script>
@@ -47,8 +54,12 @@
             >{variant === 'stage' ? note : ` · ${note}`}</span
           >{/if}
       </small>
-      <p>{turn.text}</p>
-      {#if turn.role === 'assistant' && conversationId}
+      {#if failedEmpty(turn)}
+        <p class="failed" data-testid="failed-reply">{FAILED_REPLY}</p>
+      {:else}
+        <p>{turn.text}</p>
+      {/if}
+      {#if turn.role === 'assistant' && conversationId && !failedEmpty(turn)}
         <TurnContextReceipt turnId={turn.id} {receipts} />
       {/if}
     </article>
@@ -98,6 +109,11 @@
   .turn .note {
     font-weight: 400;
     opacity: 0.8;
+  }
+
+  .turn p.failed {
+    color: var(--text-muted);
+    font-style: italic;
   }
 
   .turn.provisional {

@@ -83,7 +83,12 @@ and no text. Card behaviour:
   forgotten" state when `withheld`;
 - history is collapsed after 5 items;
 - "Left out" shows reasons only, with no ids;
-- the fingerprint has a copy button.
+- the fingerprint, with its copy button, is folded under "Technical details".
+
+The block names are plain (U3): "Saved facts", "Recent messages", "Lookups", and
+"Sarjy's instructions (always the same; not shown)". `TranscriptPanel` shows a
+reply that failed before saying anything as "Sarjy couldn't answer this one."
+(`ContextWords.failedReply`), with no status note and no "Why this answer".
 
 ## Symbols
 
@@ -102,7 +107,7 @@ and no text. Card behaviour:
 | Component | Props | What it renders and which module it uses |
 | --- | --- | --- |
 | `TurnContextReceipt.svelte` | `turnId`, `receipts: TurnContextReceipts` | The "Why this answer" toggle; opens `InspectorDialog` once loaded, else the inline loading, missing or error region. Uses `contextWords` and the shared cache. |
-| `InspectorDialog.svelte` | `data: TurnContext` | The "What Sarjy saw" dialog: bar, one card per block in prompt order, left-out reasons and fingerprint. Uses `inspector.ts`, `BlockBar`, `BlockCard` and `contextWords`. |
+| `InspectorDialog.svelte` | `data: TurnContext` | The "What Sarjy saw" dialog: bar, one card per block in prompt order, left-out reasons and a folded "Technical details" with the fingerprint. Uses `inspector.ts`, `BlockBar`, `BlockCard` and `contextWords`. |
 | `BlockBar.svelte` | block shares | Stacked bar of each block's share of the budget. |
 | `BlockCard.svelte` | one block | One block's items, badges and collapse. |
 
