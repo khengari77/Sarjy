@@ -24,6 +24,8 @@ from app.infrastructure.database import SessionGate, UserSetting, VoiceSession
 from app.infrastructure.timing import timing_logger
 from app.services.actions import clear_saved_voice
 from app.services.intro import mark_intro_seen
+from app.services.lesson_reviews import PIPELINE_KEY as REVIEW_PIPELINE_KEY
+from app.services.lesson_reviews import due_review
 from app.services.pipeline_settings import configured_keys, default_llm, default_tts
 from app.services.session_cleanup import cleanup_room
 from app.services.voices import (
@@ -134,6 +136,17 @@ def _plan_intro(body: StartVoice, *, seen: bool, tts_provider: str, voice_id: st
     )
 
 
+async def _plan_greeting(
+    db: AsyncSession, config: Settings, body: StartVoice, *, owner_id: str, seen: bool, tts_provider: str, voice_id: str
+):
+    """Like ``_plan_intro``, but a returning user with a due lesson point (LESSONS_ENABLED) is greeted with its
+    question. The browser's greeting clips are fixed recordings, so the worker speaks that one and the browser none."""
+    review = await due_review(db, owner_id) if config.lessons_enabled and seen else None
+    if review is None:
+        return _plan_intro(body, seen=seen, tts_provider=tts_provider, voice_id=voice_id)
+    return {REVIEW_PIPELINE_KEY: review.as_json()}, ({"intro": None} if body.intro_delivery == "browser" else {})
+
+
 def _browser_intro_is_complete(voice: VoiceSession) -> bool:
     """The full browser greeting may be marked seen only for a live, bootstrapped call."""
     pipeline = voice.pipeline
@@ -221,8 +234,11 @@ def register_voice_routes(
         if rejection:
             raise HTTPException(429, detail={"code": rejection})
         stored_pipeline = pipeline.model_dump()
-        intro_extra, intro_response = _plan_intro(
+        intro_extra, intro_response = await _plan_greeting(
+            db,
+            config,
             body,
+            owner_id=user.id,
             seen=settings_row is not None and settings_row.intro_seen_at is not None,
             tts_provider=pipeline.tts.provider,
             voice_id=voice_id,

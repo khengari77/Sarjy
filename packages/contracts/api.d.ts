@@ -1007,6 +1007,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/lesson-points": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Lesson Points
+         * @description The points kept from the user's lessons for later review, newest first.
+         */
+        get: operations["get_lesson_points_v1_lesson_points_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/lesson-points/{point_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove Lesson Point
+         * @description Delete one kept point; another person's point or a missing one is a 404.
+         */
+        delete: operations["remove_lesson_point_v1_lesson_points__point_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/wordle/reset": {
         parameters: {
             query?: never;
@@ -1369,6 +1409,28 @@ export interface components {
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /** LessonPointView */
+        LessonPointView: {
+            /** Id */
+            id: string;
+            /** Topic */
+            topic: string;
+            /** Point */
+            point: string;
+            /** Question */
+            question: string;
+            /** Box */
+            box: number;
+            /** Due At */
+            due_at: string;
+            /** Created At */
+            created_at: string;
+        };
+        /** LessonPoints */
+        LessonPoints: {
+            /** Points */
+            points: components["schemas"]["LessonPointView"][];
         };
         /** LessonStepView */
         LessonStepView: {
@@ -3988,6 +4050,55 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["EndedLesson"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_lesson_points_v1_lesson_points_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LessonPoints"];
+                };
+            };
+        };
+    };
+    remove_lesson_point_v1_lesson_points__point_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                point_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

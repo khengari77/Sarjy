@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import aliased
 
 from app.domain.budget import DEEPSEEK_DAILY_MICRO_USD, DEEPSEEK_REQUEST_MICRO_USD
+from app.domain.lesson_reviews import FIRST_BOX, MAX_POINT_CHARS, MAX_QUESTION_CHARS, first_due
 from app.domain.lessons import (
     LessonPlan,
     lesson_block,
@@ -29,7 +30,8 @@ from app.domain.lessons import (
     plan_from_json,
     tracker_messages,
 )
-from app.infrastructure.database import Lesson, Turn, now
+from app.infrastructure.database import Lesson, LessonPoint, Turn, now
+from app.infrastructure.upsert import insert_ignore
 from app.services.budget import reserve
 
 ACTIVE: Final = "active"
@@ -147,6 +149,34 @@ async def end_active_lesson(db: AsyncSession, *, owner_id: str, conversation_id:
     return bool(changed.rowcount)
 
 
+async def save_passed_points(
+    db: AsyncSession, *, owner_id: str, lesson_id: str, topic: str, plan: LessonPlan, done: int, moved: int
+) -> None:
+    """Keep the steps the learner just passed (``done`` up to ``moved``) as points for a later review; the caller
+    commits. A step already kept is left as it is, so a replayed tracker never resets its schedule."""
+    moment = datetime.now(UTC)
+    for index in range(done, min(moved, len(plan.steps))):
+        step = plan.steps[index]
+        await insert_ignore(
+            db,
+            LessonPoint,
+            {
+                "id": str(uuid4()),
+                "owner_id": owner_id,
+                "lesson_id": lesson_id,
+                "step_index": index,
+                "topic": topic,
+                "point": step.point[:MAX_POINT_CHARS],
+                "question": step.check[:MAX_QUESTION_CHARS],
+                "box": FIRST_BOX,
+                "due_at": first_due(moment),
+                "created_at": moment.isoformat(),
+                "updated_at": moment.isoformat(),
+            },
+            index_elements=["lesson_id", "step_index"],
+        )
+
+
 async def ask_deepseek(
     messages: list[dict[str, str]],
     *,
@@ -179,7 +209,7 @@ async def ask_deepseek(
     return content if isinstance(content, str) else None
 
 
-async def _reserved(sessions: async_sessionmaker[AsyncSession], *, enabled: bool, units: int, limit: int) -> bool:
+async def reserve_spend(sessions: async_sessionmaker[AsyncSession], *, enabled: bool, units: int, limit: int) -> bool:
     if not enabled:
         return True
     try:
@@ -221,7 +251,7 @@ async def write_lesson_map(
             topic, goal = lesson.topic, lesson.goal
         plan = None
         for _ in range(MAP_ATTEMPTS):
-            if not await _reserved(sessions, enabled=reserve_budget, units=budget_units, limit=budget_limit):
+            if not await reserve_spend(sessions, enabled=reserve_budget, units=budget_units, limit=budget_limit):
                 return None
             plan = parse_lesson_map(
                 await ask_deepseek(
@@ -341,7 +371,8 @@ async def _track(
             return None
         question = await _previous_question(db, user_turn)
         answer = user_turn.text
-    if not await _reserved(sessions, enabled=reserve_budget, units=budget_units, limit=budget_limit):
+        owner_id, topic = lesson.owner_id, lesson.topic
+    if not await reserve_spend(sessions, enabled=reserve_budget, units=budget_units, limit=budget_limit):
         return None
     verdict = await ask_deepseek(
         tracker_messages(plan, done, question, answer, reply_text),
@@ -359,6 +390,11 @@ async def _track(
             .where(Lesson.id == lesson_id, Lesson.status == ACTIVE, Lesson.steps_done == done)
             .values(steps_done=moved, updated_at=now())
         )
+        if changed.rowcount == 1:
+            # The passed steps become review points in the same commit as the progress that passed them.
+            await save_passed_points(
+                db, owner_id=owner_id, lesson_id=lesson_id, topic=topic, plan=plan, done=done, moved=moved
+            )
         await db.commit()
     return moved if changed.rowcount == 1 else None
 
@@ -374,6 +410,8 @@ __all__ = [
     "lesson_context_text",
     "lesson_text",
     "lesson_view",
+    "reserve_spend",
+    "save_passed_points",
     "start_lesson",
     "track_lesson_turn",
     "turn_in_lesson",

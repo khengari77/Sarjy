@@ -1983,6 +1983,58 @@
         }
       }
     },
+    "/v1/lesson-points": {
+      "get": {
+        "summary": "Get Lesson Points",
+        "description": "The points kept from the user's lessons for later review, newest first.",
+        "operationId": "get_lesson_points_v1_lesson_points_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LessonPoints"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/lesson-points/{point_id}": {
+      "delete": {
+        "summary": "Remove Lesson Point",
+        "description": "Delete one kept point; another person's point or a missing one is a 404.",
+        "operationId": "remove_lesson_point_v1_lesson_points__point_id__delete",
+        "parameters": [
+          {
+            "name": "point_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Point Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/wordle/reset": {
       "post": {
         "summary": "Reset",
@@ -2831,6 +2883,65 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "LessonPointView": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "topic": {
+            "type": "string",
+            "title": "Topic"
+          },
+          "point": {
+            "type": "string",
+            "title": "Point"
+          },
+          "question": {
+            "type": "string",
+            "title": "Question"
+          },
+          "box": {
+            "type": "integer",
+            "title": "Box"
+          },
+          "due_at": {
+            "type": "string",
+            "title": "Due At"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "topic",
+          "point",
+          "question",
+          "box",
+          "due_at",
+          "created_at"
+        ],
+        "title": "LessonPointView"
+      },
+      "LessonPoints": {
+        "properties": {
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/LessonPointView"
+            },
+            "type": "array",
+            "title": "Points"
+          }
+        },
+        "type": "object",
+        "required": [
+          "points"
+        ],
+        "title": "LessonPoints"
       },
       "LessonStepView": {
         "properties": {
