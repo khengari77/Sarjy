@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { mockApi, waitForShell } from './memory-harness';
 
-// The phone header (≤539px, measured: below 540px the label no longer fits beside the full button cluster) shows
+// The phone header (≤559px; measured: the full header needs 540.4px with touch sizing and Sign out, plus 20px of margin) shows
 // ☰, the name, Memory and a More menu; the chat drawer closes after a choice while it is an overlay.
 
 const more = (page: Page) => page.getByRole('button', { name: 'More', exact: true });
@@ -20,8 +20,8 @@ async function boot(page: Page, width: number, height = 800) {
   await waitForShell(page);
 }
 
-test('at 539px the header is ☰, the name, Memory and More; at 540px it is unchanged', async ({ page }) => {
-  await boot(page, 539);
+test('at 559px the header is ☰, the name, Memory and More; at 560px it is unchanged', async ({ page }) => {
+  await boot(page, 559);
   await expect(page.locator('.topbar-brand')).toBeVisible();
   await expect(more(page)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Memory', exact: true })).toBeVisible();
@@ -30,13 +30,13 @@ test('at 539px the header is ☰, the name, Memory and More; at 540px it is unch
   }
   await expect(page.locator('.topbar .context-label')).toBeHidden();
 
-  await page.setViewportSize({ width: 540, height: 800 });
+  await page.setViewportSize({ width: 560, height: 800 });
   await expect(page.locator('.topbar-brand')).toBeHidden();
   await expect(more(page)).toBeHidden();
   await expect(settingsToggle(page)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Help: what you can say', exact: true })).toBeVisible();
   await expect(page.locator('.topbar .context-label')).toBeVisible();
-  // The full label fits from 540px up.
+  // The full label fits from 560px up.
   const label = await page
     .locator('.topbar .context-label')
     .evaluate((el) => ({ shown: el.clientWidth, full: el.scrollWidth }));
@@ -156,6 +156,25 @@ test('docked on a wide screen, choosing a chat keeps the rail open', async ({ pa
 
 test.describe('touch screens', () => {
   test.use({ hasTouch: true, isMobile: true });
+
+  test('at 560px with touch sizing the label fits, with room for Sign out', async ({ page }) => {
+    await boot(page, 560);
+    const fit = await page.locator('.topbar .context-label').evaluate((label) => {
+      // The text's real width, not the rounded scrollWidth: a fraction of a pixel short still shows "…".
+      const probe = label.cloneNode(true) as HTMLElement;
+      probe.style.cssText = 'position:absolute;visibility:hidden;width:auto;max-width:none;overflow:visible';
+      label.parentElement!.appendChild(probe);
+      const need = probe.getBoundingClientRect().width;
+      probe.remove();
+      const start = label.getBoundingClientRect().left;
+      const actions = document.querySelector('.topbar .header-actions')!.getBoundingClientRect().left;
+      const signOut = document.querySelector('.topbar .signout-form') !== null;
+      // Free room after the whole label, beyond the bar's 12px gap before the buttons.
+      return { spare: actions - (start + need) - 12, signOut };
+    });
+    // Sign out (protected deployments only) takes a 44px button and an 8px gap.
+    expect(fit.spare).toBeGreaterThanOrEqual(fit.signOut ? 0 : 52);
+  });
 
   test('the row ⋯ never covers the chat title, and the stage says Tap', async ({ page }) => {
     await boot(page, 390, 844);

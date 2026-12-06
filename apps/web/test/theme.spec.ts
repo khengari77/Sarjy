@@ -162,10 +162,10 @@ test('tablet and mobile start with both drawers closed and keep the triggers rea
     const right = page.getByRole('button', { name: 'Show settings and transcript' });
     await expect(left).toBeVisible();
     await expect(left).toHaveAttribute('aria-expanded', 'false');
-    // The phone header (≤539px) reaches the right drawer through More → Settings.
-    const reachable = viewport.width <= 539 ? page.getByRole('button', { name: 'More', exact: true }) : right;
+    // The phone header (≤559px) reaches the right drawer through More → Settings.
+    const reachable = viewport.width <= 559 ? page.getByRole('button', { name: 'More', exact: true }) : right;
     await expect(reachable).toBeVisible();
-    if (viewport.width > 539) await expect(right).toHaveAttribute('aria-expanded', 'false');
+    if (viewport.width > 559) await expect(right).toHaveAttribute('aria-expanded', 'false');
     await expect(page.locator('#shell-left')).toBeHidden();
     await expect(page.locator('#shell-right')).toBeHidden();
   }

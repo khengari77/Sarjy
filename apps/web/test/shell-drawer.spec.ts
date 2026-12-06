@@ -69,7 +69,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('opening a drawer moves focus inside, makes the shell inert and Escape restores focus', async ({ page }) => {
-  // The overlay drawers below the dock breakpoint; at ≤539px the right trigger lives in the More menu, which
+  // The overlay drawers below the dock breakpoint; at ≤559px the right trigger lives in the More menu, which
   // phone-header.spec.ts covers.
   for (const viewport of [
     { width: 600, height: 844 },
