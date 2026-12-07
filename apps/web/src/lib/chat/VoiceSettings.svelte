@@ -2,7 +2,6 @@
   import type { VoiceOption } from '../api';
   import { friendlyVoiceError } from '../audio/livekitAdapter';
   import type { MemoryControl, MemoryMode } from '../commands/commandStore';
-  import { loadUsage, nearLimit, usageText, type Usage } from './usage';
   import { wordsFor } from './words';
   import { voiceStatus, voiceStatusText } from './voice-state';
   import Segmented from '../ui/Segmented.svelte';
@@ -76,18 +75,6 @@
     voiceStatusText({ selected: selectedVoice, session: sessionVoice, confirmed: confirmedVoice, live }),
   );
 
-  // Mounted each time the drawer's controls panel opens, so this refreshes on open.
-  let usage = $state<Usage | null>(null);
-  $effect(() => {
-    let cancelled = false;
-    void loadUsage().then((value) => {
-      if (!cancelled) usage = value;
-    });
-    return () => {
-      cancelled = true;
-    };
-  });
-
   let speedSaving = $state(false);
   let speedError = $state('');
 
@@ -106,24 +93,6 @@
 </script>
 
 <div class="sidebar-inner">
-  {#if usage?.enabled}
-    <section class="panel-block usage-block">
-      <h2 id="usage-label" class="section-label">Usage</h2>
-      <meter
-        class="usage-meter"
-        min="0"
-        max="100"
-        high={80}
-        value={usage.percent_used}
-        aria-labelledby="usage-label"
-        aria-describedby="usage-text"
-      ></meter>
-      <small class="muted-text" id="usage-text">{usageText(usage)}</small>
-      {#if nearLimit(usage)}
-        <p class="voice-error" role="status">You're close to your limit.</p>
-      {/if}
-    </section>
-  {/if}
   <section class="panel-block">
     <h2 class="section-label">Voice</h2>
     <p class="voice-status" data-voice-status={status}>{statusText}</p>
@@ -144,7 +113,7 @@
     </form>
     <label class="field-label" for="assistant-voice">Choose voice</label>
     <select id="assistant-voice" bind:value={voiceId} disabled={voiceSaving} onchange={onremember}>
-      <option value="">Server default voice</option>
+      <option value="">Default voice</option>
       {#if voiceId && !voices.some((voice) => voice.id === voiceId)}
         <option value={voiceId}>Saved voice (reload list)</option>
       {/if}
@@ -168,20 +137,17 @@
     {#if voices.length === 0 && !voiceLoading && !voiceError}
       <small class="muted-text">
         {#if voiceId}
-          The saved voice is not in the loaded list. Load voices to confirm its name.
+          Your saved voice isn't in this list. Find voices to see its name.
         {:else}
-          The default voice will be used. Load voices to choose a different one.
+          Sarjy uses the default voice. Find voices to pick another.
         {/if}
       </small>
     {/if}
-    <small class="muted-text">
-      A new voice takes over from Sarjy's next reply, during a call too. Language labels do not guarantee pronunciation
-      quality.
-    </small>
+    <small class="muted-text"> A new voice takes over from Sarjy's next reply, during a call too. </small>
   </section>
 
   <section class="panel-block">
-    <h2 class="section-label">Speed</h2>
+    <h2 class="section-label">Speech</h2>
     <label class="field-label" for="assistant-speed">Speaking speed</label>
     <select
       id="assistant-speed"
@@ -205,7 +171,7 @@
 
   <section class="panel-block">
     <h2 class="section-label">{words.memoryMode}</h2>
-    <span class="field-label" id="memory-mode-label"> Memory capture </span>
+    <span class="field-label" id="memory-mode-label"> Saving new facts </span>
     <Segmented
       options={MEMORY_MODES}
       selected={memory.mode}
@@ -225,19 +191,6 @@
       <input type="checkbox" checked={captionsVisible} onchange={ontoggleCaptions} />
       <span>Show captions</span>
     </label>
-    <small class="muted-text">
-      Live captions appear on the stage; they do not change the voice or what the assistant hears.
-    </small>
+    <small class="muted-text"> Captions show on the stage. They don't change what Sarjy hears. </small>
   </section>
 </div>
-
-<style>
-  .usage-meter {
-    width: 100%;
-    height: 8px;
-    border-radius: var(--radius-pill);
-    background: var(--surface-elevated);
-    border: 1px solid var(--border-subtle);
-    accent-color: var(--accent);
-  }
-</style>

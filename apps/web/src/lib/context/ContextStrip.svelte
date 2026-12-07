@@ -18,25 +18,25 @@
   });
 </script>
 
-<section class="mind-strip" aria-label="In Sarjy's context" data-testid="mind-strip">
+<section class="mind-strip" aria-labelledby="mind-strip-title" data-testid="mind-strip">
   <header class="mind-strip-head">
-    <h3>In Sarjy's context</h3>
+    <h3 id="mind-strip-title">Used in this chat</h3>
     {#if strip.budget}
-      <BudgetMeter budget={strip.budget} label="Context budget" compact />
+      <BudgetMeter budget={strip.budget} label="Room used in this chat" compact />
     {/if}
   </header>
 
   {#if strip.loading && !strip.data}
-    <p class="memory-muted" role="status">Reading the compiler's context…</p>
+    <p class="memory-muted" role="status">Loading…</p>
   {:else if strip.error}
     <div class="memory-error-block" role="alert">
       <p>{strip.error}</p>
       <button class="ghost-button" onclick={() => void strip.retry()}>Retry</button>
     </div>
   {:else if !conversationId}
-    <p class="memory-muted">Select a conversation to see what Sarjy can carry into the next reply.</p>
+    <p class="memory-muted">Open a chat to see which saved facts it uses.</p>
   {:else if strip.chips.length === 0}
-    <p class="memory-muted">No memory blocks are in this conversation's compiled context yet.</p>
+    <p class="memory-muted">No saved facts are used in this chat yet.</p>
   {:else}
     <MindChips chips={strip.chips} />
   {/if}

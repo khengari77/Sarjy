@@ -22,7 +22,7 @@ for (const [width, height] of [
     await page.goto('/');
     await waitForShell(page);
     await page.getByRole('button', { name: 'Memory', exact: true }).click();
-    const dialog = page.getByRole('dialog', { name: 'Memory', exact: true });
+    const dialog = page.getByRole('dialog', { name: 'What Sarjy remembers', exact: true });
     await expect(dialog.locator('li.memory-row').first()).toBeVisible();
     await dialog.evaluate((el) => Promise.all(el.getAnimations().map((animation) => animation.finished)));
     const body = dialog.locator('.memory-popup-body');

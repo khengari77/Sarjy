@@ -31,14 +31,14 @@ interface Case {
 // Every (kind, state, reason) apps/api/app/services/context_blocks.py can emit,
 // plus unknown values a future server may add.
 const CASES: Case[] = [
-  { kind: 'memory', state: 'included', reason: null, chipState: 'included', label: 'Included', reasonText: '' },
+  { kind: 'memory', state: 'included', reason: null, chipState: 'included', label: 'Used', reasonText: '' },
   {
     kind: 'memory',
     state: 'not_sent',
     reason: 'budget',
     chipState: 'over_budget',
-    label: 'Over budget',
-    reasonText: 'Over the character budget',
+    label: "Didn't fit",
+    reasonText: 'Too long to fit this reply',
   },
   {
     kind: 'memory',
@@ -72,29 +72,29 @@ const CASES: Case[] = [
     label: 'Forgotten in this chat',
     reasonText: 'Forgotten in this chat',
   },
-  { kind: 'turn', state: 'included', reason: null, chipState: 'included', label: 'Included', reasonText: '' },
+  { kind: 'turn', state: 'included', reason: null, chipState: 'included', label: 'Used', reasonText: '' },
   {
     kind: 'turn',
     state: 'not_sent',
     reason: 'budget',
     chipState: 'over_budget',
-    label: 'Over budget',
-    reasonText: 'Over the character budget',
+    label: "Didn't fit",
+    reasonText: 'Too long to fit this reply',
   },
   {
     kind: 'turn',
     state: 'outside_window',
     reason: 'older_than_history_limit',
     chipState: 'not_included',
-    label: 'Not included',
-    reasonText: 'Older than the history window',
+    label: 'Not used',
+    reasonText: 'Too far back in the chat',
   },
   {
     kind: 'turn',
     state: 'blocked',
     reason: 'source_of_blocked_memory',
     chipState: 'not_included',
-    label: 'Not included',
+    label: 'Not used',
     reasonText: 'Source of a hidden memory',
   },
   {
@@ -102,32 +102,32 @@ const CASES: Case[] = [
     state: 'blocked',
     reason: 'derived_from_blocked_record',
     chipState: 'not_included',
-    label: 'Not included',
-    reasonText: 'Derived from a hidden record',
+    label: 'Not used',
+    reasonText: 'Based on a hidden fact',
   },
-  { kind: 'tool_result', state: 'included', reason: null, chipState: 'included', label: 'Included', reasonText: '' },
+  { kind: 'tool_result', state: 'included', reason: null, chipState: 'included', label: 'Used', reasonText: '' },
   {
     kind: 'tool_result',
     state: 'not_sent',
     reason: 'budget_or_tool_policy',
     chipState: 'over_budget',
-    label: 'Over budget',
-    reasonText: 'Over the budget or blocked by tool policy',
+    label: "Didn't fit",
+    reasonText: "Too long to fit, or a lookup that isn't allowed",
   },
   {
     kind: 'tool_result',
     state: 'blocked',
     reason: 'derived_from_blocked_record',
     chipState: 'not_included',
-    label: 'Not included',
-    reasonText: 'Derived from a hidden record',
+    label: 'Not used',
+    reasonText: 'Based on a hidden fact',
   },
   {
     kind: 'memory',
     state: 'future_state',
     reason: 'future_reason',
     chipState: 'not_included',
-    label: 'Not included',
+    label: 'Not used',
     reasonText: 'future reason',
   },
   {
@@ -135,7 +135,7 @@ const CASES: Case[] = [
     state: 'blocked',
     reason: 'future_reason',
     chipState: 'not_included',
-    label: 'Not included',
+    label: 'Not used',
     reasonText: 'future reason',
   },
 ];
@@ -151,7 +151,7 @@ describe('context chip mapping', () => {
   it('never throws for an unknown reason and keeps its text', () => {
     expect(humanReason('a_new_reason')).toBe('a new reason');
     const chip = chipFor(block({ state: 'blocked', reason: 'a_new_reason' }));
-    expect(chip.label).toBe('Not included');
+    expect(chip.label).toBe('Not used');
     expect(chip.reason).toBe('a new reason');
     expect(chip.accessible).toContain('a new reason');
   });

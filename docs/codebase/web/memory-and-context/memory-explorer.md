@@ -97,9 +97,10 @@ to `.../unhide`, and delete uses the `DELETE` method.
 
 `labelsFor` returns every state dimension separately and picks the strongest
 true summary: a non-active row uses its status label, an excluded active row
-says "Excluded from this conversation", a candidate says "Candidate for the next
-compiled context", an eligible row outside the candidate set says "Eligible, but
-outside the current context candidates", and the rest say "Stored only".
+says "Forgotten in this chat", a candidate says "Used in this chat", an eligible
+row outside the candidate set says "Not used in this chat right now", and the
+rest say "Saved". The words are plain on purpose (UI polish U3): the field names
+keep the precise meaning, the screen never says candidate, compiler or budget.
 `statusLabel` maps `active` to "Current version", `superseded` to "Earlier
 version (corrected)", `hidden` to "Hidden", `inactive` to "Inactive" and
 `excluded` to "Excluded", defaulting to "Stored fact".
@@ -184,19 +185,17 @@ present.
 
 | Component | Props and callbacks | What it renders and which module it uses |
 | --- | --- | --- |
-| `MemoryPanel.svelte` | `conversationId`, `active`, `revision`; internal `askDelete(row, trigger)` and `confirmDelete()` | Owns the explorer, `pendingDelete` and `deleting`; renders `MemoryIntro`, `ChatMemoryMode`, `ProposalCard`, `ContextStrip`, `MemorySearch`, the no-match status, `MemoryCandidateList` and, when a delete is pending, `DeleteMemoryDialog`. `confirmDelete` calls `explorer.remove`, then clears the pending state even on failure so the row keeps its inline error. |
-| `MemoryIntro.svelte` | `conversationId` | Static explanation that the states stay separate and that candidacy is not a promise of model input; warns when no conversation is selected and states that hide is reversible and delete is permanent and only available in the dialog. The explanations sit in a `details.memory-about` "About memory". Wider popups keep it open with the summary hidden, so they look as before. In the full-screen phone popup (≤640 px) it starts folded and moves below the facts. |
-| `MemoryCandidateList.svelte` | `rows`, `loading`, `error`, `total`, `hasMore`, `loadingMore`, `busy`, `rowErrors`, `searchRan`, `outsideSearchMatches`; callbacks `onretry`, `onloadmore`, `onhide`, `onrestore`, `ondelete(row, trigger)` | Renders the loading line, an error block with Retry, an empty state, or the shown-of-total count, search notes, row list and Load more. Passes per-row busy and error to `MemoryRow.svelte`. |
-| `MemoryRow.svelte` | `row`, `busy`, `error`; `onhide()`, `onrestore()`, `ondelete(trigger)` | Renders content, `ScopeBadge`, summary and chips (Stored plus Matched search, Candidate and Excluded as applicable, or a single Hidden chip), one hide/restore toggle and a delete icon for `active` or `hidden` rows, an optional inline error, and the timestamp, version, status, provenance and short record id. It uses `labelsFor` results from the explorer and `formatTimestamp`, `provenance`, `shortId`, `statusLabel` from `memory.ts`. |
+| `MemoryPanel.svelte` | `conversationId`, `active`, `revision`; internal `askDelete(row, trigger)` and `confirmDelete()` | Owns the explorer, `pendingDelete` and `deleting`; renders, in this order, `ChatMemoryMode`, `ProposalCard`, `MemorySearch`, the no-match status, `MemoryCandidateList`, `ContextStrip` ("Used in this chat"), `LearnedPoints` and `MemoryIntro` ("About memory", last) and, when a delete is pending, `DeleteMemoryDialog`. `confirmDelete` calls `explorer.remove`, then clears the pending state even on failure so the row keeps its inline error. |
+| `MemoryIntro.svelte` | none | "About memory", a `details.memory-about` folded at the end of the popup on every screen size: what "Used in this chat" means (a fact Sarjy can draw on, not a promise it reached the model), that hiding can be undone and applies to every chat, and that deleting is permanent and only possible in the dialog. |
+| `MemoryCandidateList.svelte` | `rows`, `loading`, `error`, `total`, `hasMore`, `loadingMore`, `busy`, `rowErrors`, `searchRan`, `outsideSearchMatches`; callbacks `onretry`, `onloadmore`, `onhide`, `onrestore`, `ondelete(row, trigger)` | Renders the loading line, an error block with Retry, an empty state, or search notes, the active rows, a folded `details` "Hidden (n)" group (`memory-hidden-group`), a folded "Earlier versions (n)" group for any other status (`memory-earlier-group`), and the shown-of-total count with Load more when there is another page. `onhide` and `onrestore` return promises: when the row really moved, `move()` opens the Hidden group (for a hide) and focuses the moved row's Restore or Hide button, so focus follows the fact. Passes per-row busy and error to `MemoryRow.svelte`. |
+| `MemoryRow.svelte` | `row`, `busy`, `error`; `onhide()`, `onrestore()`, `ondelete(trigger)` | Renders content, `ScopeBadge`, the plain summary (or "Hidden. Sarjy doesn't use it anywhere until you restore it."), a Matched search chip after a search hit, one hide/restore toggle and a delete icon for `active` or `hidden` rows, an optional inline error, "Saved <date>", and a folded `details.memory-details` "Details" with the version and status (`.memory-revision`), the provenance (`.memory-source`) and the short record id (`.memory-id`). It uses `labelsFor` results from the explorer and `formatTimestamp`, `provenance`, `shortId`, `statusLabel` from `memory.ts`. |
 | `MemoryIconButton.svelte` | `kind: 'hide' \| 'restore' \| 'delete'`, `disabled`, `onclick` | Icon-only button whose accessible name and tooltip come from a label map. |
 | `MemorySearch.svelte` | `query` (bindable), `searching`, `error`, `disabled`, `onsearch(query)` | Submits a non-empty trimmed query unless searching or disabled; shows "Searching…" and an alert on error. The Search button stays on the field's row at every width. |
 
-**The phone popup (≤640 px, full-screen).** It leads with the facts:
-- "About memory" (`order: 2`) and the "In Sarjy's context" box (`order: 1`) move below the list;
-- rows keep the date and status but hide the revision (`.memory-revision`), the source ids (`.memory-source`) and the record id (`.memory-id`).
-
-Wider popups are unchanged.
-| `MemoryDialog.svelte` | `open`, `children` snippet, `returnFocus`, `onclose` | Renders a scrim and a modal dialog with a close button and a scrollable region. Focus goes to Close on open and returns to `returnFocus` when still connected. Escape closes; Tab is trapped with `wrapTab`; arrow, page, Home and End on the close control scroll the body. A scrim click closes. It imports `memory.css`. |
+**One order on every screen size (U3).** The popup is titled "What Sarjy remembers" and leads with this chat's
+memory mode, search and the facts; hidden facts and earlier versions fold below them; "Used in this chat" and
+"About memory" come last. Deleted facts never show: the server does not list them and the strip drops "Deleted" chips.
+| `MemoryDialog.svelte` | `open`, `children` snippet, `returnFocus`, `onclose` | Renders a scrim and a modal dialog titled "What Sarjy remembers" with a close button and a scrollable region. Focus goes to Close on open and returns to `returnFocus` when still connected. Escape closes; Tab is trapped with `wrapTab`; arrow, page, Home and End on the close control scroll the body. A scrim click closes. It imports `memory.css`. |
 | `MemoryLauncher.svelte` | `open` (bindable, default false), `element` (bindable button reference) | Header Memory button; a click sets `open = true`; `aria-expanded` follows `open`. |
 | `DeleteMemoryDialog.svelte` | `content`, `busy`, `trigger`, `fallback`, `ondelete`, `oncancel` | Body-portalled modal because the drawer is transformed. Previews content at 140 characters and states that deletion is permanent and only possible here, never by voice. Focus moves to Cancel on mount and back to the trigger when connected, else `fallback`. While busy it focuses the dialog and captures Escape/Tab at the window. |
 | `ChatMemoryMode.svelte` | `conversationId`, `revision` | See [`memory-modes-and-proposals.md`](memory-modes-and-proposals.md). |
@@ -243,6 +242,8 @@ preview/confirm/undo client was removed in dead-code round 3 (3 Dec).
   nothing changed.
 - **Deletion is not a voice action.** `DeleteMemoryDialog` and `MemoryIntro`
   both state that deletion happens only in the dialog.
+- **Plain words on screen.** Visible labels never say candidate, compiled context,
+  compiler, prompt, budget, block or revision (`test/memory-plain-language.spec.ts`).
 
 ## Tests
 

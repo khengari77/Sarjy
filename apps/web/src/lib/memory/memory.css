@@ -151,8 +151,6 @@
   padding: 2px 7px;
   border-radius: var(--radius-pill);
   font-size: var(--text-xs);
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
   border: 1px solid var(--border-subtle);
   color: var(--text-muted);
 }
@@ -263,46 +261,43 @@
   gap: 4px;
 }
 
-/* "About memory": open with its summary hidden on wide popups (they look as before);
-   folded at the end of the panel on a phone (MemoryIntro.svelte). */
-.memory-about > summary {
-  display: none;
-}
-
-.memory-about {
+/* Folded parts of the popup: "About memory", the Hidden and Earlier versions groups, and each row's Details. */
+.memory-about,
+.memory-group {
   display: flex;
   flex-direction: column;
   gap: var(--space-md);
 }
 
-@media (max-width: 640px) {
-  /* The phone popup leads with the facts: the explanations and the context box
-     move below them, and rows drop the revision number and raw ids. */
-  .memory-panel > .memory-about {
-    order: 2;
-  }
+.memory-about > summary,
+.memory-group > summary {
+  display: list-item;
+  min-height: var(--min-tap-target);
+  padding-block: var(--space-sm);
+  color: var(--text-muted);
+  cursor: pointer;
+}
 
-  .memory-panel > .mind-strip {
-    order: 1;
-  }
+.memory-details > summary {
+  width: fit-content;
+  padding-block: 2px;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
 
-  .memory-about > summary {
-    display: list-item;
+/* A finger needs the full 44px target on every row's Details. */
+@media (pointer: coarse) {
+  .memory-details > summary {
     min-height: var(--min-tap-target);
     padding-block: var(--space-sm);
-    color: var(--text-muted);
-    cursor: pointer;
   }
+}
 
-  .memory-about:not([open]) {
-    gap: 0;
-  }
-
-  .memory-revision,
-  .memory-source,
-  .memory-id {
-    display: none;
-  }
+.memory-details[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 
 /* Per-memory icon actions: round 44px targets, icons only. */

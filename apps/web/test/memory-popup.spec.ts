@@ -8,7 +8,7 @@ import { boot as bootLayout, installRuntime, startLive } from './support/layoutH
 // modal behaviour, its opening paths and the header geometry that must not
 // crowd the launcher at phone widths.
 
-const popup = (page: Page) => page.getByRole('dialog', { name: 'Memory', exact: true });
+const popup = (page: Page) => page.getByRole('dialog', { name: 'What Sarjy remembers', exact: true });
 const launcher = (page: Page) => page.getByRole('button', { name: 'Memory', exact: true });
 
 test.beforeEach(async ({ page }) => {

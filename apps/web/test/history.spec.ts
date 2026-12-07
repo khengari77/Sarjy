@@ -111,7 +111,8 @@ test('an empty list shows the filled new-chat action, always-on search and works
   await expect(footer).toContainText(/S\s*Your workspace/);
   const credit = footer.getByRole('link', { name: 'Weather data: Open-Meteo' });
   await expect(credit).toHaveAttribute('href', 'https://open-meteo.com/');
-  await expect(footer).toContainText('Voice Context Studio');
+  // The header names the open chat now; the footer no longer repeats a product tagline.
+  await expect(footer).not.toContainText('Voice Context Studio');
 });
 
 test('switching chats mid-call requires an explicit end and switch', async ({ page }) => {

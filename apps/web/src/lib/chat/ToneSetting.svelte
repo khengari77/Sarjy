@@ -38,8 +38,7 @@
         {/each}
       </select>
       <small class="muted-text" id="assistant-tone-note">
-        From the wheel of emotions; applies from the next reply. You can also say "be more critical" or "be yourself
-        again".
+        Applies from the next reply. You can also say "be more critical" or "be yourself again".
       </small>
       {#if tone.saving}
         <small class="muted-text">Saving tone…</small>

@@ -138,7 +138,7 @@ export async function waitForShell(page: Page) {
 
 export async function openMemoryPopup(page: Page) {
   await page.getByRole('button', { name: 'Memory', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Memory', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'What Sarjy remembers', exact: true });
   await dialog.waitFor({ state: 'visible' });
   // The dialog scales in: measure only once the opening animation has settled.
   await dialog.evaluate((el) => Promise.all(el.getAnimations().map((animation) => animation.finished)));

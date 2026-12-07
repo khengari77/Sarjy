@@ -21,6 +21,7 @@
   let {
     leftLabel = 'Conversations',
     rightLabel = 'Settings and transcript',
+    title = 'New chat',
     left,
     stage,
     controls,
@@ -250,15 +251,13 @@
               <Menu />
             </button>
           {/if}
-          <span class="context-label">Voice Context Studio</span>
+          <span class="context-label" dir="auto" {title}>{title}</span>
           <span class="topbar-brand" aria-hidden="true">SARJY</span>
         </div>
         <div class="header-actions">
           <!-- The protected deployment's session control belongs to the header
                cluster, not to a floating overlay over these buttons. -->
-          {#if page.data.protectedMode}
-            <SignOut />
-          {/if}
+          {#if page.data.protectedMode}<SignOut />{/if}
           <ThemeSwitch {theme} />
           {#if memory}
             <MemoryLauncher bind:open={memoryOpen} bind:element={memoryButton} />

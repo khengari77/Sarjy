@@ -290,6 +290,9 @@ chat bubbles:
 - the speaker name is only visually hidden, so screen readers still hear who spoke;
 - a status note ("Interrupted", "Failed") stays visible.
 
+An assistant turn that failed with no text (`failedEmpty`) shows one muted line, "Sarjy couldn't answer this one.",
+instead of an empty card marked "Failed", and no "Why this answer" button.
+
 ### What it renders
 
 A `<section class="transcript">` with the empty state "No messages yet." when
@@ -366,12 +369,14 @@ Props: `conversations`, `current`, `busy`, `loading`, `error`,
 
 ### Purpose
 
-The settings panel: the usage meter, voice status and catalog picker, speaking speed, memory
-mode and captions.
+The settings panel, in this order (U3): Voice (status and catalog picker; the empty choice reads "Default voice"),
+Speech (speaking speed), Memory (the account default, "Saving new facts") and Display (captions). The helper lines
+are short. `ToneSetting` follows, and `ResetAccountSection` ("Account": usage and Reset account) comes last.
 
-The usage meter loads `GET /v1/usage` through `loadUsage()` each time the panel mounts (the drawer opening) and
-renders only when the per-user window is enabled. It is a labelled `<meter>` with "62% used, resets at 6:40 PM"
-in the viewer's locale and time zone, and "You're close to your limit." at 80% or more.
+The usage meter now lives in `ResetAccountSection` (see accounts-and-oauth.md). It loads `GET /v1/usage` through
+`loadUsage()` each time the panel mounts (the drawer opening) and renders only when the per-user window is enabled.
+It is a labelled `<meter>` with "62% used, resets at 6:40 PM" in the viewer's locale and time zone, and "You're close
+to your limit." at 80% or more.
 
 ### `chat/usage.ts`
 

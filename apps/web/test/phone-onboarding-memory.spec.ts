@@ -2,7 +2,8 @@ import { expect, test, type Page } from '@playwright/test';
 import { mockApi, waitForShell } from './memory-harness';
 
 // Phone layout PR 3. Get started (≤897px, measured: the open card overlaps the orb from 897px down) sits in the stage's
-// flow under the orb and starts folded; the Memory popup (≤640px, where it is full-screen) leads with the facts.
+// flow under the orb and starts folded; the Memory popup leads with the facts (U3: on every
+// screen size).
 
 type Box = { x: number; y: number; width: number; height: number };
 
@@ -71,39 +72,34 @@ test('at 390px the open card never covers the orb', async ({ page }) => {
 
 async function openMemory(page: Page) {
   await page.getByRole('button', { name: 'Memory', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Memory', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'What Sarjy remembers', exact: true });
   await expect(dialog).toBeVisible();
   return dialog;
 }
 
-test('at 640px the Memory popup leads with the facts and folds the explanations', async ({ page }) => {
-  await boot(page, 640, 800);
-  const dialog = await openMemory(page);
-  const about = dialog.locator('details.memory-about');
-  await expect(about.locator('summary')).toBeVisible();
-  await expect(about).not.toHaveAttribute('open', '');
-  await expect(dialog.getByText('“Candidate” means', { exact: false })).toBeHidden();
-  // The facts come before the explanations and the context box.
-  const firstFact = await dialog.locator('.memory-row').first().boundingBox();
-  expect(firstFact!.y).toBeLessThan((await about.boundingBox())!.y);
-  expect(firstFact!.y).toBeLessThan((await dialog.getByTestId('mind-strip').boundingBox())!.y);
-  // Rows keep the date and status, not the revision number or raw ids.
-  await expect(dialog.locator('.memory-revision').first()).toBeHidden();
-  await expect(dialog.locator('.memory-id').first()).toBeHidden();
-  // The search button sits on the field's row.
-  const field = await dialog.getByLabel('Search saved facts').boundingBox();
-  const search = await dialog.getByRole('button', { name: 'Search', exact: true }).boundingBox();
-  expect(Math.abs(field!.y + field!.height / 2 - (search!.y + search!.height / 2))).toBeLessThanOrEqual(2);
-  await about.locator('summary').click();
-  await expect(dialog.getByText('“Candidate” means', { exact: false })).toBeVisible();
-});
-
-test('at 641px the Memory popup is unchanged', async ({ page }) => {
-  await boot(page, 641, 800);
-  const dialog = await openMemory(page);
-  await expect(dialog.locator('details.memory-about summary')).toBeHidden();
-  await expect(dialog.getByText('“Candidate” means', { exact: false })).toBeVisible();
-  await expect(dialog.locator('.memory-revision').first()).toBeVisible();
-  const intro = await dialog.getByText('“Candidate” means', { exact: false }).boundingBox();
-  expect(intro!.y).toBeLessThan((await dialog.locator('.memory-row').first().boundingBox())!.y);
-});
+for (const width of [640, 641]) {
+  test(`at ${width}px the Memory popup leads with the facts and folds the explanations at the end`, async ({
+    page,
+  }) => {
+    await boot(page, width, 800);
+    const dialog = await openMemory(page);
+    // "About memory" is folded on every screen size since U3 (it used to be open above the list from 641px).
+    const about = dialog.locator('details.memory-about');
+    await expect(about.locator('summary')).toBeVisible();
+    await expect(about).not.toHaveAttribute('open', '');
+    await expect(dialog.getByText('Used in this chat” means', { exact: false })).toBeHidden();
+    // The facts come before the context box and the explanations.
+    const firstFact = await dialog.locator('.memory-row').first().boundingBox();
+    expect(firstFact!.y).toBeLessThan((await about.boundingBox())!.y);
+    expect(firstFact!.y).toBeLessThan((await dialog.getByTestId('mind-strip').boundingBox())!.y);
+    // Rows keep the date; the version number and raw ids wait behind Details.
+    await expect(dialog.locator('.memory-revision').first()).toBeHidden();
+    await expect(dialog.locator('.memory-id').first()).toBeHidden();
+    // The search button sits on the field's row.
+    const field = await dialog.getByLabel('Search saved facts').boundingBox();
+    const search = await dialog.getByRole('button', { name: 'Search', exact: true }).boundingBox();
+    expect(Math.abs(field!.y + field!.height / 2 - (search!.y + search!.height / 2))).toBeLessThanOrEqual(2);
+    await about.locator('summary').click();
+    await expect(dialog.getByText('Used in this chat” means', { exact: false })).toBeVisible();
+  });
+}

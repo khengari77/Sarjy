@@ -96,12 +96,15 @@
           </ul>
         </section>
       {/if}
-      <footer>
-        <span>{words.fingerprint}: <code>{fingerprint}</code></span>
-        <button type="button" class="pill-sm copy" onclick={copyFingerprint}
-          >{copied ? words.copied : words.copy}</button
-        >
-      </footer>
+      <details class="technical">
+        <summary>{words.technical}</summary>
+        <footer>
+          <span>{words.fingerprint}: <code>{fingerprint}</code></span>
+          <button type="button" class="pill-sm copy" onclick={copyFingerprint}
+            >{copied ? words.copied : words.copy}</button
+          >
+        </footer>
+      </details>
     </div>
   </div>
 </div>
@@ -126,7 +129,22 @@
   .note ul {
     padding-inline-start: 18px;
   }
+  .technical summary {
+    width: fit-content;
+    font-size: var(--text-xs);
+    color: var(--text-muted);
+    cursor: pointer;
+  }
+  /* A finger needs the full 44px target. */
+  @media (pointer: coarse) {
+    .technical summary {
+      display: list-item;
+      min-height: var(--min-tap-target);
+      padding-block: var(--space-sm);
+    }
+  }
   footer {
+    margin-top: 8px;
     display: flex;
     align-items: center;
     gap: 10px;

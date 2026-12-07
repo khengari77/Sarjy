@@ -17,25 +17,25 @@ export interface ContextChip {
 }
 
 const CHIP_LABELS: Record<ChipState, string> = {
-  included: 'Included',
+  included: 'Used',
   hidden: 'Hidden by you',
   forgotten: 'Forgotten in this chat',
   deleted: 'Deleted',
   replaced: 'Replaced by a newer version',
-  over_budget: 'Over budget',
-  not_included: 'Not included',
+  over_budget: "Didn't fit",
+  not_included: 'Not used',
 };
 
 const REASONS: Record<string, string> = {
-  budget: 'Over the character budget',
-  budget_or_tool_policy: 'Over the budget or blocked by tool policy',
+  budget: 'Too long to fit this reply',
+  budget_or_tool_policy: "Too long to fit, or a lookup that isn't allowed",
   conversation_exclusion: 'Forgotten in this chat',
   hidden: 'Hidden by you',
   deleted: 'Deleted',
   lineage: 'Replaced by a newer version',
-  older_than_history_limit: 'Older than the history window',
+  older_than_history_limit: 'Too far back in the chat',
   source_of_blocked_memory: 'Source of a hidden memory',
-  derived_from_blocked_record: 'Derived from a hidden record',
+  derived_from_blocked_record: 'Based on a hidden fact',
 };
 
 export function humanReason(reason: string): string {
@@ -94,9 +94,15 @@ export function chipFor(block: ContextBlock): ContextChip {
   };
 }
 
-/** Memory and retraction rows: turns and tool results belong to the transcript receipt. */
+/**
+ * Memory and retraction rows: turns and tool results belong to the transcript receipt. A deleted fact is gone for
+ * good, so it is never shown, not even as a "Deleted" chip.
+ */
 export function memoryChips(blocks: readonly ContextBlock[]): ContextChip[] {
-  return blocks.filter((block) => block.kind === 'memory' || block.kind === 'retraction').map(chipFor);
+  return blocks
+    .filter((block) => block.kind === 'memory' || block.kind === 'retraction')
+    .map(chipFor)
+    .filter((chip) => chip.state !== 'deleted');
 }
 
 export interface MeterValues {
@@ -126,6 +132,6 @@ export function meterValues(budget: ContextBudget): MeterValues {
 
 export function contextKindLabel(kind: ContextKind): string {
   if (kind === 'memory') return 'Memory';
-  if (kind === 'tool') return 'Tool result';
-  return 'History';
+  if (kind === 'tool') return 'Lookup';
+  return 'Message';
 }

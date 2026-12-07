@@ -102,8 +102,6 @@
     flex-shrink: 0;
     color: var(--text-muted);
     font-size: var(--text-xs);
-    text-transform: uppercase;
-    letter-spacing: 0.03em;
   }
 
   .mind-chip[data-state='included'] .mind-chip-state {

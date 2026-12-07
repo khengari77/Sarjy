@@ -101,7 +101,7 @@ test('"open the memory explorer" opens the Memory popup, not the right drawer', 
         spoken: 'Opening the memory explorer.',
       }),
     });
-    const popup = page.getByRole('dialog', { name: 'Memory', exact: true });
+    const popup = page.getByRole('dialog', { name: 'What Sarjy remembers', exact: true });
     await expect(popup).toBeVisible();
     await expect(page.getByRole('button', { name: 'Memory', exact: true })).toHaveAttribute('aria-expanded', 'true');
     // The right drawer is not opened by the memory voice command.
@@ -115,14 +115,14 @@ test('voice navigation opens the same surface the GUI control opens', async ({ b
   const voiceOpen: string[] = [];
 
   await withPage(browser, async (page) => {
-    await expect(page.getByRole('dialog', { name: 'Memory', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('dialog', { name: 'What Sarjy remembers', exact: true })).toHaveCount(0);
     await page.getByRole('button', { name: 'Memory', exact: true }).click();
-    await expect(page.getByRole('dialog', { name: 'Memory', exact: true })).toBeVisible();
+    await expect(page.getByRole('dialog', { name: 'What Sarjy remembers', exact: true })).toBeVisible();
     guiOpen.push('memory');
   });
 
   await withPage(browser, async (page) => {
-    await expect(page.getByRole('dialog', { name: 'Memory', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('dialog', { name: 'What Sarjy remembers', exact: true })).toHaveCount(0);
     await emit(page, {
       type: 'command',
       command: command({
@@ -132,7 +132,7 @@ test('voice navigation opens the same surface the GUI control opens', async ({ b
         spoken: 'Opening the memory explorer.',
       }),
     });
-    await expect(page.getByRole('dialog', { name: 'Memory', exact: true })).toBeVisible();
+    await expect(page.getByRole('dialog', { name: 'What Sarjy remembers', exact: true })).toBeVisible();
     voiceOpen.push('memory');
   });
 

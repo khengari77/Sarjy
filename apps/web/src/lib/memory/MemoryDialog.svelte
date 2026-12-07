@@ -85,7 +85,7 @@
       {onkeydown}
     >
       <div class="memory-popup-head">
-        <h2 id="memory-popup-title">Memory</h2>
+        <h2 id="memory-popup-title">What Sarjy remembers</h2>
         <CloseButton label="Close memory" bind:element={closeButton} onclick={onclose} />
       </div>
       <!-- A scrolling region must be keyboard-focusable (WCAG 2.1.1), so the list can be scrolled with keys. -->
