@@ -3,6 +3,7 @@
   import { page } from '$app/state';
   import type { ShellProps } from './shellTypes';
   import ThemeSwitch from './ThemeSwitch.svelte';
+  import { Menu, Sliders } from './icons';
   import HeaderMenu from './HeaderMenu.svelte';
   import SignOut from '../auth/SignOut.svelte';
   import { wordleDialogOpen } from '../wordle/wordleOpen.svelte';
@@ -20,6 +21,7 @@
   let {
     leftLabel = 'Conversations',
     rightLabel = 'Settings and transcript',
+    title = 'New chat',
     left,
     stage,
     controls,
@@ -246,18 +248,16 @@
               aria-controls="shell-left"
               onclick={() => toggle('left')}
             >
-              <span aria-hidden="true">☰</span>
+              <Menu />
             </button>
           {/if}
-          <span class="context-label">Voice Context Studio</span>
+          <span class="context-label" dir="auto" {title}>{title}</span>
           <span class="topbar-brand" aria-hidden="true">SARJY</span>
         </div>
         <div class="header-actions">
           <!-- The protected deployment's session control belongs to the header
                cluster, not to a floating overlay over these buttons. -->
-          {#if page.data.protectedMode}
-            <SignOut />
-          {/if}
+          {#if page.data.protectedMode}<SignOut />{/if}
           <ThemeSwitch {theme} />
           {#if memory}
             <MemoryLauncher bind:open={memoryOpen} bind:element={memoryButton} />
@@ -272,7 +272,7 @@
               aria-controls="shell-right"
               onclick={() => toggle('right')}
             >
-              <span aria-hidden="true">☷</span>
+              <Sliders />
             </button>
             <HeaderMenu {theme} signOut={Boolean(page.data.protectedMode)} onsettings={openSettings} />
           {/if}

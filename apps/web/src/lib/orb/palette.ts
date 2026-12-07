@@ -148,16 +148,16 @@ export const ORB_STATE_COLORS: Record<ThemeName, OrbStateColors> = {
   light: {
     memory: '#ffd37e',
     confirmation: '#ffd37e',
-    error: '#c94767',
-    muted: '#4d678a',
-    disconnected: '#4d678a',
+    error: '#c43d5f',
+    muted: '#575c66',
+    disconnected: '#575c66',
   },
   dark: {
     memory: '#ffd37e',
     confirmation: '#ffd37e',
-    error: '#ff7d9d',
-    muted: '#a6b6dc',
-    disconnected: '#a6b6dc',
+    error: '#ff7a93',
+    muted: '#aeb3bc',
+    disconnected: '#aeb3bc',
   },
 };
 

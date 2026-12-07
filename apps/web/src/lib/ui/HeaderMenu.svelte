@@ -1,4 +1,5 @@
 <script lang="ts">
+  import More from './icons/More.svelte';
   import { tick } from 'svelte';
   import { focusMenuItem, moveMenuFocus } from '../history/menuNav';
   import { setHelpOpen } from '../help/helpOpen.svelte';
@@ -90,13 +91,13 @@
     onclick={() => (open ? hide() : show())}
     onkeydown={onTriggerKeydown}
   >
-    <span aria-hidden="true">⋯</span>
+    <More />
   </button>
   {#if open}
     <div
       bind:this={menu}
       id="header-menu-list"
-      class="header-menu-list"
+      class="header-menu-list popover-menu"
       role="menu"
       aria-label="More"
       tabindex="-1"

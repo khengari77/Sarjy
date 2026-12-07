@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import DrawerCloseButton from './DrawerCloseButton.svelte';
+  import Segmented from './Segmented.svelte';
 
   /**
    * Two panels, one concern each:
@@ -35,52 +36,31 @@
     { id: 'transcript', label: 'Transcript' },
   ];
 
-  let tablist = $state<HTMLDivElement | null>(null);
+  const tabOptions = tabs.map((tab) => ({
+    value: tab.id,
+    label: tab.label,
+    id: `drawer-tab-${tab.id}`,
+    controls: `drawer-panel-${tab.id}`,
+  }));
 
-  function focusTab(index: number) {
-    const buttons = tablist?.querySelectorAll<HTMLButtonElement>('[role="tab"]');
-    if (!buttons?.length) return;
-    const next = buttons[(index + buttons.length) % buttons.length];
-    next.focus();
-    next.click();
-  }
-
-  function onTabKeydown(event: KeyboardEvent, index: number) {
-    if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
-      event.preventDefault();
-      focusTab(index + 1);
-    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
-      event.preventDefault();
-      focusTab(index - 1);
-    } else if (event.key === 'Home') {
-      event.preventDefault();
-      focusTab(0);
-    } else if (event.key === 'End') {
-      event.preventDefault();
-      focusTab(tabs.length - 1);
-    }
+  function selectTab(value: string) {
+    const tab = tabs.find((candidate) => candidate.id === value);
+    if (tab) activeTab = tab.id;
   }
 </script>
 
 <div class="drawer">
   <div class="drawer-top">
     <DrawerCloseButton panel="right" />
-    <div class="tabs" role="tablist" aria-label="Settings and transcript panels" bind:this={tablist}>
-      {#each tabs as tab, index (tab.id)}
-        <button
-          type="button"
-          role="tab"
-          id={`drawer-tab-${tab.id}`}
-          aria-selected={activeTab === tab.id}
-          aria-controls={`drawer-panel-${tab.id}`}
-          tabindex={activeTab === tab.id ? 0 : -1}
-          class="tab"
-          onclick={() => (activeTab = tab.id)}
-          onkeydown={(event) => onTabKeydown(event, index)}
-        >
-          {tab.label}
-        </button>
-      {/each}
+    <div class="tabs">
+      <Segmented
+        mode="tabs"
+        fill
+        options={tabOptions}
+        selected={activeTab}
+        label="Settings and transcript panels"
+        onselect={selectTab}
+      />
     </div>
   </div>
 
@@ -143,44 +123,7 @@
   .tabs {
     display: flex;
     flex: 1;
-    gap: 2px;
     min-width: 0;
-  }
-
-  .tab {
-    font: inherit;
-    flex: 1 1 auto;
-    font-size: 12px;
-    letter-spacing: 0.02em;
-    min-height: 36px;
-    padding: 6px 8px;
-    border: 1px solid transparent;
-    border-radius: var(--radius-pill);
-    background: transparent;
-    color: var(--text-muted);
-    cursor: pointer;
-    white-space: nowrap;
-    transition:
-      background var(--transition-quick),
-      color var(--transition-quick),
-      border-color var(--transition-quick);
-  }
-
-  @media (pointer: coarse) {
-    .tab {
-      min-height: var(--min-tap-target);
-    }
-  }
-
-  .tab:hover {
-    background: var(--surface-hover);
-    color: var(--text-primary);
-  }
-
-  .tab[aria-selected='true'] {
-    background: var(--surface-elevated);
-    border-color: var(--border-subtle);
-    color: var(--text-primary);
   }
 
   .panel {
@@ -192,7 +135,7 @@
   .placeholder {
     margin: 0 0 8px;
     color: var(--text-muted);
-    font-size: 13px;
+    font-size: var(--text-sm);
     line-height: 1.5;
   }
 </style>

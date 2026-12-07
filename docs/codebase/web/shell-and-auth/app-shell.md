@@ -92,7 +92,7 @@ What it renders:
       {left()}
     .main-column
       header.topbar
-        menu button + "Voice Context Studio"
+        menu button + the open chat's title (`title`, "New chat" by default)
         actions: SignOut? ThemeSwitch, language?, MemoryLauncher?, right toggle
       main#voice-stage.stage
         .stage-content  {stage()}
@@ -106,7 +106,7 @@ What it renders:
 
 | symbol | what it does | inputs -> outputs | notes |
 | --- | --- | --- | --- |
-| `ShellProps` (interface) | The full prop contract. | — | `leftLabel`, `rightLabel`, the `left`/`stage`/`controls`/`right`/`memory` snippets, `stageDialogOpen`, bindable `leftOpen`/`rightOpen`/`memoryOpen`/`rightOpener`, and the `onthemechange`/`onthemeready` callbacks. |
+| `ShellProps` (interface) | The full prop contract. | — | `leftLabel`, `rightLabel`, `title` (the open chat's title for the header label; `+page.svelte` passes it, "New chat" when no chat is open or it is still untitled), the `left`/`stage`/`controls`/`right`/`memory` snippets, `stageDialogOpen`, bindable `leftOpen`/`rightOpen`/`memoryOpen`/`rightOpener`, and the `onthemechange`/`onthemeready` callbacks. |
 | `AppShell` (component) | Renders the shell and owns modal/focus/theme state. | `ShellProps` -> markup | Uses `page`, `ThemeSwitch`, `SignOut`, `wordleDialogOpen`, `createThemeSession`, `createDrawerSession`, `wrapTab`, `observeDockGeometry`, `MemoryDialog`, `MemoryLauncher`, `DRAWER_CLOSE_CONTEXT`. |
 
 ## shellTypes.ts
@@ -198,7 +198,7 @@ scope.
 
 | symbol | what it does | inputs -> outputs | notes |
 | --- | --- | --- | --- |
-| `focusableWithin` | Collects tab-reachable elements in the roots. | `Array<HTMLElement \| null \| undefined>` -> `HTMLElement[]` | Uses a fixed selector set, drops negative `tabindex`, zero-rect elements and anything inside `[inert]`, de-duplicates, then sorts into document order. |
+| `focusableWithin` | Collects tab-reachable elements in the roots. | `Array<HTMLElement \| null \| undefined>` -> `HTMLElement[]` | Uses a fixed selector set (including each fold's `<summary>` toggle), drops negative `tabindex`, zero-rect elements and anything inside `[inert]`, de-duplicates, then sorts into document order. |
 | `firstFocusable` | The first reachable element of one root. | `HTMLElement \| null` -> `HTMLElement \| null` | `focusableWithin([root])[0]`. |
 | `wrapTab` | Wraps Tab/Shift+Tab at the scope boundary. | `(KeyboardEvent, roots)` -> `boolean` | Moves focus to the first when focus is outside the scope; Shift+Tab at the first goes to the last; Tab at the last goes to the first. Returns true when it consumed the event. |
 
@@ -322,7 +322,7 @@ A header "?" button opens a modal list of things to say. Files:
 - [`helpOpen.svelte.ts`](../../../../apps/web/src/lib/help/helpOpen.svelte.ts) — shared open state: `helpOpen()` reads it and `setHelpOpen(open)` writes it, so the shell can make the page inert.
 - [`HelpButton.svelte`](../../../../apps/web/src/lib/help/HelpButton.svelte) — the "?" button (`aria-haspopup="dialog"`, `aria-expanded` follows `helpOpen()`). It portals `HelpDialog` to `document.body`, because the header is inert while help is open.
 - [`HelpDialog.svelte`](../../../../apps/web/src/lib/help/HelpDialog.svelte) — `role="dialog"` with `aria-modal="true"` and a labelled title. Focus moves to the close button on open, Tab is trapped with `wrapTab` from `drawerFocus.ts`, Escape and a click on the scrim close it, and focus returns to the element that held it when the dialog opened. It reuses the memory pop-up's scrim and body classes.
-- [`help.css`](../../../../apps/web/src/lib/help/help.css) — the section and list styling.
+- [`help.css`](../../../../apps/web/src/lib/help/help.css) — the section and list styling: a small label per section and the phrases as a calm list of plain lines, with no boxes (U3).
 - [`index.ts`](../../../../apps/web/src/lib/help/index.ts) — re-exports `HelpButton` and `helpOpen` for `AppShell`.
 
 Wiring: `AppShell.svelte` renders `HelpButton` in the header and adds `helpOpen()` to the inert conditions (background, left rail, stage body, right rail) and to the guard that stops the shell's own Escape handling. `onboarding/GetStarted.svelte` has a "Show me what to say" button that calls `setHelpOpen(true)`.

@@ -3,6 +3,7 @@
   import type { ProvisionalTranscript } from '../voice/connection';
   import { createTurnContextReceipts } from '../context/receipt.svelte';
   import TurnContextReceipt from '../context/TurnContextReceipt.svelte';
+  import { contextWords } from '../context/copy';
   import ToolTraceChip from './ToolTraceChip.svelte';
 
   interface Props {
@@ -16,6 +17,7 @@
 
   let { conversationId, turns, tools, provisional = null, variant = 'drawer' }: Props = $props();
 
+  const FAILED_REPLY = contextWords().failedReply;
   const receipts = createTurnContextReceipts({ conversationId: () => conversationId });
 
   function speaker(role: string): string {
@@ -23,10 +25,15 @@
     return 'You';
   }
 
+  /** A reply that failed before saying anything: one plain line instead of an empty "Failed" card. */
+  function failedEmpty(turn: Turn): boolean {
+    return turn.role === 'assistant' && turn.status === 'failed' && !turn.text.trim();
+  }
+
   /** Only a turn that did not complete normally earns a status. */
   function status(turn: Turn): string | null {
     if (turn.status === 'interrupted') return 'Interrupted';
-    if (turn.status === 'failed') return 'Failed';
+    if (turn.status === 'failed' && !failedEmpty(turn)) return 'Failed';
     return null;
   }
 </script>
@@ -47,8 +54,12 @@
             >{variant === 'stage' ? note : ` · ${note}`}</span
           >{/if}
       </small>
-      <p>{turn.text}</p>
-      {#if turn.role === 'assistant' && conversationId}
+      {#if failedEmpty(turn)}
+        <p class="failed" data-testid="failed-reply">{FAILED_REPLY}</p>
+      {:else}
+        <p>{turn.text}</p>
+      {/if}
+      {#if turn.role === 'assistant' && conversationId && !failedEmpty(turn)}
         <TurnContextReceipt turnId={turn.id} {receipts} />
       {/if}
     </article>
@@ -75,21 +86,22 @@
     gap: 10px;
   }
 
+  /* Turns are surfaces, not outlines: yours on the hover surface, Sarjy's on the elevated one. */
   .turn {
     text-align: start;
-    background: var(--surface-elevated);
-    border: 1px solid var(--border-subtle);
+    background: var(--surface-hover);
+    border: 1px solid transparent;
     border-radius: var(--radius-panel);
     padding: 10px 14px;
   }
 
   .turn.assistant {
-    background: color-mix(in srgb, var(--surface-elevated) 70%, var(--bg-app));
+    background: var(--surface-elevated);
   }
 
   .turn small {
     color: var(--text-muted);
-    font-size: 11px;
+    font-size: var(--text-xs);
     font-weight: 600;
     letter-spacing: 0.04em;
   }
@@ -99,8 +111,13 @@
     opacity: 0.8;
   }
 
+  .turn p.failed {
+    color: var(--text-muted);
+    font-style: italic;
+  }
+
   .turn.provisional {
-    border-style: dashed;
+    border: 1px dashed var(--border-subtle);
     opacity: 0.75;
     font-style: italic;
   }
@@ -109,7 +126,7 @@
     margin: 4px 0 0;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
-    font-size: 14px;
+    font-size: var(--text-md);
     line-height: 1.45;
   }
 
@@ -142,7 +159,7 @@
 
   .transcript.stage .turn p {
     margin: 0;
-    font-size: 15px;
+    font-size: var(--text-md);
   }
 
   .traces {
@@ -154,6 +171,6 @@
   .empty {
     margin: 0;
     color: var(--text-muted);
-    font-size: 14px;
+    font-size: var(--text-md);
   }
 </style>

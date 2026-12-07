@@ -162,13 +162,14 @@ Wordle is left to that dialog.
 
 **Phone header (≤559 px).** The width was measured on the live site (6 Dec)
 with touch sizing and Sign out shown: the full header needs 540.4 px, because
-the "Voice Context Studio" label is 134.4 px wide beside the button cluster.
+the header label (then "Voice Context Studio", 134.4 px wide; since U3 the open chat's
+title, "New chat" by default, truncated with an ellipsis) sits beside the button cluster.
 The first release used ≤539 px, which left the label cut by 0.4 px at 540 px.
 20 px of margin covers phones whose fonts render a little wider. So from 559 px
 down, `shell.css` hides the label, the theme switch, help, the
 settings toggle and Sign out. It shows the `SARJY` name (`.topbar-brand`) and
 [`HeaderMenu.svelte`](../../../../apps/web/src/lib/ui/HeaderMenu.svelte) in their
-place, so the bar is ☰, the name, Memory and More.
+place, so the bar is the menu button, the name, Memory and More.
 - **The menu.** More is a WAI-ARIA menu button built like the chat row menu
   (`menuNav.ts`). It holds the theme ("Dark theme" / "Light theme"), Settings,
   "What you can say" and, in protected mode, Sign out.
@@ -176,7 +177,7 @@ place, so the bar is ☰, the name, Memory and More.
   its Settings tab (`onopensettings` → `panelTab = 'controls'`) with the More
   button as the opener, so closing the drawer returns focus there.
 - **Help** focuses More before opening, so closing help returns focus there too.
-- **Tap size.** Header buttons have `flex: none`, so the ☰ button keeps its
+- **Tap size.** Header buttons have `flex: none`, so the menu button keeps its
   circle instead of being squeezed.
 - **Above 559 px** the header is unchanged.
 
@@ -194,7 +195,7 @@ closes a drawer only while it is an overlay and no stage dialog has taken over.
 a phone the chosen chat is shown at once. The Daily Wordle entry keeps the rail
 open behind the game (`wordle-narrow.spec.ts`). Below 1200 px the drawer's ✕
 sits in the brand row, and on touch screens chat rows leave room for the
-always-visible "⋯".
+always-visible More button.
 
 ## Theming and design tokens
 
@@ -247,7 +248,7 @@ this area; adjacent web modules are referenced from the module pages.
 | file | role |
 | --- | --- |
 | [`apps/web/src/app.html`](../../../../apps/web/src/app.html) | HTML shell, viewport and theme-color metas, pre-paint theme script. |
-| [`apps/web/src/app.css`](../../../../apps/web/src/app.css) | Global stylesheet: Tailwind, tokens, viewport lock, skip link, `sr-only`. |
+| [`apps/web/src/app.css`](../../../../apps/web/src/app.css) | Global stylesheet: Tailwind, tokens, viewport lock, skip link, `sr-only`, and the shared `.section-label`, `.danger-button`, `.error-text` and `.panel-error` classes. |
 | [`apps/web/src/env.ts`](../../../../apps/web/src/env.ts) | `variables`: the server env schema registry. |
 | [`apps/web/src/hooks.server.ts`](../../../../apps/web/src/hooks.server.ts) | `handle`: the request gate and security headers for all three modes. |
 | [`apps/web/src/lib/api.ts`](../../../../apps/web/src/lib/api.ts) | `request<T>`: the browser's JSON client for `/api/v1/`. |
@@ -292,8 +293,10 @@ this area; adjacent web modules are referenced from the module pages.
 | [`AppShell.svelte`](../../../../apps/web/src/lib/ui/AppShell.svelte) | The three-column shell, drawer/modal ownership and focus handling. |
 | [`AppRightDrawer.svelte`](../../../../apps/web/src/lib/ui/AppRightDrawer.svelte) | Adapter that fills `RightDrawer` with the chat panels. |
 | [`RightDrawer.svelte`](../../../../apps/web/src/lib/ui/RightDrawer.svelte) | Settings/Transcript tablist and panels. |
-| [`DrawerCloseButton.svelte`](../../../../apps/web/src/lib/ui/DrawerCloseButton.svelte) | 44 px close control using the shell's close context. |
-| [`ThemeSwitch.svelte`](../../../../apps/web/src/lib/ui/ThemeSwitch.svelte) | Header light/dark segmented control. |
+| [`CloseButton.svelte`](../../../../apps/web/src/lib/ui/CloseButton.svelte) | The one close control (an `.icon-button` with the Close icon): drawers, Memory, Help, the inspector, Wordle and the change toast. Props `label`, `onclick`, `class` (placement only), bindable `element`. |
+| [`DrawerCloseButton.svelte`](../../../../apps/web/src/lib/ui/DrawerCloseButton.svelte) | The overlay drawer's `CloseButton`, wired to the shell's close context; hidden when docked. |
+| [`Segmented.svelte`](../../../../apps/web/src/lib/ui/Segmented.svelte) | The one segmented control (`SegmentedOption`): the theme picker, both memory-mode pickers and the drawer tabs. `mode="pressed"` is a group of `aria-pressed` buttons; `mode="tabs"` is a tablist with roving tabindex and arrow/Home/End keys. `selected` drives ARIA, `highlighted` the look. |
+| [`ThemeSwitch.svelte`](../../../../apps/web/src/lib/ui/ThemeSwitch.svelte) | Header light/dark picker, built on `Segmented`. |
 | [`dockGeometry.ts`](../../../../apps/web/src/lib/ui/dockGeometry.ts) | `observeDockGeometry`, `publishDockGeometry`: toast geometry vars. |
 | [`drawerCloseContext.ts`](../../../../apps/web/src/lib/ui/drawerCloseContext.ts) | `DRAWER_CLOSE_CONTEXT`, `ClosePanel`; `DRAWER_DISMISS_CONTEXT`, `DismissOverlay` (close an overlay drawer after a choice). |
 | [`HeaderMenu.svelte`](../../../../apps/web/src/lib/ui/HeaderMenu.svelte) | The phone header's More menu (≤559 px): theme, Settings, "What you can say", Sign out. |
@@ -305,6 +308,22 @@ this area; adjacent web modules are referenced from the module pages.
 | [`themeSession.svelte.ts`](../../../../apps/web/src/lib/ui/themeSession.svelte.ts) | `createThemeSession`, `ThemeSession`, `ThemeControl`. |
 | [`tokens.css`](../../../../apps/web/src/lib/ui/tokens.css) | The design tokens and global element/focus rules. |
 | [`shell.css`](../../../../apps/web/src/lib/ui/shell.css) | Shell layout, drawers, scrim, z-order and breakpoints. |
+| [`controls.css`](../../../../apps/web/src/lib/ui/controls.css) | The one button system (`.primary-button`, `.ghost-button` secondary, `.quiet-button`, `.icon-button` 40 px circle in a 44 px hit area, `.pill-sm`), the shared `.popover-menu` and the `.has-tooltip` tooltip; imported once from `app.css`. |
+| [`icons/index.ts`](../../../../apps/web/src/lib/ui/icons/index.ts) | Barrel for the shared icon set (24 px grid drawn at 20 px, 1.75 stroke, `currentColor`). |
+| [`icons/Menu.svelte`](../../../../apps/web/src/lib/ui/icons/Menu.svelte) | Conversations drawer toggle. |
+| [`icons/More.svelte`](../../../../apps/web/src/lib/ui/icons/More.svelte) | The More menu buttons (header, chat row). |
+| [`icons/Sliders.svelte`](../../../../apps/web/src/lib/ui/icons/Sliders.svelte) | Settings drawer toggle. |
+| [`icons/Memory.svelte`](../../../../apps/web/src/lib/ui/icons/Memory.svelte) | Memory launcher. |
+| [`icons/Help.svelte`](../../../../apps/web/src/lib/ui/icons/Help.svelte) | Help launcher. |
+| [`icons/Close.svelte`](../../../../apps/web/src/lib/ui/icons/Close.svelte) | Close and clear-search glyph. |
+| [`icons/Search.svelte`](../../../../apps/web/src/lib/ui/icons/Search.svelte) | Conversation search field. |
+| [`icons/Plus.svelte`](../../../../apps/web/src/lib/ui/icons/Plus.svelte) | New conversation. |
+| [`icons/Chat.svelte`](../../../../apps/web/src/lib/ui/icons/Chat.svelte) | Conversation row. |
+| [`icons/Check.svelte`](../../../../apps/web/src/lib/ui/icons/Check.svelte) | A done step (lesson, Get started). |
+| [`icons/Circle.svelte`](../../../../apps/web/src/lib/ui/icons/Circle.svelte) | An open Get started step. |
+| [`icons/Lock.svelte`](../../../../apps/web/src/lib/ui/icons/Lock.svelte) | The inspector's locked instructions block. |
+| [`icons/Grid.svelte`](../../../../apps/web/src/lib/ui/icons/Grid.svelte) | The Wordle launcher. |
+| [`icons/Backspace.svelte`](../../../../apps/web/src/lib/ui/icons/Backspace.svelte) | The Wordle keyboard's delete key. |
 | [`icons/Eye.svelte`](../../../../apps/web/src/lib/ui/icons/Eye.svelte) | Password-visible glyph. |
 | [`icons/EyeOff.svelte`](../../../../apps/web/src/lib/ui/icons/EyeOff.svelte) | Password-hidden glyph. |
 | [`icons/LogIn.svelte`](../../../../apps/web/src/lib/ui/icons/LogIn.svelte) | Submit glyph for the account form. |

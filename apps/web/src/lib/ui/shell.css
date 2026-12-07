@@ -30,13 +30,10 @@
   position: relative;
 }
 
-/* Cosmic Cloud page: a diagonal wash with a violet glow at the top right, as
-   in the kit's dark screens. Presentation only; --bg-app (the contrast
-   baseline) is unchanged and every stop stays dark enough for text tokens. */
-[data-theme='dark'] .main-column {
-  background:
-    radial-gradient(ellipse 38% 46% at 78% 13%, rgb(76 66 210 / 0.34) 0%, rgb(60 52 170 / 0.14) 48%, transparent 76%),
-    linear-gradient(135deg, #0b1331 0%, #080f29 52%, #1d1b47 100%);
+/* A soft neutral glow at the top of the stage (graphite). Presentation only;
+   --bg-app stays the contrast baseline and every stop is close to it. */
+.main-column {
+  background: var(--stage-glow);
 }
 
 /* 68px utility header owned by the main column, not the whole shell. */
@@ -58,12 +55,12 @@
 .header-actions {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: var(--space-md);
   min-width: 0;
 }
 
 .header-left {
-  gap: 10px;
+  gap: var(--space-sm);
 }
 
 /* The title truncates; the buttons never shrink below their tap size. */
@@ -72,7 +69,7 @@
 }
 
 .context-label {
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 600;
   color: var(--text-muted);
   letter-spacing: 0.01em;
@@ -81,78 +78,10 @@
   white-space: nowrap;
 }
 
-/* Segmented light/dark control. The selected mode uses the raised surface and
-   the accent glyph; the container carries the single hairline border. */
+/* The light/dark picker is a Segmented control; the wrapper only lets the
+   phone header hide it. */
 .theme-control {
   display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 4px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-pill);
-  background: transparent;
-}
-
-.theme-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 36px;
-  height: 32px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-pill);
-  background: transparent;
-  color: var(--text-muted);
-  cursor: pointer;
-  transition:
-    background var(--transition-quick),
-    color var(--transition-quick);
-}
-
-.theme-button:hover {
-  background: var(--surface-hover);
-  color: var(--text-primary);
-}
-
-.theme-button[data-active='true'] {
-  background: var(--surface-raised);
-  color: var(--accent-text);
-  box-shadow: 0 1px 3px rgb(0 0 0 / 0.16);
-}
-
-@media (pointer: coarse) {
-  .theme-control .theme-button {
-    min-width: var(--min-tap-target);
-    min-height: var(--min-tap-target);
-  }
-}
-
-.icon-button,
-.ghost-button {
-  font: inherit;
-  border-radius: var(--radius-control);
-  min-height: var(--control-height);
-  padding: 10px 16px;
-  border: 1px solid var(--border-subtle);
-  color: var(--text-primary);
-  background: transparent;
-  cursor: pointer;
-  transition:
-    background var(--transition-quick),
-    border-color var(--transition-quick);
-}
-
-.topbar .icon-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 40px;
-  min-height: 40px;
-  padding: 0;
-  border-radius: 50%;
-  font-size: 17px;
-  line-height: 1;
 }
 
 /* The Memory launcher joins the theme control and the drawer toggle. It is
@@ -160,10 +89,8 @@
    visible label once the header has room. */
 .topbar .memory-button {
   width: auto;
-  min-width: 44px;
-  min-height: 44px;
   gap: 6px;
-  padding-inline: 10px;
+  padding-inline: 12px;
   border-radius: var(--radius-pill);
 }
 
@@ -177,23 +104,6 @@
   }
 }
 
-@media (pointer: coarse) {
-  .topbar .icon-button {
-    width: var(--min-tap-target);
-    min-height: var(--min-tap-target);
-  }
-
-  .topbar .memory-button {
-    min-width: var(--min-tap-target);
-  }
-}
-
-/* Header buttons keep their tap size: the label beside them truncates instead
-   (the menu button used to be squeezed into an oval at phone widths). */
-.topbar .icon-button {
-  flex: none;
-}
-
 /* The phone header (≤559px) shows the name and a More menu instead of the
    label, the theme switch, help, settings and Sign out. Measured on the live
    site with touch sizing and Sign out shown: the full header needs 540.4px (the
@@ -205,7 +115,7 @@
 }
 
 .topbar-brand {
-  font-size: 15px;
+  font-size: var(--text-md);
   font-weight: 700;
   letter-spacing: 0.22em;
   color: var(--text-primary);
@@ -216,49 +126,15 @@
   position: relative;
 }
 
-.header-menu-button span {
-  font-size: 20px;
-  letter-spacing: 0.04em;
-}
-
 .header-menu-list {
   position: absolute;
   inset-inline-end: 0;
   top: calc(100% + 6px);
   z-index: 30;
-  display: flex;
-  flex-direction: column;
-  min-width: 200px;
-  padding: 6px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-control);
-  background: var(--surface-elevated);
-  box-shadow: 0 10px 30px rgb(0 0 0 / 0.25);
 }
 
 .header-menu-form {
   display: contents;
-}
-
-.header-menu-list [role='menuitem'] {
-  display: flex;
-  align-items: center;
-  width: 100%;
-  min-height: var(--min-tap-target);
-  padding: 0 12px;
-  border: 0;
-  border-radius: calc(var(--radius-control) - 4px);
-  background: transparent;
-  color: var(--text-primary);
-  font: inherit;
-  font-size: 15px;
-  text-align: start;
-  cursor: pointer;
-}
-
-.header-menu-list [role='menuitem']:hover,
-.header-menu-list [role='menuitem']:focus-visible {
-  background: var(--surface-hover);
 }
 
 @media (max-width: 559px) {
@@ -285,11 +161,6 @@
   .topbar .menu-button {
     display: none;
   }
-}
-
-.ghost-button:hover,
-.icon-button:hover {
-  background: var(--surface-hover);
 }
 
 .sidebar {
@@ -325,7 +196,7 @@
   flex: 0 0 auto;
   display: flex;
   align-items: center;
-  gap: 18px;
+  gap: var(--space-lg);
   min-height: var(--header-height);
   padding: 0 24px;
   padding-top: max(0px, env(safe-area-inset-top));
@@ -345,7 +216,7 @@
 }
 
 .brand {
-  font-size: 20px;
+  font-size: var(--text-xl);
   font-weight: 700;
   letter-spacing: 0.34em;
   color: var(--text-primary);
@@ -384,6 +255,9 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
+  /* Stage-level overlays (Get started) place themselves by the stage's own
+     width, so docked drawers count as well as the viewport. */
+  container: stage / inline-size;
 }
 
 .stage-controls {
@@ -412,7 +286,7 @@
   z-index: 25;
   border: 0;
   padding: 0;
-  background: rgb(2 5 10 / 62%);
+  background: var(--scrim);
   cursor: pointer;
 }
 
@@ -429,7 +303,7 @@
       transform var(--transition-state),
       visibility 0s linear var(--transition-state);
     max-width: min(88vw, var(--sidebar-right-width));
-    box-shadow: 0 0 40px rgb(0 0 0 / 45%);
+    box-shadow: var(--shadow-lg);
   }
 
   .sidebar-right {

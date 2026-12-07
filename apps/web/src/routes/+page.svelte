@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import type { VoiceRuntime } from '../lib/audio/voice-runtime';
-  import { activateOrb } from '../lib/orb/orbActions';
+  import { activateOrb, guardDoublePress } from '../lib/orb/orbActions';
   import type { ResolvedTheme } from '../lib/ui/theme';
   import type { ThemeControl } from '../lib/ui/themeSession.svelte';
   import AppShell from '../lib/ui/AppShell.svelte';
@@ -59,6 +59,11 @@
     getConversations: () => conversations!,
   });
   const words = $derived(wordsFor());
+  // The desktop header names the open chat, so it shows where you are. The server's placeholder reads "New chat".
+  const chatTitle = $derived.by(() => {
+    const title = conversation.conversations.find((chat) => chat.id === conversation.current)?.title?.trim();
+    return title && title !== 'New conversation' ? title : 'New chat';
+  });
   // Any finalised turn can save a memory server-side; the panel uses this to
   // invalidate a list it loaded before the save.
   // Panel state is a top-level reactive object so the shell bindings and the
@@ -100,16 +105,18 @@
   const onVoiceError = (error: unknown) => setVoiceError(voice, errorCode(error));
 
   function handleOrb() {
-    activateOrb(view.presentation, {
-      start: startConnect,
-      cancel: () => void run(() => connection!.cancelConnect(), onVoiceError),
-      mute: () => void toggleMute(),
-      interrupt: () => void interrupt(),
-      retry: () => (voice.live ? reconnect() : startConnect()),
-      reconnect,
-      end: () => void run(() => connection!.end(), onVoiceError),
-    });
+    activateOrb(view.presentation, orbSurface);
   }
+
+  const orbSurface = guardDoublePress({
+    start: () => startConnect(),
+    cancel: () => void run(() => connection!.cancelConnect(), onVoiceError),
+    mute: () => void toggleMute(),
+    interrupt: () => void interrupt(),
+    retry: () => (voice.live ? reconnect() : startConnect()),
+    reconnect: () => reconnect(),
+    end: () => void run(() => connection!.end(), onVoiceError),
+  });
 
   /** The composer mic mirrors the orb: start the call, or mute/unmute a live one. */
   const handleMic = () => (voice.live ? toggleMute() : voice.connecting ? undefined : startConnect());
@@ -173,6 +180,7 @@
   stageDialogOpen={pendingIntent !== null}
   leftLabel="Conversations"
   rightLabel="Settings and transcript"
+  title={chatTitle}
   onthemechange={(value) => (theme = value)}
   onthemeready={(control) => (shellTheme = control)}
   onopensettings={() => (commands.state.panelTab = 'controls')}

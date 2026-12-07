@@ -102,7 +102,7 @@ again." otherwise.
 | `normalizeChatMemory(payload)` | Normalises a conversation payload; unknown modes become a null override and effective `auto`. |
 | `modeLabel(mode)` | Mode name. |
 | `modeDescription(mode)` | Mode description. |
-| `chatMemoryCopy()` | The module's copy object: title, scope note, follow label and hint, load/save/session lines, saving label, current prefix and per-mode copy. |
+| `chatMemoryCopy()` | The module's copy object: title, follow label and hint, load/save/session lines, saving label, current prefix and per-mode copy. |
 | `choiceFor(state)` | The selected segmented option: the override or `default`. |
 | `followsDefault(state)` | True when the override is `null`. |
 | `effectiveModeText(state)` | "Mode — this chat only" or "Mode — account default (all chats)". |
@@ -129,7 +129,7 @@ again." otherwise.
 
 | Component | Props | What it renders and which module it uses |
 | --- | --- | --- |
-| `ChatMemoryMode.svelte` | `conversationId: string \| null`, `revision = ''` | Shows "Right now: <effective mode> — <scope>", the mode description, a segmented control (Follow my default, Off, Ask first, Automatic) and the scope note. The current line carries `data-override`; errors carry a test id. Uses `loadChatMemory`, `saveChatMemory`, `choiceFor`, `followsDefault`, `effectiveModeText`, `modeLabel`, `modeDescription`, `chatMemoryCopy` and `chatMemoryFailureText`. Renders nothing without a conversation. |
+| `ChatMemoryMode.svelte` | `conversationId: string \| null`, `revision = ''` | One compact row: the "Memory in this chat" title beside a segmented control (Follow my default, Off, Ask first, Automatic), then one line "Right now: <effective mode> — <scope>. <mode description>". The current line carries `data-override`; errors carry a test id. Uses `loadChatMemory`, `saveChatMemory`, `choiceFor`, `followsDefault`, `effectiveModeText`, `modeLabel`, `modeDescription`, `chatMemoryCopy` and `chatMemoryFailureText`. Renders nothing without a conversation. |
 | `ProposalCard.svelte` | `conversationId: string \| null`, `revision = ''` | An always-present polite live region containing, when a proposal exists, the heading, text, Save and Not now buttons and an optional error. Uses `loadProposal`, `decideProposal`, `proposalHeading`, `proposalCopy` and `proposalFailureText`. |
 
 ## Source files

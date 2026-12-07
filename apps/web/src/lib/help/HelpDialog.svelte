@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import { wrapTab } from '../ui/drawerFocus';
+  import CloseButton from '../ui/CloseButton.svelte';
   import { helpOpen, setHelpOpen } from './helpOpen.svelte';
   import { helpSections } from './helpSections';
   import '../memory/memory.css';
@@ -61,15 +62,7 @@
     >
       <div class="memory-popup-head">
         <h2 id="help-popup-title">What you can say</h2>
-        <button
-          type="button"
-          class="memory-popup-close"
-          aria-label="Close help"
-          bind:this={closeButton}
-          onclick={onclose}
-        >
-          <span aria-hidden="true">×</span>
-        </button>
+        <CloseButton label="Close help" bind:element={closeButton} onclick={onclose} />
       </div>
       <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
       <div class="memory-popup-body help-body" role="region" aria-label="Commands" tabindex="0">
@@ -78,7 +71,7 @@
         </p>
         {#each sections as section (section.id)}
           <section class="help-section" aria-labelledby={`help-${section.id}`}>
-            <h3 id={`help-${section.id}`}>{section.label}</h3>
+            <h3 class="section-label" id={`help-${section.id}`}>{section.label}</h3>
             <ul lang="en" dir="ltr">
               {#each section.phrases as phrase (phrase)}
                 <li>&ldquo;{phrase}&rdquo;</li>

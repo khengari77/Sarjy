@@ -239,6 +239,8 @@ unknown action does nothing.
 | --- | --- | --- | --- |
 | `OrbActionSurface` | The connection operations the orb can invoke. | — | `start`, `cancel`, `mute`, `interrupt`, `retry`, `reconnect`, `end`. |
 | `activateOrb(presentation, surface)` | Dispatch the primary action. | presentation, surface -> `void` | Unknown or null action is a no-op. |
+| `DOUBLE_PRESS_MS` | 500 ms after a start, retry or reconnect in which a cancel is ignored. | — | — |
+| `guardDoublePress(surface, now?)` | Wraps the page's surface so a double-click's second click cannot cancel the call the first one started (Start, Retry and Reconnect all open the window). | surface -> surface | Needed because the orb reads "connecting" (primary action Cancel) from the press; a later cancel passes through. |
 
 ## orb/palette.ts
 

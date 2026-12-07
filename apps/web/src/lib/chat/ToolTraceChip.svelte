@@ -33,7 +33,7 @@
   .chip {
     display: inline;
     color: var(--text-muted);
-    font-size: 12px;
+    font-size: var(--text-xs);
     font-style: italic;
     white-space: nowrap;
   }

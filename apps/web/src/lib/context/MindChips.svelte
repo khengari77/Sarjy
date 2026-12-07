@@ -59,11 +59,11 @@
     max-width: 260px;
     padding: 4px 9px;
     border: 1px solid var(--border-subtle);
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     background: var(--surface-elevated);
     color: var(--text-primary);
     font: inherit;
-    font-size: 11px;
+    font-size: var(--text-xs);
     line-height: 1.3;
     text-align: start;
     cursor: pointer;
@@ -83,7 +83,7 @@
   .mind-chip[data-state='deleted'],
   .mind-chip[data-state='replaced'],
   .mind-chip[data-state='not_included'] {
-    border-color: color-mix(in srgb, var(--orb-confirmation) 55%, var(--border-subtle));
+    border-color: color-mix(in srgb, var(--text-muted) 55%, var(--border-subtle));
     color: var(--text-muted);
   }
 
@@ -101,9 +101,7 @@
   .mind-chip-state {
     flex-shrink: 0;
     color: var(--text-muted);
-    font-size: 10px;
-    text-transform: uppercase;
-    letter-spacing: 0.03em;
+    font-size: var(--text-xs);
   }
 
   .mind-chip[data-state='included'] .mind-chip-state {
@@ -123,7 +121,7 @@
     border-radius: var(--radius-control);
     background: var(--surface-raised);
     color: var(--text-primary);
-    box-shadow: 0 6px 18px rgb(0 0 0 / 0.28);
+    box-shadow: var(--shadow-md);
   }
 
   .mind-chip:hover .mind-reason,

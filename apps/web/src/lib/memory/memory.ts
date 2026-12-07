@@ -58,16 +58,17 @@ export function labelsFor(item: MemoryListItem, retrieved: boolean): MemoryLabel
   const candidate = !excluded && active && item.included_in_conversation === true;
   const eligible = !excluded && active && item.candidate_eligible === true;
   let summary: string;
+  // Plain words for people: "Used in this chat" still means "may be used", never a promise.
   if (!active) {
     summary = statusLabel(item.status);
   } else if (excluded) {
-    summary = 'Excluded from this conversation';
+    summary = 'Forgotten in this chat';
   } else if (candidate) {
-    summary = 'Candidate for the next compiled context';
+    summary = 'Used in this chat';
   } else if (eligible) {
-    summary = 'Eligible, but outside the current context candidates';
+    summary = 'Not used in this chat right now';
   } else {
-    summary = 'Stored only';
+    summary = 'Saved';
   }
   return { stored: true, retrieved, candidate, eligible, excluded, summary };
 }
@@ -89,8 +90,8 @@ export function formatTimestamp(value: string): string {
 }
 
 export function provenance(item: MemoryListItem): string {
-  const parts = ['Saved from conversation ' + shortId(item.source_conversation_id)];
-  if (item.source_turn_id) parts.push('source turn ' + shortId(item.source_turn_id));
+  const parts = ['From chat ' + shortId(item.source_conversation_id)];
+  if (item.source_turn_id) parts.push('message ' + shortId(item.source_turn_id));
   if (item.supersedes_id) parts.push('corrects ' + shortId(item.supersedes_id));
   return parts.join(' · ');
 }

@@ -22,7 +22,10 @@ test('a fact saved while the popup was closed appears when it is reopened', asyn
   await expect(panel).toContainText('No saved facts yet.');
 
   // Close the popup, then let a save land server-side (a voice turn finalising).
-  await page.getByRole('dialog', { name: 'Memory', exact: true }).getByRole('button', { name: 'Close memory' }).click();
+  await page
+    .getByRole('dialog', { name: 'What Sarjy remembers', exact: true })
+    .getByRole('button', { name: 'Close memory' })
+    .click();
   calls.setFacts([FACTS[0]]);
 
   // Reopening refreshes the stale list without a conversation switch.

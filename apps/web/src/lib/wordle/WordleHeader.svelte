@@ -1,4 +1,6 @@
 <script lang="ts">
+  import CloseButton from '../ui/CloseButton.svelte';
+
   let {
     dateLabel,
     puzzleDate,
@@ -28,7 +30,7 @@
   </div>
   <div class="wordle-head-actions">
     <button
-      class="wordle-close wordle-reset"
+      class="icon-button wordle-reset"
       type="button"
       onclick={onreset}
       aria-label={round ? 'Start this round over' : "Reset today's game"}
@@ -44,7 +46,7 @@
         />
       </svg>
     </button>
-    <button class="wordle-close" type="button" onclick={onclose} aria-label="Close Wordle">✕</button>
+    <CloseButton label="Close Wordle" onclick={onclose} />
   </div>
 </header>
 

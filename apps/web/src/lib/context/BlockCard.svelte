@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Lock from '../ui/icons/Lock.svelte';
   import { contextKindLabel } from './context';
   import { contextWords } from './copy';
   import { isNew, type InspectorBlock } from './inspector';
@@ -29,7 +30,7 @@
 
 <section class="card" class:locked={entry.block === 'instructions'}>
   <h3>
-    {#if entry.block === 'instructions'}<span aria-hidden="true">🔒 </span>{/if}{title}
+    {#if entry.block === 'instructions'}<span class="lock"><Lock /></span>{/if}{title}
   </h3>
   {#if entry.block !== 'instructions'}
     {#if entry.items.length === 0}
@@ -50,7 +51,7 @@
         {/each}
       </ul>
       {#if entry.block === 'history' && entry.items.length > limit}
-        <button type="button" class="link" aria-expanded={expanded} onclick={() => (expanded = !expanded)}>
+        <button type="button" class="pill-sm link" aria-expanded={expanded} onclick={() => (expanded = !expanded)}>
           {expanded ? words.showFewer : `${words.showAll} (${entry.items.length})`}
         </button>
       {/if}
@@ -61,16 +62,22 @@
 <style>
   .card {
     padding: 12px 14px;
-    border: 1px solid var(--border-subtle);
     border-radius: var(--radius-control);
     background: var(--surface-elevated);
   }
-  .locked {
-    border-style: dashed;
+  .lock {
+    display: inline-flex;
+    vertical-align: -2px;
+    margin-inline-end: var(--space-xs);
+    color: var(--text-muted);
+  }
+  .lock :global(svg) {
+    width: 16px;
+    height: 16px;
   }
   h3 {
     margin: 0 0 8px;
-    font-size: 14px;
+    font-size: var(--text-md);
   }
   ul {
     display: grid;
@@ -83,11 +90,11 @@
     margin: 4px 0 0;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
-    font-size: 13px;
+    font-size: var(--text-sm);
   }
   .muted {
     margin: 4px 0 0;
-    font-size: 12px;
+    font-size: var(--text-xs);
     color: var(--text-muted);
   }
   .chip {
@@ -96,7 +103,7 @@
     margin-inline-end: 6px;
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-pill);
-    font-size: 11px;
+    font-size: var(--text-xs);
     color: var(--text-muted);
   }
   .chip.new {
@@ -105,14 +112,5 @@
   }
   .link {
     margin-top: 8px;
-    font: inherit;
-    font-size: 12px;
-    min-height: 32px;
-    padding: 4px 10px;
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-pill);
-    background: transparent;
-    color: var(--text-primary);
-    cursor: pointer;
   }
 </style>

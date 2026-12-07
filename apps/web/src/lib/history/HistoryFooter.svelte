@@ -5,6 +5,5 @@
   </div>
   <div class="sidebar-credit">
     <a href="https://open-meteo.com/" rel="noreferrer">Weather data: Open-Meteo</a>
-    <span>Voice Context Studio</span>
   </div>
 </footer>

@@ -22,7 +22,6 @@ interface ConversationMemoryPayload {
 
 interface Copy {
   title: string;
-  scope: string;
   follow: string;
   followHint: string;
   loadFailed: string;
@@ -37,9 +36,8 @@ interface Copy {
 
 const EN: Copy = {
   title: 'Memory in this chat',
-  scope: 'This setting applies to this chat only. Your account default in Settings covers all chats.',
   follow: 'Follow my default',
-  followHint: 'Uses the account default (all chats).',
+  followHint: 'Use your default from Settings (all chats).',
   loadFailed: 'The memory mode for this chat could not be loaded. Pick a mode below to set it.',
   saveFailed: "Couldn't change the memory mode for this chat. Nothing changed; try again.",
   sessionExpired: 'Your session expired. Sign in again, then retry.',

@@ -42,8 +42,14 @@ export function celebrationOver(state: OnboardingState): OnboardingState {
 }
 
 /**
- * At this width and below the open Get started card would cover the orb (measured on the live site at every width
- * from 1199px down, 6 Dec: it overlaps from 897px), so it sits in the stage's flow under the orb and starts folded.
- * GetStarted.svelte's media query uses the same number.
+ * At this stage width and below the open Get started card would cover the orb (measured on the live site at every
+ * width from 1199px down, 6 Dec: it overlaps from 897px), so it sits in the stage's flow under the orb and starts
+ * folded. It is the stage's width, not the viewport's: with both drawers docked at 1280px the stage is ~688px wide.
+ * GetStarted.svelte's container query uses the same number.
  */
 export const GET_STARTED_IN_FLOW_MAX_PX = 897;
+
+/** Whether Get started belongs in the stage's flow, read from the stage element's width (no stage: the corner). */
+export function stageInFlow(stage: Element | null): boolean {
+  return stage !== null && stage.getBoundingClientRect().width <= GET_STARTED_IN_FLOW_MAX_PX;
+}

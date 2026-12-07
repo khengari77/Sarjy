@@ -52,7 +52,7 @@
     margin: 8px 0 0;
     padding: 0;
     list-style: none;
-    font-size: 12px;
+    font-size: var(--text-xs);
     color: var(--text-muted);
   }
   .legend i {

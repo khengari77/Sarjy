@@ -1,6 +1,6 @@
 # Context strip and chips
 
-The context strip is the read-only "In Sarjy's context" lens on the compiler's
+The context strip is the read-only "Used in this chat" lens on the compiler's
 output for the selected conversation. It fetches the compiled block inventory,
 keeps the memory and retraction rows, and renders them as chips with a state
 label and a plain-language reason. A compact budget meter reports the character
@@ -61,7 +61,9 @@ cannot suppress it.
 ### Chips
 
 `memoryChips(blocks)` keeps only `kind === 'memory'` or `kind === 'retraction'`
-blocks. Turns and tool results belong to the transcript receipt.
+blocks and drops the `deleted` chips (a deleted fact never shows). Turns and tool
+results belong to the transcript receipt. The state labels are plain words: "Used",
+"Didn't fit", "Not used", "Hidden by you", "Forgotten in this chat".
 
 For a memory block, the chip state is chosen in this order:
 
@@ -140,10 +142,10 @@ is zero, and `over` compares the raw used value with the limit.
 | `ContextChip` | `{id, state, label, reason, text, accessible, tooltip?, retraction}`. |
 | `humanReason(reason)` | Maps known reason codes to copy and turns underscores into spaces otherwise. |
 | `chipFor(block)` | Maps one block to a chip; retraction blocks get the fixed label, tooltip and no text. |
-| `memoryChips(blocks)` | Keeps memory and retraction blocks and maps them through `chipFor`. |
+| `memoryChips(blocks)` | Keeps memory and retraction blocks, maps them through `chipFor` and drops `deleted` chips: a deleted fact never shows. |
 | `MeterValues` | `{used, limit, now, min, max, percent, over}`. |
 | `meterValues(budget)` | Rounds, clamps and computes the meter values. |
-| `contextKindLabel` | "Memory", "Tool result" or "History" for an item kind; the inspector's block cards use it. |
+| `contextKindLabel` | "Memory", "Lookup" or "Message" for an item kind; the inspector's block cards use it. |
 
 ### [`apps/web/src/lib/context/strip.svelte.ts`](../../../../apps/web/src/lib/context/strip.svelte.ts)
 
@@ -157,7 +159,7 @@ is zero, and `over` compares the raw used value with the limit.
 
 | Component | Props | What it renders and which module it uses |
 | --- | --- | --- |
-| `ContextStrip.svelte` | `conversationId: string \| null`, `revision = ''` | The "In Sarjy's context" section. Shows a compact `BudgetMeter` when a budget exists, a loading line, an error with Retry, the no-conversation prompt, the no-chips line, or `MindChips`. It creates the strip state and imports `memory.css`. |
+| `ContextStrip.svelte` | `conversationId: string \| null`, `revision = ''` | The "Used in this chat" section (plain words, sentence case, U3). Shows a compact `BudgetMeter` labelled "Room used in this chat" when a budget exists, a loading line, an error with Retry, the no-conversation prompt, the no-chips line, or `MindChips`. It creates the strip state and imports `memory.css`. |
 | `MindChips.svelte` | `chips: ContextChip[]` | A list of toggle buttons. Each button shows the excerpt, or the fixed label for a retraction, plus the state label and an expandable reason popover. `aria-expanded` follows the per-id revealed record; `aria-label` is the chip's accessible text. A retraction chip omits the text and state suffix. |
 | `BudgetMeter.svelte` | `budget`, `label`, `compact = false` | A `role="meter"` with ARIA now/min/max, a fill width from `percent`, and "used / limit characters". It uses `meterValues` from `context.ts`. |
 

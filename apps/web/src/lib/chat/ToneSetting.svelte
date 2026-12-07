@@ -19,7 +19,7 @@
 {#if offer?.enabled}
   <div class="tone-setting">
     <section class="panel-block">
-      <h2>Tone</h2>
+      <h2 class="section-label">Tone</h2>
       <label class="field-label" for="assistant-tone">How Sarjy talks</label>
       <select
         id="assistant-tone"
@@ -38,8 +38,7 @@
         {/each}
       </select>
       <small class="muted-text" id="assistant-tone-note">
-        From the wheel of emotions; applies from the next reply. You can also say "be more critical" or "be yourself
-        again".
+        Applies from the next reply. You can also say "be more critical" or "be yourself again".
       </small>
       {#if tone.saving}
         <small class="muted-text">Saving tone…</small>
@@ -54,6 +53,6 @@
 <style>
   /* VoiceSettings' wrapper fills the drawer (min-height: 100%), so this section follows it with the same padding. */
   .tone-setting {
-    padding: 0 16px 18px;
+    padding: 0 var(--space-lg) var(--space-lg);
   }
 </style>

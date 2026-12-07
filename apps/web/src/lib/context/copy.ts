@@ -1,5 +1,5 @@
 /** Context strip retraction chip: its block text may quote a forgotten fact. */
-export const RETRACTION_CHIP_LABEL = 'Forget reminder in context';
+export const RETRACTION_CHIP_LABEL = 'Reminder to forget';
 export const RETRACTION_CHIP_TOOLTIP = 'Sarjy was told to forget something you removed';
 
 export interface ContextWords {
@@ -23,6 +23,8 @@ export interface ContextWords {
   showFewer: string;
   leftOut: string;
   fingerprint: string;
+  technical: string;
+  failedReply: string;
   copy: string;
   copied: string;
   barLabel: string;
@@ -38,22 +40,24 @@ const EN: ContextWords = {
   withheld: 'Hidden since this reply, so its text is not shown.',
   inspectorTitle: 'What Sarjy saw',
   close: 'Close',
-  instructions: 'Instructions (fixed; not shown)',
-  memories: 'Memories',
-  historyBlock: 'Conversation history',
-  tools: 'Tool results',
+  instructions: "Sarjy's instructions (always the same; not shown)",
+  memories: 'Saved facts',
+  historyBlock: 'Recent messages',
+  tools: 'Lookups',
   currentMessage: 'Current message',
-  currentMessageNote: 'Your message for this turn comes last.',
-  newBadge: 'New this turn',
+  currentMessageNote: 'Your message comes last.',
+  newBadge: 'New in this reply',
   forgotten: 'Since forgotten',
   showAll: 'Show all',
   showFewer: 'Show fewer',
   leftOut: 'Left out',
   fingerprint: 'Receipt fingerprint',
+  technical: 'Technical details',
+  failedReply: "Sarjy couldn't answer this one.",
   copy: 'Copy',
   copied: 'Copied',
-  barLabel: 'Share of the context budget by block',
-  noItems: 'Nothing in this block.',
+  barLabel: 'How much of the room each part used',
+  noItems: 'Nothing here.',
 };
 
 export function contextWords(): ContextWords {

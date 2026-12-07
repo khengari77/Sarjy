@@ -3,14 +3,14 @@
 .memory-panel {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  padding: 4px 2px 20px;
+  gap: var(--space-md);
+  padding: var(--space-xs) 2px var(--space-lg);
   color: var(--text-primary);
 }
 
 .memory-header h3 {
   margin: 0 0 4px;
-  font-size: 17px;
+  font-size: var(--text-lg);
 }
 
 .memory-panel p {
@@ -20,26 +20,26 @@
 .memory-muted,
 .memory-footnote {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 1.45;
 }
 
 .memory-notice {
-  padding: 10px 12px;
+  padding: var(--space-sm) var(--space-md);
   border-radius: var(--radius-control);
   border: 1px solid var(--border-subtle);
-  background: color-mix(in srgb, var(--orb-memory) 10%, transparent);
-  font-size: 13px;
+  background: color-mix(in srgb, var(--text-muted) 10%, transparent);
+  font-size: var(--text-sm);
 }
 
 .memory-search {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-sm);
 }
 
 .memory-search label {
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 600;
   color: var(--text-muted);
 }
@@ -61,60 +61,38 @@
   font: inherit;
 }
 
-.memory-panel .ghost-button,
-.memory-panel .primary-button {
-  font: inherit;
-  border-radius: var(--radius-control);
-  min-height: 36px;
-  padding: 7px 12px;
-  border: 1px solid var(--border-subtle);
-  color: var(--text-primary);
-  background: transparent;
-  cursor: pointer;
-}
-
-.memory-panel .ghost-button:hover:enabled {
-  background: var(--surface-hover);
-}
-
-.memory-panel .primary-button {
-  background: color-mix(in srgb, var(--orb-confirmation) 22%, transparent);
-  border-color: color-mix(in srgb, var(--orb-confirmation) 55%, var(--border-subtle));
-  font-weight: 600;
-}
-
 .memory-panel button:disabled {
-  opacity: 0.55;
+  opacity: var(--disabled-opacity);
   cursor: not-allowed;
 }
 
 .memory-error {
   color: var(--status-error-text);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 
 .memory-error-block {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 10px 12px;
+  padding: var(--space-sm) var(--space-md);
   border-radius: var(--radius-control);
   border: 1px solid color-mix(in srgb, var(--status-error) 45%, transparent);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 
 .memory-empty {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 14px 12px;
+  gap: var(--space-sm);
+  padding: var(--space-md);
   border: 1px dashed var(--border-subtle);
   border-radius: var(--radius-control);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 
 .memory-count {
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: var(--text-muted);
 }
 
@@ -127,36 +105,36 @@
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--space-sm);
 }
 
 .memory-row {
   padding: 11px 12px;
   border-radius: var(--radius-control);
-  border: 1px solid var(--border-subtle);
+  border: 1px solid transparent;
   background: var(--surface-elevated);
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-sm);
 }
 
 .memory-row[data-included='true'] {
-  border-color: color-mix(in srgb, var(--orb-idle) 50%, var(--border-subtle));
+  border-inline-start-color: color-mix(in srgb, var(--orb-idle) 50%, var(--border-subtle));
 }
 
 .memory-row[data-excluded='true'] {
-  border-color: color-mix(in srgb, var(--orb-confirmation) 55%, var(--border-subtle));
-  background: color-mix(in srgb, var(--orb-confirmation) 8%, var(--surface-elevated));
+  border-color: color-mix(in srgb, var(--text-muted) 55%, var(--border-subtle));
+  background: color-mix(in srgb, var(--text-muted) 8%, var(--surface-elevated));
 }
 
 .memory-content {
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 1.45;
   overflow-wrap: anywhere;
 }
 
 .memory-summary {
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 600;
 }
 
@@ -171,10 +149,8 @@
 
 .chip {
   padding: 2px 7px;
-  border-radius: 999px;
-  font-size: 10px;
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
+  border-radius: var(--radius-pill);
+  font-size: var(--text-xs);
   border: 1px solid var(--border-subtle);
   color: var(--text-muted);
 }
@@ -199,7 +175,7 @@
 }
 
 .memory-provenance {
-  font-size: 11px;
+  font-size: var(--text-xs);
   color: var(--text-muted);
   overflow-wrap: anywhere;
 }
@@ -213,7 +189,7 @@
 }
 
 .memory-id {
-  font-size: 10px;
+  font-size: var(--text-xs);
   color: var(--text-muted);
 }
 
@@ -225,10 +201,10 @@
 .memory-applied {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--space-sm);
   padding: 12px;
   border-radius: var(--radius-panel);
-  border: 1px solid color-mix(in srgb, var(--orb-confirmation) 50%, var(--border-subtle));
+  border: 1px solid color-mix(in srgb, var(--text-muted) 50%, var(--border-subtle));
   background: var(--surface-raised);
 }
 
@@ -236,11 +212,11 @@
 .memory-applied h4,
 .memory-diff h4 {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--text-md);
 }
 
 .memory-caution {
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 1.45;
   color: color-mix(in srgb, var(--orb-confirmation) 80%, var(--text-primary));
 }
@@ -248,8 +224,8 @@
 .memory-diff {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 10px;
+  gap: var(--space-sm);
+  padding: var(--space-sm);
   border-radius: var(--radius-control);
   background: color-mix(in srgb, var(--surface-hover) 55%, transparent);
 }
@@ -257,7 +233,7 @@
 .memory-diff-counts,
 .memory-diff-summary,
 .memory-diff-label {
-  font-size: 11px;
+  font-size: var(--text-xs);
   color: var(--text-muted);
 }
 
@@ -275,8 +251,8 @@
 .memory-preserved {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  font-size: 12px;
+  gap: var(--space-sm);
+  font-size: var(--text-xs);
 }
 
 .memory-review-matches li {
@@ -285,46 +261,43 @@
   gap: 4px;
 }
 
-/* "About memory": open with its summary hidden on wide popups (they look as before);
-   folded at the end of the panel on a phone (MemoryIntro.svelte). */
-.memory-about > summary {
-  display: none;
-}
-
-.memory-about {
+/* Folded parts of the popup: "About memory", the Hidden and Earlier versions groups, and each row's Details. */
+.memory-about,
+.memory-group {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--space-md);
 }
 
-@media (max-width: 640px) {
-  /* The phone popup leads with the facts: the explanations and the context box
-     move below them, and rows drop the revision number and raw ids. */
-  .memory-panel > .memory-about {
-    order: 2;
-  }
+.memory-about > summary,
+.memory-group > summary {
+  display: list-item;
+  min-height: var(--min-tap-target);
+  padding-block: var(--space-sm);
+  color: var(--text-muted);
+  cursor: pointer;
+}
 
-  .memory-panel > .mind-strip {
-    order: 1;
-  }
+.memory-details > summary {
+  width: fit-content;
+  padding-block: 2px;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
 
-  .memory-about > summary {
-    display: list-item;
+/* A finger needs the full 44px target on every row's Details. */
+@media (pointer: coarse) {
+  .memory-details > summary {
     min-height: var(--min-tap-target);
-    padding-block: 10px;
-    color: var(--text-muted);
-    cursor: pointer;
+    padding-block: var(--space-sm);
   }
+}
 
-  .memory-about:not([open]) {
-    gap: 0;
-  }
-
-  .memory-revision,
-  .memory-source,
-  .memory-id {
-    display: none;
-  }
+.memory-details[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 
 /* Per-memory icon actions: round 44px targets, icons only. */
@@ -332,7 +305,7 @@
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 10px;
+  gap: var(--space-sm);
 }
 
 .memory-row-text {
@@ -340,7 +313,7 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-sm);
 }
 
 .memory-icon-actions {
@@ -379,12 +352,12 @@
 }
 
 .memory-icon-button:disabled {
-  opacity: 0.5;
+  opacity: var(--disabled-opacity);
   cursor: not-allowed;
 }
 
 .memory-row-error {
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: var(--text-muted);
   padding-inline-start: 8px;
   border-inline-start: 2px solid var(--status-error);
@@ -418,7 +391,7 @@
   display: grid;
   place-items: center;
   padding: 16px;
-  background: rgb(2 5 10 / 62%);
+  background: var(--scrim);
   color: var(--text-primary);
   animation: memory-popup-scrim-in 160ms ease-out;
 }
@@ -431,7 +404,7 @@
   border-radius: var(--radius-panel);
   border: 1px solid var(--border-subtle);
   background: var(--surface-raised);
-  box-shadow: 0 24px 60px rgb(0 0 0 / 45%);
+  box-shadow: var(--shadow-lg);
   overflow: hidden;
   animation: memory-popup-in 160ms ease-out;
 }
@@ -442,41 +415,14 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 10px 12px 10px 20px;
+  padding: var(--space-sm) var(--space-md) var(--space-sm) var(--space-lg);
   padding-top: max(10px, env(safe-area-inset-top));
   border-bottom: 1px solid var(--border-subtle);
 }
 
 .memory-popup-head h2 {
   margin: 0;
-  font-size: 18px;
-}
-
-.memory-popup-close {
-  flex: 0 0 auto;
-  display: inline-grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  min-width: 44px;
-  padding: 0;
-  border-radius: 50%;
-  border: 1px solid var(--border-subtle);
-  background: transparent;
-  color: var(--text-primary);
-  font: inherit;
-  font-size: 22px;
-  line-height: 1;
-  cursor: pointer;
-}
-
-.memory-popup-close:hover {
-  background: var(--surface-hover);
-}
-
-.memory-popup-close:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
+  font-size: var(--text-lg);
 }
 
 /* The content area scrolls; the title row and the close control stay put. */
@@ -497,7 +443,7 @@
 }
 
 .memory-popup-body::-webkit-scrollbar-thumb {
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   background: color-mix(in srgb, var(--text-muted) 60%, transparent);
 }
 
@@ -558,7 +504,7 @@
   display: grid;
   place-items: center;
   padding: 24px;
-  background: rgb(0 0 0 / 0.55);
+  background: var(--scrim);
   color: var(--text-primary);
 }
 
@@ -566,20 +512,20 @@
   width: min(420px, 100%);
   max-height: 100%;
   overflow: auto;
-  padding: 20px;
+  padding: var(--space-lg);
   border-radius: var(--radius-panel);
   border: 1px solid var(--border-subtle);
   background: var(--surface-raised);
   display: flex;
   flex-direction: column;
   gap: 12px;
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 1.5;
 }
 
 .memory-dialog h2 {
   margin: 0;
-  font-size: 17px;
+  font-size: var(--text-lg);
 }
 
 .memory-dialog p {
@@ -598,11 +544,11 @@
   flex-wrap: wrap;
 }
 
-.memory-dialog .ghost-button,
-.memory-dialog .danger-button {
+/* The destructive action is the global .danger-button (app.css). */
+.memory-dialog .ghost-button {
   font: inherit;
-  min-height: 44px;
-  padding: 7px 18px;
+  min-height: var(--min-tap-target);
+  padding: 0 var(--space-lg);
   border-radius: var(--radius-pill);
   border: 1px solid var(--border-subtle);
   color: var(--text-primary);
@@ -610,13 +556,7 @@
   cursor: pointer;
 }
 
-.memory-dialog .danger-button {
-  font-weight: 600;
-  border-color: var(--status-error);
-  background: color-mix(in srgb, var(--status-error) 22%, transparent);
-}
-
 .memory-dialog button:disabled {
-  opacity: 0.55;
+  opacity: var(--disabled-opacity);
   cursor: not-allowed;
 }

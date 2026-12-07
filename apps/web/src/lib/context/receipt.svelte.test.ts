@@ -58,7 +58,7 @@ describe('turn context receipts', () => {
 
     await receipts.open('turn-1');
     expect(receipts.entry('turn-1').status).toBe('error');
-    expect(receipts.entry('turn-1').message).toContain('could not be loaded');
+    expect(receipts.entry('turn-1').message).toContain("Couldn't load");
 
     fetch.mockResolvedValue(Response.json(payload()));
     await receipts.open('turn-1');

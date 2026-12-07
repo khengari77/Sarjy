@@ -48,3 +48,34 @@ export function activateOrb(presentation: OrbPresentation, surface: OrbActionSur
       return;
   }
 }
+
+/** A cancel this soon after a start is the second click of a double-click, not a request to cancel. */
+export const DOUBLE_PRESS_MS = 500;
+
+/**
+ * The orb reads "connecting" from the press (Start, Retry or Reconnect), so its next activation is Cancel. Wrap the surface so the second click
+ * of a double-click cannot cancel the call the first one started.
+ */
+export function guardDoublePress(surface: OrbActionSurface, now = () => performance.now()): OrbActionSurface {
+  let startedAt = Number.NEGATIVE_INFINITY;
+  return {
+    ...surface,
+    start() {
+      startedAt = now();
+      surface.start();
+    },
+    // Retry and reconnect start a connection too, so their second click is guarded the same way.
+    retry() {
+      startedAt = now();
+      surface.retry();
+    },
+    reconnect() {
+      startedAt = now();
+      surface.reconnect();
+    },
+    cancel() {
+      if (now() - startedAt < DOUBLE_PRESS_MS) return;
+      surface.cancel();
+    },
+  };
+}

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick, type Snippet } from 'svelte';
   import { wrapTab } from '../ui/drawerFocus';
+  import CloseButton from '../ui/CloseButton.svelte';
   import './memory.css';
 
   interface Props {
@@ -84,16 +85,8 @@
       {onkeydown}
     >
       <div class="memory-popup-head">
-        <h2 id="memory-popup-title">Memory</h2>
-        <button
-          type="button"
-          class="memory-popup-close"
-          aria-label="Close memory"
-          bind:this={closeButton}
-          onclick={onclose}
-        >
-          <span aria-hidden="true">×</span>
-        </button>
+        <h2 id="memory-popup-title">What Sarjy remembers</h2>
+        <CloseButton label="Close memory" bind:element={closeButton} onclick={onclose} />
       </div>
       <!-- A scrolling region must be keyboard-focusable (WCAG 2.1.1), so the list can be scrolled with keys. -->
       <!-- svelte-ignore a11y_no_noninteractive_tabindex -->

@@ -110,7 +110,6 @@ test('the mode control shows the effective mode and PUTs a per-chat override, th
   const effective = control.getByTestId('chat-memory-effective');
 
   await expect(control).toBeVisible();
-  await expect(control).toContainText('This setting applies to this chat only');
   await expect(effective).toContainText('Automatic — account default (all chats)');
   await expect(control.getByRole('button', { name: 'Follow my default' })).toHaveAttribute('aria-pressed', 'true');
 

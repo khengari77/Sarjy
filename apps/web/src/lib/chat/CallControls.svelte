@@ -44,7 +44,8 @@
     <button class="ghost-button" onclick={oncancel}>{words.cancelConnecting}</button>
   {:else if live}
     <button
-      class="icon-action"
+      class="icon-action has-tooltip"
+      data-tooltip="center"
       type="button"
       aria-label={muteLabel}
       disabled={busy || connectionLost}
@@ -53,7 +54,8 @@
       {#if muted}<MicOff />{:else}<Mic />{/if}
     </button>
     <button
-      class="icon-action"
+      class="icon-action has-tooltip"
+      data-tooltip="center"
       type="button"
       aria-label={words.interrupt}
       disabled={busy || !canInterrupt}
@@ -61,7 +63,14 @@
     >
       <Stop />
     </button>
-    <button class="icon-action danger" type="button" aria-label={words.end} disabled={busy} onclick={onend}>
+    <button
+      class="icon-action danger has-tooltip"
+      data-tooltip="center"
+      type="button"
+      aria-label={words.end}
+      disabled={busy}
+      onclick={onend}
+    >
       <HangUp />
     </button>
   {:else}
