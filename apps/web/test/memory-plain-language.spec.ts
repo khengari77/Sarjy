@@ -89,8 +89,10 @@ for (const width of [1280, 390]) {
     await expect(dialog).not.toContainText('Deleted');
 
     // Plain words everywhere you can see, with every fold opened.
-    for (let pass = 0; pass < 2; pass += 1) {
-      for (const summary of await dialog.locator('details:not([open]) > summary').all()) await summary.click();
+    for (let pass = 0; pass < 3; pass += 1) {
+      for (const summary of await dialog.locator('details:not([open]) > summary').all()) {
+        if (await summary.isVisible()) await summary.click();
+      }
     }
     const visible = (await dialog.innerText()).toLowerCase();
     for (const word of ['candidate', 'compiled', 'compiler', 'prompt', 'budget', 'block', 'revision']) {

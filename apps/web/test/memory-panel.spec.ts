@@ -30,7 +30,7 @@ test('lists every non-deleted memory, hidden ones marked, each with named icon b
   await expect(panel).not.toContainText('Exclude…');
   // Hidden facts sit in their own folded group below the active list.
   await expect(paris).toBeHidden();
-  await panel.getByTestId('memory-hidden-group').locator('summary').click();
+  await panel.getByTestId('memory-hidden-group').locator(':scope > summary').click();
   await expect(paris).toBeVisible();
   // The list never drops hidden rows and never asks for deleted ones.
   expect(calls.memories.every((url) => !new URL(url).searchParams.has('status'))).toBe(true);
@@ -205,6 +205,7 @@ test('a memory hidden or restored by voice updates on the next open without a re
   calls.setFacts(FACTS.map((fact) => (fact.id === 'mem-tea' ? { ...fact, status: 'hidden' } : fact)));
   const reopened = await openMemoryPopup(page);
   await expect(row(reopened, 'Prefers tea over coffee')).toHaveAttribute('data-hidden', 'true');
+  await reopened.getByTestId('memory-hidden-group').locator(':scope > summary').click();
   await expect(row(reopened, 'Prefers tea over coffee').getByRole('button', { name: 'Restore memory' })).toBeVisible();
 
   await page

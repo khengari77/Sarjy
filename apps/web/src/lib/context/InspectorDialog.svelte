@@ -135,6 +135,14 @@
     color: var(--text-muted);
     cursor: pointer;
   }
+  /* A finger needs the full 44px target. */
+  @media (pointer: coarse) {
+    .technical summary {
+      display: list-item;
+      min-height: var(--min-tap-target);
+      padding-block: var(--space-sm);
+    }
+  }
   footer {
     margin-top: 8px;
     display: flex;

@@ -286,6 +286,14 @@
   cursor: pointer;
 }
 
+/* A finger needs the full 44px target on every row's Details. */
+@media (pointer: coarse) {
+  .memory-details > summary {
+    min-height: var(--min-tap-target);
+    padding-block: var(--space-sm);
+  }
+}
+
 .memory-details[open] {
   display: flex;
   flex-direction: column;

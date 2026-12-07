@@ -198,7 +198,7 @@ scope.
 
 | symbol | what it does | inputs -> outputs | notes |
 | --- | --- | --- | --- |
-| `focusableWithin` | Collects tab-reachable elements in the roots. | `Array<HTMLElement \| null \| undefined>` -> `HTMLElement[]` | Uses a fixed selector set, drops negative `tabindex`, zero-rect elements and anything inside `[inert]`, de-duplicates, then sorts into document order. |
+| `focusableWithin` | Collects tab-reachable elements in the roots. | `Array<HTMLElement \| null \| undefined>` -> `HTMLElement[]` | Uses a fixed selector set (including each fold's `<summary>` toggle), drops negative `tabindex`, zero-rect elements and anything inside `[inert]`, de-duplicates, then sorts into document order. |
 | `firstFocusable` | The first reachable element of one root. | `HTMLElement \| null` -> `HTMLElement \| null` | `focusableWithin([root])[0]`. |
 | `wrapTab` | Wraps Tab/Shift+Tab at the scope boundary. | `(KeyboardEvent, roots)` -> `boolean` | Moves focus to the first when focus is outside the scope; Shift+Tab at the first goes to the last; Tab at the last goes to the first. Returns true when it consumed the event. |
 
