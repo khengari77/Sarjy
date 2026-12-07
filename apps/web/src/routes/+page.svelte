@@ -7,6 +7,7 @@
   import AppShell from '../lib/ui/AppShell.svelte';
   import { revealTranscript } from '../lib/ui/revealTranscript';
   import HistoryPanel from '../lib/history/HistoryPanel.svelte';
+  import { headerTitle } from '../lib/history/chatSearch';
   import VoiceStage from '../lib/chat/VoiceStage.svelte';
   import type { PendingIntent } from '../lib/chat/intent';
   import CallControls from '../lib/chat/CallControls.svelte';
@@ -59,11 +60,8 @@
     getConversations: () => conversations!,
   });
   const words = $derived(wordsFor());
-  // The desktop header names the open chat, so it shows where you are. The server's placeholder reads "New chat".
-  const chatTitle = $derived.by(() => {
-    const title = conversation.conversations.find((chat) => chat.id === conversation.current)?.title?.trim();
-    return title && title !== 'New conversation' ? title : 'New chat';
-  });
+  // The desktop header names the open chat, so it shows where you are.
+  const chatTitle = $derived(headerTitle(conversation.conversations, conversation.current));
   // Any finalised turn can save a memory server-side; the panel uses this to
   // invalidate a list it loaded before the save.
   // Panel state is a top-level reactive object so the shell bindings and the

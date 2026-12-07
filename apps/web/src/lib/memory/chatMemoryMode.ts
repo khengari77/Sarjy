@@ -23,6 +23,7 @@ interface ConversationMemoryPayload {
 interface Copy {
   title: string;
   follow: string;
+  followName: string;
   followHint: string;
   loadFailed: string;
   saveFailed: string;
@@ -36,7 +37,9 @@ interface Copy {
 
 const EN: Copy = {
   title: 'Memory in this chat',
-  follow: 'Follow my default',
+  // Short on screen so the four choices fit one row on a phone; the full phrase stays the accessible name.
+  follow: 'Default',
+  followName: 'Follow my default',
   followHint: 'Use your default from Settings (all chats).',
   loadFailed: 'The memory mode for this chat could not be loaded. Pick a mode below to set it.',
   saveFailed: "Couldn't change the memory mode for this chat. Nothing changed; try again.",

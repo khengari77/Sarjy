@@ -123,3 +123,18 @@ test('a reply that failed before saying anything shows one plain line, not an em
   await expect(turn.locator('small')).toHaveText('Sarjy');
   await expect(turn.getByRole('button', { name: 'Why this answer' })).toHaveCount(0);
 });
+
+for (const width of [360, 390]) {
+  test(`at ${width}px the per-chat memory choices fit on one row`, async ({ page }) => {
+    await mockApi(page);
+    await mockBlocks(page);
+    await open(page, width);
+    const control = page.getByTestId('chat-memory-mode');
+    const buttons = control.getByRole('button');
+    await expect(buttons).toHaveCount(4);
+    // The short "Default" keeps the four on one row; its accessible name is still the full phrase.
+    await expect(control.getByRole('button', { name: 'Follow my default' })).toHaveText('Default');
+    const tops = await buttons.evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top)));
+    expect(new Set(tops).size).toBe(1);
+  });
+}
