@@ -1,8 +1,8 @@
-# Voice latency progress, 19 November to 3 December 2026
+# Voice latency progress, 19 November to 7 December 2026
 
 How Sarjy's time to first audio (TTFA) came down, what moved it, and what did not work. Tracks #264. It replaces the December plan draft (#382), whose fixes have since shipped.
 
-**Where it ended:** the 2 December benchmark measured **p50 1,190 ms and p95 1,817 ms**. The first probe, on 24 November, measured p50 4,678 ms and p95 6,634 ms.
+**Best run:** the 2 December benchmark measured **p50 1,190 ms and p95 1,817 ms**. **Latest:** 7 December measured p50 1,469 ms and p95 2,080 ms (see the timeline). The first probe, on 24 November, measured p50 4,678 ms and p95 6,634 ms.
 
 **The aims** were the owner's own, not requirements. Issue #264 set p50 ≤ 1.5 s and p95 ≤ 2.0 s. On 29 November the owner said p50 1.5 s with p95 under 2.5 s "would be fabulous", and the December benchmarks (#363 onwards) measured against that.
 - The first run inside p50 1.5 s / p95 2.5 s was 1 December 16:49 (1,346 / 2,272 ms), but with a 1.0 s end-of-turn wait that was reverted the same day. The first at the kept 1.2 s setting was 1 December 18:27 (1,331 / 2,361 ms).
@@ -35,6 +35,7 @@ How Sarjy's time to first audio (TTFA) came down, what moved it, and what did no
 | 1 Dec 18:27 | benchmark | 1,331 | 2,361 | 109 | livekit-agents 1.8.13, so the hosted turn detector also sees the agent's last message (#401) |
 | 2 Dec 08:57 | benchmark | 1,319 | 2,051 | 105 | App database moved to CranL Netherlands, next to the API; speculation used on 50 of 65 eligible turns |
 | 2 Dec 13:58 | benchmark | **1,190** | **1,817** | 115 | Batch 2 (#423–#427): speculation kept exact when UI state is in the prompt, so it was used on 65 of 65 eligible turns with 0 timeouts |
+| 7 Dec 08:19 | benchmark | 1,469 | 2,080 | 112 | Slower than 2 Dec. Since then web search (#452), tones (#416, #453), teach-me lessons and Wordle rounds shipped. The model's first chunk went from 564 to 887 ms at p50; end of turn, `turn/start`, the command check and TTS first byte did not move. The cause (a longer prompt or DeepSeek that morning) is not yet isolated. |
 
 Every TTFA figure is in milliseconds.
 
