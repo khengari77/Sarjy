@@ -40,8 +40,8 @@ def detail(fix):
 
 def exact(fix):
     if "steps" in fix:
-        return "; ".join(f"{s['before']:,} → {s['after']:,} ms ({s['src']})" for s in fix["steps"])
-    return f"{fix['before']:,} → {fix['after']:,} ms ({fix['src']})"
+        return "; then ".join(f"{s['before']:,} to {s['after']:,} ms" for s in fix["steps"])
+    return f"{fix['before']:,} to {fix['after']:,} ms"
 
 
 def _row(fix, y):
@@ -97,18 +97,15 @@ class V10TopFive(Deck):
         self.play(FadeIn(heads), FadeIn(legend), run_time=0.5)
 
         notes = {
-            1: "The model used to wait for the API to compile the context (turn/start, 400-750 ms). Now the worker "
-            "predicts the context, starts the model at once, and checks the guess when the real context lands. "
-            "In shadow mode the prediction was exact on 220 of 220 eligible turns before it went live.",
-            2: "VAD silence before end of turn went from 0.55 s to 0.30 s. That cut is paid on every single turn. "
-            "Turn detection still waits up to 1.2 s for a hesitant speaker; 1.0 s cut people off, so it went back.",
-            3: "Deepgram's EU host, then the database moved to the Netherlands next to the app. Each hop now sits in "
-            "the same region, which mostly helps the slow tail.",
-            4: "Turn start went from 12 database statements to 3, and the model stopped waiting for the budget "
-            "reservation (about 250 ms before). Evidence B: the stage fell from 800 to 580 ms, but several "
-            "changes overlap, so no single PR gets the credit.",
-            5: "An automatic memory save used to run inside the turn: about 74 database round trips plus an "
-            "embedding, 3.7 to 10.5 s. Now Sarjy answers first and saves after, with a fixed spoken line.",
+            1: "The model used to wait 400 to 750 ms for the API's context. Now the worker guesses it, starts the "
+            "model at once, and checks the guess when the real context lands. The guess was exact on 220 of 220 "
+            "shadow turns.",
+            2: "Silence before end of turn went from 0.55 to 0.30 s, paid on every turn. 1.0 s of turn detection cut "
+            "people off, so it stays at 1.2 s.",
+            3: "Deepgram's EU host, then the database next to the app. It mostly helps the slow tail.",
+            4: "Turn start went from 12 database statements to 3, with no wait for the budget check. Evidence B: "
+            "several changes overlap.",
+            5: "An inline memory save took 3.7 to 10.5 s. Now Sarjy answers first and saves after.",
         }
         rows = []
         for i, fix in enumerate(TOP5):
@@ -121,11 +118,11 @@ class V10TopFive(Deck):
             fix = TOP5[rows.index((row, rule))]
             self.play(FadeIn(row, shift=RIGHT * 0.12), Create(rule), run_time=0.6)
             self.wait(1.5)
-            self.hold(notes=f"#{fix['rank']} {fix['title']}. {notes[fix['rank']]} Exact: {exact(fix)}.")
+            self.hold(notes=f"{fix['title']}. {notes[fix['rank']]} {fix['metric'].capitalize()}: {exact(fix)}.")
 
         self.solid(self.sowhat("Two fixes hide the wait; three remove it."))
         self.wait(4.0)
         self.hold(
-            notes="Ranked by measured effect on the stage each change targets. I never add these up: they overlap, "
-            "and the timeline on the previous slide is the only total I claim."
+            notes="Ranked by measured effect. I never add these up: they overlap, and the timeline is the only "
+            "total I claim."
         )

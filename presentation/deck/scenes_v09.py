@@ -115,9 +115,9 @@ class V09Timeline(Deck):
         self.play(*[Create(a[0]) for a in aims], *[FadeIn(a[1]) for a in aims], run_time=0.8)
         self.wait(1.0)
         self.step(
-            notes="Server clock: time from the end of your speech to Sarjy's first audio, measured on the server "
-            "(turn_metrics.ttfa_ms). The first three dots are real traffic; from 29 Nov it is the same scripted "
-            "benchmark every time: 6 calls of 20 turns. The green dashed lines are my own aims, not requirements."
+            notes="Time from the end of your speech to Sarjy's first audio, on the server clock "
+            "(turn_metrics.ttfa_ms). The first dots are real traffic; from 29 Nov it is the same scripted benchmark. "
+            "The dashed lines are my own aims."
         )
 
         # ---- Step 2: the two lines ----------------------------------------------
@@ -134,7 +134,7 @@ class V09Timeline(Deck):
         self.wait(2.0)
         self.hold(
             notes=f"Typical {first['p50']:,} ms to {last['p50']:,} ms; slow tail {first['p95']:,} ms to "
-            f"{last['p95']:,} ms (latest run: {last['n']} turns). Both lines fall, and the slow tail falls faster."
+            f"{last['p95']:,} ms ({last['n']} turns)."
         )
 
         # ---- Step 3: the regression, shown -------------------------------------
@@ -154,8 +154,8 @@ class V09Timeline(Deck):
         self.play(Create(ring), FadeIn(why), run_time=0.6)
         self.wait(2.0)
         self.hold(
-            notes="Not every change helped. On 30 Nov the slow tail went to 4.8 s because a usage limit (#369) "
-            "added a statement to every turn start. The benchmark caught it; the fix shipped the next morning."
+            notes="On 30 Nov a usage limit added a statement to every turn start and the slow tail went to 4.8 s. "
+            "The benchmark caught it."
         )
 
         # ---- Step 3b: today is slower than the best run, shown -----------------
@@ -183,12 +183,10 @@ class V09Timeline(Deck):
             self.play(Create(ring_l), FadeIn(today), run_time=0.6)
             self.wait(2.5)
             self.hold(
-                notes=f"The best run was {b['label']}: {b['p50']:,} / {b['p95']:,} ms. This morning's run, on the same "
-                f"script, measured {last['p50']:,} / {last['p95']:,} ms. I compared every stage between the two runs: "
-                f"end of turn, turn start, the command check and the first byte of speech did not move; the model's "
-                f"first chunk went from {mfc_b} to {mfc_l} ms at the median. Since 2 Dec I shipped web search, tones and "
-                f"lessons, which lengthen the prompt, and DeepSeek itself varies by about 150 ms between hours. I have "
-                f"not yet separated the two, so I am not claiming either."
+                notes=f"Best run {b['label']}: {b['p50']:,} / {b['p95']:,} ms; today {last['p50']:,} / "
+                f"{last['p95']:,} ms on the same script. Only the model's first chunk moved, {mfc_b} to {mfc_l} ms at "
+                f"the median. The prompt grew with web search, tones and lessons, and DeepSeek varies by hour; I have "
+                f"not separated the two."
             )
             self.play(FadeOut(ring_b), FadeOut(ring_l), FadeOut(today), run_time=0.4)
 
@@ -210,9 +208,7 @@ class V09Timeline(Deck):
         chart.add(marks)
         self.play(LaggedStart(*[FadeIn(m, shift=DOWN * 0.1) for m in marks], lag_ratio=0.25), run_time=1.4)
         self.wait(2.0)
-        self.hold(
-            notes="Each number marks where one of the five biggest fixes first shows up. The next scene ranks them."
-        )
+        self.hold(notes="Each number marks where one of the five biggest fixes first shows up.")
 
         # ---- Step 5: the hero number --------------------------------------------
         drop = min(HEAD["drop_p50_pct"], HEAD["drop_p95_pct"]) // 5 * 5  # round down, never up
@@ -235,9 +231,8 @@ class V09Timeline(Deck):
         self.solid(self.sowhat("Measured on one clock, every time, regressions included."))
         self.wait(4.0)
         self.hold(
-            notes=f"Exact: typical down {HEAD['drop_p50_pct']}%, slow tail down {HEAD['drop_p95_pct']}%, from the "
-            f"first production hour to the latest benchmark. Different traffic, so I say 'about'. If asked: from the "
-            f"#264 baseline (2.2 s / 3.1 s, 56 turns) it is "
-            f"{round(100 * (2220 - last['p50']) / 2220)}% less typical, {round(100 * (3110 - last['p95']) / 3110)}% less slow tail. The first probe measured 4.7 s on "
-            f"its own client clock, which adds the network; I do not mix the two clocks."
+            notes=f"Exact: typical down {HEAD['drop_p50_pct']}%, slow tail down {HEAD['drop_p95_pct']}%; different "
+            f"traffic, so I say 'about'. Against the #264 baseline (2.2 s / 3.1 s): "
+            f"{round(100 * (2220 - last['p50']) / 2220)}% and {round(100 * (3110 - last['p95']) / 3110)}% less. "
+            f"I never mix the server and client clocks."
         )

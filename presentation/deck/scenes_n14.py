@@ -81,11 +81,9 @@ class N14TriedDropped(Deck):
         self.solid(self.sowhat("What failed stays on record, with its result."))
         self.wait(3.5)
         self.hold(
-            notes="Preemptive generation, LiveKit's early reply, was switched on by accident through the endpointing "
-            "settings and produced incomplete replies, so it stays off. A 1.0 s end-of-turn limit improved the slow "
-            "tail in one run, then cut off my own hesitant speech three times the same afternoon, so it went back to "
-            "1.2 s. Prompt caching: DeepSeek never caches the last 128 to 255 tokens, and the hit rate showed no link "
-            "to first-chunk time, so I skipped it. Sending the first clause to speech early was measured and dropped. "
-            "A per-chat data copy in the worker was replaced by speculative start, which keeps the API as the only "
-            "authority over erasure, saves and limits."
+            notes="Preemptive generation gave incomplete replies, so it stays off. A 1.0 s end-of-turn limit helped "
+            "the slow tail once, then cut off my hesitant speech three times, so it is back at 1.2 s. DeepSeek never "
+            "caches the last 128 to 255 tokens, and cache hits showed no link to first-chunk time, so I skipped it. "
+            "Early first-clause speech gave no gain. Speculation replaced a worker data copy, so the API stays the "
+            "only authority."
         )

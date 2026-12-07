@@ -296,12 +296,16 @@ class Deck(Slide):
         return self
 
     def _cut(self, auto_next, src=None, notes=None):
-        kw = {"auto_next": auto_next}
+        """Close the step just played with ITS settings: next_slide(**kw) would configure the following step.
+
+        manim-slides stores the closing slide with self._base_slide_config and applies next_slide's
+        arguments to the slide after it, so hold(notes=...) used to pause and annotate one step late.
+        """
+        self._base_slide_config = BaseSlideConfig(auto_next=auto_next, notes=notes or "")
         if src is not None:
-            kw["src"] = src
-        if notes is not None:
-            kw["notes"] = notes
-        self.next_slide(**kw)
+            self.next_slide(src=src)
+        else:
+            self.next_slide()
 
     # --- chrome ----------------------------------------------------------
     def chrome(self):

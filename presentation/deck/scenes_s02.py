@@ -69,10 +69,9 @@ class S02LastTime(Deck):
             self.wait(1.2)
         self.wait(1.5)
         self.hold(
-            notes="After the first presentation you asked for three things: fix the live deployment, cut latency "
-            "with at least the two biggest improvements, and go deeper into the deep dive with real knowledge of "
-            "the code. Last time sign-in failed live and you watched me fix it in a terminal; that does not "
-            "happen any more. The rest of the talk answers these three in order."
+            notes="You asked for three things: fix the live deployment, show at least the two biggest latency "
+            "improvements, and go deeper in the deep dive, with real knowledge of the code. Last time sign-in failed "
+            "live. The rest of the talk answers these three in order."
         )
 
         also = fit_text_in(ALSO, W - 2.0, 0.6, 14, MUTED, NORMAL, 2, ORIGIN)
@@ -82,7 +81,6 @@ class S02LastTime(Deck):
         self.solid(self.sowhat("Each ask gets a measured answer in the next scenes."))
         self.wait(3.0)
         self.hold(
-            notes="Four smaller points from the review are fixed too: real accounts instead of invitation links, "
-            "memory that saves and shows instead of asking every time, command scoring that ignores casual "
-            "sentences, and forget that really forgets."
+            notes="Four smaller points are fixed too: real accounts, memory that saves and shows instead of asking, "
+            "commands that ignore casual sentences, and forget that really forgets."
         )

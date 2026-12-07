@@ -72,9 +72,9 @@ class S15Close(Deck):
         self.wait(3.0)
         self.hold(
             notes=f"Typical {f['p50']:,} to {t['p50']:,} ms (−{HEAD['drop_p50_pct']}%), slow tail {f['p95']:,} to "
-            f"{t['p95']:,} ms (−{HEAD['drop_p95_pct']}%), server clock. The best run was 2 Dec: "
-            f"{BEST['ttfa']['p50']:,} / {BEST['ttfa']['p95']:,} ms on {BEST['n']} turns. Today's run had "
-            f"{NOW['n']} turns. Against the owner's aims (1.5 s typical, 2.5 s slow tail) today is just inside both."
+            f"{t['p95']:,} ms (−{HEAD['drop_p95_pct']}%), server clock. Best run 2 Dec: "
+            f"{BEST['ttfa']['p50']:,} / {BEST['ttfa']['p95']:,} ms. Today {NOW['n']} turns, just inside my aims "
+            "of 1.5 and 2.5 s."
         )
 
         # --- step 2: limits and next week -------------------------------------------------
@@ -107,11 +107,10 @@ class S15Close(Deck):
         self.solid(self.sowhat("First find today's slowdown, then cut further."))
         self.wait(3.0)
         self.hold(
-            notes=f"Limits: model first chunk p50 {mfc_b} ms on 2 Dec, {mfc_n} ms today; end of turn, turn start, "
-            "command and TTS first byte did not move. On 4 Dec the database disk filled and the site was down about "
-            "50 minutes; restored from the 03:00 backup, no data lost. Next week, cheapest first: compare the same "
-            "prompt at different hours, and today's prompt against the 2 Dec prompt; Deepgram Flux trial; "
-            f"speculation was used on {NOW['spec_used']} of {NOW['n']} turns, all exact; a worker region nearer users."
+            notes=f"The model's first chunk went from {mfc_b} to {mfc_n} ms; no other stage moved. On 4 Dec a full "
+            "database disk took the site down about 50 minutes; no data was lost. Next week, cheapest first: the "
+            "same prompt at different hours and against the 2 Dec prompt, a Flux trial, early start beyond "
+            f"{NOW['spec_used']} of {NOW['n']} turns, a nearer worker region."
         )
 
         # --- step 3: the close and the link -----------------------------------------------
@@ -136,3 +135,6 @@ class S15Close(Deck):
         self.play(FadeIn(link_group), run_time=0.6)
         self.wait(6.0)
         # Last step: the player stops here; the link card opens the product in this tab.
+        self.hold(
+            notes="That is where it stands. The link opens the live site in this tab; questions welcome, and I can open any file I mentioned."
+        )

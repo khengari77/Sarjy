@@ -96,12 +96,7 @@ class N07Memory(Deck):
         self.play(FadeIn(limit), FadeIn(path), run_time=0.4)
         self.wait(3.0)
         self.hold(
-            notes="After a finished user turn, the worker calls POST /internal/agent/memory/observe in the background "
-            "(services/voice-agent/main.py, _observe_memory), after the reply. Jev rates three questions (a fact? "
-            "which tier? negated?) and, for each of at most 3 closest saved facts, 'does the new fact replace this "
-            "one?'. A save returns a journalled change; the worker publishes it and the app shows 'Remembered' with "
-            "Undo. Failures are quiet no-ops. The next turn waits for a save in flight up to a cap; a slower save "
-            "still lands, just later."
+            notes="After the reply, the worker asks the API to observe the turn in the background (services/voice-agent/main.py). Jev decides whether it is a lasting fact and whether it replaces a saved one. A save is published to the app as 'Remembered' with Undo. The next turn waits briefly for a save in flight; a slower save still lands, just later."
         )
 
         # ---- step 2: two kinds of memory, and what is never kept --------------------
@@ -136,10 +131,5 @@ class N07Memory(Deck):
         self.solid(self.sowhat("Sarjy acts, shows what it did, and Undo is one tap away."))
         self.wait(3.5)
         self.hold(
-            notes="memory_policy.decide: Off skips; a credential is skipped in any mode; Ask first, or a negated fact, "
-            "asks. Automatic saves permanently, health, money and other people included; Undo is the consent step. "
-            "Temporary memory (temporary_memory.py) holds one conversation's key facts, always on, and refuses "
-            "credentials, ID, card and phone numbers and emails. Forget by voice says how many facts match and asks "
-            "first; 'undo' restores. Limit: the user guide still says health facts wait for a card; the code no "
-            "longer does."
+            notes="Automatic saves permanently, health and money included; Undo is the consent step. Ask first asks; Off keeps nothing. Temporary memory holds this chat's key facts and refuses credentials and ID numbers. One gap: the user guide still says health facts wait for a card; the code no longer does."
         )

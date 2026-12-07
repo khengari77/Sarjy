@@ -60,9 +60,7 @@ class N01Meet(Deck):
         self.play(LaggedStart(*[FadeIn(r, shift=UP * 0.1) for r in rows], lag_ratio=0.3), run_time=1.5)
         self.wait(1.5)
         self.hold(
-            notes="Sarjy is a voice assistant in the browser: tap the orb and talk, interrupt it whenever you like. "
-            "It remembers facts about you across conversations, and it shows you every one of them. "
-            "These are real screenshots of the hosted app, taken on 7 December."
+            notes="Sarjy is a voice assistant in the browser: tap the orb, talk, and interrupt it whenever you like. It remembers facts about you across conversations and shows you every one. These are screenshots of the hosted app from 7 December."
         )
 
         # --- step 2: memory you can see and undo -----------------------------------
@@ -78,9 +76,7 @@ class N01Meet(Deck):
         self.play(FadeIn(gb), FadeIn(cb), run_time=0.7)
         self.wait(2.0)
         self.hold(
-            notes="In automatic mode Sarjy saves a lasting fact on its own and says so: a 'Remembered' note with "
-            "Undo. The memory window lists everything it keeps; a hidden fact is not used until you restore it. "
-            "Only credentials are never saved."
+            notes="In automatic mode Sarjy saves a lasting fact on its own and says so, with Undo. A hidden fact is not used until you restore it. Only credentials are never saved."
         )
 
         # --- step 3: the external API, and why ------------------------------------
@@ -110,8 +106,5 @@ class N01Meet(Deck):
         self.solid(self.sowhat("Useful by voice, remembered across chats, always under your control."))
         self.wait(3.0)
         self.hold(
-            notes="The brief asked for at least one external API. Sarjy calls Open-Meteo for weather and DeepSeek's "
-            "web search for current facts. Why: these are the questions a model cannot answer from training, and "
-            "people ask them by voice all the time. 'What Sarjy saw' shows the lookup it used, so an answer can be "
-            "checked."
+            notes="The brief asked for an external API. Sarjy uses Open-Meteo for weather and DeepSeek web search for current facts: questions a model cannot answer from training. 'What Sarjy saw' shows the lookup, so the answer can be checked."
         )

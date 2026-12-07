@@ -6,7 +6,7 @@ Reads slides/<Scene>.json (written by manim-slides when each scene renders) and 
 Exactly one step video is visible at a time. A step plays once and holds on its last frame until you advance.
 
 Keys:  Right / Space / Enter / click = next step     Left / Backspace = previous step     Home = first step
-       G = scene grid (jump)     N = speaker notes     A = auto-timed mode (plays on by itself)     T = clock
+       G = scene grid (jump)     P = presenter view (notes in a separate window; share only this tab)     A = auto-timed mode (plays on by itself)     T = clock
        F = fullscreen            L = open the site link (last scene)
 
 Scene order, number and title are read from the scene classes (NUM, TITLE) in scenes_*.py. The closing card's
@@ -27,6 +27,26 @@ HERE = Path(__file__).parent
 FRAME_W, FRAME_H = 8 * 16 / 9, 8.0
 
 
+def _class_attr(path: Path, cls: str, attr: str) -> str:
+    """For a TITLE built from data (an f-string), import the scene module and read the class attribute."""
+    import importlib.util
+
+    sys.path.insert(0, str(HERE))
+    spec = importlib.util.spec_from_file_location(path.stem, path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return str(getattr(getattr(mod, cls), attr, cls))
+
+
+def scene_slides(meta: Path) -> list[dict]:
+    """A scene's steps, without the empty tail that Deck.construct's closing wait(1.2) leaves after the last hold."""
+    slides = json.loads(meta.read_text())["slides"]
+    last = slides[-1] if slides else None
+    if len(slides) > 1 and last and not last.get("notes") and duration(HERE / (last.get("src") or last["file"])) < 1.3:
+        slides = slides[:-1]
+    return slides
+
+
 def scene_catalog() -> list[dict]:
     """Every `class SxxName(Deck)` with its NUM and TITLE, ordered by NUM."""
     found = []
@@ -42,7 +62,7 @@ def scene_catalog() -> list[dict]:
                     {
                         "cls": m.group(1),
                         "num": int(num.group(1)),
-                        "title": title.group(1) if title else m.group(1),
+                        "title": title.group(1) if title else _class_attr(path, m.group(1), "TITLE"),
                         "act": act.group(1) if act else "",
                     }
                 )
@@ -88,9 +108,6 @@ PAGE = """<!DOCTYPE html>
   #bar { position:fixed; left:0; right:0; bottom:0; height:4px; background:rgba(255,255,255,.08); z-index:20; }
   #bar i { display:block; height:100%; width:0; background:var(--accent-t); transition:width .25s; }
   #hud { position:fixed; right:12px; bottom:10px; z-index:20; color:var(--muted); font-size:12px; opacity:.75; text-align:right; pointer-events:none; }
-  #notes { position:fixed; left:0; right:0; bottom:4px; max-height:30vh; overflow:auto; z-index:19; display:none;
-    background:rgba(14,15,18,.94); border-top:1px solid #3d424b; padding:12px 24px; font-size:18px; line-height:1.5; }
-  #notes.on { display:block; }
   #grid { position:fixed; inset:0; z-index:30; display:none; background:rgba(14,15,18,.97); padding:4vh 6vw; overflow:auto; }
   #grid.on { display:block; }
   #grid h2 { margin:0 0 16px; font-size:20px; color:var(--accent-t); }
@@ -108,7 +125,6 @@ PAGE = """<!DOCTYPE html>
 <div id="frame"><a id="site" aria-label="Open the Sarjy site"></a></div>
 <div id="bar"><i></i></div>
 <div id="hud"></div>
-<div id="notes"></div>
 <div id="grid"><h2>Scenes (click to jump, G to close)</h2><div class="cells"></div></div>
 <div id="toast"></div>
 <script>
@@ -116,7 +132,7 @@ const STEPS = __STEPS__;     // [{scene, num, title, act, notes, auto, last, b64
 const SCENES = __SCENES__;   // [{num, title, act, first}]
 const LINK = __LINK__;       // {url, left, top, width, height} or null
 const frame = document.getElementById("frame"), site = document.getElementById("site");
-const hud = document.getElementById("hud"), notes = document.getElementById("notes"), grid = document.getElementById("grid");
+const hud = document.getElementById("hud"), grid = document.getElementById("grid");
 const bar = document.querySelector("#bar i"), toast = document.getElementById("toast");
 const vids = STEPS.map((s) => {
   const bytes = Uint8Array.from(atob(s.b64), (c) => c.charCodeAt(0));
@@ -143,7 +159,7 @@ function paint() {
   const s = STEPS[cur];
   hud.textContent = "scene " + s.num + " / " + SCENES.length + " · step " + (cur + 1) + " / " + STEPS.length + (autoMode ? " · auto" : "") + clock();
   bar.style.width = ((cur + 1) / STEPS.length * 100) + "%";
-  notes.textContent = s.notes || "";
+  paintPresenter();
   site.classList.toggle("on", !!LINK && s.last && s.num === SCENES[SCENES.length - 1].num);
 }
 function show(i) {
@@ -163,6 +179,33 @@ vids.forEach((v, i) => v.addEventListener("ended", () => {
   if (STEPS[i].auto || autoMode) timer = setTimeout(() => { if (i === cur) show(i + 1); }, STEPS[i].auto ? 0 : 3500);
 }));
 const next = () => show(cur + 1), prev = () => show(cur - 1);
+// Presenter view: speaker notes live only in a separate window, never in this (shared) tab.
+let pv = null;
+const esc = (t) => String(t).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]);
+function openPresenter() {
+  if (pv && !pv.closed) { pv.focus(); return; }
+  pv = window.open("", "sarjy-presenter", "popup,width=760,height=560");
+  if (!pv) { say("Allow pop-ups to open the presenter view"); return; }
+  pv.document.write('<!DOCTYPE html><title>Sarjy presenter</title><style>' +
+    'body{margin:0;padding:24px 28px;background:#0e0f12;color:#f2f3f5;font:20px/1.55 Inter,system-ui,sans-serif}' +
+    '#h{color:#aeb3bc;font-size:15px;display:flex;justify-content:space-between}#t{color:#baa7ff;font-size:22px;font-weight:600;margin:6px 0 14px}' +
+    '#n{white-space:pre-wrap;min-height:40vh}#n:empty:after{content:"(no note on this step)";color:#737a86}' +
+    '#x{margin-top:18px;padding-top:12px;border-top:1px solid #3d424b;color:#aeb3bc;font-size:15px}</style>' +
+    '<div id="h"><span id="s"></span><span id="c"></span></div><div id="t"></div><div id="n"></div><div id="x"></div>');
+  pv.document.close();
+  pv.addEventListener("keydown", (e) => { if (e.key !== "p" && e.key !== "P") window.dispatchEvent(new KeyboardEvent("keydown", { key: e.key })); e.preventDefault(); });
+  paintPresenter();
+}
+function paintPresenter() {
+  if (!pv || pv.closed || cur < 0) return;
+  const s = STEPS[cur], d = pv.document, n = STEPS[cur + 1];
+  const el = Math.floor((Date.now() - (t0 || Date.now())) / 1000);
+  d.getElementById("s").textContent = "scene " + s.num + " / " + SCENES.length + " · step " + (cur + 1) + " / " + STEPS.length + (s.auto ? " · plays on" : " · waits for click");
+  d.getElementById("c").textContent = String(Math.floor(el / 60)).padStart(2, "0") + ":" + String(el % 60).padStart(2, "0");
+  d.getElementById("t").textContent = s.num + " · " + s.title;
+  d.getElementById("n").innerHTML = esc(s.notes || "");
+  d.getElementById("x").textContent = !n ? "Last step." : n.num !== s.num ? "Next: scene " + n.num + " · " + n.title : "Next: step " + (cur + 2) + " of this scene";
+}
 function openGrid() {
   const cells = grid.querySelector(".cells");
   if (!cells.children.length) SCENES.forEach((sc) => {
@@ -182,15 +225,15 @@ addEventListener("keydown", (e) => {
   else if (["ArrowLeft", "ArrowUp", "PageUp", "Backspace"].includes(k)) { e.preventDefault(); prev(); }
   else if (k === "Home") show(0);
   else if (k === "g" || k === "G") openGrid();
-  else if (k === "n" || k === "N") notes.classList.toggle("on");
+  else if (k === "p" || k === "P") openPresenter();
   else if (k === "t" || k === "T") { showClock = !showClock; paint(); }
   else if (k === "a" || k === "A") { autoMode = !autoMode; say(autoMode ? "Auto-timed mode on" : "Auto-timed mode off"); paint();
     if (autoMode && vids[cur].ended) next(); }
   else if (k === "f" || k === "F") document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
   else if ((k === "l" || k === "L") && LINK && site.classList.contains("on")) window.location.href = LINK.url;
 });
-addEventListener("click", (e) => { if (e.target === site || grid.contains(e.target) || notes.contains(e.target)) return; next(); });
-setInterval(() => { if (showClock && cur >= 0) paint(); }, 1000);
+addEventListener("click", (e) => { if (e.target === site || grid.contains(e.target)) return; next(); });
+setInterval(() => { if (showClock && cur >= 0) paint(); paintPresenter(); }, 1000);
 show(0);
 </script>
 </body>
@@ -241,7 +284,7 @@ def main() -> None:
         if not meta.exists():
             print(f"skip {sc['cls']}: not rendered (no {meta.name})")
             continue
-        data = json.loads(meta.read_text())
+        data = {"slides": scene_slides(meta)}
         scenes.append({"num": sc["num"], "title": sc["title"], "act": sc["act"], "first": len(steps)})
         secs = [
             step_seconds(HERE / (st.get("src") or st["file"]), (st.get("notes") or "").strip()) for st in data["slides"]

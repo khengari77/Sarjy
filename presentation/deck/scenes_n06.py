@@ -81,11 +81,7 @@ class N06JevCommands(Deck):
         self.play(FadeIn(path), run_time=0.3)
         self.wait(3.0)
         self.hold(
-            notes="Order inside handle_finalized_utterance: memory handling, the exact phrase table, then Jev, then "
-            "the main model. An exact match never calls Jev. Jev gets one POST /v1/systemone with the choice "
-            "questions (route, family, theme, captions, speed, voice, memory_op, plus tone, lesson, Wordle and the "
-            "yes/no answer when they apply). It acts only when family and detail are each at least 0.85 and agree. "
-            "remember needs 0.85; forget and recall 0.75, because forget only previews and recall only reads."
+            notes="Order: the exact phrase table, then Jev, then the main model. An exact match never calls Jev. Jev answers up to nine choice questions in one call and acts only when the answers agree at 0.85 or more. Remember needs 0.85; forget and recall 0.75, because forget only previews and recall only reads."
         )
 
         # ---- step 2: three decisions moved to Jev since 2 Dec ---------------------
@@ -131,12 +127,7 @@ class N06JevCommands(Deck):
             self.play(FadeIn(r, shift=UP * 0.12), run_time=0.5)
             self.wait(1.2)
         self.hold(
-            notes="R1 (fc0d9d80): the background observer finds the closest saved facts (at most 3) and asks Jev one "
-            "yes/no 'does the new fact replace this one?' each; live set: subject-slot regex 11/22, Jev 22/22. "
-            "R2 (5b3a2436): Jev's yes/no/other is a ninth question on the classification the turn already makes; "
-            "63 labelled replies: call question 24 -> 62, memory question 24 -> 61, no wrong action, p50 unchanged "
-            "(286 vs 296 ms). R3 (#439): an in-game Wordle question; the hint names an untried letter with a "
-            "non-answer word, and no payload carries the answer."
+            notes="R1: for each of the three closest saved facts, Jev answers 'does this replace it?'. On the live set regex got 11 of 22, Jev 22 of 22. R2: on 63 labelled replies, yes-detection went from 24 to 62 for ending the call and 61 for memory, with no wrong action. R3: in Wordle the hint uses an untried letter, never the answer."
         )
 
         # ---- step 3: what code still owns --------------------------------------------
@@ -154,9 +145,5 @@ class N06JevCommands(Deck):
         self.solid(self.sowhat("No regex decides what you meant; it only holds the line."))
         self.wait(3.0)
         self.hold(
-            notes="The regex floor blocks only a credential stated with its value, a key literal or a long number. "
-            "Text over 160 characters or 25 words and plain yes/no confirmations skip Jev. A missing key, an open "
-            "circuit (3 failures, 5-minute bypass), a budget denial or the 1.2 s timeout return no classification, "
-            "and the turn continues as conversation. New voice commands get an exact row and a Jev family, never "
-            "their own regex."
+            notes="Code still blocks a credential stated with its value, skips Jev for messages over 25 words, and if Jev fails three times or takes over 1.2 s, the turn simply continues."
         )

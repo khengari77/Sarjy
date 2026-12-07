@@ -91,11 +91,7 @@ class S03OneMinute(Deck):
             self.wait(0.6)
         self.wait(2.0)
         self.hold(
-            notes="One turn, top to bottom: the browser streams your voice through LiveKit to the worker. The worker "
-            "decides you have finished, predicts the context and starts DeepSeek at once (speculation.py). In "
-            "parallel the API builds the real context from the database (routes/worker.py) and returns its hash; "
-            "the worker plays the reply only if the hashes match. Deepgram does speech to text and the voice "
-            "(provider_factory.py). Memory is saved after the reply, off the wait."
+            notes="One turn: your voice goes through LiveKit to the worker. The worker decides you have finished, predicts the context and starts DeepSeek at once. Meanwhile the API builds the real context and returns its hash; the reply plays only if the hashes match. Memory is saved after the reply."
         )
 
         # ---- how it is hosted since 2 Dec -----------------------------------------
@@ -118,10 +114,7 @@ class S03OneMinute(Deck):
         self.play(FadeIn(box), FadeIn(head), FadeIn(body), run_time=0.6)
         self.wait(3.0)
         self.hold(
-            notes="Before 2 Dec the web server reached the API through the platform's public front door, and that "
-            "hop caused the 502 errors on 28 Nov and 2 Dec (#338). Now the web server calls a private API on "
-            "127.0.0.1 inside the same container (infra/web-api.Dockerfile, infra/web-api-entrypoint.sh); if either "
-            "process exits, the container restarts both. The web side calls only /v1, the worker only /internal."
+            notes="Before 2 Dec the web server reached the API through the public front door, and that hop caused the 502s on 28 Nov and 2 Dec. Now it calls a private API inside the same container; if either process exits, both restart."
         )
         self.solid(self.sowhat("Each part has one job and one place in the code to read."))
         self.wait(3.0)

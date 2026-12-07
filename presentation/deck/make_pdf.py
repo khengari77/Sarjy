@@ -8,14 +8,13 @@ whose video waits for a click (auto_next false). Auto-advancing steps are transi
 
 from __future__ import annotations
 
-import json
 import subprocess
 import sys
 import tempfile
 import textwrap
 from pathlib import Path
 
-from make_html import HERE, scene_catalog
+from make_html import HERE, scene_catalog, scene_slides
 from PIL import Image, ImageDraw, ImageFont
 
 PAGE_W = 1920
@@ -79,7 +78,7 @@ def main() -> None:
             meta = HERE / "slides" / f"{sc['cls']}.json"
             if not meta.exists():
                 raise SystemExit(f"missing {meta}: render {sc['cls']} first")
-            held = [s for s in json.loads(meta.read_text())["slides"] if not s.get("auto_next")]
+            held = [s for s in scene_slides(meta) if not s.get("auto_next")]
             for i, st in enumerate(held, 1):
                 frame = last_frame(HERE / (st.get("src") or st["file"]), Path(tmp) / f"{sc['cls']}_{i}.png")
                 head = f"{sc['num']} · {sc['title']}  ({i}/{len(held)})"

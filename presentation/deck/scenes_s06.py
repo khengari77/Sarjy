@@ -81,8 +81,8 @@ class S06Changes(Deck):
             + str(TOTAL)
             + " pull requests merged from 23 Nov to 7 Dec, grouped by branch name, so the split is approximate: "
             + "; ".join(f"{t['name']} {t['n']}" for t in THEMES)
-            + ". Latency was a third of the work and has its own scenes. Memory was next: the observer saves in the "
-            "background, a fact is permanent or for this chat only, and the popup shows what Sarjy remembers."
+            + ". Latency was a third and has its own scenes. Memory was next: background saves, permanent or "
+            "this-chat facts, and the memory popup."
         )
 
         fun = [r for r, t in zip(rows, THEMES, strict=True) if t["key"] in ("fun", "commands")]
@@ -94,8 +94,4 @@ class S06Changes(Deck):
         self.play(Create(box), FadeIn(tag_), run_time=0.6)
         self.solid(self.sowhat("Most of the work is not visible in a demo; the numbers and the code show it."))
         self.wait(3.5)
-        self.hold(
-            notes="Voice commands, Wordle, lessons, web search and tones are under a fifth of the work, but they are "
-            "what you will try first. Since 2 Dec: Jev decides commands (R1 to R3), web search, tones, teach-me "
-            "lessons with a Learned list, random Wordle rounds, the adaptive greeting and the phone layout."
-        )
+        self.hold(notes="These boxed themes are under a fifth of the work, but they are what you will try first.")

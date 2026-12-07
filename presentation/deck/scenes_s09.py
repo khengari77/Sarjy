@@ -97,10 +97,9 @@ class S09Waterfall(Deck):
         self.play(FadeIn(old_end), run_time=0.4)
         self.wait(2.0)
         self.hold(
-            notes=f"29 Nov benchmark, medians on the server clock: end of turn {o_e} ms, then turn/start {o_t} ms "
-            f"while the model waited for its context, then the model's first chunk {o_m} ms, then the voice's "
-            f"first byte {o_s} ms. First audio {OLD['ttfa']:,} ms. Code: services/voice-agent/main.py runs the turn; "
-            f"apps/api/app/routes/worker.py builds the context."
+            notes=f"29 Nov medians, server clock: end of turn {o_e}, turn/start {o_t} while the model waited, model "
+            f"first chunk {o_m}, voice first byte {o_s}; first audio {OLD['ttfa']:,} ms. services/voice-agent/main.py "
+            f"runs the turn; apps/api/app/routes/worker.py builds the context."
         )
 
         # ---- 7 Dec: the model starts at once, turn/start checks alongside --------
@@ -124,11 +123,10 @@ class S09Waterfall(Deck):
         self.play(FadeIn(new_end), run_time=0.4)
         self.wait(2.5)
         self.hold(
-            notes=f"7 Dec benchmark: end of turn {n_e} ms, model first chunk {n_m} ms, voice first byte {n_s} ms, "
-            f"first audio {NEW['ttfa']:,} ms. turn/start ({n_t} ms) no longer sits on the chain: the worker predicts "
-            f"the context and starts the model, and uses the reply only if the API's hash matches "
-            f"(services/voice-agent/speculation.py). Stage medians do not add up exactly to the first-audio median; "
-            f"about 100 ms on both dates is speech-to-text finalising and hand-offs."
+            notes=f"7 Dec: end of turn {n_e}, model first chunk {n_m}, voice first byte {n_s}; first audio "
+            f"{NEW['ttfa']:,} ms. turn/start ({n_t} ms) is off the chain: the worker predicts the context, starts the "
+            f"model, and keeps the reply only if the API's hash matches (services/voice-agent/speculation.py). About "
+            f"100 ms is speech-to-text finalising and hand-offs."
         )
 
         # ---- the biggest remaining part ------------------------------------------
@@ -149,7 +147,6 @@ class S09Waterfall(Deck):
         self.solid(self.sowhat("The server work now runs alongside; the model is the biggest wait."))
         self.wait(3.5)
         self.hold(
-            notes=f"The model's first chunk is {n_m} of {NEW['ttfa']:,} ms. On 2 Dec it was {BEST_MFC} ms; the other stages "
-            f"have not moved since. The prompt grew with web search, tones and lessons, and DeepSeek varies by hour; "
-            f"I have not separated the two yet."
+            notes=f"The model's first chunk is {n_m} of {NEW['ttfa']:,} ms; on 2 Dec it was {BEST_MFC} ms, and the "
+            f"other stages have not moved. Cause not yet isolated."
         )

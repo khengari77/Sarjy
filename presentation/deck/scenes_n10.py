@@ -14,26 +14,24 @@ ROWS = (
         "before": "One shared invitation link. On 19 Nov sign-in failed during the demo.",
         "after": "Real accounts with email or Google sign-in; the session check retries once on a stale connection.",
         "src": "#211, #220, #332",
-        "notes": "Getting in: the demo depended on one shared link, and on 19 Nov it failed in front of you. Now there "
-        "are real accounts, email or Google, and the browser retries the session check once so a stale connection "
-        "no longer shows 'not available'.",
+        "notes": "On 19 Nov the shared demo link failed in front of you. Now there are real accounts, email or "
+        "Google, and the browser retries the session check once instead of showing 'not available'.",
     },
     {
         "title": "502 errors",
         "before": "The web server called the API through the public front door. That hop failed on 28 Nov and 2 Dec.",
         "after": "One app: web server and a private API in the same container. No public hop between them.",
         "src": "#338, #421, #432",
-        "notes": "The 502s came from a hairpin: the web server reached the API through the host's public front door. "
-        "Since 2 Dec it is one app, with the API listening on 127.0.0.1 inside the same container. The voice worker "
-        "reaches it through the same app.",
+        "notes": "The 502s came from the web server reaching the API through the host's public front door. Since "
+        "2 Dec it is one app, with the API on 127.0.0.1 in the same container (infra/web-api-entrypoint.sh).",
     },
     {
         "title": "A far database",
         "before": "App in the Netherlands, database in London: 30 to 100 ms for every statement.",
         "after": "Database in the same region as the app; web API calls fell from about 840 to 240 ms on average.",
         "src": "database move, 2 Dec",
-        "notes": "The database moved from London to the same region as the app on 2 Dec. Before the switch a script "
-        "compared all 27 tables row by row: all equal. Web API calls went from 841 ms to 244 ms mean.",
+        "notes": "On 2 Dec the database moved to the app's region; a script first compared all 27 tables row by "
+        "row. Mean web API time went from 841 to 244 ms.",
     },
 )
 
@@ -101,7 +99,6 @@ class N10FixedAccess(Deck):
         self.solid(self.sowhat("Sign in and try it today: it no longer depends on one link."))
         self.wait(3.0)
         self.hold(
-            notes="I will not claim it cannot fail. One app is simpler and removed the 502s, but it is one point of "
-            "failure, and so is the database server: on 4 Dec its disk filled. The backup restore took about 50 "
-            "minutes and lost nothing; the cause is still open with the host."
+            notes="It can still fail: one app and one database server. On 4 Dec the disk filled; the restore took "
+            "about 50 minutes and lost nothing."
         )
