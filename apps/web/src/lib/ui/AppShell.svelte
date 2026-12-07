@@ -257,9 +257,7 @@
         <div class="header-actions">
           <!-- The protected deployment's session control belongs to the header
                cluster, not to a floating overlay over these buttons. -->
-          {#if page.data.protectedMode}
-            <SignOut />
-          {/if}
+          {#if page.data.protectedMode}<SignOut />{/if}
           <ThemeSwitch {theme} />
           {#if memory}
             <MemoryLauncher bind:open={memoryOpen} bind:element={memoryButton} />

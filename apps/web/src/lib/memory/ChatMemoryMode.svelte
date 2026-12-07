@@ -95,7 +95,7 @@
 </script>
 
 {#if conversationId}
-      <h3 id="chat-memory-mode-title">{words.title}</h3>
+  <section class="chat-memory-mode" data-testid="chat-memory-mode" aria-labelledby="chat-memory-mode-title">
     <!-- One compact row: the title and the choices; the current mode in one short line below. -->
     <div class="mode-row">
       <h3 id="chat-memory-mode-title">{words.title}</h3>
