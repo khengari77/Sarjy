@@ -27,10 +27,11 @@ async function geometry(button: Locator) {
   await expect(button).toBeVisible();
   return button.evaluate((el) => {
     const style = getComputedStyle(el);
-    const box = el.getBoundingClientRect();
+    // Layout size, not the painted box: the Memory popup scales in from 0.985 while it opens.
+    const box = el as HTMLElement;
     return {
-      width: Math.round(box.width),
-      height: Math.round(box.height),
+      width: box.offsetWidth,
+      height: box.offsetHeight,
       radius: style.borderRadius,
       border: style.borderTopWidth,
       svg: el.querySelector('svg') !== null,
