@@ -120,12 +120,12 @@
   }
   .note h3 {
     margin: 0 0 6px;
-    font-size: 14px;
+    font-size: var(--text-md);
   }
   .note p,
   .note ul {
     margin: 0;
-    font-size: 13px;
+    font-size: var(--text-sm);
     color: var(--text-muted);
   }
   .note ul {
@@ -136,7 +136,7 @@
     align-items: center;
     gap: 10px;
     flex-wrap: wrap;
-    font-size: 12px;
+    font-size: var(--text-xs);
     color: var(--text-muted);
   }
   .copy {

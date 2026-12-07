@@ -28,7 +28,7 @@
     padding: 2px 8px;
     border-radius: var(--radius-pill);
     border: 1px solid var(--border-subtle);
-    font-size: 11px;
+    font-size: var(--text-xs);
     line-height: 1.6;
     color: var(--text-muted);
     white-space: nowrap;
@@ -39,6 +39,6 @@
   }
 
   .scope-badge[data-scope='global'] {
-    background: color-mix(in srgb, var(--orb-memory) 10%, transparent);
+    background: color-mix(in srgb, var(--text-muted) 10%, transparent);
   }
 </style>

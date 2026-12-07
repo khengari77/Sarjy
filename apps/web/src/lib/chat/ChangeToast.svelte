@@ -106,10 +106,10 @@
     max-height: 100%;
     padding: 10px 12px 10px 16px;
     border: 1px solid var(--border-subtle);
-    border-radius: 12px;
+    border-radius: var(--radius-control);
     background: var(--surface-elevated);
     color: var(--text-primary);
-    box-shadow: 0 10px 30px rgb(0 0 0 / 0.28);
+    box-shadow: var(--shadow-md);
     overflow-y: auto;
     pointer-events: auto;
     animation: change-in 160ms ease-out;
@@ -117,7 +117,7 @@
 
   .change-status {
     padding: 8px 14px;
-    font-size: 13px;
+    font-size: var(--text-sm);
     color: var(--text-muted);
     pointer-events: none;
   }
@@ -132,14 +132,14 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: 14px;
+    font-size: var(--text-md);
   }
 
   .change-toast button {
     flex: 0 0 auto;
     font: inherit;
     border: 0;
-    border-radius: 8px;
+    border-radius: var(--radius-sm);
     cursor: pointer;
     color: var(--text-primary);
     background: transparent;
@@ -163,7 +163,7 @@
   .change-dismiss {
     width: 26px;
     height: 26px;
-    font-size: 18px;
+    font-size: var(--text-lg);
     line-height: 1;
     color: var(--text-muted);
   }
@@ -181,7 +181,7 @@
   }
 
   .change-toast button:disabled {
-    opacity: 0.55;
+    opacity: var(--disabled-opacity);
     cursor: not-allowed;
   }
 
@@ -189,7 +189,7 @@
     flex-basis: 100%;
     margin: 2px 0 0;
     color: var(--status-error-text);
-    font-size: 12px;
+    font-size: var(--text-xs);
   }
 
   @keyframes change-in {

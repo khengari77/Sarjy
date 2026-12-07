@@ -32,7 +32,7 @@
     border-radius: 50%;
     background: transparent;
     color: var(--text-muted);
-    font-size: 16px;
+    font-size: var(--text-md);
     line-height: 1;
     cursor: pointer;
   }

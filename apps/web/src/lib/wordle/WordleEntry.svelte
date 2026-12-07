@@ -21,7 +21,7 @@
     padding: 10px 14px;
     min-height: var(--control-height);
     font: inherit;
-    font-size: 14px;
+    font-size: var(--text-md);
     text-align: start;
     border-radius: var(--radius-control);
     border: 1px solid var(--border-subtle);

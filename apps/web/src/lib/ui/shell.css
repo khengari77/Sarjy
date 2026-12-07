@@ -30,13 +30,10 @@
   position: relative;
 }
 
-/* Cosmic Cloud page: a diagonal wash with a violet glow at the top right, as
-   in the kit's dark screens. Presentation only; --bg-app (the contrast
-   baseline) is unchanged and every stop stays dark enough for text tokens. */
-[data-theme='dark'] .main-column {
-  background:
-    radial-gradient(ellipse 38% 46% at 78% 13%, rgb(76 66 210 / 0.34) 0%, rgb(60 52 170 / 0.14) 48%, transparent 76%),
-    linear-gradient(135deg, #0b1331 0%, #080f29 52%, #1d1b47 100%);
+/* A soft neutral glow at the top of the stage (graphite). Presentation only;
+   --bg-app stays the contrast baseline and every stop is close to it. */
+.main-column {
+  background: var(--stage-glow);
 }
 
 /* 68px utility header owned by the main column, not the whole shell. */
@@ -58,12 +55,12 @@
 .header-actions {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: var(--space-md);
   min-width: 0;
 }
 
 .header-left {
-  gap: 10px;
+  gap: var(--space-sm);
 }
 
 /* The title truncates; the buttons never shrink below their tap size. */
@@ -72,7 +69,7 @@
 }
 
 .context-label {
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 600;
   color: var(--text-muted);
   letter-spacing: 0.01em;
@@ -118,7 +115,7 @@
 .theme-button[data-active='true'] {
   background: var(--surface-raised);
   color: var(--accent-text);
-  box-shadow: 0 1px 3px rgb(0 0 0 / 0.16);
+  box-shadow: var(--shadow-sm);
 }
 
 @media (pointer: coarse) {
@@ -133,7 +130,7 @@
   font: inherit;
   border-radius: var(--radius-control);
   min-height: var(--control-height);
-  padding: 10px 16px;
+  padding: var(--space-sm) var(--space-lg);
   border: 1px solid var(--border-subtle);
   color: var(--text-primary);
   background: transparent;
@@ -151,7 +148,7 @@
   min-height: 40px;
   padding: 0;
   border-radius: 50%;
-  font-size: 17px;
+  font-size: var(--text-lg);
   line-height: 1;
 }
 
@@ -162,8 +159,8 @@
   width: auto;
   min-width: 44px;
   min-height: 44px;
-  gap: 6px;
-  padding-inline: 10px;
+  gap: var(--space-sm);
+  padding-inline: var(--space-sm);
   border-radius: var(--radius-pill);
 }
 
@@ -205,7 +202,7 @@
 }
 
 .topbar-brand {
-  font-size: 15px;
+  font-size: var(--text-md);
   font-weight: 700;
   letter-spacing: 0.22em;
   color: var(--text-primary);
@@ -217,7 +214,7 @@
 }
 
 .header-menu-button span {
-  font-size: 20px;
+  font-size: var(--text-xl);
   letter-spacing: 0.04em;
 }
 
@@ -229,11 +226,11 @@
   display: flex;
   flex-direction: column;
   min-width: 200px;
-  padding: 6px;
+  padding: var(--space-sm);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-control);
   background: var(--surface-elevated);
-  box-shadow: 0 10px 30px rgb(0 0 0 / 0.25);
+  box-shadow: var(--shadow-md);
 }
 
 .header-menu-form {
@@ -247,11 +244,11 @@
   min-height: var(--min-tap-target);
   padding: 0 12px;
   border: 0;
-  border-radius: calc(var(--radius-control) - 4px);
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text-primary);
   font: inherit;
-  font-size: 15px;
+  font-size: var(--text-md);
   text-align: start;
   cursor: pointer;
 }
@@ -325,7 +322,7 @@
   flex: 0 0 auto;
   display: flex;
   align-items: center;
-  gap: 18px;
+  gap: var(--space-lg);
   min-height: var(--header-height);
   padding: 0 24px;
   padding-top: max(0px, env(safe-area-inset-top));
@@ -345,7 +342,7 @@
 }
 
 .brand {
-  font-size: 20px;
+  font-size: var(--text-xl);
   font-weight: 700;
   letter-spacing: 0.34em;
   color: var(--text-primary);
@@ -412,7 +409,7 @@
   z-index: 25;
   border: 0;
   padding: 0;
-  background: rgb(2 5 10 / 62%);
+  background: var(--scrim);
   cursor: pointer;
 }
 
@@ -429,7 +426,7 @@
       transform var(--transition-state),
       visibility 0s linear var(--transition-state);
     max-width: min(88vw, var(--sidebar-right-width));
-    box-shadow: 0 0 40px rgb(0 0 0 / 45%);
+    box-shadow: var(--shadow-lg);
   }
 
   .sidebar-right {

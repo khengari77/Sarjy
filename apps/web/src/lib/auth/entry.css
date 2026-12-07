@@ -40,7 +40,7 @@
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-panel);
   background: color-mix(in srgb, var(--surface-elevated) 92%, transparent);
-  box-shadow: 0 24px 80px rgb(2 5 10 / 28%);
+  box-shadow: var(--shadow-lg);
   backdrop-filter: blur(18px);
 }
 
@@ -120,7 +120,7 @@
   border-radius: var(--radius-control);
   background: var(--surface-elevated);
   color: var(--text-primary);
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 1.3;
   white-space: nowrap;
   opacity: 0;
@@ -134,7 +134,7 @@
 }
 
 .entry-form button:disabled {
-  opacity: 0.6;
+  opacity: var(--disabled-opacity);
   cursor: not-allowed;
 }
 

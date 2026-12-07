@@ -50,7 +50,7 @@
     padding: 10px 12px;
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-control);
-    background: color-mix(in srgb, var(--orb-memory) 7%, transparent);
+    background: color-mix(in srgb, var(--text-muted) 7%, transparent);
   }
 
   .mind-strip-head {
@@ -63,7 +63,7 @@
 
   .mind-strip-head h3 {
     margin: 0;
-    font-size: 13px;
+    font-size: var(--text-sm);
     letter-spacing: 0.02em;
   }
 

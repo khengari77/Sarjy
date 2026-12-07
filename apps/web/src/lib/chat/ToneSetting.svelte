@@ -19,7 +19,7 @@
 {#if offer?.enabled}
   <div class="tone-setting">
     <section class="panel-block">
-      <h2>Tone</h2>
+      <h2 class="section-label">Tone</h2>
       <label class="field-label" for="assistant-tone">How Sarjy talks</label>
       <select
         id="assistant-tone"
@@ -54,6 +54,6 @@
 <style>
   /* VoiceSettings' wrapper fills the drawer (min-height: 100%), so this section follows it with the same padding. */
   .tone-setting {
-    padding: 0 16px 18px;
+    padding: 0 var(--space-lg) var(--space-lg);
   }
 </style>

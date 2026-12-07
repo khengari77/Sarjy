@@ -140,7 +140,7 @@
     padding: 10px 12px;
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-control);
-    background: color-mix(in srgb, var(--orb-memory) 7%, transparent);
+    background: color-mix(in srgb, var(--text-muted) 7%, transparent);
   }
 
   .mode-head {
@@ -151,7 +151,7 @@
 
   .mode-head h3 {
     margin: 0;
-    font-size: 13px;
+    font-size: var(--text-sm);
     letter-spacing: 0.02em;
   }
 
@@ -159,7 +159,7 @@
   .mode-help,
   .mode-scope {
     margin: 0;
-    font-size: 12px;
+    font-size: var(--text-xs);
     line-height: 1.45;
     color: var(--text-muted);
   }
@@ -177,7 +177,7 @@
 
   .mode-button {
     font: inherit;
-    font-size: 13px;
+    font-size: var(--text-sm);
     flex: 1 1 auto;
     min-height: var(--control-height);
     min-width: 44px;
@@ -202,12 +202,12 @@
 
   .mode-button:disabled {
     cursor: progress;
-    opacity: 0.7;
+    opacity: var(--disabled-opacity);
   }
 
   .mode-error {
     margin: 0;
-    font-size: 12px;
+    font-size: var(--text-xs);
     color: var(--text-primary);
   }
 </style>

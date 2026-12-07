@@ -172,7 +172,7 @@ describe('deriveStage connection state colour', () => {
       'dark',
     );
     expect(lost.presentation.effectivePhase).toBe('error');
-    expect(lost.presentation.primaryColor).toBe('#ff7d9d');
+    expect(lost.presentation.primaryColor).toBe('#ff7a93');
   });
 
   it('keeps a clean drop on the disconnected palette', () => {

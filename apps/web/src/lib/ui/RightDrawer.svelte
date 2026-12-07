@@ -150,7 +150,7 @@
   .tab {
     font: inherit;
     flex: 1 1 auto;
-    font-size: 12px;
+    font-size: var(--text-xs);
     letter-spacing: 0.02em;
     min-height: 36px;
     padding: 6px 8px;
@@ -192,7 +192,7 @@
   .placeholder {
     margin: 0 0 8px;
     color: var(--text-muted);
-    font-size: 13px;
+    font-size: var(--text-sm);
     line-height: 1.5;
   }
 </style>

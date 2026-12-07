@@ -209,7 +209,7 @@
   <HistorySearch bind:query />
 
   <div class="history-head">
-    <p class="sidebar-label">RECENT</p>
+    <p class="sidebar-label section-label">RECENT</p>
   </div>
 
   {#if error}
