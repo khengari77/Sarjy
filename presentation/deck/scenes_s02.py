@@ -1,161 +1,88 @@
-"""Scene 2: what came up last time. See ../SCENE_PLAN.md."""
+"""Scene 6 (v3): the three things the reviewers asked for after 19 Nov. See ../SCENE_PLAN.md."""
 
 # ruff: noqa: F403, F405
 
 import json
-import os
 
 from common import *  # noqa: F403
 
-IMPR = json.loads((HERE / "data" / "improvement.json").read_text())
-FIRST = IMPR["vs"]["first_record"]
-TYPICAL = f"{FIRST['baseline_p50'] / 1000:.1f} s"  # src: improvement.json baseline_p50
-SLOW = f"{FIRST['baseline_p95'] / 1000:.1f} s"  # src: improvement.json baseline_p95
+LAT = json.loads((HERE / "data" / "latency_v3.json").read_text())
+FIRST = LAT["points"][0]  # src: latency_v3.json points[0] (worker_runs 11-24 06:00)
 
-CARD_W, CARD_H, PAD = 5.9, 1.62, 0.12
-XS = (-3.15, 3.15)
-YS = (1.7, 0.0, -1.7)
-TOTAL_W = CARD_W - 2 * PAD
+CARD_W, CARD_H, Y = 4.0, 3.35, 0.7
+XS = (-4.3, 0.0, 4.3)
 
-# One row per card: title, plain line, group, "fixed in" tag, source tag, group colour.
-CARDS = (
+ASKS = (
     (
-        "The demo link expired",
-        "Shared invitation links broke the demo. Now real accounts.",
-        "raised in review",
-        "fixed in scene 10",
-        "#205",
+        "Fix the live deployment",
+        "On 19 Nov sign-in failed during the demo, and fixing it took about ten minutes.",
+        "answered in scene 7",
         ACCENT_T,
     ),
     (
-        "It kept asking before remembering",
-        "A question for every fact felt intrusive. Now it saves, shows, and lets you undo.",
-        "raised in review",
-        "fixed in scene 11",
-        "#277",
-        ACCENT_T,
-    ),
-    (
-        "Could a casual sentence change my settings?",
-        'A reviewer asked how "You\'re pushing me to my dark mode" avoids a false command.',
-        "raised in review",
-        "fixed in scene 10",
-        "#274",
-        ACCENT_T,
-    ),
-    (
-        "Forget did not fully forget",
-        "A forgotten fact could still show up in that chat.",
-        "raised in review",
-        "fixed in scene 10",
-        "#194",
-        ACCENT_T,
-    ),
-    (
-        "Replies felt slow",
-        f"First sound took {TYPICAL} typically and {SLOW} on the slow side (our own measurement).",
-        "we found",
-        "fixed in scene 12",
-        "#264",
+        "Cut voice latency: pick the biggest wins",
+        f"First audio took {FIRST['p50'] / 1000:.1f} s typically and {FIRST['p95'] / 1000:.1f} s "
+        "on slow turns (first production record, 24 Nov).",
+        "answered in scenes 8 to 10",
         HEAR,
     ),
     (
-        "Silence when a call starts",
-        "10 to 20 seconds before Sarjy spoke (our own measurement).",
-        "we found",
-        "fixed in scene 12",
-        "#328",
-        HEAR,
+        "Go deeper, and know the code",
+        "Show where the time goes, what was tried, and which code does it.",
+        "code paths in scenes 2 to 4 and 10",
+        LEARN,
     ),
 )
 
+ALSO = (
+    "Also raised on 19 Nov, and fixed: invitation links that expired (#205) · a question before every fact (#277) · "
+    "whether a casual sentence could trigger a command (#274) · a forgotten fact still showing in its chat (#194)"
+)
 
-def _s02_card(number, row):
-    title, body, group, fixed, source, color = row
-    box = card(CARD_W, CARD_H, fill=PANEL)
+
+def _ask(n, title, body, where, colour):
+    box = card(CARD_W, CARD_H, fill=PANEL, stroke=colour, r=R_PANEL)
+    box.set_stroke(colour, STROKE_THIN, opacity=0.8)
     left, top = box.get_left()[0], box.get_top()[1]
-
-    marker = badge(number, color).move_to([left + PAD + 0.17, top - PAD - 0.17, 0])
-    head = T(title, 17, TEXT, SEMIBOLD)
-    fit(head, w=4.32)
-    head.move_to([left + 0.77, marker.get_center()[1], 0], aligned_edge=LEFT)
-    src = T(source, 14, MUTED)
-    src.move_to([box.get_right()[0] - PAD, marker.get_center()[1], 0], aligned_edge=RIGHT)
-
-    line = fit_text_in(body, TOTAL_W, 0.42, size=14, max_lines=2)
-    for part in line:
-        part.align_to(line, LEFT)
-    line.move_to([left + PAD, top - 0.55 - line.height / 2, 0], aligned_edge=LEFT)
-
-    raised = chip(group, color, size=14)
-    raised.move_to([left + PAD, box.get_bottom()[1] + PAD + raised.height / 2, 0], aligned_edge=LEFT)
-    done = tag(fixed, GOOD, size=14)
-    done.move_to([box.get_right()[0] - PAD, box.get_bottom()[1] + PAD + done.height / 2, 0], aligned_edge=RIGHT)
-
-    return VGroup(box, marker, head, src, line, raised, done)
+    b = badge(n, colour).move_to([left + 0.45, top - 0.45, 0])
+    head = fit_text_in(title, CARD_W - 0.6, 0.75, 22, TEXT, SEMIBOLD, 2)
+    head.move_to([left + 0.3, top - 0.85 - head.height / 2, 0], aligned_edge=LEFT)
+    txt = fit_text_in(body, CARD_W - 0.6, 0.95, 16, MUTED, NORMAL, 3)
+    txt.next_to(head, DOWN, buff=0.22, aligned_edge=LEFT)
+    done = tag(where, GOOD, size=14)
+    done.move_to([left + 0.3, box.get_bottom()[1] + 0.3, 0], aligned_edge=LEFT)
+    return VGroup(box, b, head, txt, done)
 
 
 class S02LastTime(Deck):
     NUM = 6
     ACT = "III · What you asked"
-    TITLE = "What came up last time"
+    TITLE = "After 19 November you asked for three things"
     LIT = ()
-
-    def _lint(self):
-        if os.environ.get("SARJY_LAYOUT_CHECK"):
-            lint_layout(self, getattr(self, "_solids", ()))
 
     def build(self):
         self.begin_beat()
-        # Notes belong to the slide that starts after a cut; seed the first slide here.
-        self._base_slide_config.notes = (
-            "Six problems came up last time. Four were raised in review; two we found ourselves."
-        )
-
-        cards = VGroup()
-        for i, row in enumerate(CARDS):
-            cards.add(_s02_card(i + 1, row).move_to([XS[i % 2], YS[i // 2], 0]))
+        cards = [_ask(i + 1, *row).move_to([XS[i], Y, 0]) for i, row in enumerate(ASKS)]
         self.solid(*cards)
-
-        # ---------------------------------------------------------------- step 1
-        for c in cards[:4]:
+        for c in cards:
             self.play(FadeIn(c, shift=UP * 0.12), run_time=0.5)
-            self.wait(1.1)
-        self.wait(1.8)
-        self._lint()
-        self.step(
-            notes="Four raised in review: the expired demo link, a question for every fact, "
-            "false commands, and forget that leaked."
+            self.wait(1.2)
+        self.wait(1.5)
+        self.hold(
+            notes="After the first presentation you asked for three things: fix the live deployment, cut latency "
+            "with at least the two biggest improvements, and go deeper into the deep dive with real knowledge of "
+            "the code. Last time sign-in failed live and you watched me fix it in a terminal; that does not "
+            "happen any more. The rest of the talk answers these three in order."
         )
 
-        # ---------------------------------------------------------------- step 2
-        for c in cards[4:]:
-            self.play(FadeIn(c, shift=UP * 0.12), run_time=0.5)
-            self.wait(1.6)
-        self.wait(2.2)
-        self._lint()
-        self.step(notes="Two we found ourselves: slow replies and a silent start, both our own measurements.")
-
-        # ---------------------------------------------------------------- step 3
-        self.play(FadeOut(cards), run_time=0.6)
-        panels = VGroup()
-        for x, heading, nums, colour, outcome in (
-            (-3.15, "Raised in review", (1, 2, 3, 4), CARDS[0][5], "addressed in scenes 10 and 11"),
-            (3.15, "We found ourselves", (5, 6), CARDS[4][5], "addressed in scene 12"),
-        ):
-            box = card(CARD_W, 2.3, fill=PANEL, stroke=colour)
-            head = T(heading, 22, colour, SEMIBOLD)
-            marks = VGroup(*[badge(n, colour) for n in nums]).arrange(RIGHT, buff=0.3)
-            done = T(outcome, 18, TEXT)
-            body = VGroup(head, marks, done).arrange(DOWN, aligned_edge=LEFT, buff=0.3)
-            body.move_to(box).align_to(box, LEFT).shift(RIGHT * 0.4)
-            panels.add(VGroup(box, body).move_to([x, 0.5, 0]))
-        note = T("the reviewer also asked for more depth on the design", 18, MUTED)
-        note.move_to([0, -1.3, 0])
-        self.solid(*panels, note)
-        self.play(FadeIn(panels, shift=UP * 0.12), run_time=0.6)
-        self.play(FadeIn(note, shift=UP * 0.1), run_time=0.5)
-        self.wait(1.6)
-        self.sowhat("Six problems. Most are fixed; here is how.")
+        also = fit_text_in(ALSO, W - 2.0, 0.6, 14, MUTED, NORMAL, 2, ORIGIN)
+        also.move_to([0, -1.55, 0])
+        self.solid(also)
+        self.play(FadeIn(also, shift=UP * 0.1), run_time=0.5)
+        self.solid(self.sowhat("Each ask gets a measured answer in the next scenes."))
         self.wait(3.0)
-        self._lint()
+        self.hold(
+            notes="Four smaller points from the review are fixed too: real accounts instead of invitation links, "
+            "memory that saves and shows instead of asking every time, command scoring that ignores casual "
+            "sentences, and forget that really forgets."
+        )

@@ -1,0 +1,13 @@
+{
+ "src": "turn_metrics on the hosted app, probe account, same summary query for both windows (_lat3-probe/stage_sum.py)",
+ "windows": {
+  "1202b": {"from": "2026-12-02T13:58Z", "to": "2026-12-02T14:19Z", "n": 115, "spec_used": 65,
+   "ttfa": {"p50": 1190, "p95": 1812}, "eot": {"p50": 338, "p95": 1202}, "turn_start": {"p50": 239, "p95": 417},
+   "command": {"p50": 197, "p95": 341}, "model_first_chunk": {"p50": 564, "p95": 919, "n": 73}, "tts_ttfb": {"p50": 163, "p95": 396},
+   "turn_start_db": {"p50": 12, "p95": 63}},
+  "1207": {"from": "2026-12-07T08:19Z", "to": "2026-12-07T08:44Z", "n": 112, "spec_used": 55,
+   "ttfa": {"p50": 1469, "p95": 2080}, "eot": {"p50": 323, "p95": 1201}, "turn_start": {"p50": 229, "p95": 312},
+   "command": {"p50": 174, "p95": 262}, "model_first_chunk": {"p50": 887, "p95": 1305, "n": 77}, "tts_ttfb": {"p50": 163, "p95": 360},
+   "turn_start_db": {"p50": 10, "p95": 20}}
+ }
+}

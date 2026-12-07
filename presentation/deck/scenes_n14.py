@@ -1,4 +1,4 @@
-"""Scene 14: ideas tried and dropped, and what we traded away. See ../SCENE_PLAN.md."""
+"""Scene 11 (v3): latency ideas tried and dropped, each with its result. See ../SCENE_PLAN.md."""
 
 # ruff: noqa: F403, F405
 
@@ -10,19 +10,13 @@ TIP = 0.13  # radians, right side down: "bought" weighs more
 HANG = 0.85
 STONE_W, STONE_H = 2.05, 2.7
 
-# src: research/07-latency-pr-audit.md / "Tried and did not help, reverted or rejected"
+# src: docs/latency-progress.md / "What did not work or was dropped"
 IDEAS = [
-    ("Preemptive generation", "no gain", "half the turns split"),
-    ("Speech pre-warm", "no gain", "0 ms reserve"),
-    ("Prompt cache", "no gain", "no change"),
-    ("Build request once", "reverted", "about 10 ms"),
-    ("Classify during turn start", "tail only", "0 to 4 ms"),
-]
-# src: research/05-sacrifices-ledger.md
-TRADES = [
-    ("Arabic waits,\nEnglish first", "never a wrong-\nlanguage voice"),
-    ("no silent provider\nfallback", "no hidden\nsecond bill"),
-    ("preemptive\ngeneration off", "correct turn\ncount"),
+    ("Preemptive generation", "kept off", "early replies were often incomplete"),
+    ("End-of-turn wait 1.0 s", "reverted", "cut off a hesitant speaker 3 times"),
+    ("Prompt-cache work", "skipped", "no link to first-chunk time"),
+    ("First clause to speech early", "dropped", "measured, no gain"),
+    ("Data copy in the worker", "replaced", "speculation, one authority"),
 ]
 
 
@@ -71,14 +65,11 @@ def _scale():
 class N14TriedDropped(Deck):
     NUM = 11
     ACT = "IV · Deep dive: latency"
-    TITLE = "Tried, dropped, and traded"
+    TITLE = "Five ideas did not make it, and each has a reason"
     LIT = ()
 
     def build(self):
         self.begin_beat()
-        self._base_slide_config.notes = "Five latency ideas were tried and dropped; each has a measured result."
-
-        # --- step 1: tombstones -------------------------------------------
         ground = Line([-6.2, -1.45, 0], [6.2, -1.45, 0], stroke_color=LINE, stroke_width=2)
         stones = VGroup(*[_tombstone(*it) for it in IDEAS])
         stones.arrange(RIGHT, buff=0.25).move_to([0, 0.0, 0])
@@ -86,60 +77,15 @@ class N14TriedDropped(Deck):
         self.solid(*stones)
         self.play(Create(ground), run_time=0.4)
         self.play(LaggedStart(*[FadeIn(s, shift=UP * 0.3) for s in stones], lag_ratio=0.2), run_time=2.0)
-        self.wait(5.0)
-        s1 = self.sowhat("Each idea that failed was dropped with a number.")
-        self.wait(3.5)
-        self.hold(notes="Each rejected idea has a number; that is why the rest can be trusted.")
-        self.play(FadeOut(stones), FadeOut(ground), FadeOut(s1), run_time=0.5)
-
-        # --- step 2: the scale --------------------------------------------
-        parts, plates = _scale()
-        gave = chip("gave up", MUTED, size=14)
-        bought = chip("bought", GOOD, size=14)
-        gave.move_to(plates[0][0] + np.array([0, HANG + 0.55, 0]))
-        bought.move_to(plates[1][0] + np.array([0, HANG + 0.55, 0]))
-        self.play(FadeIn(parts), FadeIn(gave), FadeIn(bought), run_time=0.8)
-        cur = None
-        for lt, rt in TRADES:
-            lg = self._card(lt, plates[0][0], MUTED)
-            rg = self._card(rt, plates[1][0], GOOD)
-            new = VGroup(lg, rg)
-            if cur is None:
-                self.play(FadeIn(new), run_time=0.4)
-            else:
-                self.play(FadeOut(cur), FadeIn(new), run_time=0.4)
-            cur = new
-            self.wait(2.6)
-        self.solid(gave, bought, cur)
-        self.hold(notes="None of these were free; each was a trade on purpose.")
-        s2 = self.sowhat("None of these were free; each was a trade on purpose.")
-        self.wait(2.5)
-        self.hold(notes="The failed experiments are kept in the repository record, with their numbers.")
-        self.play(FadeOut(parts), FadeOut(gave), FadeOut(bought), FadeOut(cur), FadeOut(s2), run_time=0.5)
-
-        # --- step 3: honest line ------------------------------------------
-        box = card(10.0, 2.0, fill=PANEL)
-        line = fit_text_in(
-            "We keep the experiments that failed; the numbers are in the repo.",
-            9.0,
-            1.4,
-            28,
-            TEXT,
-            MEDIUM,
-            max_lines=2,
-            align=ORIGIN,
-        )
-        line.move_to(box)
-        self.solid(VGroup(box, line))
-        self.play(FadeIn(VGroup(box, line), shift=UP * 0.15), run_time=0.7)
         self.wait(4.0)
-        self.sowhat("Dropped ideas stay on record, with their results.")
-        self.wait(2.0)
-
-    def _card(self, text, plate_c, color):
-        box = card(2.9, 0.95, fill=PANEL, stroke=color)
-        txt = fit_text_in(text.replace("\n", " "), 2.6, 0.75, 16, TEXT, MEDIUM, max_lines=2, align=ORIGIN)
-        txt.move_to(box)
-        g = VGroup(box, txt)
-        g.move_to(plate_c + np.array([0, -0.07 - 0.15 - 0.475, 0]))
-        return g
+        self.solid(self.sowhat("What failed stays on record, with its result."))
+        self.wait(3.5)
+        self.hold(
+            notes="Preemptive generation, LiveKit's early reply, was switched on by accident through the endpointing "
+            "settings and produced incomplete replies, so it stays off. A 1.0 s end-of-turn limit improved the slow "
+            "tail in one run, then cut off my own hesitant speech three times the same afternoon, so it went back to "
+            "1.2 s. Prompt caching: DeepSeek never caches the last 128 to 255 tokens, and the hit rate showed no link "
+            "to first-chunk time, so I skipped it. Sending the first clause to speech early was measured and dropped. "
+            "A per-chat data copy in the worker was replaced by speculative start, which keeps the API as the only "
+            "authority over erasure, saves and limits."
+        )
