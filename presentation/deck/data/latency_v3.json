@@ -104,6 +104,15 @@
    "p95": 1817,
    "n": 115,
    "src": "latency-history.json probe_runs 1202b"
+  },
+  {
+   "label": "7 Dec",
+   "kind": "bench",
+   "note": "today",
+   "p50": 1469,
+   "p95": 2080,
+   "n": 112,
+   "src": "latency-history.json probe_runs 1207"
   }
  ],
  "headline": {
@@ -113,13 +122,13 @@
    "label": "24 Nov"
   },
   "to": {
-   "p50": 1190,
-   "p95": 1817,
-   "label": "2 Dec",
-   "n": 115
+   "p50": 1469,
+   "p95": 2080,
+   "label": "7 Dec",
+   "n": 112
   },
-  "drop_p50_pct": 62,
-  "drop_p95_pct": 65,
+  "drop_p50_pct": 54,
+  "drop_p95_pct": 60,
   "caveat": "first production hour (about 8 turns) vs a scripted run of about 115 turns",
   "if_asked": {
    "264_baseline": {

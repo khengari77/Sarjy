@@ -11,6 +11,7 @@ DATA = json.loads((Path(__file__).parent / "data" / "latency_v3.json").read_text
 PTS = DATA["points"]
 HEAD = DATA["headline"]
 AIMS = DATA["aims"]
+STAGES = json.loads((Path(__file__).parent / "data" / "stages_v3.json").read_text())
 
 # Chart box (frame units). The hero card is laid over the dimmed chart in the last step.
 X0, X1 = -5.4, 4.9
@@ -125,8 +126,8 @@ class V09Timeline(Deck):
         first, last = PTS[0], PTS[-1]
         lab_t0 = T(secs(first["p50"]), 16, TYPICAL, SEMIBOLD).next_to(td[0], UP, buff=0.12)
         lab_s0 = T(secs(first["p95"]), 16, TAIL, SEMIBOLD).next_to(sd[0], UP, buff=0.12)
-        lab_t1 = T(f"{secs(last['p50'])}  typical", 16, TYPICAL, SEMIBOLD).next_to(td[-1], RIGHT, buff=0.14)
-        lab_s1 = T(f"{secs(last['p95'])}  slow tail", 16, TAIL, SEMIBOLD).next_to(sd[-1], RIGHT, buff=0.14)
+        lab_t1 = T(f"{secs(last['p50'])}  typical", 16, TYPICAL, SEMIBOLD).next_to(td[-1], RIGHT, buff=0.3)
+        lab_s1 = T(f"{secs(last['p95'])}  slow tail", 16, TAIL, SEMIBOLD).next_to(sd[-1], RIGHT, buff=0.3)
         chart.add(sl, sd, tl, td, lab_t0, lab_s0, lab_t1, lab_s1)
         self.play(Create(sl), FadeIn(sd), Create(tl), FadeIn(td), run_time=2.4, rate_func=linear)
         self.play(*[FadeIn(m) for m in (lab_t0, lab_s0, lab_t1, lab_s1)], run_time=0.6)
@@ -157,8 +158,41 @@ class V09Timeline(Deck):
             "added a statement to every turn start. The benchmark caught it; the fix shipped the next morning."
         )
 
-        # ---- Step 4: where the five fixes landed --------------------------------
+        # ---- Step 3b: today is slower than the best run, shown -----------------
+        best = min(range(len(PTS)), key=lambda i: PTS[i]["p50"])
         self.play(FadeOut(ring), FadeOut(why), run_time=0.4)
+        if best != len(PTS) - 1:
+            b = PTS[best]
+            ring_b = Circle(radius=0.2, stroke_color=GOOD, stroke_width=2.5).move_to(td[best])
+            ring_l = Circle(radius=0.2, stroke_color=ERROR, stroke_width=2.5).move_to(td[-1])
+            st = STAGES["windows"]
+            mfc_b, mfc_l = st["1202b"]["model_first_chunk"]["p50"], st["1207"]["model_first_chunk"]["p50"]
+            today = fit_text_in(
+                f"Best run {b['label']}: {secs(b['p50'])}. Today: {secs(last['p50'])}. Only the model's first words "
+                f"got slower, by about {round((mfc_l - mfc_b) / 10) * 10} ms. Cause not yet isolated.",
+                3.9,
+                1.05,
+                14,
+                ERROR,
+                NORMAL,
+                3,
+            )
+            today.move_to([X1 - 0.1 - today.width / 2, 0.95, 0])
+            self.layer(ring_b, ring_l, today)
+            self.play(Create(ring_b), run_time=0.4)
+            self.play(Create(ring_l), FadeIn(today), run_time=0.6)
+            self.wait(2.5)
+            self.hold(
+                notes=f"The best run was {b['label']}: {b['p50']:,} / {b['p95']:,} ms. This morning's run, on the same "
+                f"script, measured {last['p50']:,} / {last['p95']:,} ms. I compared every stage between the two runs: "
+                f"end of turn, turn start, the command check and the first byte of speech did not move; the model's "
+                f"first chunk went from {mfc_b} to {mfc_l} ms at the median. Since 2 Dec I shipped web search, tones and "
+                f"lessons, which lengthen the prompt, and DeepSeek itself varies by about 150 ms between hours. I have "
+                f"not yet separated the two, so I am not claiming either."
+            )
+            self.play(FadeOut(ring_b), FadeOut(ring_l), FadeOut(today), run_time=0.4)
+
+        # ---- Step 4: where the five fixes landed --------------------------------
         marks = VGroup()
         for fix in DATA["top5"]:
             i = fix["marker"]
@@ -203,6 +237,7 @@ class V09Timeline(Deck):
         self.hold(
             notes=f"Exact: typical down {HEAD['drop_p50_pct']}%, slow tail down {HEAD['drop_p95_pct']}%, from the "
             f"first production hour to the latest benchmark. Different traffic, so I say 'about'. If asked: from the "
-            f"#264 baseline (2.2 s / 3.1 s, 56 turns) it is still about 45% less. The first probe measured 4.7 s on "
+            f"#264 baseline (2.2 s / 3.1 s, 56 turns) it is "
+            f"{round(100 * (2220 - last['p50']) / 2220)}% less typical, {round(100 * (3110 - last['p95']) / 3110)}% less slow tail. The first probe measured 4.7 s on "
             f"its own client clock, which adds the network; I do not mix the two clocks."
         )
