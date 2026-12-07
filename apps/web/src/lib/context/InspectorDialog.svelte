@@ -2,6 +2,7 @@
   import { tick } from 'svelte';
   import '../memory/memory.css';
   import { wrapTab } from '../ui/drawerFocus';
+  import CloseButton from '../ui/CloseButton.svelte';
   import BlockBar from './BlockBar.svelte';
   import BlockCard from './BlockCard.svelte';
   import { humanReason, type TurnContext } from './context';
@@ -73,15 +74,7 @@
   >
     <div class="memory-popup-head">
       <h2 id="inspector-title">{words.inspectorTitle}</h2>
-      <button
-        type="button"
-        class="memory-popup-close"
-        aria-label={words.close}
-        bind:this={closeButton}
-        onclick={onclose}
-      >
-        <span aria-hidden="true">×</span>
-      </button>
+      <CloseButton label={words.close} bind:element={closeButton} onclick={onclose} />
     </div>
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
     <div class="body" role="region" aria-label={words.inspectorTitle} tabindex="0">
@@ -105,7 +98,9 @@
       {/if}
       <footer>
         <span>{words.fingerprint}: <code>{fingerprint}</code></span>
-        <button type="button" class="copy" onclick={copyFingerprint}>{copied ? words.copied : words.copy}</button>
+        <button type="button" class="pill-sm copy" onclick={copyFingerprint}
+          >{copied ? words.copied : words.copy}</button
+        >
       </footer>
     </div>
   </div>
@@ -138,15 +133,5 @@
     flex-wrap: wrap;
     font-size: var(--text-xs);
     color: var(--text-muted);
-  }
-  .copy {
-    font: inherit;
-    min-height: 32px;
-    padding: 4px 10px;
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-pill);
-    background: transparent;
-    color: var(--text-primary);
-    cursor: pointer;
   }
 </style>

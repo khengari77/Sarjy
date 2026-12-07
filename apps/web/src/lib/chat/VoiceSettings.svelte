@@ -5,6 +5,7 @@
   import { loadUsage, nearLimit, usageText, type Usage } from './usage';
   import { wordsFor } from './words';
   import { voiceStatus, voiceStatusText } from './voice-state';
+  import Segmented from '../ui/Segmented.svelte';
 
   let {
     voices,
@@ -53,11 +54,16 @@
   } = $props();
 
   const words = $derived(wordsFor());
-  const MEMORY_MODES = $derived<{ mode: MemoryMode; label: string }[]>([
-    { mode: 'off', label: words.memoryModeOff },
-    { mode: 'ask', label: words.memoryModeAsk },
-    { mode: 'auto', label: words.memoryModeAuto },
+  const MEMORY_MODES = $derived<{ value: MemoryMode; label: string }[]>([
+    { value: 'off', label: words.memoryModeOff },
+    { value: 'ask', label: words.memoryModeAsk },
+    { value: 'auto', label: words.memoryModeAuto },
   ]);
+
+  function chooseMemoryMode(value: string) {
+    const option = MEMORY_MODES.find((candidate) => candidate.value === value);
+    if (option) onmemorymode(option.value);
+  }
 
   // Mirrors the server contract (SPEAKING_SPEED_MIN/MAX/STEP). The server still
   // validates every write; this only decides which options the picker offers.
@@ -200,20 +206,13 @@
   <section class="panel-block">
     <h2 class="section-label">{words.memoryMode}</h2>
     <span class="field-label" id="memory-mode-label"> Memory capture </span>
-    <div class="segmented-control" role="group" aria-labelledby="memory-mode-label">
-      {#each MEMORY_MODES as option (option.mode)}
-        <button
-          type="button"
-          class="segmented-button"
-          data-active={memory.mode === option.mode}
-          aria-pressed={memory.mode === option.mode}
-          disabled={memory.saving}
-          onclick={() => onmemorymode(option.mode)}
-        >
-          {option.label}
-        </button>
-      {/each}
-    </div>
+    <Segmented
+      options={MEMORY_MODES}
+      selected={memory.mode}
+      labelledby="memory-mode-label"
+      disabled={memory.saving}
+      onselect={chooseMemoryMode}
+    />
     <small class="muted-text">{words.memoryModeNote}</small>
     {#if memory.error}
       <p class="voice-error" role="alert">{memory.error}</p>

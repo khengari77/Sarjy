@@ -38,6 +38,7 @@
 }
 
 .chat-history .new-chat-icon {
+  display: inline-flex;
   flex: 0 0 auto;
 }
 
@@ -61,6 +62,7 @@
 
 .chat-history .search-icon {
   position: absolute;
+  display: inline-flex;
   inset-inline-start: 14px;
   top: 50%;
   transform: translateY(-50%);
@@ -91,6 +93,9 @@
 
 .chat-history .clear {
   position: absolute;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   inset-inline-end: 6px;
   top: 50%;
   transform: translateY(-50%);
@@ -153,7 +158,14 @@
 }
 
 .chat-history .chat-glyph {
+  display: inline-flex;
   flex: 0 0 auto;
+}
+
+.chat-history .search-icon svg,
+.chat-history .chat-glyph svg {
+  width: 18px;
+  height: 18px;
 }
 
 .chat-history .chat-item .title {
@@ -200,6 +212,9 @@
 
 .chat-history .menu-toggle {
   position: absolute;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   inset-inline-end: 2px;
   top: 50%;
   transform: translateY(-50%);
@@ -230,30 +245,6 @@
   inset-inline-end: 0;
   top: calc(100% + 4px);
   z-index: 20;
-  min-width: 200px;
-  padding: var(--space-sm);
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-subtle);
-  background: var(--surface-elevated);
-  box-shadow: var(--shadow-md);
-}
-
-.chat-history .menu button {
-  display: block;
-  width: 100%;
-  text-align: start;
-  padding: var(--space-sm);
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--text-muted);
-  font: inherit;
-  font-size: var(--text-sm);
-}
-
-.chat-history .menu button[aria-disabled='true'] {
-  opacity: var(--disabled-opacity);
-  cursor: not-allowed;
 }
 
 .chat-history .menu p {
@@ -278,8 +269,14 @@
 .chat-history .menu .menu-actions button {
   flex: 1;
   width: auto;
-  text-align: center;
+  padding: 6px 8px;
   border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: var(--text-sm);
+  text-align: center;
 }
 
 .chat-history .menu .menu-actions button:hover:enabled {

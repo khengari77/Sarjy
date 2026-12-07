@@ -4,7 +4,7 @@
 </script>
 
 <form method="POST" action="/logout" class="signout-form">
-  <button type="submit" class="icon-button signout-button" aria-label="Sign out">
+  <button type="submit" class="icon-button signout-button has-tooltip" data-tooltip="below" aria-label="Sign out">
     <LogOut />
   </button>
 </form>

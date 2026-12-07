@@ -61,28 +61,6 @@
   font: inherit;
 }
 
-.memory-panel .ghost-button,
-.memory-panel .primary-button {
-  font: inherit;
-  border-radius: var(--radius-control);
-  min-height: 36px;
-  padding: 7px 12px;
-  border: 1px solid var(--border-subtle);
-  color: var(--text-primary);
-  background: transparent;
-  cursor: pointer;
-}
-
-.memory-panel .ghost-button:hover:enabled {
-  background: var(--surface-hover);
-}
-
-.memory-panel .primary-button {
-  background: color-mix(in srgb, var(--text-muted) 18%, transparent);
-  border-color: color-mix(in srgb, var(--text-muted) 55%, var(--border-subtle));
-  font-weight: 600;
-}
-
 .memory-panel button:disabled {
   opacity: var(--disabled-opacity);
   cursor: not-allowed;
@@ -133,7 +111,7 @@
 .memory-row {
   padding: 11px 12px;
   border-radius: var(--radius-control);
-  border: 1px solid var(--border-subtle);
+  border: 1px solid transparent;
   background: var(--surface-elevated);
   display: flex;
   flex-direction: column;
@@ -141,7 +119,7 @@
 }
 
 .memory-row[data-included='true'] {
-  border-color: color-mix(in srgb, var(--orb-idle) 50%, var(--border-subtle));
+  border-inline-start-color: color-mix(in srgb, var(--orb-idle) 50%, var(--border-subtle));
 }
 
 .memory-row[data-excluded='true'] {
@@ -450,33 +428,6 @@
 .memory-popup-head h2 {
   margin: 0;
   font-size: var(--text-lg);
-}
-
-.memory-popup-close {
-  flex: 0 0 auto;
-  display: inline-grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  min-width: 44px;
-  padding: 0;
-  border-radius: 50%;
-  border: 1px solid var(--border-subtle);
-  background: transparent;
-  color: var(--text-primary);
-  font: inherit;
-  font-size: var(--text-xl);
-  line-height: 1;
-  cursor: pointer;
-}
-
-.memory-popup-close:hover {
-  background: var(--surface-hover);
-}
-
-.memory-popup-close:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
 }
 
 /* The content area scrolls; the title row and the close control stay put. */

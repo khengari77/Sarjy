@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Backspace from '../ui/icons/Backspace.svelte';
   import type { Mark } from './wordleApi';
   import { KEYBOARD_ROWS, markSymbol } from './wordleState';
 
@@ -34,7 +35,7 @@
           aria-label={keyLabel(key) + markLabel(keyMarks[key])}
           onclick={() => onpress(key)}
         >
-          {#if key === 'BACKSPACE'}⌫{:else}{key}{/if}
+          {#if key === 'BACKSPACE'}<Backspace />{:else}{key}{/if}
           {#if keyMarks[key]}
             <span class="wordle-key-mark" aria-hidden="true">{markSymbol(keyMarks[key])}</span>
           {/if}

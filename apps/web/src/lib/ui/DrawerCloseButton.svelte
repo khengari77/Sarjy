@@ -1,5 +1,6 @@
 <script lang="ts">
   import { getContext } from 'svelte';
+  import CloseButton from './CloseButton.svelte';
   import { DRAWER_CLOSE_CONTEXT, type ClosePanel } from './drawerCloseContext';
 
   /**
@@ -13,38 +14,16 @@
 </script>
 
 {#if closePanel}
-  <button type="button" class="drawer-close" aria-label="Close" onclick={() => closePanel(panel)}>
-    <span aria-hidden="true">✕</span>
-  </button>
+  <CloseButton class="drawer-close" onclick={() => closePanel(panel)} />
 {/if}
 
 <style>
-  .drawer-close {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
+  :global(.icon-button.drawer-close) {
     align-self: flex-end;
-    flex: 0 0 auto;
-    width: 44px;
-    height: 44px;
-    padding: 0;
-    border: 0;
-    border-radius: 50%;
-    background: transparent;
-    color: var(--text-muted);
-    font-size: var(--text-md);
-    line-height: 1;
-    cursor: pointer;
-  }
-
-  .drawer-close:hover,
-  .drawer-close:focus-visible {
-    background: var(--surface-hover);
-    color: var(--text-primary);
   }
 
   @media (min-width: 1200px) {
-    .drawer-close {
+    :global(.icon-button.drawer-close) {
       display: none;
     }
   }

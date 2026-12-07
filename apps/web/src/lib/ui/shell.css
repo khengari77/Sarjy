@@ -78,78 +78,10 @@
   white-space: nowrap;
 }
 
-/* Segmented light/dark control. The selected mode uses the raised surface and
-   the accent glyph; the container carries the single hairline border. */
+/* The light/dark picker is a Segmented control; the wrapper only lets the
+   phone header hide it. */
 .theme-control {
   display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 4px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-pill);
-  background: transparent;
-}
-
-.theme-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 36px;
-  height: 32px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-pill);
-  background: transparent;
-  color: var(--text-muted);
-  cursor: pointer;
-  transition:
-    background var(--transition-quick),
-    color var(--transition-quick);
-}
-
-.theme-button:hover {
-  background: var(--surface-hover);
-  color: var(--text-primary);
-}
-
-.theme-button[data-active='true'] {
-  background: var(--surface-raised);
-  color: var(--accent-text);
-  box-shadow: var(--shadow-sm);
-}
-
-@media (pointer: coarse) {
-  .theme-control .theme-button {
-    min-width: var(--min-tap-target);
-    min-height: var(--min-tap-target);
-  }
-}
-
-.icon-button,
-.ghost-button {
-  font: inherit;
-  border-radius: var(--radius-control);
-  min-height: var(--control-height);
-  padding: var(--space-sm) var(--space-lg);
-  border: 1px solid var(--border-subtle);
-  color: var(--text-primary);
-  background: transparent;
-  cursor: pointer;
-  transition:
-    background var(--transition-quick),
-    border-color var(--transition-quick);
-}
-
-.topbar .icon-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 40px;
-  min-height: 40px;
-  padding: 0;
-  border-radius: 50%;
-  font-size: var(--text-lg);
-  line-height: 1;
 }
 
 /* The Memory launcher joins the theme control and the drawer toggle. It is
@@ -157,10 +89,8 @@
    visible label once the header has room. */
 .topbar .memory-button {
   width: auto;
-  min-width: 44px;
-  min-height: 44px;
-  gap: var(--space-sm);
-  padding-inline: var(--space-sm);
+  gap: 6px;
+  padding-inline: 12px;
   border-radius: var(--radius-pill);
 }
 
@@ -172,23 +102,6 @@
   .memory-button-label {
     display: inline;
   }
-}
-
-@media (pointer: coarse) {
-  .topbar .icon-button {
-    width: var(--min-tap-target);
-    min-height: var(--min-tap-target);
-  }
-
-  .topbar .memory-button {
-    min-width: var(--min-tap-target);
-  }
-}
-
-/* Header buttons keep their tap size: the label beside them truncates instead
-   (the menu button used to be squeezed into an oval at phone widths). */
-.topbar .icon-button {
-  flex: none;
 }
 
 /* The phone header (≤559px) shows the name and a More menu instead of the
@@ -213,49 +126,15 @@
   position: relative;
 }
 
-.header-menu-button span {
-  font-size: var(--text-xl);
-  letter-spacing: 0.04em;
-}
-
 .header-menu-list {
   position: absolute;
   inset-inline-end: 0;
   top: calc(100% + 6px);
   z-index: 30;
-  display: flex;
-  flex-direction: column;
-  min-width: 200px;
-  padding: var(--space-sm);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-control);
-  background: var(--surface-elevated);
-  box-shadow: var(--shadow-md);
 }
 
 .header-menu-form {
   display: contents;
-}
-
-.header-menu-list [role='menuitem'] {
-  display: flex;
-  align-items: center;
-  width: 100%;
-  min-height: var(--min-tap-target);
-  padding: 0 12px;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--text-primary);
-  font: inherit;
-  font-size: var(--text-md);
-  text-align: start;
-  cursor: pointer;
-}
-
-.header-menu-list [role='menuitem']:hover,
-.header-menu-list [role='menuitem']:focus-visible {
-  background: var(--surface-hover);
 }
 
 @media (max-width: 559px) {
@@ -282,11 +161,6 @@
   .topbar .menu-button {
     display: none;
   }
-}
-
-.ghost-button:hover,
-.icon-button:hover {
-  background: var(--surface-hover);
 }
 
 .sidebar {
@@ -381,6 +255,9 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
+  /* Stage-level overlays (Get started) place themselves by the stage's own
+     width, so docked drawers count as well as the viewport. */
+  container: stage / inline-size;
 }
 
 .stage-controls {

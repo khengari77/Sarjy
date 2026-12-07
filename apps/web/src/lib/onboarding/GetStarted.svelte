@@ -1,15 +1,17 @@
 <script lang="ts">
+  import Check from '../ui/icons/Check.svelte';
+  import Circle from '../ui/icons/Circle.svelte';
   import { setHelpOpen } from '../help/helpOpen.svelte';
   import { onMount } from 'svelte';
-  import { GET_STARTED_IN_FLOW_MAX_PX, STEPS, type OnboardingStep } from './onboarding';
+  import { STEPS, stageInFlow, type OnboardingStep } from './onboarding';
   import { onboarding } from './onboarding.svelte';
 
   // "Later" is a per-page collapse only; the server keeps showing the card.
   let collapsed = $state(false);
 
   onMount(() => {
-    // At ≤897px the card sits in the stage's flow under the orb (CSS below) and starts folded to its chip.
-    if (window.matchMedia(`(max-width: ${GET_STARTED_IN_FLOW_MAX_PX}px)`).matches) collapsed = true;
+    // On a stage ≤897px wide the card sits in the stage's flow under the orb (CSS below) and starts folded to its chip.
+    if (stageInFlow(document.querySelector('.stage-content'))) collapsed = true;
     void onboarding.load();
   });
 
@@ -60,7 +62,9 @@
         {#each STEPS as step (step)}
           {@const isDone = ticked.includes(step)}
           <li class:done={isDone} data-step={step}>
-            <span class="mark" aria-hidden="true">{isDone ? '✓' : '○'}</span>
+            <span class="mark" aria-hidden="true"
+              >{#if isDone}<Check />{:else}<Circle />{/if}</span
+            >
             <span>
               {steps[step].label}{#if isDone}<span class="visually-hidden"> — {copy.done}</span>{/if}
               {#if steps[step].example}<small>{steps[step].example}</small>{/if}
@@ -88,8 +92,9 @@
     z-index: 5;
     color: var(--text-primary);
     background: var(--surface-elevated);
-    border: 1px solid var(--border-subtle);
+    border: 0;
     border-radius: var(--radius-control);
+    box-shadow: var(--shadow-md);
   }
   .get-started {
     width: min(18rem, calc(100% - 2rem));
@@ -120,7 +125,13 @@
     color: var(--text-muted);
   }
   .mark {
+    display: inline-flex;
+    padding-top: 2px;
     color: var(--status-success-text);
+  }
+  .mark :global(svg) {
+    width: 16px;
+    height: 16px;
   }
   small {
     display: block;
@@ -136,9 +147,10 @@
     margin: 0;
     font-weight: 600;
   }
-  /* ≤897px (GET_STARTED_IN_FLOW_MAX_PX): in the stage's flow under the orb, like the lesson strip, so the orb shrinks to make
-     room instead of being covered. Open, the main action takes the full width and Later and Skip become plain text. */
-  @media (max-width: 897px) {
+  /* A stage ≤897px wide (GET_STARTED_IN_FLOW_MAX_PX; the shell's `stage` container, so docked drawers count): in the
+     stage's flow under the orb, like the lesson strip, so the orb shrinks to make room instead of being covered. Open,
+     the main action takes the full width and Later and Skip become plain text. */
+  @container stage (max-width: 897px) {
     .get-started,
     .get-started-chip {
       position: static;

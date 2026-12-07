@@ -75,16 +75,17 @@
     gap: 10px;
   }
 
+  /* Turns are surfaces, not outlines: yours on the hover surface, Sarjy's on the elevated one. */
   .turn {
     text-align: start;
-    background: var(--surface-elevated);
-    border: 1px solid var(--border-subtle);
+    background: var(--surface-hover);
+    border: 1px solid transparent;
     border-radius: var(--radius-panel);
     padding: 10px 14px;
   }
 
   .turn.assistant {
-    background: color-mix(in srgb, var(--surface-elevated) 70%, var(--bg-app));
+    background: var(--surface-elevated);
   }
 
   .turn small {
@@ -100,7 +101,7 @@
   }
 
   .turn.provisional {
-    border-style: dashed;
+    border: 1px dashed var(--border-subtle);
     opacity: 0.75;
     font-style: italic;
   }

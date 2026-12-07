@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Help from '../ui/icons/Help.svelte';
   import HelpDialog from './HelpDialog.svelte';
   import { helpOpen, setHelpOpen } from './helpOpen.svelte';
 
@@ -17,7 +18,7 @@
   aria-expanded={helpOpen()}
   onclick={() => setHelpOpen(true)}
 >
-  <span aria-hidden="true">?</span>
+  <Help />
 </button>
 
 <div use:portal><HelpDialog /></div>

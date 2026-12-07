@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { celebrationOver, initialOnboarding, isVisible, loaded, skipped, ticked } from './onboarding';
+import { celebrationOver, initialOnboarding, isVisible, loaded, skipped, stageInFlow, ticked } from './onboarding';
 
 const view = (steps: string[] = [], show = true) => ({ steps, done: false, skipped: false, show });
 
@@ -29,5 +29,19 @@ describe('onboarding reducer', () => {
     const state = skipped(loaded(initialOnboarding(), view()));
     expect(state.view).toMatchObject({ skipped: true, show: false });
     expect(isVisible(state)).toBe(false);
+  });
+});
+
+describe('stageInFlow', () => {
+  const stage = (width: number) => ({ getBoundingClientRect: () => ({ width }) }) as unknown as Element;
+
+  it('reads the stage width, so docked drawers count', () => {
+    expect(stageInFlow(stage(897))).toBe(true);
+    expect(stageInFlow(stage(688))).toBe(true);
+    expect(stageInFlow(stage(898))).toBe(false);
+  });
+
+  it('keeps the corner when there is no stage', () => {
+    expect(stageInFlow(null)).toBe(false);
   });
 });
