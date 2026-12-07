@@ -8,7 +8,7 @@ import pytest
 from livekit.agents import llm
 from main import SarjyAgent
 from test_worker_commands import _command, _snapshot
-from wordle_tools import WORDLE_MODE_NUDGE
+from wordle_tools import NO_GUESS_WAITING
 
 COMMAND = _command("executed", "SetCaptionsVisible", "Captions hidden.")
 
@@ -46,7 +46,7 @@ class Worker:
             return httpx.Response(429 if self.refuse else 200, json={})
         raise AssertionError(path)
 
-    async def attempt(self, provider, kind, request, tools, tool_choice):
+    async def attempt(self, provider, request, tools, tool_choice):
         self.choices.append(tool_choice)
         self.model_started.set()
         try:
@@ -60,7 +60,7 @@ class Worker:
         async with httpx.AsyncClient(base_url="http://test", transport=httpx.MockTransport(self.backend)) as client:
             agent = SarjyAgent(
                 client,
-                {"llm": {"provider": "openai_direct"}, "max_output_tokens": 128},
+                {"llm": {"provider": "deepseek_direct"}, "max_output_tokens": 128},
                 "Rules",
                 notify=self.notify,
                 publish=self.publish,
@@ -99,7 +99,8 @@ def test_the_model_runs_before_the_answer_and_nothing_is_heard_until_it(monkeypa
             assert not reply.done()
             worker.gate.set()
             assert await reply == ["hello", "world"]
-            assert worker.choices == [None] and worker.reservations == 1 and worker.closed == 1
+            # No reservation: the model's spend is counted by the API from the turn's usage.
+            assert worker.choices == [None] and worker.reservations == 0 and worker.closed == 1
 
         await worker.run(scenario)
 
@@ -134,52 +135,6 @@ def test_a_command_speaks_alone_even_when_the_model_already_answered(monkeypatch
             worker.gate.set()
             assert await reply == ["Captions hidden."]
             assert worker.published == [COMMAND] and worker.closed == 1
-
-        await worker.run(scenario)
-
-    asyncio.run(main())
-
-
-@pytest.mark.parametrize("command", [None, COMMAND])
-def test_a_refused_background_reservation_is_reported_by_the_next_model_call(monkeypatch, command):
-    async def main():
-        worker = Worker(monkeypatch, {"command": command}, refuse=True)
-
-        async def scenario(agent, context):
-            reply = asyncio.create_task(heard(agent, context))
-            await worker.model_started.wait()
-            await asyncio.sleep(0.01)
-            # The refusal lands after the model has started, so it cannot block this reply.
-            assert worker.reservations == 1 and worker.codes == []
-            worker.gate.set()
-            assert await reply == (["hello", "world"] if command is None else ["Captions hidden."])
-            assert worker.codes == []
-            # The next call pays for itself: the stored refusal is reported instead.
-            with pytest.raises(httpx.HTTPStatusError):
-                await agent.reserve("openai")
-            assert worker.codes == ["DAILY_BUDGET_EXHAUSTED"]
-            assert worker.reservations == 1  # refused before a second POST was sent
-
-        await worker.run(scenario)
-
-    asyncio.run(main())
-
-
-def test_a_gated_reservation_does_not_delay_the_early_reply(monkeypatch):
-    async def main():
-        worker = Worker(monkeypatch, {"command": None})
-        worker.reserve_gate.clear()
-
-        async def scenario(agent, context):
-            reply = asyncio.create_task(heard(agent, context))
-            await asyncio.wait_for(worker.model_started.wait(), 1)
-            worker.gate.set()
-            assert await reply == ["hello", "world"]
-            assert worker.reservations == 1 and worker.codes == []
-            assert agent.turn_stages["turn"]["llm_reserve_ms"] < 5
-            worker.reserve_gate.set()
-            await asyncio.sleep(0)
-            assert worker.reservations == 1
 
         await worker.run(scenario)
 
@@ -284,7 +239,7 @@ def test_a_reply_asked_for_too_early_is_asked_for_again(monkeypatch, change):
     asyncio.run(main())
 
 
-def test_a_popup_opened_mid_reply_gets_the_wordle_nudge_and_the_early_reply_is_never_heard(monkeypatch):
+def test_a_popup_opened_mid_reply_asks_the_model_again_and_the_early_reply_is_never_heard(monkeypatch):
     async def main():
         worker = Worker(monkeypatch, {"command": None})
 
@@ -293,10 +248,26 @@ def test_a_popup_opened_mid_reply_gets_the_wordle_nudge_and_the_early_reply_is_n
             await worker.model_started.wait()
             agent.wordle_active = lambda: True
             worker.gate.set()
-            # "Hello there." has no guess candidate, so Wordle mode answers with the nudge; the early
-            # reply asked for before the popup opened is closed, never heard and never asked for again.
-            assert await reply == [WORDLE_MODE_NUDGE]
-            assert len(worker.choices) == 1 and worker.closed == 1
+            # "Hello there." goes to the model under the Wordle prompt: the early reply asked for before the
+            # popup opened is closed and never heard, and a second request (with the Wordle tools) answers.
+            assert await reply == ["hello", "world"]
+            assert len(worker.choices) == 2 and worker.closed == 2
+
+        await worker.run(scenario)
+
+    asyncio.run(main())
+
+
+def test_a_stray_yes_in_wordle_mode_gets_a_fixed_line_without_the_model(monkeypatch):
+    async def main():
+        worker = Worker(monkeypatch, {"command": None}, wordle_active=lambda: True)
+
+        async def scenario(agent, _context):
+            context = llm.ChatContext()
+            context.add_message(role="user", content="Yes.", id="m")
+            worker.gate.set()
+            assert await heard(agent, context) == [NO_GUESS_WAITING]
+            assert worker.choices == []
 
         await worker.run(scenario)
 

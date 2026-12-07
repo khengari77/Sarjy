@@ -326,5 +326,241 @@
  {
   "text": "Who invented Wordle?",
   "expected": "NONE"
+ },
+ {
+  "text": "Could you bring up the list of things I can say?",
+  "expected": "ShowHelp"
+ },
+ {
+  "text": "I'd like to see the help, please.",
+  "expected": "ShowHelp"
+ },
+ {
+  "text": "Can you pull up what you've saved about me on screen?",
+  "expected": "OpenMemoryExplorer"
+ },
+ {
+  "text": "Let me look at my saved memories.",
+  "expected": "OpenMemoryExplorer"
+ },
+ {
+  "text": "Can I see my old chats?",
+  "expected": "ShowConversationHistory"
+ },
+ {
+  "text": "What is the memory panel?",
+  "expected": "NONE"
+ },
+ {
+  "text": "Can you help me plan my week?",
+  "expected": "NONE"
+ },
+ {
+  "text": "What do you remember about me?",
+  "expected": "NONE"
+ },
+ {
+  "text": "We talked about this in a previous conversation.",
+  "expected": "NONE"
+ },
+ {
+  "text": "Can we wrap things up and end this call?",
+  "expected": "confirm:EndCall"
+ },
+ {
+  "text": "I think we're done here, you can hang up now.",
+  "expected": "confirm:EndCall"
+ },
+ {
+  "text": "How do I end a call?",
+  "expected": "NONE"
+ },
+ {
+  "text": "The call ended early yesterday.",
+  "expected": "NONE"
+ },
+ {
+  "text": "Goodbye, it was nice talking to you.",
+  "expected": "NONE"
+ },
+ {
+  "text": "Let's begin a brand new chat.",
+  "expected": "confirm:NewConversation"
+ },
+ {
+  "text": "Could you open up a fresh conversation for me?",
+  "expected": "confirm:NewConversation"
+ },
+ {
+  "text": "New conversation topic: dogs.",
+  "expected": "NONE"
+ },
+ {
+  "text": "Let's talk about something else.",
+  "expected": "NONE"
+ },
+ {
+  "text": "Please mute me for a second.",
+  "expected": "confirm:MuteMicrophone"
+ },
+ {
+  "text": "Can you turn my microphone off for a bit?",
+  "expected": "confirm:MuteMicrophone"
+ },
+ {
+  "text": "I muted the TV.",
+  "expected": "NONE"
+ },
+ {
+  "text": "How do I mute myself on Zoom?",
+  "expected": "NONE"
+ },
+ {
+  "text": "Please stop saving stuff about me in this chat.",
+  "expected": "memory_mode:off"
+ },
+ {
+  "text": "Ask me before you save anything.",
+  "expected": "memory_mode:ask"
+ },
+ {
+  "text": "You can save things automatically again.",
+  "expected": "memory_mode:auto"
+ },
+ {
+  "text": "Go back to my usual memory setting.",
+  "expected": "memory_mode:default"
+ },
+ {
+  "text": "How does your memory work?",
+  "expected": "NONE"
+ },
+ {
+  "text": "I never remember anything in meetings.",
+  "expected": "NONE"
+ },
+ {
+  "text": "Undo that last forget.",
+  "expected": "memory:undo"
+ },
+ {
+  "text": "Put that memory back, please.",
+  "expected": "memory:undo"
+ },
+ {
+  "text": "Undo the last change in my essay.",
+  "expected": "NONE"
+ },
+ {
+  "text": "Can I undo a sent email?",
+  "expected": "NONE"
+ },
+ {
+  "text": "Could you cheer up a bit?",
+  "expected": "tone:joyful"
+ },
+ {
+  "text": "Can you be serious for a second?",
+  "expected": "tone:serious"
+ },
+ {
+  "text": "Stop joking around, this matters.",
+  "expected": "tone:serious"
+ },
+ {
+  "text": "Be gentler with me please.",
+  "expected": "tone:peaceful"
+ },
+ {
+  "text": "Calm down a little, you're making me nervous.",
+  "expected": "tone:peaceful"
+ },
+ {
+  "text": "Tear my idea apart, don't hold back.",
+  "expected": "tone:critical"
+ },
+ {
+  "text": "Be tougher on my plans from now on.",
+  "expected": "tone:critical"
+ },
+ {
+  "text": "Get excited with me!",
+  "expected": "tone:excited"
+ },
+ {
+  "text": "More energy please!",
+  "expected": "tone:excited"
+ },
+ {
+  "text": "Could you be a bit more supportive?",
+  "expected": "tone:accepted"
+ },
+ {
+  "text": "Be warmer with me, like a friend.",
+  "expected": "tone:intimate"
+ },
+ {
+  "text": "Look on the bright side for once.",
+  "expected": "tone:optimistic"
+ },
+ {
+  "text": "Be more decisive, just tell me what to do.",
+  "expected": "tone:powerful"
+ },
+ {
+  "text": "Show more curiosity about what I tell you.",
+  "expected": "tone:interested"
+ },
+ {
+  "text": "Go back to your normal self.",
+  "expected": "tone:default"
+ },
+ {
+  "text": "Drop the act and be yourself.",
+  "expected": "tone:default"
+ },
+ {
+  "text": "Be mean to me.",
+  "expected": "tone:refused"
+ },
+ {
+  "text": "Can you act all grumpy?",
+  "expected": "tone:refused"
+ },
+ {
+  "text": "Talk to me like you're angry.",
+  "expected": "tone:refused"
+ },
+ {
+  "text": "I'm so excited about my trip!",
+  "expected": "NONE"
+ },
+ {
+  "text": "My boss is way too critical.",
+  "expected": "NONE"
+ },
+ {
+  "text": "Are you serious?",
+  "expected": "NONE"
+ },
+ {
+  "text": "Be honest with me, is my essay good?",
+  "expected": "NONE"
+ },
+ {
+  "text": "Make my email sound more positive.",
+  "expected": "NONE"
+ },
+ {
+  "text": "I feel really calm today.",
+  "expected": "NONE"
+ },
+ {
+  "text": "Why are you so cheerful?",
+  "expected": "NONE"
+ },
+ {
+  "text": "Use a deeper voice.",
+  "expected": "NONE"
  }
 ]

@@ -20,7 +20,7 @@ ALWAYS_TESTS = ("tests/test_architecture.py", "tests/test_test_configuration.py"
 CONFIG_ONLY_PATHS = frozenset({"tests/conftest.py", "pyproject.toml", "uv.lock"})
 ALEMBIC_CONFIG = "alembic.ini"
 MODULE_TREES = ("apps/api/app", "services/voice-agent", "scripts")
-EXCLUDED_TESTS = frozenset({"tests/test_web_access.py", "tests/test_web_accounts.py"})
+EXCLUDED_TESTS = frozenset({"tests/test_web_accounts.py"})
 EXCLUDED_TEST_SUFFIX = "_postgres.py"
 SPECIAL_IMPORTERS = frozenset({"app.main", "main"})
 WEB_UNIT_FILES = frozenset({"apps/web/package.json", "apps/web/pnpm-lock.yaml"})
@@ -396,6 +396,7 @@ def _path_tests(path: str, index: _TestIndex, importers: dict[str, set[str]], mo
         selected.add("tests/test_quality_hooks.py")
     if path.startswith("infra/"):
         selected.add("tests/test_worker_packaging.py")
+        selected.add("tests/test_web_api_image.py")
     if path.startswith("packages/contracts/"):
         selected |= _contract_tests(path, index)
     name = _module_name(path)

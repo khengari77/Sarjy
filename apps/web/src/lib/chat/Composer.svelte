@@ -87,7 +87,7 @@
     margin: 8px auto clamp(12px, calc(12px + (100dvh - 640px) * 0.26), 80px);
     padding: 0 9px 0 24px;
     border: 1px solid var(--border-subtle);
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     background: var(--surface-elevated);
   }
 
@@ -124,7 +124,7 @@
     height: 44px;
     padding: 0;
     border: 0;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     cursor: pointer;
     transition:
       opacity var(--transition-quick),
@@ -162,7 +162,7 @@
   }
 
   .composer button:disabled {
-    opacity: 0.45;
+    opacity: var(--disabled-opacity);
     cursor: not-allowed;
   }
 

@@ -1,7 +1,6 @@
 import type { components } from '../../../../packages/contracts/api';
 export type VoiceOption = components['schemas']['VoiceOption'];
 export type VoiceCatalog = components['schemas']['VoiceCatalog'];
-export type PipelineConfig = components['schemas']['PipelineConfig'];
 export type StartVoice = components['schemas']['StartVoice'];
 export type UserSettings = components['schemas']['UserSettings'];
 export interface Conversation {
@@ -33,7 +32,13 @@ export interface SessionConfig {
   intro?: SessionIntro | null;
 }
 export interface SettingsActionResult {
-  kind: 'SelectApprovedVoice' | 'AdjustSpeakingSpeed' | 'SetSpeakingSpeed' | 'SetCaptionsVisible' | 'SetMemoryMode';
+  kind:
+    | 'SelectApprovedVoice'
+    | 'AdjustSpeakingSpeed'
+    | 'SetSpeakingSpeed'
+    | 'SetCaptionsVisible'
+    | 'SetMemoryMode'
+    | 'SetTone';
   settings: UserSettings;
   changed: boolean;
 }

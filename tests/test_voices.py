@@ -7,13 +7,15 @@ from types import SimpleNamespace
 
 import pytest
 from app.config import Settings
+from app.domain.deepgram_voices import DEEPGRAM_VOICES, DEFAULT_DEEPGRAM_VOICE_ID
 from app.domain.voices import parse_voice_ids
 from app.main import create_app
 from app.services.voices import (
+    DeepgramVoices,
     VoiceCatalogError,
     VoiceOption,
+    approved_voice_ids,
     saved_voice_outcome,
-    spoken_voice_language,
 )
 from fastapi.testclient import TestClient
 from hypothesis import given
@@ -44,14 +46,13 @@ def test_voice_configuration_is_not_a_boot_requirement():
 
 def configured(tmp_path):
     return Settings(
-        default_llm_provider="openai_direct",
         database_url=f"sqlite+aiosqlite:///{tmp_path}/voice.db",
         livekit_url="wss://test.invalid",
         livekit_api_key="test-key",
         livekit_api_secret="test-secret-with-enough-characters",
         agent_service_secret="worker-secret",
         deepgram_api_key="stt-test",
-        openai_api_key="llm-test",
+        deepseek_api_key="llm-test",
         approved_voice_ids="aura-2-thalia-en,aura-2-apollo-en,aura-2-missing-en",
         _env_file=None,
     )
@@ -99,7 +100,6 @@ def configured_with_default(tmp_path, **overrides):
         update={
             "approved_voice_ids": "aura-2-apollo-en",
             "default_voice_id": "aura-2-thalia-en",
-            "default_voice_language": "en",
             **overrides,
         }
     )
@@ -143,29 +143,25 @@ def test_saved_server_setting_outranks_the_default_and_is_catalog_validated(tmp_
         client.post("/v1/demo-session")
         chat = client.post("/v1/conversations").json()["id"]
         rejected = client.post(
-            "/v1/actions",
+            "/v1/settings/actions",
             json={
-                "conversation_id": chat,
                 "request_id": "unapproved",
                 "expected_revision": 0,
-                "source": "ui",
                 "action": {"kind": "SelectApprovedVoice", "voice_id": "aura-2-zeus-en"},
             },
         )
         assert rejected.status_code == 422
         assert rejected.json()["detail"]["code"] == "VOICE_NOT_APPROVED"
         saved = client.post(
-            "/v1/actions",
+            "/v1/settings/actions",
             json={
-                "conversation_id": chat,
                 "request_id": "approved",
                 "expected_revision": 0,
-                "source": "ui",
                 "action": {"kind": "SelectApprovedVoice", "voice_id": "aura-2-thalia-en"},
             },
         )
         assert saved.status_code == 200, saved.text
-        assert saved.json()["result"]["settings"]["approved_voice_id"] == "aura-2-thalia-en"
+        assert saved.json()["settings"]["approved_voice_id"] == "aura-2-thalia-en"
         response = client.post("/v1/voice/sessions", json={"conversation_id": chat, "language": "en"})
         assert response.status_code == 201
         body = response.json()
@@ -280,58 +276,6 @@ def test_owner_scoped_settings_reject_a_reused_request_id_for_a_different_action
         assert conflict.status_code == 409
         assert conflict.json()["detail"]["code"] == "IDEMPOTENCY_CONFLICT"
         assert client.get("/v1/settings").json()["approved_voice_id"] == "aura-2-apollo-en"
-
-
-def test_conversation_voice_action_uses_the_single_owner_scoped_writer(tmp_path):
-    with TestClient(create_app(configured(tmp_path))) as client:
-        client.post("/v1/demo-session")
-        chat = client.post("/v1/conversations").json()["id"]
-        through_conversation = client.post(
-            "/v1/actions",
-            json={
-                "conversation_id": chat,
-                "request_id": "from-conversation",
-                "expected_revision": 0,
-                "source": "ui",
-                "action": {"kind": "SelectApprovedVoice", "voice_id": "aura-2-thalia-en"},
-            },
-        )
-        assert through_conversation.status_code == 200, through_conversation.text
-        conversation_result = through_conversation.json()["result"]
-        # The same action through the owner-scoped endpoint sees the same stored
-        # setting: already applied, so no further revision bump.
-        through_settings = client.post(
-            "/v1/settings/actions",
-            json={
-                "request_id": "from-settings",
-                "expected_revision": 1,
-                "action": {"kind": "SelectApprovedVoice", "voice_id": "aura-2-thalia-en"},
-            },
-        )
-        assert through_settings.status_code == 200, through_settings.text
-        assert through_settings.json()["settings"] == conversation_result["settings"]
-        assert through_settings.json()["changed"] is False
-        with closing(sqlite3.connect(tmp_path / "voice.db")) as db, db:
-            # One writer for voice: no conversation-scoped operation is recorded,
-            # and a single revision covers both requests.
-            assert db.execute("SELECT COUNT(*) FROM context_operations").fetchone()[0] == 0
-            assert db.execute("SELECT COUNT(*) FROM setting_revisions").fetchone()[0] == 1
-            assert db.execute("SELECT COUNT(*) FROM setting_write_requests").fetchone()[0] == 2
-
-
-def test_saved_voice_language_is_derived_from_the_catalog():
-    arabic = VoiceOption(id="aura-2-thalia-en", name="Arabic", languages=("ar",))
-    undeclared = VoiceOption(id="aura-2-apollo-en", name="Other")
-    # A saved Arabic voice stays Arabic even when the browser requests English.
-    assert spoken_voice_language("saved", "en", arabic, "en") == "ar"
-    assert spoken_voice_language("saved", "ar", arabic, "en") == "ar"
-    # A silent catalog uses the configured default language, never the request:
-    # the saved voice is a server-owned choice, the request may be another language.
-    assert spoken_voice_language("saved", "en", undeclared, "ar") == "ar"
-    assert spoken_voice_language("saved", "ar", undeclared, "en") == "en"
-    # Explicit requests and the configured default keep their own rules.
-    assert spoken_voice_language("requested", "en", arabic, "ar") == "en"
-    assert spoken_voice_language("default", "en", arabic, "ar") == "ar"
 
 
 def test_saved_voice_uses_its_catalog_language(tmp_path, livekit_control_plane):
@@ -681,27 +625,54 @@ def test_committed_settings_receipt_replays_during_catalog_outage(tmp_path):
         assert unseen.json()["detail"]["code"] == "VOICE_CATALOG_UNAVAILABLE"
 
 
-def test_a_configured_arabic_default_language_never_reaches_the_stored_pipeline(tmp_path, livekit_control_plane):
-    """Aura-2 is English only: DEFAULT_VOICE_LANGUAGE=ar must not admit a session the worker refuses to build."""
-    from app.config import Settings
-    from app.main import create_app
-    from fastapi.testclient import TestClient
+def unrestricted(tmp_path):
+    # The hosted API sets neither APPROVED_VOICE_IDS nor DEFAULT_VOICE_ID.
+    return configured(tmp_path).model_copy(update={"approved_voice_ids": ""})
 
-    settings = Settings(
-        database_url=f"sqlite+aiosqlite:///{tmp_path / 'ar.db'}",
-        deepgram_api_key="test-deepgram",
-        deepseek_api_key="test-deepseek",
-        openai_api_key="test-openai",
-        default_voice_language="ar",
-        livekit_url="https://fake.livekit",
-        livekit_api_key="key" * 8,
-        livekit_api_secret="secret" * 8,
-        agent_service_secret="agent-secret-value",
-        _env_file=None,
-    )
-    with TestClient(create_app(settings)) as client:
+
+def test_unrestricted_picker_lists_the_whole_catalogue_and_a_call_can_use_any_of_it(tmp_path, livekit_control_plane):
+    with TestClient(create_app(unrestricted(tmp_path))) as client:
         client.post("/v1/demo-session")
         chat = client.post("/v1/conversations").json()["id"]
+        listed = [voice["id"] for voice in client.get("/v1/voices").json()["voices"]]
+        assert listed == [voice.id for voice in DEEPGRAM_VOICES]
+        saved = client.post(
+            "/v1/settings/actions",
+            json={
+                "request_id": "save-zeus",
+                "expected_revision": 0,
+                "action": {"kind": "SelectApprovedVoice", "voice_id": "aura-2-zeus-en"},
+            },
+        )
+        assert saved.status_code == 200, saved.text
         response = client.post("/v1/voice/sessions", json={"conversation_id": chat, "language": "en"})
         assert response.status_code == 201, response.text
-        assert response.json()["voice_language"] == "en"
+        assert (response.json()["voice"]["id"], response.json()["voice_source"]) == ("aura-2-zeus-en", "saved")
+
+
+def test_explicit_allow_list_restricts_the_picker_to_what_can_be_saved(tmp_path):
+    settings = configured(tmp_path).model_copy(update={"approved_voice_ids": "aura-2-zeus-en"})
+    with TestClient(create_app(settings)) as client:
+        client.post("/v1/demo-session")
+        listed = [voice["id"] for voice in client.get("/v1/voices").json()["voices"]]
+        # The default stays approved alongside the explicit list; nothing else is offered.
+        assert sorted(listed) == ["aura-2-thalia-en", "aura-2-zeus-en"]
+        refused = client.post(
+            "/v1/settings/actions",
+            json={
+                "request_id": "save-apollo",
+                "expected_revision": 0,
+                "action": {"kind": "SelectApprovedVoice", "voice_id": "aura-2-apollo-en"},
+            },
+        )
+        assert refused.status_code == 422
+        assert refused.json()["detail"]["code"] == "VOICE_NOT_APPROVED"
+
+
+def test_the_effective_default_is_always_approved():
+    catalogue = DeepgramVoices()
+    assert DEFAULT_DEEPGRAM_VOICE_ID in approved_voice_ids("aura-2-zeus-en", "", catalogue)
+    assert approved_voice_ids("aura-2-zeus-en", "", catalogue) == {"aura-2-zeus-en", DEFAULT_DEEPGRAM_VOICE_ID}
+    assert approved_voice_ids("", "aura-2-apollo-en", catalogue) == {voice.id for voice in DEEPGRAM_VOICES}
+    # Only the static catalogue is verified as a whole; another provider keeps the default alone.
+    assert approved_voice_ids("", "", None) == {DEFAULT_DEEPGRAM_VOICE_ID}

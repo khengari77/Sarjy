@@ -3,23 +3,25 @@
   import { page } from '$app/state';
   import type { ShellProps } from './shellTypes';
   import ThemeSwitch from './ThemeSwitch.svelte';
+  import { Menu, Sliders } from './icons';
+  import HeaderMenu from './HeaderMenu.svelte';
   import SignOut from '../auth/SignOut.svelte';
   import { wordleDialogOpen } from '../wordle/wordleOpen.svelte';
   import { createDrawerSession } from './drawerSession.svelte';
   import { createThemeSession } from './themeSession.svelte';
   import { wrapTab } from './drawerFocus';
   import { observeDockGeometry } from './dockGeometry';
-  import { DRAWER_CLOSE_CONTEXT, type ClosePanel } from './drawerCloseContext';
+  import { DRAWER_CLOSE_CONTEXT, DRAWER_DISMISS_CONTEXT } from './drawerCloseContext';
+  import type { ClosePanel, DismissOverlay } from './drawerCloseContext';
   import MemoryDialog from '../memory/MemoryDialog.svelte';
   import MemoryLauncher from '../memory/MemoryLauncher.svelte';
+  import { HelpButton, helpOpen } from '../help';
   import './shell.css';
 
   let {
-    dir = 'ltr',
-    languageLabel = 'العربية',
-    onLanguage,
     leftLabel = 'Conversations',
     rightLabel = 'Settings and transcript',
+    title = 'New chat',
     left,
     stage,
     controls,
@@ -32,12 +34,8 @@
     rightOpener = $bindable(null),
     onthemechange,
     onthemeready,
+    onopensettings,
   }: ShellProps = $props();
-
-  // The document ships as English; follow the UI language on the client.
-  $effect(() => {
-    document.documentElement.lang = dir === 'rtl' ? 'ar' : 'en';
-  });
 
   // SSR renders both panels closed. The saved theme was already stamped on
   // <html> by the inline boot script, so hydration never reads storage.
@@ -63,9 +61,6 @@
   // stage when the rail is docked. The toast stays hidden until the first valid
   // measurement, so it never appears at the stale 96px fallback.
   $effect(() => {
-    // Read `dir` so a language flip re-measures the column even though its
-    // width (and therefore the ResizeObserver) does not change.
-    void dir;
     const dock = controlsRegion;
     const column = mainColumn;
     if (!dock || !column) return;
@@ -79,6 +74,7 @@
   // Both drawer close controls call this one implementation, so focus restore
   // and the pending-close token behave identically for Escape and the button.
   setContext<ClosePanel>(DRAWER_CLOSE_CONTEXT, closePanel);
+  setContext<DismissOverlay>(DRAWER_DISMISS_CONTEXT, dismissOverlay);
 
   // A panel below the dock breakpoint is a modal drawer: the rest of the shell
   // leaves the accessibility tree and the tab order (see `inert` below), and
@@ -91,7 +87,7 @@
   // The Memory popup is a modal layer of the same kind: everything behind it
   // (header, stage, controls, both drawers) leaves the tab order and the
   // accessibility tree, so the live call keeps running but cannot be operated.
-  const backgroundInert = $derived(overlayPanel !== null || stageDialogOpen || memoryOpen);
+  const backgroundInert = $derived(overlayPanel !== null || stageDialogOpen || memoryOpen || helpOpen());
 
   // Theme is cosmetic and owned by the shell; the orb subscribes to `resolved`.
   const theme = createThemeSession((value) => onthemechange?.(value));
@@ -118,13 +114,16 @@
   // reopened inside the same tick (open → close → open must not steal focus).
   let focusRestoreToken = 0;
 
-  function opening(panel: 'left' | 'right') {
+  function opening(panel: 'left' | 'right', opener: HTMLElement | null = null) {
     focusRestoreToken += 1;
     if (panel === 'left') leftOpen = true;
-    else [rightOpen, rightOpener] = [true, null]; // the header toggle opens it now
+    else [rightOpen, rightOpener] = [true, opener]; // the header toggle (no opener) or the More menu opens it now
     // Below the dock breakpoint only one overlay drawer can be open at a time.
     if (!docked) [leftOpen, rightOpen] = panel === 'left' ? [true, false] : [false, true];
   }
+
+  // The phone header's More menu: Settings opens the right drawer on that tab; closing returns focus to More.
+  const openSettings = (trigger: HTMLElement | null) => (onopensettings?.(), opening('right', trigger));
 
   function toggle(panel: 'left' | 'right') {
     if (panel === 'left' ? leftOpen : rightOpen) void closePanel(panel);
@@ -149,6 +148,15 @@
     // after the call ends); focus must land on a live element, never <body>.
     const target = opener?.isConnected ? opener : fallback;
     target?.focus({ preventScroll: true });
+  }
+
+  /**
+   * After a choice inside an overlay drawer (a chat picked on a phone), close it so the choice is visible. A docked
+   * rail stays open, and a stage dialog that took over (the live-call switch confirmation) already closed it.
+   */
+  async function dismissOverlay(panel: 'left' | 'right') {
+    await tick();
+    if (overlayPanel === panel && !stageDialogOpen) await closePanel(panel);
   }
 
   const onViewportChange = (event: MediaQueryListEvent) => {
@@ -178,7 +186,7 @@
       // The Memory dialog traps Tab and owns Escape from its own root, and the
       // portalled delete confirmation gets the key first. The shell ignores
       // keys entirely while that modal layer is up.
-      if (memoryOpen) return;
+      if (memoryOpen || helpOpen()) return;
       if (event.key === 'Tab') {
         // One trap at a time: the stage dialog wins over the drawer.
         if (stageDialogOpen && dialogRegion) wrapTab(event, [dialogRegion]);
@@ -203,7 +211,7 @@
   });
 </script>
 
-<div class="shell" {dir}>
+<div class="shell">
   <div class="body">
     {#if left}
       <aside
@@ -215,7 +223,7 @@
         role={overlayPanel === 'left' ? 'dialog' : undefined}
         aria-modal={overlayPanel === 'left' ? 'true' : undefined}
         aria-label={leftLabel}
-        inert={!leftOpen || memoryOpen ? true : undefined}
+        inert={!leftOpen || memoryOpen || helpOpen() ? true : undefined}
       >
         <div class="sidebar-brand">
           <span class="brand-orb" aria-hidden="true"></span>
@@ -235,42 +243,38 @@
             <button
               bind:this={leftButton}
               class="icon-button menu-button"
-              aria-label={dir === 'rtl' ? 'إظهار المحادثات' : 'Show conversations'}
+              aria-label="Show conversations"
               aria-expanded={leftOpen}
               aria-controls="shell-left"
               onclick={() => toggle('left')}
             >
-              <span aria-hidden="true">☰</span>
+              <Menu />
             </button>
           {/if}
-          <span class="context-label">Voice Context Studio</span>
+          <span class="context-label" dir="auto" {title}>{title}</span>
+          <span class="topbar-brand" aria-hidden="true">SARJY</span>
         </div>
         <div class="header-actions">
           <!-- The protected deployment's session control belongs to the header
                cluster, not to a floating overlay over these buttons. -->
-          {#if page.data.protectedMode}
-            <SignOut />
-          {/if}
+          {#if page.data.protectedMode}<SignOut />{/if}
           <ThemeSwitch {theme} />
-          {#if onLanguage}
-            <button class="ghost-button" onclick={onLanguage} lang={dir === 'rtl' ? 'en' : 'ar'}>
-              {languageLabel}
-            </button>
-          {/if}
           {#if memory}
-            <MemoryLauncher bind:open={memoryOpen} bind:element={memoryButton} {dir} />
+            <MemoryLauncher bind:open={memoryOpen} bind:element={memoryButton} />
           {/if}
+          <HelpButton />
           {#if right}
             <button
               bind:this={rightButton}
-              class="icon-button"
-              aria-label={dir === 'rtl' ? 'إظهار الإعدادات والنص' : 'Show settings and transcript'}
+              class="icon-button settings-button"
+              aria-label="Show settings and transcript"
               aria-expanded={rightOpen}
               aria-controls="shell-right"
               onclick={() => toggle('right')}
             >
-              <span aria-hidden="true">☷</span>
+              <Sliders />
             </button>
+            <HeaderMenu {theme} signOut={Boolean(page.data.protectedMode)} onsettings={openSettings} />
           {/if}
         </div>
       </header>
@@ -283,7 +287,7 @@
           <div
             class="stage-controls"
             bind:this={controlsRegion}
-            inert={stageDialogOpen || memoryOpen ? true : undefined}
+            inert={stageDialogOpen || memoryOpen || helpOpen() ? true : undefined}
           >
             {@render controls()}
           </div>
@@ -303,14 +307,14 @@
         role={overlayPanel === 'right' ? 'dialog' : undefined}
         aria-modal={overlayPanel === 'right' ? 'true' : undefined}
         aria-label={rightLabel}
-        inert={!rightOpen || memoryOpen ? true : undefined}
+        inert={!rightOpen || memoryOpen || helpOpen() ? true : undefined}
       >
         {@render right()}
       </aside>
     {/if}
   </div>
 
-  <MemoryDialog open={memoryOpen} {dir} returnFocus={memoryReturn} onclose={() => (memoryOpen = false)}>
+  <MemoryDialog open={memoryOpen} returnFocus={memoryReturn} onclose={() => (memoryOpen = false)}>
     {@render memory?.()}
   </MemoryDialog>
 

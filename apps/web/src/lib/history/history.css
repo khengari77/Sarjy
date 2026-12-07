@@ -2,7 +2,7 @@
    the pinned workspace footer. Geometry follows design kit v2.1: 264px rail,
    20px gutters, 12px control radius, 46px primary action. */
 .sidebar-left .chat-history {
-  padding: 24px 20px 32px;
+  padding: var(--space-xl) var(--space-lg) var(--space-2xl);
   gap: 24px;
   min-height: 0;
 }
@@ -11,13 +11,13 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 10px;
+  gap: var(--space-sm);
   width: 100%;
   font: inherit;
-  font-size: 15px;
+  font-size: var(--text-md);
   font-weight: 600;
   min-height: 46px;
-  padding: 0 18px;
+  padding: 0 var(--space-lg);
   border-radius: var(--radius-control);
   border: 1px solid transparent;
   background: var(--accent);
@@ -33,11 +33,12 @@
 }
 
 .chat-history .new-chat:disabled {
-  opacity: 0.55;
+  opacity: var(--disabled-opacity);
   cursor: not-allowed;
 }
 
 .chat-history .new-chat-icon {
+  display: inline-flex;
   flex: 0 0 auto;
 }
 
@@ -61,6 +62,7 @@
 
 .chat-history .search-icon {
   position: absolute;
+  display: inline-flex;
   inset-inline-start: 14px;
   top: 50%;
   transform: translateY(-50%);
@@ -77,7 +79,7 @@
   background: color-mix(in srgb, var(--surface-elevated) 62%, transparent);
   color: var(--text-primary);
   font: inherit;
-  font-size: 14px;
+  font-size: var(--text-md);
 }
 
 .chat-history .search input::placeholder {
@@ -91,6 +93,9 @@
 
 .chat-history .clear {
   position: absolute;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   inset-inline-end: 6px;
   top: 50%;
   transform: translateY(-50%);
@@ -98,8 +103,8 @@
   background: transparent;
   color: var(--text-muted);
   cursor: pointer;
-  padding: 4px 6px;
-  border-radius: 6px;
+  padding: var(--space-xs) var(--space-sm);
+  border-radius: var(--radius-sm);
 }
 
 .chat-history .clear:hover {
@@ -116,13 +121,7 @@
 }
 
 .chat-history .sidebar-label {
-  margin: 0;
-  font-size: 11px;
-  font-weight: 700;
   line-height: 1;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--text-muted);
 }
 
 .chat-history .chat-list {
@@ -140,17 +139,17 @@
 .chat-history .chat-item {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-sm);
   width: 100%;
   min-width: 0;
   min-height: 36px;
   padding: 7px 10px;
   border: 1px solid transparent;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text-muted);
   font: inherit;
-  font-size: 14px;
+  font-size: var(--text-md);
   text-align: start;
   cursor: pointer;
   transition:
@@ -159,7 +158,14 @@
 }
 
 .chat-history .chat-glyph {
+  display: inline-flex;
   flex: 0 0 auto;
+}
+
+.chat-history .search-icon svg,
+.chat-history .chat-glyph svg {
+  width: 18px;
+  height: 18px;
 }
 
 .chat-history .chat-item .title {
@@ -188,7 +194,7 @@
 }
 
 .chat-history .chat-item:disabled {
-  opacity: 0.6;
+  opacity: var(--disabled-opacity);
   cursor: not-allowed;
 }
 
@@ -206,6 +212,9 @@
 
 .chat-history .menu-toggle {
   position: absolute;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   inset-inline-end: 2px;
   top: 50%;
   transform: translateY(-50%);
@@ -213,8 +222,8 @@
   background: transparent;
   color: var(--text-muted);
   cursor: pointer;
-  padding: 6px 8px;
-  border-radius: 6px;
+  padding: var(--space-sm);
+  border-radius: var(--radius-sm);
   opacity: 0;
   transition: opacity var(--transition-quick);
 }
@@ -236,56 +245,38 @@
   inset-inline-end: 0;
   top: calc(100% + 4px);
   z-index: 20;
-  min-width: 200px;
-  padding: 6px;
-  border-radius: 10px;
-  border: 1px solid var(--border-subtle);
-  background: var(--surface-elevated);
-  box-shadow: 0 10px 30px rgb(0 0 0 / 0.35);
-}
-
-.chat-history .menu button {
-  display: block;
-  width: 100%;
-  text-align: start;
-  padding: 6px 8px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--text-muted);
-  font: inherit;
-  font-size: 13px;
-}
-
-.chat-history .menu button[aria-disabled='true'] {
-  opacity: 0.55;
-  cursor: not-allowed;
 }
 
 .chat-history .menu p {
-  margin: 6px 8px 2px;
+  margin: var(--space-sm) var(--space-sm) 2px;
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: var(--text-xs);
   line-height: 1.4;
 }
 
 .chat-history .menu .menu-confirm-title {
   color: var(--text-primary);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 600;
 }
 
 .chat-history .menu .menu-actions {
   display: flex;
-  gap: 6px;
+  gap: var(--space-sm);
   margin: 8px 8px 2px;
 }
 
 .chat-history .menu .menu-actions button {
   flex: 1;
   width: auto;
-  text-align: center;
+  padding: 6px 8px;
   border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: var(--text-sm);
+  text-align: center;
 }
 
 .chat-history .menu .menu-actions button:hover:enabled {
@@ -299,14 +290,14 @@
 
 .chat-history .menu .menu-error {
   color: var(--status-error-text);
-  font-size: 11px;
+  font-size: var(--text-xs);
 }
 
 .chat-history .empty {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 6px 2px 0;
+  gap: var(--space-sm);
+  padding: var(--space-sm) 2px 0;
   color: var(--text-muted);
 }
 
@@ -315,24 +306,24 @@
 }
 
 .chat-history .empty-title {
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 1.4;
 }
 
 .chat-history .empty-copy {
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 1.45;
 }
 
 .chat-history .empty-hint {
   margin-top: 16px;
-  padding: 14px 16px;
+  padding: var(--space-md) var(--space-lg);
   border-radius: var(--radius-control);
   background: color-mix(in srgb, var(--accent) 8%, var(--bg-sidebar));
 }
 
 .chat-history .empty-hint-title {
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 600;
   color: var(--text-primary);
   line-height: 1.4;
@@ -340,7 +331,7 @@
 
 .chat-history .empty-hint-copy {
   margin-top: 3px;
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: var(--text-muted);
   line-height: 1.4;
 }
@@ -354,7 +345,7 @@
 
 .chat-history .skeleton span {
   height: 32px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: linear-gradient(90deg, var(--surface-elevated), transparent);
   animation: chat-history-pulse 1.2s ease-in-out infinite;
 }
@@ -363,12 +354,12 @@
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 10px;
+  gap: var(--space-sm);
   margin-top: auto;
   padding: 16px 2px 0;
   border-top: 1px solid var(--border-subtle);
   color: var(--text-primary);
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 1.3;
 }
 
@@ -388,7 +379,7 @@
   padding-top: 8px;
   border-top: 1px solid color-mix(in srgb, var(--border-subtle) 55%, transparent);
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: var(--text-xs);
   line-height: 1.4;
   text-align: start;
 }
@@ -415,7 +406,7 @@
   border-radius: 50%;
   background: var(--surface-hover);
   color: var(--text-primary);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 700;
 }
 
@@ -438,6 +429,22 @@
 @media (hover: none) {
   .chat-history .menu-toggle {
     opacity: 0.72;
+  }
+
+  /* The always-visible "⋯" sits at the row's end: the title stops before it. */
+  .chat-history .chat-row .chat-item {
+    padding-inline-end: calc(var(--min-tap-target) + 4px);
+  }
+}
+
+/* Overlay drawer (<1200px): the close button sits in the brand row's free end
+   instead of on its own row under the logo. It stays first in focus order. */
+@media (max-width: 1199px) {
+  .sidebar-left .chat-history .drawer-close {
+    position: absolute;
+    top: max(12px, env(safe-area-inset-top));
+    inset-inline-end: 12px;
+    z-index: 1;
   }
 }
 
@@ -468,4 +475,23 @@
   .chat-history .skeleton span {
     animation: none;
   }
+}
+
+/* Rename (#42): the chat's name as a text field inside its menu. */
+.chat-history .menu .rename-form input {
+  box-sizing: border-box;
+  width: calc(100% - 16px);
+  margin: var(--space-sm) var(--space-sm) 0;
+  padding: var(--space-sm);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--bg-app);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--text-sm);
+}
+
+.chat-history .menu .rename-form label {
+  display: block;
+  margin: var(--space-sm) var(--space-sm) 0;
 }

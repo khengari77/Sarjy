@@ -1,9 +1,18 @@
 import type { VoiceEvent } from '../audio/voice-runtime';
 import { alreadyGuessed, guessRequestId, parseWordleCommand, type WordleCommand } from './wordleCommands';
-import type { WordleGamePort, WordleGameState } from './wordleGamePort';
-import { describeGuess, friendlyError, statusText } from './wordleState';
+import type { WordleGamePort } from './wordleGamePort';
+import { describeGuess, friendlyError } from './wordleState';
+import {
+  guessesLeft,
+  playCommand,
+  releasedAnswer,
+  roundsOn,
+  statusLine,
+  unavailableText,
+  type Say,
+} from './wordleVoiceLines';
 
-export type TranscriptEvent = Extract<VoiceEvent, { type: 'transcript' }>;
+export { releasedAnswer } from './wordleVoiceLines';
 
 export interface WordleVoiceDeps {
   game: WordleGamePort;
@@ -13,6 +22,11 @@ export interface WordleVoiceDeps {
   scope(): string;
   /** Tells the worker which spoken yes/no confirmation is pending (it then leaves yes/no to the client). */
   onPending?(kind: PendingKind | null): void;
+  /**
+   * Shows a recorded guess's line without speaking it: in a call the voice worker words the spoken reply from
+   * the stored game. Without it the line is spoken as before.
+   */
+  showOnly?(text: string): void;
 }
 
 /** Deliver one command reply to the visible announcer and the non-LLM TTS RPC. */
@@ -30,7 +44,7 @@ export async function speakWordleReply(
   }
 }
 
-export type PendingKind = 'reveal' | 'reset' | 'guess';
+export type PendingKind = 'reset' | 'guess';
 
 export interface VoiceResult {
   handled: boolean;
@@ -45,45 +59,7 @@ interface FinalInput {
   epoch?: number;
 }
 
-type Say = (text: string) => string;
-
 const MAX_SEEN = 200;
-const SIX_GUESSES = 6;
-
-/** The only place that may expose an answer: a terminal state the server released. */
-export function releasedAnswer(state: WordleGameState): string | undefined {
-  return state.view === 'won' || state.view === 'lost' ? state.answer : undefined;
-}
-
-function guessesLeft(state: WordleGameState): number {
-  return state.attemptsRemaining ?? Math.max(0, SIX_GUESSES - state.guesses.length);
-}
-
-function statusLine(state: WordleGameState): string {
-  const status = state.view === 'won' || state.view === 'lost' ? state.view : 'in_progress';
-  return statusText(status, state.guesses.length, releasedAnswer(state), guessesLeft(state));
-}
-
-function unavailableText(state: WordleGameState): string | null {
-  if (state.view !== 'unavailable' && state.view !== 'error') return null;
-  return state.notice || friendlyError(state.view === 'unavailable' ? 'WORDLE_UNAVAILABLE' : 'NETWORK_ERROR');
-}
-
-async function playCommand(deps: WordleVoiceDeps, say: Say): Promise<string> {
-  deps.game.open();
-  await deps.game.ensureLoaded();
-  const state = deps.game.state;
-  const unavailable = unavailableText(state);
-  if (unavailable) return say(unavailable);
-  if (state.view === 'won' || state.view === 'lost') {
-    return say(`Today's Wordle is finished. ${statusLine(state)}`);
-  }
-  return say(
-    state.guesses.length === 0
-      ? "Today's Wordle is ready. Six guesses. Say guess, then a five-letter word."
-      : `Back to today's Wordle. ${statusLine(state)}`,
-  );
-}
 
 async function guessCommand(deps: WordleVoiceDeps, say: Say, word: string): Promise<string> {
   await deps.game.ensureLoaded();
@@ -93,10 +69,14 @@ async function guessCommand(deps: WordleVoiceDeps, say: Say, word: string): Prom
   if (state.view !== 'playing') return say(statusLine(state));
   if (alreadyGuessed(state.guesses, word)) return say(`You already guessed ${word}. ${statusLine(state)}`);
   if (state.busy) return say('One moment, the last guess is still saving.');
-  const outcome = await deps.game.guessWord(word, guessRequestId(deps.scope(), state.puzzleDate, word));
+  // A random round has its own key: the same word in another round of the same day is a new guess.
+  const outcome = await deps.game.guessWord(word, guessRequestId(deps.scope(), state.round ?? state.puzzleDate, word));
   if (outcome.status === 'busy') return say('One moment, the last guess is still saving.');
   if (outcome.status === 'error') return say(state.notice || friendlyError(outcome.code));
-  return say(`${describeGuess(outcome.guess)} ${statusLine(state)}`);
+  const line = `${describeGuess(outcome.guess)} ${statusLine(state)}`;
+  if (!deps.showOnly) return say(line);
+  deps.showOnly(line);
+  return line;
 }
 
 async function remainingCommand(deps: WordleVoiceDeps, say: Say): Promise<string> {
@@ -119,11 +99,10 @@ async function guessesCommand(deps: WordleVoiceDeps, say: Say): Promise<string> 
 }
 
 const PROMPTS: Record<Exclude<PendingKind, 'guess'>, string> = {
-  reveal: 'Revealing the answer ends the surprise. Say yes to reveal it, or no to keep playing.',
   reset: "Reset today's game? Say yes to confirm.",
 };
+const ROUND_RESET_PROMPT = 'Start this round over? Say yes to confirm.';
 const DECLINED: Record<PendingKind, string> = {
-  reveal: "Okay, I won't reveal it.",
   reset: "Okay, I won't reset it.",
   guess: 'Okay, not that one. Say your guess again, or spell it.',
 };
@@ -141,7 +120,11 @@ async function confirmResetCommand(deps: WordleVoiceDeps, say: Say): Promise<str
   return say(`Game reset. ${NUMBER_WORDS[left] ?? left} ${left === 1 ? 'guess' : 'guesses'} left.`);
 }
 
-async function confirmRevealCommand(deps: WordleVoiceDeps, say: Say): Promise<string> {
+/**
+ * "Reveal the answer" or giving up: the answer once the game is over, otherwise the server's hint (owner, 3 Dec:
+ * "You haven't tried A. How about Aster?"). Nothing is asked first, and the client never holds the answer mid-game.
+ */
+async function revealCommand(deps: WordleVoiceDeps, say: Say): Promise<string> {
   // Refresh first so a terminal result reached on another device is honoured.
   await deps.game.load();
   const state = deps.game.state;
@@ -149,7 +132,7 @@ async function confirmRevealCommand(deps: WordleVoiceDeps, say: Say): Promise<st
   if (answer) return say(`The answer was ${answer}.`);
   const unavailable = unavailableText(state);
   if (unavailable) return say(unavailable);
-  return say("I can't reveal today's answer while the game is in progress.");
+  return say((await deps.game.hint()) ?? "Don't give up yet. You can still get it.");
 }
 
 /**
@@ -159,6 +142,15 @@ async function confirmRevealCommand(deps: WordleVoiceDeps, say: Say): Promise<st
  * command is deterministic, idempotent by segment id, and speaks from the
  * server-owned state shared with the stage.
  */
+/** Keep the newest MAX_SEEN transcript keys, so a replayed segment is ignored. */
+function remember(seen: Set<string>, key: string) {
+  seen.add(key);
+  if (seen.size > MAX_SEEN) {
+    const oldest = seen.values().next().value;
+    if (oldest !== undefined) seen.delete(oldest);
+  }
+}
+
 export function createWordleVoice(deps: WordleVoiceDeps) {
   const seen = new Set<string>();
   let pending: PendingKind | null = null;
@@ -169,14 +161,6 @@ export function createWordleVoice(deps: WordleVoiceDeps) {
     deps.speak(text);
     return text;
   };
-
-  function remember(key: string) {
-    seen.add(key);
-    if (seen.size > MAX_SEEN) {
-      const oldest = seen.values().next().value;
-      if (oldest !== undefined) seen.delete(oldest);
-    }
-  }
 
   function setPending(kind: PendingKind | null, word: string | null = null) {
     pending = kind;
@@ -201,7 +185,7 @@ export function createWordleVoice(deps: WordleVoiceDeps) {
 
   function ask(kind: Exclude<PendingKind, 'guess'>): string {
     setPending(kind);
-    return say(PROMPTS[kind]);
+    return say(kind === 'reset' && deps.game.state.round ? ROUND_RESET_PROMPT : PROMPTS[kind]);
   }
 
   async function confirm(): Promise<string> {
@@ -209,13 +193,21 @@ export function createWordleVoice(deps: WordleVoiceDeps) {
     const word = pendingWord;
     setPending(null);
     if (kind === 'guess' && word) return await guessCommand(deps, say, word);
-    return kind === 'reset' ? await confirmResetCommand(deps, say) : await confirmRevealCommand(deps, say);
+    return await confirmResetCommand(deps, say);
   }
 
   async function execute(command: WordleCommand): Promise<VoiceResult> {
     switch (command.kind) {
       case 'play':
-        return { handled: true, command: command.kind, spoken: await playCommand(deps, say) };
+        // A random-rounds row means what it did before while the server has rounds off.
+        if (command.fallback !== undefined && !(await roundsOn(deps.game))) {
+          return command.fallback ? execute(command.fallback) : { handled: false, ignored: 'unrecognized' };
+        }
+        return {
+          handled: true,
+          command: command.kind,
+          spoken: await playCommand(deps.game, say, command.mode ?? 'any'),
+        };
       case 'guess':
         if (!command.spelled) {
           return { handled: true, command: command.kind, spoken: await askGuess(command.word) };
@@ -239,6 +231,9 @@ export function createWordleVoice(deps: WordleVoiceDeps) {
           spoken: say('Wordle closed. Your progress is saved, and the call is still on.'),
         };
       case 'reveal':
+        // Asking reveals nothing mid-game now (a hint instead), so a pending yes/no is over and none is asked.
+        if (pending) setPending(null);
+        return { handled: true, command: command.kind, spoken: await revealCommand(deps, say) };
       case 'reset':
         return { handled: true, command: command.kind, spoken: ask(command.kind) };
       case 'confirm':
@@ -261,7 +256,7 @@ export function createWordleVoice(deps: WordleVoiceDeps) {
   async function handleFinalized(input: FinalInput): Promise<VoiceResult> {
     const key = input.segmentId ? `${input.epoch ?? 0}:${input.segmentId}` : null;
     if (key && seen.has(key)) return { handled: false, ignored: 'duplicate' };
-    if (key) remember(key);
+    if (key) remember(seen, key);
 
     const command = parseWordleCommand(input.text, { active: deps.game.state.open });
     if (!command) {
@@ -285,11 +280,10 @@ export function createWordleVoice(deps: WordleVoiceDeps) {
 
   return {
     handleEvent,
-    handleFinalized,
     pending: () => pending,
     pendingWord: () => pendingWord,
     expectReset: () => setPending('reset'),
-    /** The popup closed: any yes/no it was waiting for (guess, reset or reveal) is over. */
+    /** The popup closed: any yes/no it was waiting for (guess or reset) is over. */
     clearPending: () => {
       if (pending) setPending(null);
     },

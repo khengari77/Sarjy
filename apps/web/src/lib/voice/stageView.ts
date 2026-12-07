@@ -22,15 +22,20 @@ export interface StageView {
  * Pure projection from connection state to stage copy, phase and orb
  * presentation. `theme` is the shell's resolved theme (presentation only).
  */
-export function deriveStage(voice: VoiceState, arabic: boolean, overlay: OrbOverlay, theme: ThemeName): StageView {
+export function deriveStage(voice: VoiceState, overlay: OrbOverlay, theme: ThemeName): StageView {
   // A lost connection outranks whatever the agent or transport last reported:
   // otherwise the orb keeps its previous colour while the UI says "Connection
   // lost". `disconnected` owns the offline palette and the truthful label.
+  const transportPhase = phaseFromTransportStatus(voice.transportStatus);
+  // From the press, a starting call reads as connecting: the microphone prompt and the conversation and session
+  // requests run before the transport reports anything, and on a slow network "Ready" would sit there for seconds.
+  const startingPhase =
+    voice.connecting && !voice.live && transportPhase !== 'listening' && transportPhase !== 'connecting'
+      ? 'connecting'
+      : transportPhase;
   const phase = voice.connectionLost
     ? 'disconnected'
-    : ((voice.agentState ? phaseFromAgentState(voice.agentState) : null) ??
-      phaseFromTransportStatus(voice.transportStatus) ??
-      'idle');
+    : ((voice.agentState ? phaseFromAgentState(voice.agentState) : null) ?? startingPhase ?? 'idle');
   // A fatal error takes the error state (red) and offers retry. A recoverable
   // error is only a notice: the live phase keeps its own overlay and actions,
   // so the orb cannot stay red (and offer reconnect) for the rest of the call.
@@ -60,7 +65,7 @@ export function deriveStage(voice: VoiceState, arabic: boolean, overlay: OrbOver
   return {
     phase,
     canInterrupt: phase === 'thinking' || phase === 'speaking',
-    errorText: voice.voiceErrorCode ? friendlyVoiceError(voice.voiceErrorCode, arabic) : '',
+    errorText: voice.voiceErrorCode ? friendlyVoiceError(voice.voiceErrorCode) : '',
     presentation: statusLabel === presentation.statusLabel ? presentation : { ...presentation, statusLabel },
   };
 }

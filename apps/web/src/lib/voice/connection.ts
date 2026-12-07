@@ -28,11 +28,17 @@ export interface VoiceState {
   agentState: string | null;
   voiceErrorCode: string;
   activeVoiceName: string;
+  /** Voice the worker confirmed it switched to during this call (#112); empty until it does. */
+  activeVoiceId: string;
   provisional: ProvisionalTranscript | null;
   /** Browser-played greeting while it plays; also drives the stage caption. */
   greeting: ActiveGreeting | null;
   /** Admission held by a session whose startup cleanup failed; retryable. */
   pendingCleanup: SessionConfig | null;
+  /** Adaptive greeting: the clip ended and Sarjy is still connecting ("Almost ready…"). */
+  waitingAfterGreeting: boolean;
+  /** Adaptive greeting: still connecting well after the clip ended ("Slow connection…"). */
+  slowConnect: boolean;
   audioBlocked: boolean;
   micLevel: number;
   outputLevel: number;
@@ -48,9 +54,12 @@ export function initialVoiceState(): VoiceState {
     agentState: null,
     voiceErrorCode: '',
     activeVoiceName: '',
+    activeVoiceId: '',
     provisional: null,
     greeting: null,
     pendingCleanup: null,
+    waitingAfterGreeting: false,
+    slowConnect: false,
     audioBlocked: false,
     micLevel: 0,
     outputLevel: 0,

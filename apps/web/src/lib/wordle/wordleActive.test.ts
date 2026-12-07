@@ -2,15 +2,16 @@ import { describe, expect, it } from 'vitest';
 import { applyWordleToolEvent, createActiveSync } from './wordleActive';
 import { fakeGame } from './wordleVoiceSupport';
 
-function harness(open: boolean, pending: string | null = null) {
+function harness(open: boolean, pending: string | null = null, finished = false) {
   const all: { type?: unknown }[] = [];
-  const state = { open, pending };
+  const state = { open, pending, finished };
   const sync = createActiveSync(
     async (event) => {
       all.push(event);
     },
     () => state.open,
     () => state.pending,
+    () => state.finished,
   );
   // Most cases check the popup flag; the pending flag that rides along has its own test.
   const sent = { filter: () => all.filter((event) => event.type === 'wordle.active') };
@@ -53,7 +54,17 @@ describe('wordle.active sync', () => {
     expect(sent).toEqual([
       { type: 'wordle.active', value: true },
       { type: 'wordle.pending', value: 'guess' },
+      { type: 'wordle.finished', value: false },
     ]);
+  });
+
+  it('tells the worker when the game on screen is won or lost', () => {
+    const { sent, state, sync } = harness(true, null, true);
+    sync.publish();
+    expect(sent).toContainEqual({ type: 'wordle.finished', value: true });
+    state.finished = false;
+    sync.publish();
+    expect(sent.at(-1)).toEqual({ type: 'wordle.finished', value: false });
   });
 
   it('survives a runtime that throws synchronously', () => {
@@ -88,6 +99,17 @@ describe('model tool events', () => {
     applyWordleToolEvent(fake.port, event('open'));
     expect(fake.calls.open).toBe(1);
     expect(refreshed).toBe(2);
+  });
+
+  it('drops a stale read-back when the worker records a guess itself', () => {
+    const fake = fakeGame({ open: true });
+    fake.port.refresh = async () => {};
+    let cleared = 0;
+    const voice = { expectReset() {}, expectGuess() {}, clearPending: () => (cleared += 1) };
+    applyWordleToolEvent(fake.port, event('refresh'), voice);
+    expect(cleared).toBe(0);
+    applyWordleToolEvent(fake.port, event('open'), voice);
+    expect(cleared).toBe(1);
   });
 
   it('closes on close and ignores unrelated events', () => {

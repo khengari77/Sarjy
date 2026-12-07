@@ -3,7 +3,7 @@
 import { normalizeCommandResult } from '../commands/commandStore';
 import type { VoiceEventBody } from './voice-runtime';
 
-const BUDGET_ERRORS = new Set(['DAILY_BUDGET_EXHAUSTED', 'BUDGET_SERVICE_UNAVAILABLE']);
+const BUDGET_ERRORS = new Set(['DAILY_BUDGET_EXHAUSTED', 'BUDGET_SERVICE_UNAVAILABLE', 'USAGE_LIMIT_REACHED']);
 
 type ControlEvent = VoiceEventBody;
 
@@ -22,6 +22,10 @@ export function controlEvent(topic: string | undefined, payload: Uint8Array): Co
   if (topic === 'sarjy.command') {
     const data = decode(payload);
     if (data?.resync === true) return { type: 'resync' };
+    // The worker switched the live voice (#112): a catalogue-shaped id only, never shown before it arrives.
+    const active = data?.active_voice_id;
+    if (typeof active === 'string')
+      return /^[A-Za-z0-9_-]{1,100}$/.test(active) ? { type: 'active-voice', voiceId: active } : null;
     const command = normalizeCommandResult(data);
     return command ? { type: 'command', command } : null;
   }

@@ -1,6 +1,8 @@
 """Live Jev UI-command evaluation harness (manual; never run in CI, makes paid-quota calls).
 
-Usage: JEV_API_KEY=... uv run python scripts/jev_ui_eval.py [--limit N] [--out PATH]
+Usage: JEV_API_KEY=... uv run python scripts/jev_ui_eval.py [--limit N] [--out PATH] [--tones] [--lessons]
+``--tones`` asks the tone family and question too (PERSONA_ENABLED); without it the ``tone:`` cases are skipped.
+``--lessons`` runs the lesson cases instead, asking the lesson question as during a lesson (LESSONS_ENABLED).
 The key is read only from the environment; nothing is printed or stored with it.
 """
 
@@ -20,17 +22,31 @@ import httpx
 from app.domain.ui_routing import (
     UiActionDecision,
     UiClarificationDecision,
+    UiClassification,
+    UiConfirmDecision,
     UiDecision,
+    UiMemoryUndoDecision,
+    UiToneRefusedDecision,
     UiVoiceGenderDecision,
     UiWordleOpenDecision,
     build_ui_request,
     evaluate_ui_classification,
+    lesson_stop_heard,
     parse_ui_response,
 )
 from app.services.jev import JEV_ENDPOINT
 
 CASES = Path(__file__).resolve().parent.parent / "tests" / "fixtures" / "jev_ui_live_cases.json"
-ACTION_LABEL = re.compile(r"^(theme:(light|dark|system)|captions:(on|off)|speed:[+-]|voice:(male|female)|wordle:open)$")
+LESSON_CASES = CASES.with_name("jev_lesson_live_cases.json")
+ROUNDS_CASES = CASES.with_name("jev_wordle_rounds_open_live_cases.json")
+# confirm:<action> is a call control the application asks about first; it is never applied without a "yes".
+ACTION_LABEL = re.compile(
+    r"^(theme:(light|dark|system)|captions:(on|off)|speed:[+-]|voice:(male|female)|wordle:(open|daily)"
+    r"|ShowHelp|OpenMemoryExplorer|ShowConversationHistory"
+    r"|confirm:(EndCall|NewConversation|MuteMicrophone)|memory_mode:(off|ask|auto|default)|memory:undo"
+    r"|tone:(serious|joyful|interested|proud|accepted|powerful|peaceful|intimate|optimistic|excited|amazed"
+    r"|critical|default|refused)|lesson:stop)$"
+)
 
 
 def percentile(ordered: list[int], fraction: float) -> int:
@@ -84,9 +100,20 @@ def _valid_case(case: object) -> bool:
     )
 
 
-def load_cases(limit: int | None) -> list[dict[str, str]]:
-    """Read and validate the fixture; a malformed row must fail before the first paid call."""
-    cases = json.loads(CASES.read_text())[:limit]
+def load_cases(
+    limit: int | None, *, tones: bool = False, lessons: bool = False, rounds: bool = False
+) -> list[dict[str, str]]:
+    """Read and validate the fixture; a malformed row must fail before the first paid call.
+
+    Without ``tones`` the request has no tone family, so the cases that expect a tone are left out. ``lessons`` reads
+    the lesson fixture instead, and ``rounds`` the random-round fixture (today's daily by name, or any Wordle).
+    """
+    fixture = LESSON_CASES if lessons else ROUNDS_CASES if rounds else CASES
+    cases = [
+        case
+        for case in json.loads(fixture.read_text())
+        if tones or not (isinstance(case, dict) and str(case.get("expected", "")).startswith("tone:"))
+    ][:limit]
     if not cases:
         raise SystemExit("no cases to run")
     bad = [i for i, case in enumerate(cases) if not _valid_case(case)]
@@ -103,9 +130,27 @@ def label(decision: UiDecision | None) -> str:
     if isinstance(decision, UiVoiceGenderDecision):
         return f"voice:{decision.gender}"
     if isinstance(decision, UiWordleOpenDecision):
-        return "wordle:open"
+        return "wordle:daily" if decision.daily else "wordle:open"
+    if isinstance(decision, UiConfirmDecision):
+        return f"confirm:{decision.action.kind}"
+    if isinstance(decision, UiMemoryUndoDecision):
+        return "memory:undo"
+    if isinstance(decision, UiToneRefusedDecision):
+        return "tone:refused"
     assert isinstance(decision, UiActionDecision)
-    action = decision.action
+    return _action_label(decision.action)
+
+
+def outcome(result: UiClassification | None, *, lessons: bool = False) -> str:
+    """The label one classification earns; during a lesson a confident stop decides it first."""
+    if result is None:
+        return "ERR"
+    if lessons and lesson_stop_heard(result):
+        return "lesson:stop"
+    return label(evaluate_ui_classification(result))
+
+
+def _action_label(action: object) -> str:
     kind = type(action).__name__
     if kind == "SetTheme":
         return f"theme:{action.theme}"  # type: ignore[attr-defined]
@@ -113,6 +158,10 @@ def label(decision: UiDecision | None) -> str:
         return f"captions:{'on' if action.visible else 'off'}"  # type: ignore[attr-defined]
     if kind == "AdjustSpeakingSpeed":
         return f"speed:{'+' if action.delta > 0 else '-'}"  # type: ignore[attr-defined]
+    if kind == "SetTone":
+        return f"tone:{action.tone or 'default'}"  # type: ignore[attr-defined]
+    if kind == "SetMemoryMode":
+        return f"memory_mode:{action.mode or 'default'}"  # type: ignore[attr-defined]
     return kind
 
 
@@ -120,13 +169,16 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--limit", type=int, default=None)
     parser.add_argument("--out", type=Path, default=None)
+    parser.add_argument("--tones", action="store_true", help="ask the tone family and question (PERSONA_ENABLED)")
+    parser.add_argument("--lessons", action="store_true", help="run the lesson cases with the lesson question")
+    parser.add_argument("--rounds", action="store_true", help="run the random-round cases (WORDLE_RANDOM_ENABLED)")
     args = parser.parse_args()
     if args.limit is not None and args.limit < 1:
         parser.error("--limit must be at least 1")
     key = os.environ.get("JEV_API_KEY", "")
     if not key:
         raise SystemExit("JEV_API_KEY is not set")
-    cases = load_cases(args.limit)
+    cases = load_cases(args.limit, tones=args.tones, lessons=args.lessons, rounds=args.rounds)
     if args.out:
         # Fail before the paid run, not after it: a bad path must not discard the results.
         args.out.parent.mkdir(parents=True, exist_ok=True)
@@ -143,14 +195,20 @@ def main() -> None:
                     response = client.post(
                         JEV_ENDPOINT,
                         headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"},
-                        json=build_ui_request(case["text"]),
+                        json=build_ui_request(
+                            case["text"], tones=args.tones, lesson_active=args.lessons, rounds=args.rounds
+                        ),
                     )
                     body = response.json() if response.status_code == 200 else None
                 except (httpx.HTTPError, ValueError):
                     body = None
                 latencies.append(round((time.monotonic() - started) * 1000))
-                result = parse_ui_response(body) if body else None
-                got = label(evaluate_ui_classification(result)) if result else "ERR"
+                result = (
+                    parse_ui_response(body, tones=args.tones, lesson_active=args.lessons, rounds=args.rounds)
+                    if body
+                    else None
+                )
+                got = outcome(result, lessons=args.lessons)
                 records.append({"text": case["text"], "expected": case["expected"], "got": got, "ms": latencies[-1]})
                 if got == case["expected"]:
                     correct += 1
@@ -159,12 +217,16 @@ def main() -> None:
                 if result:
                     family = result.family.choice
                     detail = (
-                        getattr(result, family, None) if family in ("theme", "captions", "speed", "voice") else None
+                        getattr(result, family, None)
+                        if family in ("theme", "captions", "speed", "voice", "memory_mode")
+                        else None
                     )
                     gates = (
                         f"route={result.route.choice}:{result.route.probability:.2f} "
                         f"family={family}:{result.family.probability:.2f}"
                         + (f" detail={detail.choice}:{detail.probability:.2f}" if detail else "")
+                        + (f" tone={result.tone.choice}:{result.tone.probability:.2f}" if result.tone else "")
+                        + (f" lesson={result.lesson.choice}:{result.lesson.probability:.2f}" if result.lesson else "")
                     )
                 print(f"MISS {case['text']!r} want={case['expected']} got={got} {gates}")
     finally:

@@ -5,6 +5,7 @@
   import { staticGlyph } from './staticGlyph';
   import { startOrbRenderer } from './render/renderer';
   import type { OrbRenderState, OrbTierState } from './render/types';
+  import MicOff from '../ui/icons/MicOff.svelte';
 
   interface Props {
     presentation: OrbPresentation;
@@ -151,7 +152,7 @@
     {/key}
   {/if}
   {#if presentation.showMicSlash}
-    <span class="mic-slash" aria-hidden="true">🎙̸</span>
+    <span class="mic-slash" aria-hidden="true"><MicOff /></span>
   {/if}
 </button>
 
@@ -245,7 +246,8 @@
     position: absolute;
     inset: auto 50% 18% auto;
     transform: translateX(50%);
-    font-size: 22px;
+    display: grid;
+    place-items: center;
     color: var(--text-muted);
     background: color-mix(in srgb, var(--bg-app) 70%, transparent);
     border: 1px solid var(--border-subtle);

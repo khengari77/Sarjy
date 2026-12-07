@@ -10,12 +10,12 @@ from typing import Final, Literal, TypedDict
 INTRO: Final[dict[str, str]] = {
     "en": (
         "Hey, I'm Sarjy, your voice buddy. Ask me about the weather, play a quick round of Wordle, "
-        "or tell me stuff to remember. I only keep it if you say so, and you can tell me to forget "
-        "it any time. Want it dark, or me talking slower? Just say it. So, what's up?"
+        "or just tell me about yourself. I'll remember things for next time, and you can see, undo "
+        "or forget anything I keep. Want it dark, or me talking slower? Just say it. So, what's up?"
     ),
     "ar": (
-        "مرحبًا، أنا سارجي، مساعدك الصوتي. اسألني عن الطقس، أو العب وردل اليوم، أو أخبرني بأشياء "
-        "لأتذكرها. أنت من يقرر ما أحتفظ به: لا أحفظ شيئًا إلا بعد أن تقول نعم، ويمكنك أن تقول "
+        "مرحبًا، أنا سارجي، مساعدك الصوتي. اسألني عن الطقس، أو العب وردل اليوم، أو حدّثني عن نفسك. "
+        "سأتذكّر أشياء للمرة القادمة، ويمكنك أن ترى ما أحتفظ به أو تتراجع عنه أو تقول "
         "«انسَ ذلك» في أي وقت. جرّب «الوضع الداكن» أو «تكلّم أبطأ». ماذا تريد أن تفعل؟"
     ),
 }

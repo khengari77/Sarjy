@@ -13,17 +13,17 @@
     type ChatMemoryState,
     type MemoryMode,
   } from './chatMemoryMode';
+  import Segmented from '../ui/Segmented.svelte';
 
   interface Props {
     conversationId: string | null;
     /** Same finalised-turn signal the memory explorer refreshes on. */
     revision?: string;
-    arabic?: boolean;
   }
 
-  let { conversationId, revision = '', arabic = false }: Props = $props();
+  let { conversationId, revision = '' }: Props = $props();
 
-  const words = $derived(chatMemoryCopy(arabic));
+  const words = $derived(chatMemoryCopy());
   const MODES: readonly MemoryMode[] = ['off', 'ask', 'auto'];
 
   let memoryState = $state<ChatMemoryState | null>(null);
@@ -35,6 +35,19 @@
   let generation = 0;
 
   const selected: ChatMemoryChoice | null = $derived(memoryState ? choiceFor(memoryState) : null);
+  const CHOICES: readonly ChatMemoryChoice[] = ['default', ...MODES];
+  const options = $derived(
+    CHOICES.map((choice) =>
+      choice === 'default'
+        ? { value: choice, label: words.follow, title: words.followHint }
+        : { value: choice, label: modeLabel(choice) },
+    ),
+  );
+
+  function pick(value: string) {
+    const choice = CHOICES.find((candidate) => candidate === value);
+    if (choice) void choose(choice);
+  }
 
   $effect(() => {
     const id = conversationId;
@@ -74,7 +87,7 @@
     try {
       memoryState = await saveChatMemory(conversationId, choice);
     } catch (failure) {
-      error = chatMemoryFailureText(failure, arabic);
+      error = chatMemoryFailureText(failure);
     } finally {
       saving = false;
     }
@@ -83,47 +96,22 @@
 
 {#if conversationId}
   <section class="chat-memory-mode" data-testid="chat-memory-mode" aria-labelledby="chat-memory-mode-title">
-    <header class="mode-head">
+    <!-- One compact row: the title and the choices; the current mode in one short line below. -->
+    <div class="mode-row">
       <h3 id="chat-memory-mode-title">{words.title}</h3>
-      {#if memoryState}
-        <p class="mode-current" data-testid="chat-memory-effective" data-override={!followsDefault(memoryState)}>
-          {words.current}<strong>{effectiveModeText(memoryState, arabic)}</strong>
-        </p>
-        <p class="mode-help">{modeDescription(memoryState.effective_memory_mode, arabic)}</p>
-      {:else if loading}
-        <p class="mode-help" role="status">{arabic ? 'جارٍ التحميل…' : 'Loading…'}</p>
-      {/if}
-    </header>
-
-    <div class="mode-options" role="group" aria-label={words.title}>
-      <button
-        type="button"
-        class="mode-button"
-        data-choice="default"
-        data-active={selected === 'default'}
-        aria-pressed={selected === null ? undefined : selected === 'default'}
-        disabled={saving}
-        title={words.followHint}
-        onclick={() => void choose('default')}
-      >
-        {words.follow}
-      </button>
-      {#each MODES as mode (mode)}
-        <button
-          type="button"
-          class="mode-button"
-          data-choice={mode}
-          data-active={selected === mode}
-          aria-pressed={selected === null ? undefined : selected === mode}
-          disabled={saving}
-          onclick={() => void choose(mode)}
-        >
-          {modeLabel(mode, arabic)}
-        </button>
-      {/each}
+      <div class="mode-options">
+        <Segmented {options} {selected} label={words.title} disabled={saving} fill onselect={pick} />
+      </div>
     </div>
-
-    <p class="mode-scope">{words.scope}</p>
+    {#if memoryState}
+      <p class="mode-current" data-testid="chat-memory-effective" data-override={!followsDefault(memoryState)}>
+        {words.current}<strong>{effectiveModeText(memoryState)}</strong>. {modeDescription(
+          memoryState.effective_memory_mode,
+        )}
+      </p>
+    {:else if loading}
+      <p class="mode-help" role="status">Loading…</p>
+    {/if}
     {#if saving}
       <p class="mode-help" role="status">{words.saving}</p>
     {/if}
@@ -139,28 +127,32 @@
     flex-direction: column;
     gap: 8px;
     padding: 10px 12px;
-    border: 1px solid var(--border-subtle);
     border-radius: var(--radius-control);
-    background: color-mix(in srgb, var(--orb-memory) 7%, transparent);
+    background: color-mix(in srgb, var(--text-muted) 7%, transparent);
   }
 
-  .mode-head {
+  .mode-row {
     display: flex;
-    flex-direction: column;
-    gap: 4px;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 12px;
   }
 
-  .mode-head h3 {
+  .mode-options {
+    flex: 1 1 260px;
+    min-width: 0;
+  }
+
+  .mode-row h3 {
     margin: 0;
-    font-size: 13px;
+    font-size: var(--text-sm);
     letter-spacing: 0.02em;
   }
 
   .mode-current,
-  .mode-help,
-  .mode-scope {
+  .mode-help {
     margin: 0;
-    font-size: 12px;
+    font-size: var(--text-xs);
     line-height: 1.45;
     color: var(--text-muted);
   }
@@ -170,45 +162,9 @@
     font-weight: 600;
   }
 
-  .mode-options {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
-  }
-
-  .mode-button {
-    font: inherit;
-    font-size: 13px;
-    flex: 1 1 auto;
-    min-height: var(--control-height);
-    min-width: 44px;
-    padding: 0 10px;
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-pill);
-    background: transparent;
-    color: var(--text-muted);
-    cursor: pointer;
-  }
-
-  .mode-button:hover:not(:disabled) {
-    background: var(--surface-hover);
-    color: var(--text-primary);
-  }
-
-  .mode-button[data-active='true'] {
-    background: var(--surface-raised);
-    color: var(--accent-text);
-    border-color: var(--accent-text);
-  }
-
-  .mode-button:disabled {
-    cursor: progress;
-    opacity: 0.7;
-  }
-
   .mode-error {
     margin: 0;
-    font-size: 12px;
+    font-size: var(--text-xs);
     color: var(--text-primary);
   }
 </style>

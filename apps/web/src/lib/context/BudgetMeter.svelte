@@ -4,11 +4,10 @@
   interface Props {
     budget: ContextBudget;
     label: string;
-    arabic?: boolean;
     compact?: boolean;
   }
 
-  let { budget, label, arabic = false, compact = false }: Props = $props();
+  let { budget, label, compact = false }: Props = $props();
 
   const values = $derived(meterValues(budget));
   const format = (value: number) => value.toLocaleString('en');
@@ -28,7 +27,7 @@
   </div>
   <p class="budget-text">
     {format(values.used)} / {format(values.limit)}
-    {arabic ? 'حرفًا' : 'characters'}
+    characters
   </p>
 </div>
 
@@ -42,7 +41,7 @@
   .budget-track {
     height: 6px;
     overflow: hidden;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     background: color-mix(in srgb, var(--text-muted) 22%, transparent);
   }
 
@@ -61,7 +60,7 @@
   .budget-text {
     margin: 0;
     color: var(--text-muted);
-    font-size: 11px;
+    font-size: var(--text-xs);
     line-height: 1.35;
   }
 </style>

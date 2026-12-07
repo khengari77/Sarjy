@@ -17,7 +17,12 @@ export interface WordleGame {
   status: GameStatus;
   /** Server-reported remaining attempts; derived from stored guesses when absent. */
   attemptsRemaining: number;
+  /** `random` for a random round (WORDLE_RANDOM_ENABLED); absent for today's daily. */
+  kind?: 'random';
 }
+
+/** What a request to play asks for: `any` (daily first, then rounds), `daily` by name, or `new` (another word). */
+export type PlayMode = 'any' | 'daily' | 'new';
 
 export interface WordleToday {
   date: string;
@@ -29,6 +34,8 @@ export interface WordleToday {
   code?: string;
   /** Server puzzle timezone when the contract exposes one. */
   timezone?: string;
+  /** True when random rounds are on: the board may offer another word. */
+  rounds?: boolean;
 }
 
 export interface WordleGuessResult {
@@ -134,6 +141,7 @@ function game(value: unknown): WordleGame {
     guesses,
     status: status(item.status) ?? 'in_progress',
     attemptsRemaining: attempts(item.attempts_remaining, guesses.length),
+    ...(item.kind === 'random' ? { kind: 'random' as const } : {}),
   };
 }
 
@@ -157,6 +165,7 @@ export function normalizeToday(payload: unknown): WordleToday {
     game: parsed,
     answer: revealedAnswer(sourceAnswer, parsed.status),
     timezone,
+    ...(item.rounds === true ? { rounds: true } : {}),
   };
 }
 
@@ -193,8 +202,16 @@ export function createWordleClient(send: RequestFn = request) {
     async today(): Promise<WordleToday> {
       return normalizeToday(await send('wordle/today'));
     },
-    async guess(word: string, requestId: string): Promise<WordleGuessResult> {
-      return normalizeGuessResult(await send('wordle/guesses', { guess: word, request_id: requestId }));
+    /** `gameId` (sent while random rounds are on) makes the server refuse a guess meant for another game. */
+    async guess(word: string, requestId: string, gameId?: string): Promise<WordleGuessResult> {
+      const body = gameId
+        ? { guess: word, request_id: requestId, game_id: gameId }
+        : { guess: word, request_id: requestId };
+      return normalizeGuessResult(await send('wordle/guesses', body));
+    },
+    /** Show the game a request to play asks for (random rounds on); answers like `today`. */
+    async play(mode: PlayMode): Promise<WordleToday> {
+      return normalizeToday(await send('wordle/play', { mode }));
     },
     /** Whether the word is in the Wordle word list (today's answer always is); records nothing. */
     async check(word: string): Promise<boolean> {
@@ -202,6 +219,12 @@ export function createWordleClient(send: RequestFn = request) {
       const allowed = (body as { allowed?: unknown } | null)?.allowed;
       if (typeof allowed !== 'boolean') throw invalid();
       return allowed;
+    },
+    /** What giving up says: a hint mid-game (never the answer), the answer once the game is over. */
+    async hint(): Promise<string> {
+      const spoken = ((await send('wordle/hint')) as { spoken?: unknown } | null)?.spoken;
+      if (typeof spoken !== 'string' || !spoken) throw invalid();
+      return spoken;
     },
     async reset(): Promise<WordleToday> {
       return normalizeToday(await send('wordle/reset', {}));

@@ -13,6 +13,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
+from action_harness import say as worker_say
 from app.config import Settings
 from app.domain.commands import parse_exact_command, parse_voice_gender, parse_voice_selection
 from app.domain.contracts import (
@@ -57,6 +58,7 @@ def app_for(tmp_path, name="voice-ui"):
     app = create_app(
         Settings(
             database_url=f"sqlite+aiosqlite:///{path}",
+            agent_service_secret="test-service-secret",
             approved_voice_ids="approved,woman-1",
             _env_file=None,
         ),
@@ -71,16 +73,8 @@ def chat(client):
 
 
 def voice(client, conversation, text, *, request="r1", revision=0):
-    return client.post(
-        "/v1/actions",
-        json={
-            "conversation_id": conversation,
-            "request_id": request,
-            "expected_revision": revision,
-            "source": "transcript",
-            "transcript": text,
-        },
-    )
+    del revision  # the worker path reads the revision from the stored turn
+    return worker_say(client, conversation, text, request=request)
 
 
 def counts(path):
@@ -286,7 +280,7 @@ def test_captions_and_voice_keep_the_one_settings_path(tmp_path):
         ]
         assert chosen["action"] == "SelectApprovedVoice"
         assert chosen["settings"]["approved_voice_id"] == "approved"
-        assert chosen["spoken"] == "Voice set to Approved Narrator for the next call."
+        assert chosen["spoken"] == "Voice set to Approved Narrator."
         assert counts(path) == (3, 0, 3)
 
 
@@ -390,7 +384,7 @@ def test_gender_voice_command_selects_an_approved_voice_and_replays(tmp_path):
         first = voice(client, conversation, "Change the voice to a woman.").json()["result"]
         assert first["kind"] == "executed"
         assert first["settings"]["approved_voice_id"] == "woman-1"
-        assert first["spoken"] == "Voice set to Aria for the next call."
+        assert first["spoken"] == "Voice set to Aria."
         assert (
             voice(client, conversation, "Change the voice to a woman.").json()["result"]["request_id"]
             == (first["request_id"])
@@ -408,3 +402,57 @@ def test_gender_voice_command_refuses_honestly_without_a_match(tmp_path):
         assert result["settings"] is None
         assert "male" in result["spoken"]
         assert counts(path) == (0, 0, 0)
+
+
+def catalogue_app_for(tmp_path, **settings):
+    # The real static Deepgram catalogue, not the fake above.
+    path = tmp_path / "catalogue.db"
+    return create_app(
+        Settings(
+            database_url=f"sqlite+aiosqlite:///{path}",
+            _env_file=None,
+            **{"agent_service_secret": "test-service-secret", **settings},
+        )
+    ), path
+
+
+def test_unrestricted_catalogue_selects_by_gender_and_by_name(tmp_path):
+    # The hosted API sets neither APPROVED_VOICE_IDS nor DEFAULT_VOICE_ID.
+    app, path = catalogue_app_for(tmp_path)
+    with TestClient(app) as client:
+        conversation = chat(client)
+        man = voice(client, conversation, "change the voice to a man").json()["result"]
+        assert man["kind"] == "executed"
+        # The first approved male voice by id: deterministic.
+        assert man["settings"]["approved_voice_id"] == "aura-2-apollo-en"
+        assert man["spoken"] == "Voice set to Apollo."
+        named = voice(client, conversation, "Use the Zeus voice.", request="r2", revision=1).json()["result"]
+        assert named["kind"] == "executed"
+        assert named["settings"]["approved_voice_id"] == "aura-2-zeus-en"
+        assert counts(path)[0] == 2
+
+
+def test_worker_command_path_shares_the_unrestricted_catalogue(tmp_path):
+    app, path = catalogue_app_for(tmp_path, agent_service_secret="test-service-secret")
+    with TestClient(app) as client:
+        conversation = chat(client)
+        headers = _voice_session(client, path, conversation)
+        turn_id = client.post(
+            "/internal/agent/turn/start",
+            headers=headers,
+            json={"request_id": "source-1", "text": "Switch to a male voice."},
+        ).json()["turn_id"]
+        command = client.post("/internal/agent/command", headers=headers, json={"turn_id": turn_id}).json()["command"]
+        assert command["kind"] == "executed"
+        assert command["settings"]["approved_voice_id"] == "aura-2-apollo-en"
+
+
+def test_explicit_allow_list_still_restricts_voice_commands(tmp_path):
+    app, path = catalogue_app_for(tmp_path, approved_voice_ids="aura-2-zeus-en")
+    with TestClient(app) as client:
+        conversation = chat(client)
+        refused = voice(client, conversation, "Use the Apollo voice.").json()["result"]
+        assert (refused["kind"], refused["detail"]) == ("unsupported", "VOICE_NOT_APPROVED")
+        man = voice(client, conversation, "change the voice to a man", request="r2").json()["result"]
+        assert man["settings"]["approved_voice_id"] == "aura-2-zeus-en"
+        assert counts(path)[0] == 1

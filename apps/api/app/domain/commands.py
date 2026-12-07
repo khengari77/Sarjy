@@ -7,8 +7,10 @@ conversational path.
 """
 
 import re
+import unicodedata
+from dataclasses import dataclass
 from enum import StrEnum
-from typing import Literal
+from typing import Final, Literal
 
 from pydantic import Field
 
@@ -27,11 +29,13 @@ from app.domain.contracts import (
     SetMemoryMode,
     SetSpeakingSpeed,
     SetTheme,
+    SetTone,
     ShowConversationHistory,
     ShowHelp,
     ThemeName,
     UserSettings,
 )
+from app.domain.emotion_wheel import OFFERED, resolve, spoken_tone_words
 
 # §5.7 parity rows that the current typed actions genuinely support.  Two
 # navigation spellings are accepted because the specification uses "Open my
@@ -70,6 +74,8 @@ _EXACT_COMMANDS: dict[str, Action] = {
     "end this call": EndCall(),
     "hang up": EndCall(),
     "stop the call": EndCall(),
+    "wrap up the call": EndCall(),
+    "wrap up this call": EndCall(),
     # There is deliberately no voice "unmute": a muted microphone is not
     # published, so the agent cannot hear it.
     "mute": MuteMicrophone(),
@@ -155,6 +161,56 @@ _EXACT_COMMANDS: dict[str, Action] = {
     "use the light theme": SetTheme(theme="light"),
 }
 
+
+def _panel_phrasings(
+    verbs: tuple[str, ...], determiners: tuple[str, ...], nouns: tuple[str, ...], action: Action
+) -> dict[str, Action]:
+    """Every whole utterance "<verb> <determiner><noun>" for one panel; exact rows, never substrings."""
+    return {f"{verb} {determiner}{noun}": action for verb in verbs for determiner in determiners for noun in nouns}
+
+
+# Natural ways to open the help panel, the Memories panel and the conversation history. On a real call
+# (1 Dec) "can you show the help menu?" and "can you show me the memory?" reached the model, which said
+# it could not open panels. A question about a panel ("what is the memory panel?") is still not a row.
+_OPEN_VERBS = ("show", "show me", "open")
+_EXACT_COMMANDS.update(
+    {
+        **_panel_phrasings(_OPEN_VERBS, ("", "the "), ("help", "help menu", "help panel"), ShowHelp()),
+        "help menu": ShowHelp(),
+        "the help menu": ShowHelp(),
+        **_panel_phrasings(
+            _OPEN_VERBS,
+            ("", "the ", "my "),
+            ("memory", "memories", "memory panel", "memories panel"),
+            OpenMemoryExplorer(),
+        ),
+        "my memories": OpenMemoryExplorer(),
+        "memory panel": OpenMemoryExplorer(),
+        "memories panel": OpenMemoryExplorer(),
+        **_panel_phrasings(
+            _OPEN_VERBS,
+            ("", "the ", "my "),
+            (
+                "history",
+                "conversation history",
+                "chat history",
+                "conversations",
+                "previous conversations",
+                "chats",
+            ),
+            ShowConversationHistory(),
+        ),
+    }
+)
+_CALL_CONTROL_ACTIONS = (EndCall, MuteMicrophone, NewConversation)
+# Call controls only: "we" / "let's" / "can we" lead-ins and a trailing "here" or "now". On a real call (1 Dec)
+# "Can we end the call here?" reached the model, which said "we can wrap up here" and left the call running. Other
+# commands keep the plain grammar, and the bare words ("end", "stop", "bye") are still not rows.
+_CALL_CONTROL_LEAD = re.compile(r"^(?:(?:can|could) we|we|let['\u2019]?s|let us)(?: just)? ")
+_CALL_CONTROL_TAIL = re.compile(r" (?:here|now|right now|here and now)$")
+# A whole utterance said twice or more in a row ("help. help.") is one request; separators between copies are ignored.
+_REPEAT_SEPARATORS = re.compile(r"[,.!?;:]*\s+")
+
 _THEME_NAMES: dict[str, ThemeName] = {
     "light": "light",
     "dark": "dark",
@@ -183,9 +239,9 @@ _SPEED_STEP = re.compile(
     r" (?P<direction>slower|faster|more slowly|more quickly)$"
 )
 _CAPTIONS_SETTING = re.compile(
-    r"^(?:(?P<show>show|enable|turn on)|(?P<hide>hide|disable|turn off))(?: me)?(?: the)? (?:live )?(?:captions|subtitles)$"
-    r"|^turn (?:the )?(?:captions|subtitles) (?:(?P<on>on)|(?P<off>off))$"
-    r"|^(?:captions|subtitles) (?:(?P<on2>on)|(?P<off2>off))$"
+    r"^(?:(?P<show>show|enable|turn on)|(?P<hide>hide|disable|turn off))(?: me)?(?: the)? (?:live )?(?:captions|subtitles|transcript)$"
+    r"|^turn (?:the )?(?:captions|subtitles|transcript) (?:(?P<on>on)|(?P<off>off))$"
+    r"|^(?:captions|subtitles|transcript) (?:(?P<on2>on)|(?P<off2>off))$"
 )
 # "Set speed to 1.2", "set the speed to 0.8" and "speak at 1.5x" carry a value,
 # so they are parsed instead of being dictionary rows. Out-of-range values are
@@ -203,16 +259,8 @@ _VOICE_SELECTION = re.compile(
     r"^(?:use|switch to|change to|choose|select) (?:the )?(?P<name>[a-z0-9][a-z0-9 '\-]{0,98}?) voice$"
 )
 
-# Voice memory exclusion is consent-first: only a simple "forget/exclude
-# <target>" is understood here.  "delete" and "remove" keep their existing
-# refusal because they carry a destructive, potentially global meaning.
-_MEMORY_EXCLUDE = re.compile(r"^(?:please )?(?:forget|exclude) (?:about )?(?P<target>.+)$", re.IGNORECASE)
-_MEMORY_GLOBAL = re.compile(
-    r"\b(everywhere|global(?:ly)?|all (?:of )?(?:my )?(?:chats|conversations|memories)"
-    r"|all (?:my )?chats|from every conversation|everything)\b"
-)
 # "forget the trip but keep the budget" is a compound request with its own
-# keep-exception semantics; it stays unsupported rather than silently dropping
+# keep-exception semantics; the refusal row below keeps it unsupported rather than silently dropping
 # the keep clause and excluding everything it matched.
 # A keep clause is structural: after a comma or conjunction ("but I keep the budget"), or "keep the/my/it"
 # directly after the target. "where I keep my passport" is a fact about the user, not a keep clause.
@@ -220,7 +268,6 @@ _KEEP_CLAUSE = (
     r"(?:(?:[,;]|\b(?:but|and|then|so)\b)\s*(?:(?:i|we|you|they)\s+)?keep\b"
     r"|(?<!\bi )(?<!\bwe )(?<!\byou )(?<!\bthey )(?<!\bwhere )(?<!\bwhat )(?<!\bto )(?<!\bcan )(?<!\bshould )(?<!\bwill )(?<!\bmust )\bkeep (?:the|my|it|that|everything)\b)"
 )
-_MEMORY_COMPOUND = re.compile(r"\b(?:but|and) (?:leave|except)\b|\bexcept\b|" + _KEEP_CLAUSE, re.IGNORECASE)
 _MEMORY_RESTORE = re.compile(
     r"^(?:please )?(?:restore (?:the |my )?(?:excluded )?memories\b.*"
     r"|bring back (?:the |my )?memories\b.*"
@@ -228,19 +275,6 @@ _MEMORY_RESTORE = re.compile(
 )
 _MEMORY_UNDO = re.compile(
     r"^(?:please )?(?:undo(?: that| it| the hide)?|bring (?:it|that) back|unhide (?:it|that)|un-?hide)$"
-)
-_REFERENTIAL_TARGETS = frozenset({"it", "that", "this", "them", "those", "these", "everything", "anything", "all"})
-# "forget it", "forget about it" and "forget you!" are figures of speech, not memory commands.
-_FORGET_IDIOM_TARGETS = frozenset({"you", "me", "us", "him", "her", "yourself", "myself", "about it", "it all"})
-# A target with a clause break ("the weather, tell me a joke") is a different request, not a memory name.
-_CLAUSE_BREAK = re.compile(
-    r"[,;:!?]"
-    # Any period followed by a space ends the target, except after a known abbreviation or a single-letter
-    # initial ("Dr. Smith's number", "the U.S. trip"). This is a deny-by-default sentence boundary, not a list
-    # of clause openers: a missing opener must fail closed, never hide a memory the user said to keep.
-    r"|(?<!\bdr)(?<!\bmr)(?<!\bmrs)(?<!\bms)(?<!\bst)(?<!\bjr)(?<!\bsr)(?<!\bprof)(?<!\bvs)(?<!\b[a-z])\.\s"
-    r"|\b(?:and|then|so|because|but|while|(?:tell|give|show) me)\b",
-    re.IGNORECASE,
 )
 _YES = frozenset(
     {
@@ -417,9 +451,29 @@ def _memory_mode_with_scope(normalized: str) -> SetMemoryMode | None:
     return SetMemoryMode(mode=base.mode, scope=scope)
 
 
+def collapse_repetition(normalized: str) -> str:
+    """Return the repeated unit when a normalized utterance is one phrase said two or more times, else the input.
+
+    Only an exact repetition of the whole utterance collapses ("help help", "help. help." or "mute, mute, mute");
+    "help me help" or "dark mode light mode" stay as they are.
+    """
+    words = [word for word in _REPEAT_SEPARATORS.split(normalized) if word]
+    for size in range(1, len(words) // 2 + 1):
+        if len(words) % size == 0 and words == words[:size] * (len(words) // size):
+            return normalize_utterance(" ".join(words[:size]))
+    return normalized
+
+
+def _call_control(normalized: str) -> Action | None:
+    """A call-control row behind a "we" / "let's" / "can we" lead-in or before "here" / "now"; nothing else."""
+    phrase = _CALL_CONTROL_TAIL.sub("", _CALL_CONTROL_LEAD.sub("", normalized, count=1))
+    action = _EXACT_COMMANDS.get(phrase)
+    return action if isinstance(action, _CALL_CONTROL_ACTIONS) else None
+
+
 def parse_exact_command(text: str) -> Action | None:
-    normalized = normalize_utterance(text)
-    action = _EXACT_COMMANDS.get(normalized)
+    normalized = collapse_repetition(normalize_utterance(text))
+    action = _EXACT_COMMANDS.get(normalized) or _call_control(normalized)
     if action is not None:
         return action
     memory_mode = _memory_mode_with_scope(normalized)
@@ -473,32 +527,66 @@ def parse_voice_selection(text: str) -> str | None:
     return " ".join(normalized[match.start("name") : match.end("name")].split())
 
 
-def parse_memory_exclusion_target(text: str) -> str | None:
-    """Return the spoken target of a simple "forget/exclude <target>" command.
+# Renaming the chat (#42): "rename this chat to Paris trip", "call this chat Paris trip", "change the chat's name to
+# Paris trip". The phrase must name the chat itself, so "let's call it a day" or "call my mom" never renames anything.
+CHAT_TITLE_MAX_CHARS = 120
+RENAME_CHAT_ACTION = "RenameConversation"
+_CHAT = r"(?:this|the|our|my|current)\s+(?:chat|conversation)"
+_RENAME_CHAT = re.compile(
+    rf"^(?:(?:let['\u2019]?s|let us|can we|could we)\s+)?(?:rename|retitle)\s+{_CHAT}(?:\s+(?:to|as)\s+(?P<to>.+))?$"
+    rf"|^(?:(?:let['\u2019]?s|let us)\s+)?(?:call|name|title)\s+{_CHAT}\s+(?P<named>.+)$"
+    rf"|^(?:change|set|update)\s+(?:{_CHAT}['\u2019]?s?\s+(?:name|title)|the\s+(?:name|title)\s+of\s+{_CHAT})"
+    r"(?:\s+to\s+(?P<changed>.+))?$",
+    re.IGNORECASE,
+)
+# After a bare "call this chat ..." these words end a conversation, they do not name it: "let's call this chat done".
+_NOT_A_TITLE = frozenset({"over", "done", "off", "quits", "a wrap", "finished", "complete", "a day", "a night"})
+# Only courtesy words come off the end of a title: "now" or "for me" may be part of the name the user wants.
+_TITLE_TAIL = re.compile(r"[\s,]+(?:please|thanks|thank you)$", re.IGNORECASE)
+_TITLE_QUOTES = "\"'\u201c\u201d\u2018\u2019"
 
-    Compound, global and referential requests are deliberately not parsed here;
-    the caller either refuses them honestly or leaves them to conversation.
+
+def clean_chat_title(value: str) -> str:
+    """One line of printable text, at most ``CHAT_TITLE_MAX_CHARS``; "" when nothing is left."""
+    printable = "".join(" " if unicodedata.category(char).startswith("C") else char for char in value)
+    return " ".join(printable.split())[:CHAT_TITLE_MAX_CHARS].strip()
+
+
+def parse_chat_rename(text: str) -> str | None:
+    """The new title of a "rename this chat" request, "" when it names none, ``None`` when the text is not one.
+
+    The title keeps the user's capitalisation; wrapping quotes and end punctuation are dropped.
     """
-    normalized = normalize_utterance(text, fold=False)
-    match = _MEMORY_EXCLUDE.match(normalized)
+    value = " ".join(text.strip().split()).rstrip(" .!?")
+    previous = None
+    while previous != value:
+        previous = value
+        value = _FILLER_LEAD.sub("", value)
+        value = _POLITE_LEAD.sub("", value)
+        value = _TITLE_TAIL.sub("", value).rstrip(" .!?")
+    match = _RENAME_CHAT.match(value)
     if match is None:
         return None
-    target = match.group("target").strip()
-    if not target or target.casefold() in _REFERENTIAL_TARGETS | _FORGET_IDIOM_TARGETS:
+    named = match.group("named")
+    if named is not None and named.casefold().rstrip(" .!?,") in _NOT_A_TITLE:
         return None
-    if _CLAUSE_BREAK.search(target):
-        return None
-    if _MEMORY_COMPOUND.search(normalized) or memory_request_is_global(normalized):
-        return None
-    return target
+    title = match.group("to") or named or match.group("changed") or ""
+    return clean_chat_title(title.strip(_TITLE_QUOTES + " ").rstrip(" .!?,").strip(_TITLE_QUOTES + " "))
 
 
-def memory_request_is_global(text: str) -> bool:
-    """Whether a destructive memory request explicitly asks for every chat."""
-    normalized = normalize_utterance(text)
-    if not re.match(r"^(?:please )?(?:forget|exclude|delete|remove)\b", normalized):
-        return False
-    return bool(_MEMORY_GLOBAL.search(normalized))
+# "Forget everything about me" as a WHOLE utterance: every memory, no topic. "Forget everything about my trip" or
+# "forget everything I just said" name a scope, so they never match and stay on the conversational forget path.
+_FORGET_EVERYTHING = re.compile(
+    r"^(?:forget|delete|erase|remove|clear|wipe)(?: out)? "
+    r"(?:everything|all|all of it|(?:all (?:of )?)?(?:my|your) memor(?:y|ies)|all (?:of )?memories)"
+    r"(?: (?:that )?you (?:know|remember|have(?: saved)?)(?: about me)?| about me| (?:you have )?on me"
+    r"| from (?:your )?memory)?$"
+)
+
+
+def memory_forget_everything_requested(text: str) -> bool:
+    """The whole utterance asks to erase every memory, which voice never does (#314)."""
+    return bool(_FORGET_EVERYTHING.match(normalize_utterance(text)))
 
 
 def memory_restore_requested(text: str) -> bool:
@@ -521,6 +609,70 @@ def parse_exclusion_confirmation(text: str) -> bool | None:
     return None
 
 
+# Jev-routed call controls ask first (owner decision, 1 Dec): a false positive would end or reset the call, or mute
+# a microphone voice cannot unmute. Exact phrases still act at once. The question names the action, so the answer
+# "yes" is bound to it; any other reply drops the question.
+CALL_CONTROL_QUESTIONS: dict[str, tuple[str, str]] = {
+    "EndCall": ("CONFIRM_END_CALL", "End the call?"),
+    "NewConversation": ("CONFIRM_NEW_CONVERSATION", "Start a new chat?"),
+    "MuteMicrophone": ("CONFIRM_MUTE", "Mute your microphone? You'll need to tap to unmute."),
+}
+CALL_CONFIRMATION_DETAILS = frozenset(detail for detail, _ in CALL_CONTROL_QUESTIONS.values())
+_CALL_DECLINED = {
+    "EndCall": "Okay, the call continues.",
+    "NewConversation": "Okay, staying in this chat.",
+    "MuteMicrophone": "Okay, your microphone stays on.",
+}
+_CALL_EXPIRED = {
+    "EndCall": 'That question timed out, so the call continues. Say "end the call" to end it.',
+    "NewConversation": 'That question timed out, so nothing changed. Say "new chat" to start one.',
+    "MuteMicrophone": 'That question timed out, so nothing changed. Say "mute" to mute.',
+}
+# "exclude it" answers a memory question only; it never confirms a call control.
+_CALL_YES = _YES - {"exclude it", "exclude that"}
+_CALL_YES_LEAD = re.compile(r"^(?:yes|yeah|yep|sure)(?: please)? (?P<rest>.+)$")
+
+
+def is_call_control(action: Action) -> bool:
+    return isinstance(action, _CALL_CONTROL_ACTIONS)
+
+
+def parse_call_confirmation(text: str, asked: Action | None = None) -> bool | None:
+    """The answer to a call-control question: ``True`` yes, ``False`` no, ``None`` for anything else.
+
+    "Yes, end the call" is a yes only when the phrase names the control that was asked about (``asked``; any call
+    control when ``None``), so "yes, mute" can never confirm ending the call.
+    """
+    normalized = re.sub(r"[.,!?]+", "", " ".join(text.strip().casefold().replace("’", "'").split()))
+    if normalized in _CALL_YES:
+        return True
+    if normalized in _NO:
+        return False
+    match = _CALL_YES_LEAD.match(normalized)
+    named = parse_exact_command(match.group("rest")) if match is not None else None
+    if named is not None and is_call_control(named) and (asked is None or named == asked):
+        return True
+    return None
+
+
+def call_question_result(*, request_id: str, action: Action) -> CommandResult:
+    """The spoken question for a Jev-routed call control; nothing is applied and no client effect runs."""
+    detail, spoken = CALL_CONTROL_QUESTIONS[action.kind]
+    return CommandResult(request_id=request_id, kind=CommandKind.NEEDS_CONFIRMATION, spoken=spoken, detail=detail)
+
+
+def call_declined_result(*, request_id: str, action: Action) -> CommandResult:
+    return CommandResult(
+        request_id=request_id, kind=CommandKind.UNCHANGED, spoken=_CALL_DECLINED[action.kind], detail="CONFIRM_DECLINED"
+    )
+
+
+def call_expired_result(*, request_id: str, action: Action) -> CommandResult:
+    return CommandResult(
+        request_id=request_id, kind=CommandKind.UNCHANGED, spoken=_CALL_EXPIRED[action.kind], detail="CONFIRM_EXPIRED"
+    )
+
+
 def unsupported_command(text: str) -> tuple[str, str] | None:
     """Return ``(detail, spoken)`` for a known-but-unwired §5.7 row."""
     normalized = normalize_utterance(text)
@@ -528,6 +680,20 @@ def unsupported_command(text: str) -> tuple[str, str] | None:
         if pattern.match(normalized):
             return detail, spoken
     return None
+
+
+def is_app_command(text: str) -> bool:
+    """A turn the application answers itself, so automatic memory must never read a fact from it.
+
+    The observer and the temporary-fact pass both skip these: "rename this chat to my sister's wedding" is a command,
+    not news about the user's sister.
+    """
+    return (
+        parse_exact_command(text) is not None
+        or unsupported_command(text) is not None
+        or parse_chat_rename(text) is not None
+        or parse_tone_command(text) is not None
+    )
 
 
 def command_result(
@@ -639,12 +805,12 @@ _NAVIGATION_OUTCOMES = {
 _HELP_OUTCOMES = {
     "general": (
         "You can say: end the call, mute, start a new conversation, change the theme, speed, or captions, "
-        "show my conversations, or open the memory explorer. Say help memory for memory commands."
+        "show my conversations, rename this chat, or open the memory explorer. Say help memory for memory commands."
     ),
     "memory": (
         "You can say: turn memory off, ask before remembering, remember automatically, go back to your "
         "default memory setting, forget a topic, or restore memories. Memory mode changes apply to this chat "
-        "unless you say by default."
+        "unless you say by default. To clear every memory, open the memory explorer."
     ),
 }
 
@@ -669,8 +835,8 @@ def spoken_outcome(
         if kind is CommandKind.UNCHANGED:
             return "Captions are already on." if action.visible else "Captions are already hidden."
         return "Captions shown." if action.visible else "Captions hidden."
-    if isinstance(action, SetMemoryMode):
-        return _memory_mode_outcome(action, kind)
+    if isinstance(action, (SetMemoryMode, SetTone)):
+        return _tone_outcome(action, kind) if isinstance(action, SetTone) else _memory_mode_outcome(action, kind)
     if isinstance(action, SetTheme):
         return {
             "dark": "Dark mode on.",
@@ -683,21 +849,122 @@ def spoken_outcome(
     if navigation_outcome is not None:
         return navigation_outcome
     if isinstance(action, SelectApprovedVoice):
-        return "Voice preference saved for the next call."
+        return "Voice saved."
     return "Done."
 
 
+# Tones (PERSONA_ENABLED). The exact rows are the instant path and the fallback when Jev is unavailable; Jev's tone
+# family (app.domain.ui_routing) hears every other wording. Rows are whole utterances generated from the wheel's own
+# words (app.domain.emotion_wheel), never a pattern, so "are you serious?", "I'm so excited" or "my boss is too
+# critical" are never a command, and outer-ring words ("be honest with me", "be open with me") are not tone words.
+TONE_REFUSED_DETAIL: Final = "TONE_UNSUPPORTED"
+_TONE_LEADS: Final = (
+    "be",
+    "be more",
+    "be a bit",
+    "be a little",
+    "be a bit more",
+    "be a little more",
+    "be a lot more",
+    "be much more",
+    "sound",
+    "sound more",
+    "try to be",
+    "try to be more",
+)
+_TONE_TAILS: Final = ("", " with me", " again", " from now on", " today", " for me")
+_TONE_MODES: Final = ("{} mode", "switch to {} mode", "use {} mode", "go {} mode", "turn on {} mode")
+_TONE_SERIOUS_ROWS: Final = ("stop joking", "no more jokes", "no jokes", "stop being funny", "stop the jokes")
+_TONE_DEFAULT_ROWS: Final = (
+    "back to normal",
+    "go back to normal",
+    "be your usual self",
+    "be your normal self",
+    "back to your usual self",
+    "go back to your usual self",
+    "be your old self",
+    "drop the tone",
+)
+
+
+@dataclass(frozen=True)
+class ToneRefusal:
+    """A tone Sarjy will not take on (a negative emotion of the wheel): answered honestly, nothing changes."""
+
+    word: str
+
+
+def _tone_rows() -> dict[str, SetTone | ToneRefusal]:
+    rows: dict[str, SetTone | ToneRefusal] = {}
+    for word in spoken_tone_words():
+        resolution = resolve(word)
+        if resolution is None:
+            continue
+        outcome: SetTone | ToneRefusal = ToneRefusal(word=word) if resolution.refused else SetTone(tone=resolution.tone)
+        phrases = [f"{lead} {word}{tail}" for lead in _TONE_LEADS for tail in _TONE_TAILS]
+        phrases += [mode.format(word) for mode in _TONE_MODES]
+        rows.update(dict.fromkeys(phrases, outcome))
+    rows.update(dict.fromkeys(_TONE_SERIOUS_ROWS, SetTone(tone="serious")))
+    rows.update(dict.fromkeys(_TONE_DEFAULT_ROWS, SetTone(tone=None)))
+    return rows
+
+
+_TONE_COMMANDS: Final = _tone_rows()
+
+
+def parse_tone_command(text: str) -> SetTone | ToneRefusal | None:
+    """The tone a whole utterance asks for, an honest refusal, or ``None``. A lookup in the generated rows.
+
+    The command service asks only while tones are on (``PERSONA_ENABLED``); with them off the phrase stays chat.
+    """
+    return _TONE_COMMANDS.get(collapse_repetition(normalize_utterance(text)))
+
+
+def tone_refusal_spoken(word: str | None = None) -> str:
+    """The honest no: names the refused word when the exact rows heard it, and the tones Sarjy offers instead."""
+    offered = ", ".join(OFFERED[:-1]) + f" or {OFFERED[-1]}"
+    return (
+        f"I can't do {word}, but I can be {offered}." if word else f"I can't take on that tone, but I can be {offered}."
+    )
+
+
+def _tone_outcome(action: SetTone, kind: CommandKind) -> str:
+    if action.tone is None:
+        if kind is CommandKind.UNCHANGED:
+            return "I'm already my usual self."
+        return "Back to my usual self from my next reply."
+    if kind is CommandKind.UNCHANGED:
+        return f"I'm already {action.tone}."
+    return f"Okay, {action.tone} from my next reply."
+
+
 __all__ = [
+    "TONE_REFUSED_DETAIL",
+    "ToneRefusal",
+    "parse_tone_command",
+    "tone_refusal_spoken",
+    "is_app_command",
+    "CHAT_TITLE_MAX_CHARS",
+    "RENAME_CHAT_ACTION",
+    "clean_chat_title",
+    "parse_chat_rename",
+    "CALL_CONFIRMATION_DETAILS",
+    "CALL_CONTROL_QUESTIONS",
     "CommandKind",
     "CommandResult",
     "TEMPORARY_MEMORY_OFF_COPY",
+    "call_declined_result",
+    "call_expired_result",
+    "call_question_result",
+    "collapse_repetition",
     "command_result",
+    "is_call_control",
     "failed_result",
-    "memory_request_is_global",
+    "memory_forget_everything_requested",
     "memory_restore_requested",
+    "parse_call_confirmation",
     "parse_exact_command",
     "parse_exclusion_confirmation",
-    "parse_memory_exclusion_target",
     "normalize_utterance",
     "parse_voice_selection",
     "spoken_outcome",

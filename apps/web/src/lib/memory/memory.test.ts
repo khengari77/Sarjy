@@ -7,9 +7,6 @@ import {
   loadMemories,
   matchesOutsideLoaded,
   visibilityFailureText,
-  mutationFailure,
-  newIdempotencyKey,
-  previewExclusion,
   provenance,
   relevantHits,
   retrievedIds,
@@ -47,21 +44,21 @@ it('calls a next-context fact a candidate, never an included fact', () => {
     eligible: true,
     excluded: false,
   });
-  expect(candidate.summary).toBe('Candidate for the next compiled context');
+  expect(candidate.summary).toBe('Used in this chat');
   // The compiler can still trim the prompt to its character budget; the panel
   // must never promise the model received the fact.
   expect(candidate.summary).not.toContain('Included in the next');
 
   const retrievedOnly = labelsFor(item({ included_in_conversation: false }), true);
   expect(retrievedOnly).toMatchObject({ retrieved: true, candidate: false, eligible: true, excluded: false });
-  expect(retrievedOnly.summary).toBe('Eligible, but outside the current context candidates');
+  expect(retrievedOnly.summary).toBe('Not used in this chat right now');
 
   const storedOnly = labelsFor(item({ candidate_eligible: false, included_in_conversation: false }), false);
-  expect(storedOnly.summary).toBe('Stored only');
+  expect(storedOnly.summary).toBe('Saved');
 
   const excluded = labelsFor(item({ excluded_in_conversation: true, included_in_conversation: false }), false);
   expect(excluded).toMatchObject({ excluded: true, candidate: false });
-  expect(excluded.summary).toBe('Excluded from this conversation');
+  expect(excluded.summary).toBe('Forgotten in this chat');
 });
 
 it('treats an excluded correction lineage descendant as excluded, not a candidate', () => {
@@ -79,7 +76,7 @@ it('treats an excluded correction lineage descendant as excluded, not a candidat
     false,
   );
   expect(descendant).toMatchObject({ excluded: true, candidate: false, eligible: false });
-  expect(descendant.summary).toBe('Excluded from this conversation');
+  expect(descendant.summary).toBe('Forgotten in this chat');
 });
 
 it('describes corrected history instead of pretending an old fact is current', () => {
@@ -124,43 +121,9 @@ it('loads a paginated owner list for the selected conversation', async () => {
   );
 });
 
-it('previews an exact-id exclusion and sends no client-side ids to confirmation', async () => {
-  const fetch = vi.fn().mockResolvedValue(Response.json({ proposal: 'signed' }));
-  vi.stubGlobal('fetch', fetch);
-  await previewExclusion('conversation-1', ['memory-1']);
-  expect(fetch).toHaveBeenCalledWith(
-    '/api/v1/conversations/conversation-1/context/exclusions',
-    expect.objectContaining({ method: 'POST', body: JSON.stringify({ memory_ids: ['memory-1'] }) }),
-  );
-});
-
-it('never claims nothing changed when a mutation outcome is unknown', () => {
-  const unknown = mutationFailure(new TypeError('network down'));
-  expect(unknown.kind).toBe('unknown');
-  expect(unknown.message).toContain('did not confirm whether the change was applied');
-  expect(unknown.message).not.toContain('Nothing was changed');
-  expect(unknown.message.toLowerCase()).not.toContain('openai');
-
-  const serverError = mutationFailure(new Error('HTTP_503'));
-  expect(serverError.kind).toBe('unknown');
-
-  const rejected = mutationFailure(new Error('REVISION_CONFLICT'));
-  expect(rejected.kind).toBe('rejected');
-  expect(rejected.message).toContain('Nothing was excluded');
-
-  const notFound = mutationFailure(new Error('HTTP_404'));
-  expect(notFound.kind).toBe('rejected');
-});
-
 it('keeps read failures truthful without promising an outcome', () => {
   expect(friendlyMemoryError('API_UNAVAILABLE').length).toBeGreaterThan(0);
   expect(friendlyMemoryError('API_UNAVAILABLE').toLowerCase()).not.toContain('openai');
-});
-
-it('creates bounded idempotency keys', () => {
-  const key = newIdempotencyKey('memory-exclude');
-  expect(key.startsWith('memory-exclude-')).toBe(true);
-  expect(key.length).toBeLessThanOrEqual(100);
 });
 
 it('keeps read failures read-shaped so they never contradict a confirmed change', () => {

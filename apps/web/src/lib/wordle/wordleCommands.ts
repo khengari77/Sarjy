@@ -13,7 +13,11 @@ import spec from '../../../../../packages/contracts/wordle_commands.json';
  * suites run `wordle_command_fixtures.json` so the two cannot drift.
  */
 export type WordleCommand =
-  | { kind: 'play' }
+  /**
+   * `mode` is set by a random-rounds row (`daily` names today's puzzle, `any` asks for a round); `fallback` is what
+   * the same words meant before those rows, used while the server has random rounds off.
+   */
+  | { kind: 'play'; mode?: 'daily' | 'any'; fallback?: WordleCommand | null }
   | { kind: 'guess'; word: string; spelled: boolean }
   | { kind: 'guess_invalid'; spoken: string }
   | { kind: 'remaining' }
@@ -37,10 +41,13 @@ const QUIT = new RegExp(spec.exact.quit);
 const REVEAL = new RegExp(spec.exact.reveal);
 const RESET = new RegExp(spec.exact.reset);
 const RESET_ACTIVE = new RegExp(spec.reset_active);
+const QUIT_ACTIVE = new RegExp(spec.quit_active);
 const CONFIRM = new RegExp(spec.exact.confirm);
 const CANCEL = new RegExp(spec.exact.cancel);
 const AMBIGUOUS_PLAY = new RegExp(spec.ambiguous_play);
 const AMBIGUOUS_ACTION = new RegExp(spec.ambiguous_action);
+const PLAY_DAILY = new RegExp(spec.rounds.play_daily);
+const PLAY_ROUND = new RegExp(spec.rounds.play_round);
 
 /** Lowercase, fold typographic apostrophes, drop trailing punctuation. */
 export function normalizeUtterance(text: string): string {
@@ -96,6 +103,17 @@ function parseGuess(normalized: string): WordleCommand | null {
  * Wordle game is open (`options.active`); explicit wordle phrases always work.
  */
 export function parseWordleCommand(text: string, options: { active?: boolean } = {}): WordleCommand | null {
+  const earlier = parseEarlierRows(text, options);
+  if (earlier !== null && earlier.kind !== 'play' && earlier.kind !== 'ambiguous') return earlier;
+  const normalized = normalizeUtterance(text);
+  if (PLAY_DAILY.test(normalized)) return { kind: 'play', mode: 'daily', fallback: earlier };
+  if (earlier?.kind === 'play') return earlier;
+  if (PLAY_ROUND.test(normalized)) return { kind: 'play', mode: 'any', fallback: earlier };
+  return earlier;
+}
+
+/** The allowlist without the random-rounds rows (what every utterance meant before them). */
+function parseEarlierRows(text: string, options: { active?: boolean }): WordleCommand | null {
   const active = options.active === true;
   const normalized = normalizeUtterance(text);
   if (!normalized) return null;
@@ -117,7 +135,8 @@ export function parseWordleCommand(text: string, options: { active?: boolean } =
   if (PLAY.test(normalized)) return { kind: 'play' };
   if (REMAINING.test(normalized)) return { kind: 'remaining' };
   if (GUESSES.test(normalized)) return { kind: 'guesses' };
-  if (QUIT.test(normalized)) return { kind: 'quit' };
+  // While the game is open, looser closes count too: "close word" (speech-to-text for "close Wordle"), "I'm done".
+  if (QUIT.test(normalized) || (active && QUIT_ACTIVE.test(normalized))) return { kind: 'quit' };
   if (REVEAL.test(normalized)) return { kind: 'reveal' };
 
   if (AMBIGUOUS_ACTION.test(normalized)) {

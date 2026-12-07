@@ -1,5 +1,6 @@
 import type { CommandResult } from '../commands/commandStore';
 import type { VoiceState } from './connection';
+import { tickOnboarding } from '../onboarding/onboarding.svelte';
 
 /** Safety cap while waiting for the agent to finish the spoken reply. */
 export const END_AFTER_SPEECH_CAP_MS = 6_000;
@@ -74,6 +75,7 @@ export function createVoiceCommandEffects(deps: VoiceCommandEffectDeps) {
 
   function apply(result: CommandResult) {
     const action = result.action ?? '';
+    if (result.kind === 'executed' && action !== 'MemoryChange') tickOnboarding('command');
     // A failed, unsupported or unknown dispatch changes nothing: only an
     // executed result may reach a live call or the conversation store effect.
     if (!CLIENT_EFFECT_ACTIONS.has(action) || result.kind !== 'executed') {

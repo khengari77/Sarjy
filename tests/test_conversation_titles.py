@@ -362,35 +362,7 @@ def _reserved(file, provider: str) -> int:
     return row[0] or 0
 
 
-def test_openai_provider_uses_guarded_openai_and_never_deepseek(tmp_path):
-    file, engine, sessions = _seed(tmp_path)
-    hosts: list[str] = []
-    calls: list[dict] = []
-
-    try:
-        result = asyncio.run(
-            titles.generate_conversation_title(
-                sessions,
-                "chat",
-                api_key="openai-key",
-                provider="openai_direct",
-                transport=_hosts_transport("Paris Trip Planning", hosts, calls),
-            )
-        )
-    finally:
-        asyncio.run(engine.dispose())
-
-    assert result == "Paris Trip Planning"
-    assert hosts == ["api.openai.com"]
-    assert calls[0]["model"] == "gpt-6-luna"
-    assert calls[0]["reasoning_effort"] == "none"
-    assert calls[0]["max_completion_tokens"] == 24
-    assert "thinking" not in calls[0]
-    assert _reserved(file, "openai") > 0
-    assert _reserved(file, "deepseek") == 0
-
-
-def test_deepseek_provider_uses_deepseek_path(tmp_path):
+def test_titles_always_use_deepseek(tmp_path):
     file, engine, sessions = _seed(tmp_path)
     hosts: list[str] = []
 
@@ -400,7 +372,6 @@ def test_deepseek_provider_uses_deepseek_path(tmp_path):
                 sessions,
                 "chat",
                 api_key="deepseek-key",
-                provider="deepseek_direct",
                 transport=_hosts_transport("Paris Trip Planning", hosts),
             )
         )
@@ -455,20 +426,6 @@ def test_concurrent_finalizes_make_one_provider_call(tmp_path):
     assert len(calls) == 1
 
 
-def test_an_unknown_provider_never_receives_the_key(tmp_path):
-    file, engine, sessions = _seed(tmp_path)
-    calls: list[dict] = []
-    try:
-        result = asyncio.run(
-            titles.generate_conversation_title(
-                sessions, "chat", api_key="test-key", provider="azure", transport=_recording_transport("T", calls)
-            )
-        )
-    finally:
-        asyncio.run(engine.dispose())
-    assert result is None and calls == []
-
-
 def test_conversation_without_assistant_turn_is_not_marked_attempted(tmp_path):
     file, engine, sessions = _seed(tmp_path, turns=(("user", "Plan a trip to Paris"),))
     calls: list[dict] = []
@@ -518,35 +475,7 @@ def test_conversation_without_assistant_turn_is_not_marked_attempted(tmp_path):
     assert _stored_title(file) == "Paris Trip Planning"
 
 
-def test_denied_openai_reservation_makes_no_request(tmp_path, monkeypatch):
-    file, engine, sessions = _seed(tmp_path)
-    hosts: list[str] = []
-
-    async def denied(db, provider, *args, **kwargs):
-        raise ValueError("DAILY_BUDGET_EXHAUSTED")
-
-    monkeypatch.setattr("app.services.budget.reserve_in_transaction", denied)
-
-    try:
-        result = asyncio.run(
-            titles.generate_conversation_title(
-                sessions,
-                "chat",
-                api_key="openai-key",
-                provider="openai_direct",
-                transport=_hosts_transport("Never", hosts),
-            )
-        )
-    finally:
-        asyncio.run(engine.dispose())
-
-    assert result is None
-    assert hosts == []
-    assert _stored_title(file) == titles.SENTINEL_TITLE
-
-
-@pytest.mark.parametrize("provider", ["openai_direct", "deepseek_direct"])
-def test_missing_key_means_no_title_and_no_request(tmp_path, provider):
+def test_missing_key_means_no_title_and_no_request(tmp_path):
     file, engine, sessions = _seed(tmp_path)
     hosts: list[str] = []
 
@@ -556,7 +485,6 @@ def test_missing_key_means_no_title_and_no_request(tmp_path, provider):
                 sessions,
                 "chat",
                 api_key="  ",
-                provider=provider,
                 transport=_hosts_transport("Never", hosts),
             )
         )
@@ -568,12 +496,11 @@ def test_missing_key_means_no_title_and_no_request(tmp_path, provider):
     assert _stored_title(file) == titles.SENTINEL_TITLE
 
 
-def test_finalize_passes_the_active_provider_and_its_key(tmp_path, monkeypatch):
+def test_finalize_titles_with_the_deepseek_key_not_the_openai_key(tmp_path, monkeypatch):
     file = tmp_path / "provider.db"
     settings = Settings(
         database_url=f"sqlite+aiosqlite:///{file}",
         agent_service_secret="test-service-secret",
-        default_llm_provider="openai_direct",
         openai_api_key="openai-key",
         deepseek_api_key="deepseek-key",
         _env_file=None,
@@ -612,8 +539,8 @@ def test_finalize_passes_the_active_provider_and_its_key(tmp_path, monkeypatch):
             json={"turn_id": started["turn_id"], "text": "Hi", "status": "completed"},
         )
 
-    assert calls[0]["provider"] == "openai_direct"
-    assert calls[0]["api_key"] == "openai-key"
+    assert "provider" not in calls[0]
+    assert calls[0]["api_key"] == "deepseek-key"
 
 
 def test_a_settled_title_is_not_read_again_on_later_turns(tmp_path):

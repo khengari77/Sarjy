@@ -16,6 +16,7 @@ from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only
 
+from app.domain.app_state import APP_STATE_ID
 from app.domain.context import (
     DEFAULT_MAX_CHARS,
     untrusted_data_kind,
@@ -127,7 +128,7 @@ def _record_ids(snapshot: object, key: str) -> set[str] | None:
     values = snapshot.get(key) if isinstance(snapshot, dict) else None
     if not isinstance(values, list) or not all(isinstance(value, str) for value in values):
         return None
-    return {value for value in values if not value.startswith(RETRACTION_PREFIX)}
+    return {value for value in values if not value.startswith(RETRACTION_PREFIX) and value != APP_STATE_ID}
 
 
 def _reply_dependencies(turn: Turn, parent: Turn | None) -> set[str] | None:
@@ -270,7 +271,7 @@ def _quoted_records(snapshot: dict, turn_ids: set[str]) -> list[tuple[str, str]]
     included_ids = [value for value in snapshot["included_record_ids"] if isinstance(value, str)]
     pairs: list[tuple[str, str]] = []
     for record_id, message in zip(included_ids, snapshot["messages"], strict=False):
-        if record_id in turn_ids or record_id == "system" or record_id.startswith(RETRACTION_PREFIX):
+        if record_id in turn_ids or record_id in ("system", APP_STATE_ID) or record_id.startswith(RETRACTION_PREFIX):
             continue
         content = message.get("content") if isinstance(message, dict) else None
         if isinstance(content, str):

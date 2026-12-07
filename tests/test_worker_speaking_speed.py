@@ -50,7 +50,7 @@ def compiled(speed, *, include_settings=True, compiles=1):
     async def run():
         async with httpx.AsyncClient(base_url="http://test", transport=httpx.MockTransport(backend)) as client:
             pipeline = {
-                "llm": {"provider": "openai_direct"},
+                "llm": {"provider": "deepseek_direct"},
                 "tts": {"provider": "deepgram_direct", "voice_id": "aura-2-thalia-en"},
             }
             agent = SarjyAgent(client, pipeline, instructions="test")

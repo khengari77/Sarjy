@@ -1,0 +1,23 @@
+[
+  {"text": "Can we stop the lesson?", "expected": "lesson:stop"},
+  {"text": "Let's leave it there for today.", "expected": "lesson:stop"},
+  {"text": "I'm done for today, thanks.", "expected": "lesson:stop"},
+  {"text": "That's enough learning for now.", "expected": "lesson:stop"},
+  {"text": "Let's pause this lesson.", "expected": "lesson:stop"},
+  {"text": "Okay, I think I'll stop here.", "expected": "lesson:stop"},
+  {"text": "Can we wrap up the lesson?", "expected": "lesson:stop"},
+  {"text": "I've had enough for one day.", "expected": "lesson:stop"},
+  {"text": "Let's finish here and pick it up another time.", "expected": "lesson:stop"},
+  {"text": "No more lesson, let's just chat.", "expected": "lesson:stop"},
+  {"text": "Stop, that's wrong.", "expected": "NONE"},
+  {"text": "Stop talking for a second.", "expected": "NONE"},
+  {"text": "Wait, slow down.", "expected": "speed:-"},
+  {"text": "Is it because the grind is finer?", "expected": "NONE"},
+  {"text": "What's crema made of?", "expected": "NONE"},
+  {"text": "I don't know.", "expected": "NONE"},
+  {"text": "Can you say that again?", "expected": "NONE"},
+  {"text": "Let's keep going.", "expected": "NONE"},
+  {"text": "I'm done with that one, what's next?", "expected": "NONE"},
+  {"text": "Maybe the pressure stops the water?", "expected": "NONE"},
+  {"text": "Switch to dark mode.", "expected": "theme:dark"}
+]

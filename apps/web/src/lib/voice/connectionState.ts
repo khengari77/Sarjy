@@ -6,6 +6,7 @@ export function clearOwnedLive(state: VoiceState, deps: ConnectionDeps, sessionI
   state.live = null;
   state.muted = true;
   state.activeVoiceName = '';
+  state.activeVoiceId = '';
   state.connectionLost = false;
   state.provisional = null;
   state.greeting = null;
@@ -21,5 +22,8 @@ export function resetCallState(state: VoiceState) {
   state.transportStatus = 'idle';
   state.agentState = null;
   state.activeVoiceName = '';
+  state.activeVoiceId = '';
   state.voiceErrorCode = '';
+  state.waitingAfterGreeting = false;
+  state.slowConnect = false;
 }

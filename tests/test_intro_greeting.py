@@ -182,7 +182,11 @@ def test_failed_mark_is_reported_without_breaking_the_call():
 
 def test_entrypoint_starts_the_greeting_after_the_session_runs(monkeypatch):
     events = []
-    room = SimpleNamespace(remote_participants={}, local_participant=SimpleNamespace(), on=lambda event: lambda cb: cb)
+    room = SimpleNamespace(
+        remote_participants={},
+        local_participant=SimpleNamespace(),
+        on=lambda event, cb=None: cb if cb is not None else (lambda registered: registered),
+    )
     room.local_participant.register_rpc_method = lambda name: lambda function: function
     ctx = SimpleNamespace(
         job=SimpleNamespace(metadata=json.dumps({"session_id": "s"}), room=SimpleNamespace(name="r")),
@@ -222,7 +226,7 @@ def test_entrypoint_starts_the_greeting_after_the_session_runs(monkeypatch):
         return httpx.Response(
             200,
             json={
-                "pipeline": {"llm": {"provider": "openai_direct"}, "max_output_tokens": 128},
+                "pipeline": {"llm": {"provider": "deepseek_direct"}, "max_output_tokens": 128},
                 "instructions": "x",
                 "expires_at": (datetime.now(UTC) + timedelta(seconds=0.5)).isoformat(),
                 "intro": FULL,
@@ -242,7 +246,7 @@ def test_entrypoint_starts_the_greeting_after_the_session_runs(monkeypatch):
             "API_INTERNAL_URL": "http://test",
             "AGENT_SERVICE_SECRET": "s",
             "DEEPGRAM_API_KEY": "k",
-            "OPENAI_API_KEY": "k",
+            "DEEPSEEK_API_KEY": "k",
         },
     )
     asyncio.run(worker.entrypoint(ctx))

@@ -16,7 +16,6 @@ test('GUI captions action and a voice result converge through the one settings p
       request_id: 'captions:0:off',
       action: { kind: 'SetCaptionsVisible', visible: false },
     });
-    expect(backend.actionWrites).toHaveLength(0);
     await expect(page.locator('.caption-bubble:not(.quiet)')).toHaveCount(0);
   });
 
@@ -25,7 +24,6 @@ test('GUI captions action and a voice result converge through the one settings p
     await expect(page.locator('[data-command-kind]')).toHaveAttribute('data-command-kind', 'executed');
     voiceState = await snapshot(page);
     expect(backend.settingsWrites).toHaveLength(0);
-    expect(backend.actionWrites).toHaveLength(0);
     await expect(page.locator('.caption-bubble:not(.quiet)')).toHaveCount(0);
   });
 
@@ -39,7 +37,7 @@ test('GUI picker and voice selection converge on the same approved-voice state',
 
   await withPage(browser, async (page, backend) => {
     await page.getByRole('button', { name: 'Show settings and transcript', exact: true }).click();
-    await page.getByRole('button', { name: 'Load voices / Search', exact: true }).click();
+    await page.getByRole('button', { name: 'Find voices', exact: true }).click();
     await page.getByLabel('Choose voice').selectOption('approved');
     await expect(page.locator('[data-settings-revision]')).toHaveAttribute('data-settings-revision', '1');
     guiState = await snapshot(page);
@@ -48,7 +46,6 @@ test('GUI picker and voice selection converge on the same approved-voice state',
       request_id: 'voice:0:approved',
       action: { kind: 'SelectApprovedVoice', voice_id: 'approved' },
     });
-    expect(backend.actionWrites).toHaveLength(0);
     await expect(page.getByLabel('Choose voice')).toHaveValue('approved');
   });
 
@@ -58,13 +55,12 @@ test('GUI picker and voice selection converge on the same approved-voice state',
       command: command({
         action: 'SelectApprovedVoice',
         settings: VOICE_SETTINGS,
-        spoken: 'Voice set to Approved Narrator for the next call.',
+        spoken: 'Voice set to Approved Narrator.',
       }),
     });
     await expect(page.locator('[data-settings-revision]')).toHaveAttribute('data-settings-revision', '1');
     voiceState = await snapshot(page);
     expect(backend.settingsWrites).toHaveLength(0);
-    expect(backend.actionWrites).toHaveLength(0);
     await page.getByRole('button', { name: 'Show settings and transcript', exact: true }).click();
     await expect(page.getByLabel('Choose voice')).toHaveValue('approved');
   });
@@ -105,7 +101,7 @@ test('"open the memory explorer" opens the Memory popup, not the right drawer', 
         spoken: 'Opening the memory explorer.',
       }),
     });
-    const popup = page.getByRole('dialog', { name: 'Memory', exact: true });
+    const popup = page.getByRole('dialog', { name: 'What Sarjy remembers', exact: true });
     await expect(popup).toBeVisible();
     await expect(page.getByRole('button', { name: 'Memory', exact: true })).toHaveAttribute('aria-expanded', 'true');
     // The right drawer is not opened by the memory voice command.
@@ -119,14 +115,14 @@ test('voice navigation opens the same surface the GUI control opens', async ({ b
   const voiceOpen: string[] = [];
 
   await withPage(browser, async (page) => {
-    await expect(page.getByRole('dialog', { name: 'Memory', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('dialog', { name: 'What Sarjy remembers', exact: true })).toHaveCount(0);
     await page.getByRole('button', { name: 'Memory', exact: true }).click();
-    await expect(page.getByRole('dialog', { name: 'Memory', exact: true })).toBeVisible();
+    await expect(page.getByRole('dialog', { name: 'What Sarjy remembers', exact: true })).toBeVisible();
     guiOpen.push('memory');
   });
 
   await withPage(browser, async (page) => {
-    await expect(page.getByRole('dialog', { name: 'Memory', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('dialog', { name: 'What Sarjy remembers', exact: true })).toHaveCount(0);
     await emit(page, {
       type: 'command',
       command: command({
@@ -136,7 +132,7 @@ test('voice navigation opens the same surface the GUI control opens', async ({ b
         spoken: 'Opening the memory explorer.',
       }),
     });
-    await expect(page.getByRole('dialog', { name: 'Memory', exact: true })).toBeVisible();
+    await expect(page.getByRole('dialog', { name: 'What Sarjy remembers', exact: true })).toBeVisible();
     voiceOpen.push('memory');
   });
 

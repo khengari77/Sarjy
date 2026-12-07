@@ -10,6 +10,7 @@ import type { ConversationState } from './conversations';
 import { createConversationStore } from './conversations';
 import { bindVoicePage } from './pageLifecycle';
 import { createMeterController } from './meters';
+import { startConnectProbe } from './connectProbe';
 import { prefetchGreetings } from './greeting';
 import { browserStorage } from '../storage';
 
@@ -19,8 +20,6 @@ export interface StudioBoot {
   voice: VoiceState;
   catalog: CatalogState;
   conversation: ConversationState;
-  restoreLanguage: boolean;
-  setArabic(value: boolean): void;
   hydrateSettings(settings: Partial<SettingsSnapshot>): void;
   applyCommand(result: CommandResult): boolean | void;
   /** The sidebar's New conversation flow; false means creation failed. */
@@ -45,7 +44,6 @@ export function bootStudio(options: StudioBoot) {
   // Blocked storage must not abort mount: these are presentation preferences
   // and every default below matches the missing-storage behaviour.
   const storage = browserStorage();
-  if (options.restoreLanguage) options.setArabic(storage?.getItem('sarjy-language') === 'ar');
   // Voice selection is server-owned; the retired local-only key is ignored.
   storage?.removeItem('sarjy-voice-id');
 
@@ -61,6 +59,8 @@ export function bootStudio(options: StudioBoot) {
       options.hydrateSettings(settings);
       // The saved voice (or the server default) is the one this call will hear.
       prefetchGreetings(settings.approved_voice_id);
+      // Adaptive greeting timing: probe the network once, off the critical path (a no-op while the switch is off).
+      void startConnectProbe();
     },
     onVoiceSaved: (result) => options.applyCommand(result),
   });
@@ -92,8 +92,9 @@ export function bootStudio(options: StudioBoot) {
       options.run(async () => {
         await request('demo-session', {});
         await catalogStore.loadSettings();
+        // The list fills the history sidebar, but opening Sarjy always starts a new conversation (owner, 2 Dec):
+        // nothing is selected, and the first call or message creates the chat (ensureConversation).
         await conversations.reload();
-        if (conversation.conversations.length) await conversations.select(conversation.conversations[0].id);
       }),
     getLive: () => voice.live,
     endExpired: () => void options.run(() => connection.end(), options.onVoiceError),
@@ -114,5 +115,3 @@ export function bootStudio(options: StudioBoot) {
     },
   };
 }
-
-export type StudioBootResult = ReturnType<typeof bootStudio>;

@@ -5,8 +5,10 @@ import sqlite3
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
 
+from action_harness import exclude
 from app.config import Settings
 from app.main import create_app as real_create_app
+from app.services.context_assembly import HISTORY_LIMIT
 from fastapi.testclient import TestClient
 
 
@@ -214,7 +216,8 @@ def test_blocks_endpoint_states_counts_and_no_writes(tmp_path):
             request="reply:derived-plain",
         )
         add_turn(file, chat, "restates", "user", "I turned 26 yesterday", "2026-11-12T00:00:05+00:00")
-        for number in range(25):
+        # One turn more than the history window, so the oldest falls outside it.
+        for number in range(HISTORY_LIMIT + 5):
             add_turn(file, chat, f"t{number:02d}", "user", f"line {number}", f"2026-11-12T01:00:{number:02d}+00:00")
         tables = ("turns", "memories", "context_exclusions", "context_operations", "context_revisions")
         before = count_rows(file, tables)
@@ -235,7 +238,8 @@ def test_blocks_endpoint_states_counts_and_no_writes(tmp_path):
         assert by_id["restates"]["state"] == "blocked" and by_id["restates"]["reason"] == "restates_forgotten_fact"
         assert by_id["derived-plain"]["state"] == "blocked"
         assert by_id["derived-plain"]["reason"] == "derived_from_blocked_record"
-        assert by_id["t24"]["state"] == "included" and by_id["t24"]["role"] == "user"
+        newest = f"t{HISTORY_LIMIT + 4:02d}"
+        assert by_id[newest]["state"] == "included" and by_id[newest]["role"] == "user"
         assert by_id["t00"]["state"] == "outside_window"
         counts = body["counts"]
         assert counts["total"] == len(body["blocks"])
@@ -267,12 +271,7 @@ def test_blocks_conversation_exclusion_and_tool_results(tmp_path):
             "VALUES ('call1','tool-turn','call1','get_current_weather','completed',?)",
             (json.dumps({"city": "Tripoli"}),),
         )
-        proposal = client.post(f"/v1/conversations/{chat}/context/exclusions", json={"memory_ids": ["trip"]}).json()
-        applied = client.post(
-            f"/v1/conversations/{chat}/context/confirm",
-            json={"proposal": proposal["proposal"], "expected_revision": proposal["revision"], "idempotency_key": "k1"},
-        )
-        assert applied.status_code == 200, applied.text
+        exclude(client, chat, ["trip"])
 
         by_id = {b["id"]: b for b in blocks(client, chat)["blocks"]}
 

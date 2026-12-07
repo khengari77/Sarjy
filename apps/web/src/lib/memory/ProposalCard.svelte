@@ -13,12 +13,11 @@
     conversationId: string | null;
     /** Changes when a turn finalises; Ask-mode proposals are created per turn. */
     revision?: string;
-    arabic?: boolean;
   }
 
-  let { conversationId, revision = '', arabic = false }: Props = $props();
+  let { conversationId, revision = '' }: Props = $props();
 
-  const words = $derived(proposalCopy(arabic));
+  const words = $derived(proposalCopy());
 
   let proposal = $state<MemoryProposal | null>(null);
   let deciding = $state<ProposalDecision | null>(null);
@@ -47,7 +46,7 @@
       proposal = loaded;
       error = '';
     } catch (failure) {
-      if (run === generation) error = proposalFailureText(failure, arabic);
+      if (run === generation) error = proposalFailureText(failure);
     }
   }
 
@@ -71,7 +70,7 @@
       proposal = null;
       void refreshSilently(conversationId, ++generation);
     } catch (failure) {
-      error = proposalFailureText(failure, arabic);
+      error = proposalFailureText(failure);
     } finally {
       deciding = null;
     }
@@ -82,7 +81,7 @@
 <div class="proposal-live" aria-live="polite" aria-atomic="true" data-testid="memory-proposal-region">
   {#if proposal && conversationId}
     <section class="proposal-card" data-testid="memory-proposal" data-kind={proposal.kind}>
-      <p class="proposal-heading">{proposalHeading(proposal.kind, arabic)}</p>
+      <p class="proposal-heading">{proposalHeading(proposal.kind)}</p>
       <p class="proposal-text">{proposal.text}</p>
       <div class="proposal-actions">
         <button
@@ -123,19 +122,19 @@
     padding: 12px;
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-control);
-    background: color-mix(in srgb, var(--orb-memory) 12%, transparent);
+    background: color-mix(in srgb, var(--text-muted) 12%, transparent);
   }
 
   .proposal-heading {
     margin: 0;
-    font-size: 12px;
+    font-size: var(--text-xs);
     font-weight: 600;
     color: var(--text-muted);
   }
 
   .proposal-text {
     margin: 0;
-    font-size: 14px;
+    font-size: var(--text-md);
     line-height: 1.5;
   }
 
@@ -147,7 +146,7 @@
 
   .proposal-button {
     font: inherit;
-    font-size: 13px;
+    font-size: var(--text-sm);
     min-height: var(--control-height);
     min-width: 44px;
     padding: 0 16px;
@@ -170,12 +169,12 @@
 
   .proposal-button:disabled {
     cursor: progress;
-    opacity: 0.7;
+    opacity: var(--disabled-opacity);
   }
 
   .proposal-error {
     margin: 0;
-    font-size: 12px;
+    font-size: var(--text-xs);
     color: var(--text-primary);
   }
 </style>

@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  diffLabel,
   isContextNotFound,
   loadContextBlocks,
   loadTurnContext,
@@ -97,23 +96,24 @@ describe('context blocks fetch', () => {
 });
 
 describe('memory chips', () => {
-  it('names included, hidden, forgotten and over-budget memory blocks', () => {
+  it('names included, hidden, forgotten and over-budget memory blocks, and never shows deleted ones', () => {
     const chips = memoryChips([
       block({ id: 'a', state: 'included' }),
       block({ id: 'b', state: 'blocked', reason: 'hidden' }),
       block({ id: 'c', state: 'excluded', reason: 'conversation_exclusion' }),
       block({ id: 'd', state: 'not_sent', reason: 'budget' }),
       block({ id: 'e', kind: 'turn', state: 'included' }),
+      block({ id: 'f', state: 'blocked', reason: 'deleted' }),
     ]);
 
     expect(chips.map((chip) => [chip.id, chip.state, chip.label])).toEqual([
-      ['a', 'included', 'Included'],
+      ['a', 'included', 'Used'],
       ['b', 'hidden', 'Hidden by you'],
       ['c', 'forgotten', 'Forgotten in this chat'],
-      ['d', 'over_budget', 'Over budget'],
+      ['d', 'over_budget', "Didn't fit"],
     ]);
-    expect(chips[3].reason).toBe('Over the character budget');
-    expect(chips[3].accessible).toContain('Over the character budget');
+    expect(chips[3].reason).toBe('Too long to fit this reply');
+    expect(chips[3].accessible).toContain('Too long to fit this reply');
     expect(chips[1].accessible).toContain('Hidden by you');
   });
 });
@@ -134,18 +134,5 @@ describe('budget meter', () => {
 
   it('does not divide by a zero limit', () => {
     expect(meterValues({ used_chars: 10, limit_chars: 0 })).toMatchObject({ now: 0, max: 1, percent: 0, over: true });
-  });
-});
-
-describe('diff labels', () => {
-  const included = [
-    { id: 'memory-1', kind: 'memory' as const, text: 'Trip to Tripoli', trust: 'data' as const, withheld: false },
-  ];
-  const excluded = [{ id: 'memory-2', reason: 'conversation_exclusion' }];
-
-  it('resolves known ids to receipt labels and unknown ids to a short id', () => {
-    expect(diffLabel('memory-1', included, excluded)).toContain('Trip to Tripoli');
-    expect(diffLabel('memory-2', included, excluded)).toContain('Forgotten in this chat');
-    expect(diffLabel('abcdefghijklmnop', included, excluded)).toBe('abcdefgh…');
   });
 });

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { ORB_CLOUD_HUES, ORB_PALETTES, ORB_STATE_COLORS, THEME_BACKGROUND, type ThemeName } from './palette';
+import { ORB_CLOUD_HUES, ORB_PALETTES, ORB_STATE_COLORS, type ThemeName } from './palette';
 import { parseHexColor } from './render/colors';
 
 const THEMES: readonly ThemeName[] = ['light', 'dark'];
@@ -10,24 +10,21 @@ const THEMES: readonly ThemeName[] = ['light', 'dark'];
  * shell's semantic colours). This pins the intent; `tokens.css` is the copy
  * the rest of the app reads.
  */
-const KIT: Record<ThemeName, { palette: readonly string[]; memory: string; error: string; muted: string; bg: string }> =
-  {
-    light: {
-      palette: ['#9cdbff', '#7cdcc7', '#ffd37e', '#ff9ab0', '#b5a0ff', '#d6f6ff'],
-      memory: '#ffd37e',
-      error: '#c94767',
-      muted: '#4d678a',
-      // Kit value is #eaf6ff; deepened for orb contrast (see tokens.css).
-      bg: '#dceaf7',
-    },
-    dark: {
-      palette: ['#548fff', '#3b6fff', '#9a74f7', '#baa7ff', '#57d7d2', '#f67c9f'],
-      memory: '#ffd37e',
-      error: '#ff7d9d',
-      muted: '#a6b6dc',
-      bg: '#080f29',
-    },
-  };
+const KIT: Record<ThemeName, { palette: readonly string[]; memory: string; error: string; muted: string }> = {
+  light: {
+    palette: ['#9cdbff', '#7cdcc7', '#ffd37e', '#ff9ab0', '#b5a0ff', '#d6f6ff'],
+    memory: '#ffd37e',
+    error: '#c43d5f',
+    muted: '#575c66',
+    // Kit value is #eaf6ff; deepened for orb contrast (see tokens.css).
+  },
+  dark: {
+    palette: ['#548fff', '#3b6fff', '#9a74f7', '#baa7ff', '#57d7d2', '#f67c9f'],
+    memory: '#ffd37e',
+    error: '#ff7a93',
+    muted: '#aeb3bc',
+  },
+};
 
 /** Read the flat rule blocks of tokens.css the same way the browser would. */
 function themeTokens(attribute: string): Map<string, string> {
@@ -68,7 +65,6 @@ describe('palette mirrors the shell tokens', () => {
       expect(ORB_STATE_COLORS[theme].error, theme).toBe(token(theme, '--status-error'));
       expect(ORB_STATE_COLORS[theme].muted, theme).toBe(token(theme, '--text-muted'));
       expect(ORB_STATE_COLORS[theme].disconnected, theme).toBe(token(theme, '--text-muted'));
-      expect(THEME_BACKGROUND[theme], theme).toBe(token(theme, '--bg-app'));
     }
   });
 
@@ -78,7 +74,6 @@ describe('palette mirrors the shell tokens', () => {
       expect(ORB_STATE_COLORS[theme].memory, theme).toBe(KIT[theme].memory);
       expect(ORB_STATE_COLORS[theme].error, theme).toBe(KIT[theme].error);
       expect(ORB_STATE_COLORS[theme].muted, theme).toBe(KIT[theme].muted);
-      expect(THEME_BACKGROUND[theme], theme).toBe(KIT[theme].bg);
     }
   });
 
@@ -92,7 +87,6 @@ describe('palette mirrors the shell tokens', () => {
     const values = [
       ...THEMES.flatMap((theme) => ORB_PALETTES[theme]),
       ...THEMES.flatMap((theme) => Object.values(ORB_STATE_COLORS[theme])),
-      ...THEMES.map((theme) => THEME_BACKGROUND[theme]),
     ];
     for (const value of values) {
       expect(value).toMatch(/^#[0-9a-f]{6}$/);

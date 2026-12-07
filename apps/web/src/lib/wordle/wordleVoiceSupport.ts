@@ -1,5 +1,5 @@
 import type { VoiceEvent } from '../audio/voice-runtime';
-import type { WordleGuess } from './wordleApi';
+import type { PlayMode, WordleGuess } from './wordleApi';
 import type { GuessOutcome, WordleGamePort, WordleGameState } from './wordleGamePort';
 import { createWordleVoice, type WordleVoice } from './wordleVoice';
 
@@ -15,12 +15,17 @@ export interface FakeWordle {
     load: number;
     ensureLoaded: number;
     guesses: { word: string; id: string }[];
+    plays: PlayMode[];
   };
   state: WordleGameState;
   guessResult: (word: string, requestId: string) => GuessOutcome;
   /** Word-list answer for checkWord; every word is allowed unless a test says otherwise. */
   allowed: (word: string) => boolean | null;
+  /** The server's give-up line; a hint mid-game unless a test says otherwise. */
+  hint: () => string | null;
   pendingFlags: (string | null)[];
+  /** What a play shows (random rounds on); by default the board is left as it is. */
+  played: (mode: PlayMode) => Partial<WordleGameState>;
 }
 
 export function fakeGame(overrides: Partial<WordleGameState> = {}, guess?: FakeWordle['guessResult']): FakeWordle {
@@ -40,10 +45,19 @@ export function fakeGame(overrides: Partial<WordleGameState> = {}, guess?: FakeW
     revealedRow: -1,
     loaded: true,
     voiceReply: '',
+    rounds: false,
     ...overrides,
   };
   const spoken: string[] = [];
-  const calls: FakeWordle['calls'] = { reset: 0, open: 0, close: 0, load: 0, ensureLoaded: 0, guesses: [] };
+  const calls: FakeWordle['calls'] = {
+    reset: 0,
+    open: 0,
+    close: 0,
+    load: 0,
+    ensureLoaded: 0,
+    guesses: [],
+    plays: [],
+  };
   const fake: FakeWordle = {
     port: {
       state,
@@ -78,13 +92,20 @@ export function fakeGame(overrides: Partial<WordleGameState> = {}, guess?: FakeW
         return outcome;
       },
       checkWord: async (word: string) => fake.allowed(word),
+      hint: async () => fake.hint(),
+      play: async (mode: PlayMode) => {
+        calls.plays.push(mode);
+        Object.assign(state, fake.played(mode));
+      },
     },
     spoken,
     calls,
     state,
     guessResult: guess ?? ((word) => ({ status: 'ok', guess: { word, marks: ZERO_MARKS } })),
     allowed: () => true,
+    hint: () => "Don't give up yet. You haven't tried A. How about Aster?",
     pendingFlags: [],
+    played: () => ({}),
   };
   return fake;
 }

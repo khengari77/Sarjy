@@ -6,20 +6,20 @@ import sqlite3
 from contextlib import closing
 
 import pytest
+from action_harness import auto_commit
 from app.domain.context_operations import sign_proposal
 from app.domain.memory_capture import parse_capture
 from app.services.memory_capture import proposal_for_capture
 from fastapi.testclient import TestClient
-from test_memory_capture import memory_rows, turn
+from test_memory_capture import ask_mode, memory_rows, turn
 from test_memory_mode_routes import set_mode, started
 
-AUTO = "/internal/agent/memory/auto"
 PROPOSE = "/internal/agent/tool/memory-propose"
 PENDING = "memory candidate is pending"
 
 
 def auto(client, headers, token):
-    return client.post(AUTO, headers=headers, json={"token": token})
+    return auto_commit(client, headers, token)
 
 
 def operations(file):
@@ -51,7 +51,8 @@ def seed_memory(file, *, memory_id, owner_id, conversation_id, content, subject,
 
 
 def proposal_of(client, headers, text, request_id):
-    body = turn(client, headers, text, request_id).json()
+    with ask_mode(client.sarjy_db_file):
+        body = turn(client, headers, text, request_id).json()
     proposal = body["memory_proposal"]
     assert proposal is not None, body
     return proposal
@@ -507,20 +508,26 @@ def test_policy_plans_for_ordinary_health_and_ask_mode_facts():
     from app.domain.memory_policy import Decision, plan_for_proposal
 
     assert plan_for_proposal("auto", "My name is Sam", explicit=True) is Decision.SAVE
-    assert plan_for_proposal("auto", "my doctor put me on metformin", explicit=False) is Decision.ASK
+    # Automatic mode never asks (owner, 2 Dec): a health fact is saved and the app shows Undo.
+    assert plan_for_proposal("auto", "my doctor put me on metformin", explicit=False) is Decision.SAVE
     assert plan_for_proposal("ask", "My name is Sam", explicit=True) is Decision.ASK
 
 
-def test_turn_start_carries_no_plan_and_keeps_the_pending_question_as_on_main(tmp_path):
-    # The save decision moves to the background observer; turn start is unchanged from main.
-    for mode in ("auto", "ask"):
+def test_turn_start_asks_aloud_only_in_ask_mode(tmp_path):
+    # Act, show, undo (#286): auto mode arms no spoken question; the reply's tool or the observer saves instead.
+    for mode, asks in (("auto", False), ("ask", True)):
         sub = tmp_path / mode
         sub.mkdir()
         cm, client, file, headers = started(sub, mode)
         try:
             body = turn(client, headers, "My name is Sam", "fact-1").json()
-            assert "plan" not in body["memory_proposal"]
-            assert PENDING in body["context"]["model_request"]["instructions"].lower()
+            instructions = body["context"]["model_request"]["instructions"].lower()
+            if asks:
+                assert "plan" not in body["memory_proposal"]
+                assert PENDING in instructions
+            else:
+                assert body["memory_proposal"] is None
+                assert PENDING not in instructions
         finally:
             cm.__exit__(None, None, None)
 
@@ -724,8 +731,18 @@ def test_in_auto_mode_the_propose_tool_saves_an_ordinary_fact_without_asking(tmp
         cm.__exit__(None, None, None)
 
 
-def test_in_ask_mode_and_for_facts_that_need_consent_the_propose_tool_still_only_proposes(tmp_path):
-    for mode, fact in (("ask", "I live in Benghazi"), ("auto", "I take metformin every day")):
+def test_in_ask_mode_the_propose_tool_only_proposes_and_in_auto_a_health_fact_is_saved(tmp_path):
+    health = tmp_path / "auto-health"
+    health.mkdir()
+    cm, client, file, headers = started(health, "auto")
+    try:
+        turn_id = turn(client, headers, "hello there", "t1").json()["turn_id"]
+        body = propose_tool(client, headers, "I take metformin every day", "p1", turn_id)
+        assert body["status"] == "saved" and body["change_id"], body
+        assert active_contents(file) == ["I take metformin every day"]
+    finally:
+        cm.__exit__(None, None, None)
+    for mode, fact in (("ask", "I live in Benghazi"),):
         sub = tmp_path / f"{mode}-{fact[:6]}"
         sub.mkdir()
         cm, client, file, headers = started(sub, mode)
@@ -738,21 +755,19 @@ def test_in_ask_mode_and_for_facts_that_need_consent_the_propose_tool_still_only
             cm.__exit__(None, None, None)
 
 
-def test_auto_propose_asks_when_a_fact_contradicts_a_saved_one_and_changes_nothing(tmp_path):
-    """A contradiction is the user's decision in every mode: the proposal comes back and the app asks."""
+def test_auto_propose_replaces_a_contradicted_fact_without_asking_and_undo_restores_it(tmp_path):
+    """Automatic mode never asks (owner, 2 Dec): the new value replaces the saved one; Undo brings it back."""
     cm, client, file, headers = started(tmp_path, "auto")
     try:
         turn_id = turn(client, headers, "hello there", "t1").json()["turn_id"]
         first = propose_tool(client, headers, "I live in Cairo", "p1", turn_id)
         assert first["status"] == "saved"
         second = propose_tool(client, headers, "I live in Benghazi", "p2", turn_id)
-        assert second["status"] == "proposed" and second["proposal"]["token"]
-        assert active_contents(file) == ["I live in Cairo"]
-        assert operations(file) == [("memory_auto_save", "applied")]
-        # The journal entry of the first (non-conflicting) save still undoes it.
-        undone = client.post(f"/v1/changes/{first['change_id']}/undo")
+        assert second["status"] == "saved" and second["change"]["kind"] == "memory_updated", second
+        assert active_contents(file) == ["I live in Benghazi"]
+        undone = client.post(f"/v1/changes/{second['change_id']}/undo")
         assert undone.status_code == 200, undone.text
-        assert active_contents(file) == []
+        assert active_contents(file) == ["I live in Cairo"]
     finally:
         cm.__exit__(None, None, None)
 

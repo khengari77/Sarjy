@@ -92,34 +92,43 @@ test('the row menu follows the menu button keyboard pattern', async ({ page }) =
   const trigger = page.getByRole('button', { name: 'Conversation actions for Trip to Paris' });
   const menu = page.getByRole('menu');
 
-  // ArrowDown on the trigger opens the menu and moves focus to its first item.
+  // ArrowDown on the trigger opens the menu and moves focus to its first item; ArrowUp to its last.
   await trigger.focus();
   await page.keyboard.press('ArrowDown');
   await expect(menu).toBeVisible();
+  const renameItem = menu.getByRole('menuitem', { name: 'Rename' });
   const deleteItem = menu.getByRole('menuitem', { name: 'Delete' });
-  await expect(deleteItem).toBeFocused();
+  await expect(renameItem).toBeFocused();
 
-  // Arrow/Home/End are consumed by the menu handler. With a single item focus
-  // cannot move, so assert the handler really cancels the key's default action
-  // (otherwise this passes even if focus management were removed).
-  for (const key of ['ArrowDown', 'ArrowUp', 'Home', 'End']) {
+  // Arrow keys move and wrap, Home and End jump to the ends; each key's default action is cancelled.
+  const steps: Array<[string, typeof renameItem]> = [
+    ['ArrowDown', deleteItem],
+    ['ArrowDown', renameItem],
+    ['ArrowUp', deleteItem],
+    ['Home', renameItem],
+    ['End', deleteItem],
+  ];
+  for (const [key, expected] of steps) {
     const prevented = await page.evaluate((pressed) => {
       const event = new KeyboardEvent('keydown', { key: pressed, bubbles: true, cancelable: true });
       document.activeElement?.dispatchEvent(event);
       return event.defaultPrevented;
     }, key);
     expect(prevented, `${key} must be consumed inside the menu`).toBe(true);
-    await expect(deleteItem).toBeFocused();
-    expect(await menu.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+    await expect(expected).toBeFocused();
   }
 
   await page.keyboard.press('Escape');
   await expect(menu).toHaveCount(0);
   await expect(trigger).toBeFocused();
 
+  await page.keyboard.press('ArrowUp');
+  await expect(deleteItem).toBeFocused();
+  await page.keyboard.press('Escape');
+
   // Tab closes the menu without stranding focus on <body>.
   await trigger.click();
-  await expect(deleteItem).toBeFocused();
+  await expect(renameItem).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(menu).toHaveCount(0);
   expect(await page.evaluate(() => document.activeElement === document.body)).toBe(false);
@@ -144,13 +153,6 @@ test('the studio has exactly one page title', async ({ page }) => {
   await waitForShell(page);
   expect(await page.title()).toBe('Sarjy — Voice Context Studio');
   expect(await page.locator('title').count()).toBe(1);
-});
-
-test('the reviewer page has exactly one title and no skip link', async ({ page }) => {
-  await page.goto('/review');
-  expect(await page.title()).toBe('Reviewer access');
-  expect(await page.locator('title').count()).toBe(1);
-  await expect(page.getByRole('link', { name: 'Skip to voice' })).toHaveCount(0);
 });
 
 test('the theme-color meta follows the resolved theme, not the OS preference', async ({ page }) => {
@@ -238,4 +240,28 @@ test.describe('coarse pointer', () => {
     expect(clearBox!.width).toBeGreaterThanOrEqual(MIN_TARGET);
     expect(clearBox!.height).toBeGreaterThanOrEqual(MIN_TARGET);
   });
+});
+
+test('the help dialog traps Tab, closes on Escape and returns focus to the ? button', async ({ page }) => {
+  await mockHistory(page);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await gotoHistory(page);
+
+  const opener = page.getByRole('button', { name: 'Help: what you can say' });
+  await opener.click();
+  const dialog = page.getByRole('dialog', { name: 'What you can say' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByText('end the call').first()).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Close help' })).toBeFocused();
+
+  for (let i = 0; i < 4; i += 1) {
+    await page.keyboard.press('Tab');
+    expect(await dialog.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+  }
+  await page.keyboard.press('Shift+Tab');
+  expect(await dialog.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(opener).toBeFocused();
 });

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Grid from '../ui/icons/Grid.svelte';
   let { onopen }: { onopen: (opener?: HTMLElement) => void } = $props();
 </script>
 
@@ -8,7 +9,7 @@
   aria-haspopup="dialog"
   onclick={(event) => onopen(event.currentTarget as HTMLElement)}
 >
-  <span aria-hidden="true">▦</span>
+  <Grid />
   Daily Wordle
 </button>
 
@@ -21,7 +22,7 @@
     padding: 10px 14px;
     min-height: var(--control-height);
     font: inherit;
-    font-size: 14px;
+    font-size: var(--text-md);
     text-align: start;
     border-radius: var(--radius-control);
     border: 1px solid var(--border-subtle);

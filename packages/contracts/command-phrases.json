@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "note": "What the help pop-up lists. tests/test_command_phrases.py runs every phrase through the real parsers, so a phrase that stops working fails the build.",
+  "sections": [
+    {
+      "id": "call",
+      "label": { "en": "Call", "ar": "المكالمة" },
+      "phrases": [
+        { "text": "end the call", "kind": "exact", "action": "EndCall" },
+        { "text": "mute", "kind": "exact", "action": "MuteMicrophone" },
+        { "text": "start a new conversation", "kind": "exact", "action": "NewConversation" }
+      ]
+    },
+    {
+      "id": "look",
+      "label": { "en": "Look and sound", "ar": "المظهر والصوت" },
+      "phrases": [
+        { "text": "dark mode", "kind": "exact", "action": "SetTheme" },
+        { "text": "speak slower", "kind": "exact", "action": "AdjustSpeakingSpeed" },
+        { "text": "turn captions off", "kind": "exact", "action": "SetCaptionsVisible" },
+        { "text": "use a female voice", "kind": "voice", "action": "female" }
+      ]
+    },
+    {
+      "id": "memory",
+      "label": { "en": "Memory", "ar": "الذاكرة" },
+      "phrases": [
+        { "text": "remember that I like tea", "kind": "remember" },
+        { "text": "what do you know about me?", "kind": "conversational" },
+        { "text": "forget my trip", "kind": "forget" },
+        { "text": "undo", "kind": "undo" },
+        { "text": "ask before remembering", "kind": "exact", "action": "SetMemoryMode" }
+      ]
+    },
+    {
+      "id": "ask",
+      "label": { "en": "Things to ask", "ar": "أشياء تسألها" },
+      "phrases": [
+        { "text": "what's the weather in Tripoli?", "kind": "conversational" },
+        { "text": "let's play Wordle", "kind": "conversational" }
+      ]
+    },
+    {
+      "id": "around",
+      "label": { "en": "Get around", "ar": "التنقل" },
+      "phrases": [
+        { "text": "show my conversations", "kind": "exact", "action": "ShowConversationHistory" },
+        { "text": "rename this chat to Paris trip", "kind": "rename" },
+        { "text": "open the memory explorer", "kind": "exact", "action": "OpenMemoryExplorer" },
+        { "text": "help", "kind": "exact", "action": "ShowHelp" }
+      ]
+    }
+  ]
+}

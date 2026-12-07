@@ -33,31 +33,20 @@ export function normalizeProposal(value: unknown): MemoryProposal | null {
   };
 }
 
-export function proposalHeading(kind: ProposalKind, arabic = false): string {
-  if (arabic) return kind === 'replace' ? 'يقترح سَرْجي تحديث معلومة محفوظة' : 'يقترح سَرْجي حفظ هذه المعلومة';
+export function proposalHeading(kind: ProposalKind): string {
   return kind === 'replace' ? 'Sarjy would like to update a saved fact' : 'Sarjy would like to remember this';
 }
 
-export function proposalCopy(arabic = false) {
-  return arabic
-    ? {
-        save: 'حفظ',
-        decline: 'ليس الآن',
-        saving: 'جارٍ الحفظ…',
-        declining: 'جارٍ التجاهل…',
-        error: 'تعذّر إتمام ذلك. لم يتغيّر شيء؛ حاول مرة أخرى.',
-        expired: 'لم يبقَ هذا الاقتراح صالحًا. لم يُحفظ شيء.',
-        sessionExpired: 'انتهت الجلسة. سجّل الدخول ثم حاول مرة أخرى.',
-      }
-    : {
-        save: 'Save',
-        decline: 'Not now',
-        saving: 'Saving…',
-        declining: 'Dismissing…',
-        error: "Couldn't finish that. Nothing changed; try again.",
-        expired: 'That suggestion is no longer pending. Nothing was saved.',
-        sessionExpired: 'Your session expired. Sign in again, then retry.',
-      };
+export function proposalCopy() {
+  return {
+    save: 'Save',
+    decline: 'Not now',
+    saving: 'Saving…',
+    declining: 'Dismissing…',
+    error: "Couldn't finish that. Nothing changed; try again.",
+    expired: 'That suggestion is no longer pending. Nothing was saved.',
+    sessionExpired: 'Your session expired. Sign in again, then retry.',
+  };
 }
 
 const EXPIRED_CODES = new Set([
@@ -68,8 +57,8 @@ const EXPIRED_CODES = new Set([
   'MEMORY_NOT_FOUND',
 ]);
 
-export function proposalFailureText(error: unknown, arabic = false): string {
-  const words = proposalCopy(arabic);
+export function proposalFailureText(error: unknown): string {
+  const words = proposalCopy();
   const code = errorCode(error);
   if (code === 'WEB_AUTH_REQUIRED' || code === 'ACCOUNT_SESSION_REQUIRED' || code === 'HTTP_401') {
     return words.sessionExpired;

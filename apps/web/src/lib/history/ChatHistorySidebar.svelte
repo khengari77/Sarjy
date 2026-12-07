@@ -1,10 +1,14 @@
 <script lang="ts">
-  import { tick } from 'svelte';
+  import Plus from '../ui/icons/Plus.svelte';
+  import Chat from '../ui/icons/Chat.svelte';
+  import More from '../ui/icons/More.svelte';
+  import { getContext, tick } from 'svelte';
   import './history.css';
   import type { Conversation } from '../api';
   import { wordsFor } from '../chat/words';
-  import DeleteConfirm from './DeleteConfirm.svelte';
+  import ChatRowMenu from './ChatRowMenu.svelte';
   import DrawerCloseButton from '../ui/DrawerCloseButton.svelte';
+  import { DRAWER_DISMISS_CONTEXT, type DismissOverlay } from '../ui/drawerCloseContext';
   import WordleEntry from '../wordle/WordleEntry.svelte';
   import { requestWordleOpen } from '../wordle/wordleOpen.svelte';
   import { deleteFocusIndex, focusAfterDelete, focusConfirmAction } from './deleteFlow';
@@ -17,7 +21,6 @@
   interface Props {
     conversations: Conversation[];
     current: string | null;
-    arabic: boolean;
     busy: boolean;
     loading: boolean;
     error: string;
@@ -29,12 +32,13 @@
     onretry: () => void;
     /** Returns an empty string on success, or a delete failure code. */
     ondelete: (id: string) => Promise<string>;
+    /** Returns an empty string on success, or a rename failure code. */
+    onrename: (id: string, title: string) => Promise<string>;
   }
 
   let {
     conversations,
     current,
-    arabic,
     busy,
     loading,
     error,
@@ -44,6 +48,7 @@
     oncreate,
     onretry,
     ondelete,
+    onrename,
   }: Props = $props();
 
   let query = $state(''),
@@ -54,16 +59,27 @@
   let confirmingDelete = $state<string | null>(null),
     deletingId = $state<string | null>(null);
   let deleteError = $state('');
+  let renaming = $state(false),
+    savingRename = $state(false);
 
-  const words = $derived(wordsFor(arabic));
+  const words = $derived(wordsFor());
 
   const filtered = $derived(filterConversations(conversations, query));
   const hasConversations = $derived(conversations.length > 0);
   const noMatches = $derived(hasConversations && filtered.length === 0);
 
+  // Outside the shell (tests, other hosts) there is no overlay to dismiss.
+  const dismissOverlay = getContext<DismissOverlay | undefined>(DRAWER_DISMISS_CONTEXT);
+
   function select(id: string) {
     closeMenu();
     onselect(id);
+    void dismissOverlay?.('left');
+  }
+
+  function create() {
+    oncreate();
+    void dismissOverlay?.('left');
   }
 
   function closeMenu(restoreFocus = false) {
@@ -73,6 +89,7 @@
     menuElement = null;
     confirmingDelete = null;
     deleteError = '';
+    renaming = false;
     if (restoreFocus) void tick().then(() => trigger?.focus());
   }
 
@@ -103,6 +120,8 @@
   }
 
   function onMenuKeydown(event: KeyboardEvent) {
+    // While the name is being edited, Tab and the arrow keys belong to the text field and its buttons.
+    if (renaming) return;
     if (event.key === 'Tab') {
       // An in-flight delete owns the menu: neither Tab nor Escape may drop it.
       if (deletingId) {
@@ -156,7 +175,7 @@
   $effect(() => {
     if (!menuOpenFor) return;
     const onPointerDown = (event: PointerEvent) => {
-      if (deletingId) return;
+      if (deletingId || savingRename) return;
       const target = event.target;
       if (!(target instanceof Node)) return;
       if (menuElement?.contains(target) || menuTrigger?.contains(target)) return;
@@ -167,7 +186,7 @@
       // The menu always consumes Escape: the shell would otherwise close the whole dock that holds focus.
       event.preventDefault();
       event.stopPropagation();
-      if (!deletingId) closeMenu(true);
+      if (!deletingId && !savingRename) closeMenu(true);
     };
     document.addEventListener('pointerdown', onPointerDown, true);
     document.addEventListener('keydown', onKeyDown);
@@ -178,39 +197,37 @@
   });
 </script>
 
-<div class="sidebar-inner chat-history" dir={arabic ? 'rtl' : 'ltr'} bind:this={listElement}>
-  <DrawerCloseButton {arabic} panel="left" />
+<div class="sidebar-inner chat-history" bind:this={listElement}>
+  <DrawerCloseButton panel="left" />
 
-  <button class="new-chat" disabled={busy} onclick={oncreate}>
-    <svg class="new-chat-icon" aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none">
-      <path d="M12 5.5v13M5.5 12h13" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
-    </svg>
-    <span>{arabic ? 'محادثة جديدة' : 'New conversation'}</span>
+  <button class="new-chat" disabled={busy} onclick={create}>
+    <span class="new-chat-icon"><Plus /></span>
+    <span>New conversation</span>
   </button>
 
   <div class="wordle-quick-entry"><WordleEntry onopen={requestWordleOpen} /></div>
 
-  <HistorySearch {arabic} bind:query />
+  <HistorySearch bind:query />
 
   <div class="history-head">
-    <p class="sidebar-label">{arabic ? 'الأخيرة' : 'RECENT'}</p>
+    <p class="sidebar-label section-label">RECENT</p>
   </div>
 
   {#if error}
     <div class="panel-error" role="alert" data-code={error}>
       <p>{retrying ? words.listRetrying : words.listError}</p>
-      <button class="ghost-button" onclick={onretry}>{arabic ? 'إعادة المحاولة' : 'Retry'}</button>
+      <button class="ghost-button" onclick={onretry}>Retry</button>
     </div>
   {:else if loading}
-    <div class="skeleton" aria-busy="true" aria-label={arabic ? 'جارٍ تحميل المحادثات' : 'Loading conversations'}>
+    <div class="skeleton" aria-busy="true" aria-label="Loading conversations">
       <span></span><span></span><span></span>
     </div>
   {:else if !hasConversations}
-    <HistoryEmpty {arabic} mode="empty" onclear={() => (query = '')} />
+    <HistoryEmpty mode="empty" onclear={() => (query = '')} />
   {:else if noMatches}
-    <HistoryEmpty {arabic} mode="noMatches" onclear={() => (query = '')} />
+    <HistoryEmpty mode="noMatches" onclear={() => (query = '')} />
   {:else}
-    <nav class="chat-list" aria-label={arabic ? 'قائمة المحادثات' : 'Conversation list'}>
+    <nav class="chat-list" aria-label="Conversation list">
       {#each filtered as chat (chat.id)}
         <div class="chat-row" class:chosen={current === chat.id}>
           <button
@@ -220,14 +237,7 @@
             disabled={busy}
             onclick={() => select(chat.id)}
           >
-            <svg class="chat-glyph" aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none">
-              <path
-                d="M20.4 11.6a7.6 7.6 0 0 1-7.6 7.6H6.2L3.4 21.5v-9.9a7.6 7.6 0 0 1 7.6-7.6h1.8a7.6 7.6 0 0 1 7.6 7.6Z"
-                stroke="currentColor"
-                stroke-width="1.6"
-                stroke-linejoin="round"
-              />
-            </svg>
+            <span class="chat-glyph"><Chat /></span>
             <span class="title" dir="auto">{chat.title}</span>
           </button>
           <button
@@ -235,37 +245,30 @@
             type="button"
             aria-haspopup="menu"
             aria-expanded={menuOpenFor === chat.id}
-            aria-label={(arabic ? 'خيارات المحادثة ' : 'Conversation actions for ') + chat.title}
+            aria-label={'Conversation actions for ' + chat.title}
             onclick={(event) => toggleMenu(chat.id, event)}
             onkeydown={(event) => onTriggerKeydown(chat.id, event)}
           >
-            ⋯
+            <More />
           </button>
           {#if menuOpenFor === chat.id}
-            <div class="menu" role="menu" tabindex="-1" bind:this={menuElement} onkeydown={onMenuKeydown}>
-              {#if confirmingDelete === chat.id}
-                <DeleteConfirm
-                  {words}
-                  {busy}
-                  deleting={deletingId === chat.id}
-                  error={deleteError}
-                  oncancel={cancelDelete}
-                  onconfirm={() => void confirmDelete()}
-                />
-              {:else}
-                <button
-                  role="menuitem"
-                  disabled={busy}
-                  aria-disabled={callConversation === chat.id ? 'true' : undefined}
-                  aria-describedby={callConversation === chat.id ? `delete-active-${chat.id}` : undefined}
-                  onclick={() => askDelete(chat.id)}
-                >
-                  {words.delete}
-                </button>
-                {#if callConversation === chat.id}
-                  <p id={`delete-active-${chat.id}`} role="none">{words.deleteActive}</p>
-                {/if}
-              {/if}
+            <div class="menu popover-menu" role="menu" tabindex="-1" bind:this={menuElement} onkeydown={onMenuKeydown}>
+              <ChatRowMenu
+                {chat}
+                {words}
+                {busy}
+                live={callConversation === chat.id}
+                confirmingDelete={confirmingDelete === chat.id}
+                deleting={deletingId === chat.id}
+                {deleteError}
+                bind:editing={renaming}
+                bind:saving={savingRename}
+                onaskdelete={() => askDelete(chat.id)}
+                oncanceldelete={cancelDelete}
+                onconfirmdelete={() => void confirmDelete()}
+                onrename={(title) => onrename(chat.id, title)}
+                onclose={() => closeMenu(true)}
+              />
             </div>
           {/if}
         </div>
@@ -273,5 +276,5 @@
     </nav>
   {/if}
 
-  <HistoryFooter {arabic} />
+  <HistoryFooter />
 </div>

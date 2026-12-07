@@ -24,12 +24,13 @@ from app.infrastructure.database import SessionGate, UserSetting, VoiceSession
 from app.infrastructure.timing import timing_logger
 from app.services.actions import clear_saved_voice
 from app.services.intro import mark_intro_seen
+from app.services.lesson_reviews import PIPELINE_KEY as REVIEW_PIPELINE_KEY
+from app.services.lesson_reviews import due_review
 from app.services.pipeline_settings import configured_keys, default_llm, default_tts
 from app.services.session_cleanup import cleanup_room
 from app.services.voices import (
     VoiceCatalogError,
     VoiceProvider,
-    approved_voice_ids,
     require_approved,
     resolve_voice,
     saved_voice_outcome,
@@ -80,7 +81,7 @@ class StartVoice(BaseModel):
     intro_delivery: Literal["worker", "browser"] = "worker"
 
 
-async def _admission_rejection(db: AsyncSession, user, now: datetime) -> str | None:
+async def _admission_rejection(db: AsyncSession, user, now: datetime, *, max_calls: int) -> str | None:
     # The caller writes the serialization marker in this same transaction before the scan.
     await db.execute(
         update(VoiceSession)
@@ -88,7 +89,7 @@ async def _admission_rejection(db: AsyncSession, user, now: datetime) -> str | N
         .values(status="ended")
     )
     active = (await db.scalars(select(VoiceSession).where(VoiceSession.status.in_(["starting", "active"])))).all()
-    return admission_error(tuple(v.owner_id for v in active), user.id)
+    return admission_error(tuple(v.owner_id for v in active), user.id, max_calls=max_calls)
 
 
 def _voice_error(exc: VoiceCatalogError, source: str | None) -> HTTPException:
@@ -96,7 +97,9 @@ def _voice_error(exc: VoiceCatalogError, source: str | None) -> HTTPException:
     return HTTPException(exc.status, detail={"code": code})
 
 
-async def _resolve_call_voice(config: Settings, catalog: VoiceProvider, requested: str | None, saved: str | None):
+async def _resolve_call_voice(
+    config: Settings, catalog: VoiceProvider, approved: frozenset[str], requested: str | None, saved: str | None
+):
     """Resolve, approve and catalog-check the call voice.
 
     A saved voice that the catalog calls unusable (or a transient catalog failure)
@@ -104,7 +107,6 @@ async def _resolve_call_voice(config: Settings, catalog: VoiceProvider, requeste
     ``removed`` outcome clears the stored preference; a ``transient`` failure
     must never delete user state.
     """
-    approved = approved_voice_ids(config.approved_voice_ids, config.default_voice_id)
     source: str | None = None
     try:
         voice_id, source = resolve_voice(requested, saved, config.default_voice_id)
@@ -134,6 +136,17 @@ def _plan_intro(body: StartVoice, *, seen: bool, tts_provider: str, voice_id: st
     )
 
 
+async def _plan_greeting(
+    db: AsyncSession, config: Settings, body: StartVoice, *, owner_id: str, seen: bool, tts_provider: str, voice_id: str
+):
+    """Like ``_plan_intro``, but a returning user with a due lesson point (LESSONS_ENABLED) is greeted with its
+    question. The browser's greeting clips are fixed recordings, so the worker speaks that one and the browser none."""
+    review = await due_review(db, owner_id) if config.lessons_enabled and seen else None
+    if review is None:
+        return _plan_intro(body, seen=seen, tts_provider=tts_provider, voice_id=voice_id)
+    return {REVIEW_PIPELINE_KEY: review.as_json()}, ({"intro": None} if body.intro_delivery == "browser" else {})
+
+
 def _browser_intro_is_complete(voice: VoiceSession) -> bool:
     """The full browser greeting may be marked seen only for a live, bootstrapped call."""
     pipeline = voice.pipeline
@@ -143,6 +156,61 @@ def _browser_intro_is_complete(voice: VoiceSession) -> bool:
         and pipeline.get("intro_kind") == "full"
         and pipeline.get("bootstrapped") is True
     )
+
+
+class ConnectHint(BaseModel):
+    """What the browser needs to time the greeting on a slow network (ADAPTIVE_GREETING_ENABLED)."""
+
+    enabled: bool
+    # The LiveKit URL, which every call's session response carries anyway; only sent while the switch is on.
+    livekit_url: str | None = None
+
+
+# Browser call-start timings (milliseconds since the hold started); a bounded, known set so the log line stays small.
+START_TIMING_FIELDS = (
+    "session_response_ms",
+    "room_joined_ms",
+    "agent_ready_ms",
+    "greeting_started_ms",
+    "greeting_ended_ms",
+    "estimate_ms",
+    "probe_rtt_ms",
+)
+
+
+class StartTiming(BaseModel):
+    """One call's browser start timings, for tuning the adaptive greeting. Logged, never stored."""
+
+    timings: dict[Literal[START_TIMING_FIELDS], int] = Field(max_length=len(START_TIMING_FIELDS))
+    greeting_kind: Literal["full", "short", "none"] = "none"
+    source: Literal["history", "probe", "fixed"] = "fixed"
+
+
+def _register_greeting_timing_routes(app, *, config: Settings, database, identity):
+    @app.get("/v1/voice/connect-hint", response_model=ConnectHint)
+    async def connect_hint(user=Depends(identity)):
+        """Whether to time the greeting adaptively, and where the rooms live for the browser's probe."""
+        if not config.adaptive_greeting_enabled or not config.livekit_url:
+            return {"enabled": False}
+        return {"enabled": True, "livekit_url": config.livekit_url}
+
+    @app.post("/v1/voice/sessions/{session_id}/start-timing", status_code=204)
+    async def start_timing(
+        session_id: str, body: StartTiming, user=Depends(identity), db: AsyncSession = Depends(database)
+    ):
+        """The browser's start timings for one of the user's calls, as one log line (another user's session: 404)."""
+        voice = await db.get(VoiceSession, session_id)
+        if not voice or voice.owner_id != user.id:
+            raise HTTPException(404)
+        fields = {
+            "session_id": session_id,
+            "greeting_kind": body.greeting_kind,
+            "source": body.source,
+            **{name: max(0, min(value, 600_000)) for name, value in body.timings.items()},
+        }
+        with contextlib.suppress(Exception):
+            logger.info("voice_start_timing %s", json.dumps(fields, sort_keys=True, separators=(",", ":")))
+        return None
 
 
 def _register_intro_complete_route(app, *, database, identity):
@@ -158,7 +226,16 @@ def _register_intro_complete_route(app, *, database, identity):
 
 
 def register_voice_routes(
-    app, *, config: Settings, catalog: VoiceProvider, database, identity, cleanup_identity, owned, livekit_clients=None
+    app,
+    *,
+    config: Settings,
+    catalog: VoiceProvider,
+    approved_voice_ids: frozenset[str],
+    database,
+    identity,
+    cleanup_identity,
+    owned,
+    livekit_clients=None,
 ):
     livekit_clients = livekit_clients or LiveKitClients()
 
@@ -193,7 +270,7 @@ def register_voice_routes(
         settings_row = await db.get(UserSetting, user.id)
         saved_voice_id = settings_row.approved_voice_id if settings_row else None
         selected_voice, voice_source, saved_voice_unavailable = await _resolve_call_voice(
-            config, catalog, body.voice_id, saved_voice_id
+            config, catalog, approved_voice_ids, body.voice_id, saved_voice_id
         )
         voice_id = selected_voice.id
         # Aura-2 speaks English only (non-English requests were rejected above), so a configured default
@@ -207,13 +284,16 @@ def register_voice_routes(
         if saved_voice_unavailable == "removed":
             await clear_saved_voice(db, user.id)
         now = datetime.now(UTC)
-        rejection = await _admission_rejection(db, user, now)
+        rejection = await _admission_rejection(db, user, now, max_calls=config.max_concurrent_calls)
         pre_commit_ms = round((time.perf_counter() - started) * 1000)
         if rejection:
             raise HTTPException(429, detail={"code": rejection})
         stored_pipeline = pipeline.model_dump()
-        intro_extra, intro_response = _plan_intro(
+        intro_extra, intro_response = await _plan_greeting(
+            db,
+            config,
             body,
+            owner_id=user.id,
             seen=settings_row is not None and settings_row.intro_seen_at is not None,
             tts_provider=pipeline.tts.provider,
             voice_id=voice_id,
@@ -225,7 +305,7 @@ def register_voice_routes(
             conversation_id=body.conversation_id,
             room_name="sarjy-" + str(uuid4()),
             status="starting",
-            expires_at=(now + timedelta(minutes=10)).isoformat(),
+            expires_at=(now + timedelta(minutes=config.call_max_minutes)).isoformat(),
             pipeline=stored_pipeline,
         )
         db.add(voice)
@@ -252,7 +332,7 @@ def register_voice_routes(
             token = (
                 api.AccessToken(config.livekit_api_key, config.livekit_api_secret)
                 .with_identity(user.id)
-                .with_ttl(timedelta(minutes=10))
+                .with_ttl(timedelta(minutes=config.call_max_minutes))
                 .with_grants(
                     api.VideoGrants(
                         room_join=True,
@@ -313,3 +393,4 @@ def register_voice_routes(
         return {"status": voice.status, "cleanup": outcome}
 
     _register_intro_complete_route(app, database=database, identity=identity)
+    _register_greeting_timing_routes(app, config=config, database=database, identity=identity)

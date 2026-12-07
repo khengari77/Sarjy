@@ -1,5 +1,6 @@
 <script lang="ts">
   import ContextStrip from '../context/ContextStrip.svelte';
+  import LearnedPoints from '../lesson/LearnedPoints.svelte';
   import ChatMemoryMode from './ChatMemoryMode.svelte';
   import DeleteMemoryDialog from './DeleteMemoryDialog.svelte';
   import MemoryCandidateList from './MemoryCandidateList.svelte';
@@ -49,15 +50,12 @@
   class="memory-panel"
   bind:this={panelEl}
   tabindex="-1"
-  aria-label="Memory and context explorer"
+  aria-label="What Sarjy remembers"
   data-testid="memory-panel"
 >
-  <MemoryIntro {conversationId} />
-
+  <!-- Order (owner, U3): this chat's mode, search, the facts, hidden ones folded, what this chat uses, About. -->
   <ChatMemoryMode {conversationId} {revision} />
   <ProposalCard {conversationId} {revision} />
-
-  <ContextStrip {conversationId} {revision} />
 
   <MemorySearch
     bind:query={explorer.query}
@@ -84,10 +82,16 @@
     outsideSearchMatches={explorer.outsideSearchMatches}
     onretry={() => void explorer.reload()}
     onloadmore={() => void explorer.loadMore()}
-    onhide={(row) => void explorer.hide(row.item.id)}
-    onrestore={(row) => void explorer.restore(row.item.id)}
+    onhide={(row) => explorer.hide(row.item.id)}
+    onrestore={(row) => explorer.restore(row.item.id)}
     ondelete={askDelete}
   />
+
+  <ContextStrip {conversationId} {revision} />
+
+  <LearnedPoints {active} {revision} />
+
+  <MemoryIntro />
 
   {#if pendingDelete}
     <DeleteMemoryDialog

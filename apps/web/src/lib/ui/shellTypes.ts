@@ -3,11 +3,10 @@ import type { ResolvedTheme } from './theme';
 import type { ThemeControl } from './themeSession.svelte';
 
 export interface ShellProps {
-  dir?: 'ltr' | 'rtl';
-  languageLabel?: string;
-  onLanguage?: () => void;
   leftLabel?: string;
   rightLabel?: string;
+  /** The open chat's title for the desktop header ("New chat" when none is open or it has no title yet). */
+  title?: string;
   left?: Snippet;
   stage?: Snippet;
   /** Always-reachable control surface (call controls, composer). */
@@ -42,4 +41,6 @@ export interface ShellProps {
    * command applies through the same session that persists and resolves it.
    */
   onthemeready?: (control: ThemeControl) => void;
+  /** The phone header's More menu opened the right drawer for Settings: show that tab. */
+  onopensettings?: () => void;
 }

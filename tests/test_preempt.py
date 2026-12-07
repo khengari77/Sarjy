@@ -11,7 +11,7 @@ from preempt import RecentFinals, transcripts_equivalent
 
 def _agent(client, *, preemptive=True):
     return SarjyAgent(
-        client, {"llm": {"provider": "openai_direct"}, "max_output_tokens": 128}, "Rules", preemptive=preemptive
+        client, {"llm": {"provider": "deepseek_direct"}, "max_output_tokens": 128}, "Rules", preemptive=preemptive
     )
 
 
@@ -148,15 +148,18 @@ def test_an_early_turn_whose_playout_already_started_is_left_to_that_playout():
     assert not [1 for path, _ in _run(body) if path.endswith("/turn/finalize")]
 
 
-def test_an_early_turn_retired_while_it_is_still_opening_is_finalized_once_it_opens():
+def test_an_early_turn_retired_before_its_turn_start_creates_no_turn():
     async def body(agent):
         opening = asyncio.create_task(agent._open_early_turn(SimpleNamespace(id="early", text_content="hello")))
         await asyncio.sleep(0)
-        agent._retire_preempt()  # the entry is not even registered with a turn id yet
-        await opening
+        agent._retire_preempt()  # its compile has not posted turn/start yet
+        entry = await opening
+        assert entry.retired and entry.turn_id is None
 
     calls = _run(body)
-    assert [p["turn_id"] for path, p in calls if path.endswith("/turn/finalize")] == ["turn-early"]
+    # The compile sees it was retired before its turn/start: no turn is created, so none needs closing.
+    assert _starts(calls) == []
+    assert [p for path, p in calls if path.endswith("/turn/finalize")] == []
 
 
 def test_a_retired_early_turn_restores_the_memory_state_its_compile_armed():
@@ -215,7 +218,38 @@ def test_a_cancelled_early_open_does_not_cancel_a_hook_waiting_for_it():
     _run(body)
 
 
-def test_a_turn_opened_after_its_open_was_cancelled_is_still_closed_and_leaves_state_alone():
+def test_an_open_cancelled_after_its_turn_start_was_posted_is_closed_once_and_leaves_state_alone():
+    async def body(agent):
+        posted, release = asyncio.Event(), asyncio.Event()
+        original = agent._post_turn_start
+
+        async def held(message):
+            response = await original(message)  # the API has committed the turn
+            posted.set()
+            await release.wait()  # the response is still on its way back
+            return response
+
+        agent._post_turn_start = held
+        agent.current_turn = "live-turn"
+        opening = asyncio.create_task(agent._open_early_turn(SimpleNamespace(id="early", text_content="hello")))
+        await posted.wait()
+        opening.cancel()  # the hook abandons the open while the turn/start is in flight
+        agent._retire_preempt()
+        with __import__("contextlib").suppress(asyncio.CancelledError):
+            await opening
+        release.set()
+        await asyncio.sleep(0.05)
+        assert agent.current_turn == "live-turn"  # the late compile did not clobber it
+
+    calls = _run(body)
+    assert _starts(calls) == ["early"]
+    # Exactly one superseded close, whichever of the closer and the orphan path saw it first.
+    finalizes = [p for path, p in calls if path.endswith("/turn/finalize")]
+    assert [p["turn_id"] for p in finalizes] == ["turn-early"]
+    assert finalizes[0].get("superseded") is True
+
+
+def test_an_open_cancelled_before_its_turn_start_creates_no_turn_and_leaves_state_alone():
     async def body(agent):
         gate = asyncio.Event()
         original = agent.compile
@@ -237,4 +271,6 @@ def test_a_turn_opened_after_its_open_was_cancelled_is_still_closed_and_leaves_s
         assert agent.current_turn == "live-turn"  # the late compile did not clobber it
 
     calls = _run(body)
-    assert [p["turn_id"] for path, p in calls if path.endswith("/turn/finalize")] == ["turn-early"]
+    # The late compile saw the retirement before its turn/start: no turn, nothing to close.
+    assert _starts(calls) == []
+    assert [p for path, p in calls if path.endswith("/turn/finalize")] == []

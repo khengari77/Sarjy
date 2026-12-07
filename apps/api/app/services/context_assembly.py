@@ -7,7 +7,7 @@ and alternate memory services can supply the same shapes through
 ``read_context_inputs``/``MemoryCandidates``.
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Protocol
 
@@ -15,24 +15,31 @@ from sqlalchemy import cast, inspect, literal, null, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only
 
-from app.domain.context import ContextCandidate, canonical_json
+from app.domain.app_state import APP_STATE_ID
+from app.domain.context import ContextCandidate, canonical_json, interrupted_reply
 from app.domain.restatement import restating_turn_ids
 from app.domain.weather_permissions import LocationEvidence
 from app.infrastructure.database import Memory, ToolCall, Turn
 from app.services.memory_eligibility import blocked_memory_ids_select, blocked_memory_rows
 from app.services.memory_scope import visible_in
 
-HISTORY_LIMIT = 20
+HISTORY_LIMIT = 50
 # The model still receives at most ``HISTORY_LIMIT`` turns, but retrieval reads
 # a small, deterministic recent window.  Older turns are loaded only when a
 # dependency needs their provenance to propagate an exclusion.
-HISTORY_WINDOW_MULTIPLIER = 5
+HISTORY_WINDOW_MULTIPLIER = 2
 DEPENDENCY_CLOSURE_LIMIT = 200
 # Bounded retrieval considers only the newest active memories for inclusion.
 # Older active memories are intentionally outside this revision's candidate
 # set; exclusions and correction lineage remain authoritative by exact id.
 MEMORY_CANDIDATE_LIMIT = 200
 TOOL_RESULT_LIMIT = 50
+# Turns the model sees as history: user turns and completed replies, plus the spoken part of an interrupted reply
+# (marked, see ``interrupted_reply``). A failed reply and a user turn the worker superseded (an early transcript
+# fragment such as "What about", whose full utterance is its own turn) are never history.
+HISTORY_STATUSES = ("completed", "interrupted")
+# Turns a stored snapshot can name as provenance: history, and a superseded fragment named before it was superseded.
+PROVENANCE_STATUSES = ("completed", "interrupted", "superseded")
 _ID_CHUNK = 400
 # Explicit column lists for the one-statement turn-start read.  The union parts
 # share this order; ``snapshot`` and the deferred ``embedding`` are deliberately
@@ -250,6 +257,25 @@ def snapshot_of(turn: Turn, snapshots: Mapping[str, dict] | None = None) -> dict
     return turn.snapshot or {}
 
 
+# The only snapshot keys exclusion propagation reads. A stored snapshot also holds the whole compiled prompt
+# (tens of kilobytes per turn), so the policy path selects these two keys, never the column.
+_PROVENANCE_KEYS = ("included_record_ids", "derivation")
+
+
+def _provenance_columns():
+    return tuple(Turn.snapshot[key].label(f"snapshot_{key}") for key in _PROVENANCE_KEYS)
+
+
+def _provenance(values: Sequence[object]) -> dict:
+    """The snapshot as exclusion propagation sees it: a key the stored snapshot lacks stays absent."""
+    return {key: value for key, value in zip(_PROVENANCE_KEYS, values, strict=True) if value is not None}
+
+
+async def _provenance_snapshots(db: AsyncSession, turn_ids: Sequence[str]) -> dict[str, dict]:
+    rows = (await db.execute(select(Turn.id, *_provenance_columns()).where(Turn.id.in_(list(turn_ids))))).all()
+    return {row[0]: _provenance(row[1:]) for row in rows}
+
+
 def _dependency_ids(turn: Turn, snapshots: Mapping[str, dict] | None = None) -> set[str]:
     """Record ids one turn can inherit dependencies from."""
     references: set[str] = set()
@@ -259,9 +285,11 @@ def _dependency_ids(turn: Turn, snapshots: Mapping[str, dict] | None = None) -> 
     derivation = snapshot.get("derivation")
     values = derivation.get("record_ids") if isinstance(derivation, dict) else snapshot.get("included_record_ids")
     if isinstance(values, list):
-        # Synthetic retraction ids are not stored records; they never propagate.
+        # Synthetic retraction ids and the app-state block are not stored records; they never propagate.
         references.update(
-            value for value in values if isinstance(value, str) and not value.startswith(RETRACTION_PREFIX)
+            value
+            for value in values
+            if isinstance(value, str) and not value.startswith(RETRACTION_PREFIX) and value != APP_STATE_ID
         )
     return references
 
@@ -337,7 +365,7 @@ async def _discover_closure_candidates(
                 select(Turn.id)
                 .where(
                     Turn.conversation_id == conversation_id,
-                    Turn.status == "completed",
+                    Turn.status.in_(PROVENANCE_STATUSES),
                     Turn.id.in_(chunk),
                 )
                 .order_by(Turn.created_at, Turn.id)
@@ -354,7 +382,7 @@ async def _discover_closure_candidates(
                 .where(
                     ToolCall.id.in_(chunk),
                     Turn.conversation_id == conversation_id,
-                    Turn.status == "completed",
+                    Turn.status.in_(PROVENANCE_STATUSES),
                 )
                 .order_by(ToolCall.id)
                 .limit(remaining)
@@ -412,6 +440,26 @@ def _admit_closure_candidates(
     return admitted_turns, admitted_tools, admitted_parents, cost, exceeded
 
 
+async def _admitted_turns(
+    db: AsyncSession, conversation_id: str, load_ids: Sequence[str], snapshots: dict[str, dict] | None
+) -> list[Turn]:
+    """The admitted closure turns, oldest first.
+
+    A caller that keeps provenance in ``snapshots`` gets the turn columns plus the two provenance keys (recorded
+    there), never the stored prompt; without it the whole row is loaded as before.
+    """
+    scope = (Turn.conversation_id == conversation_id, Turn.status.in_(PROVENANCE_STATUSES), Turn.id.in_(load_ids))
+    order = (Turn.created_at, Turn.id)
+    if snapshots is None:
+        return list((await db.scalars(select(Turn).where(*scope).order_by(*order))).all())
+    rows: list[Turn] = []
+    statement = select(*_TURN_READ_COLUMNS, *_provenance_columns()).where(*scope).order_by(*order)
+    for record in (await db.execute(statement)).all():
+        rows.append(_turn_from_combined_row(record))
+        snapshots.setdefault(record[0], _provenance(record[len(_TURN_READ_COLUMNS) :]))
+    return rows
+
+
 async def _closure_page(
     db: AsyncSession,
     *,
@@ -423,7 +471,7 @@ async def _closure_page(
     frontier: set[str],
     budget: int,
     fetched: int,
-    snapshots: Mapping[str, dict] | None = None,
+    snapshots: dict[str, dict] | None = None,
 ) -> tuple[bool, int]:
     """Resolve one id chunk of turns, tool provenance and memory references.
 
@@ -467,24 +515,12 @@ async def _closure_page(
 
     if admitted_turns or admitted_parents:
         load_ids = sorted(set(admitted_turns) | set(admitted_parents))
-        rows = (
-            await db.scalars(
-                select(Turn)
-                .where(
-                    Turn.conversation_id == conversation_id,
-                    Turn.status == "completed",
-                    Turn.id.in_(load_ids),
-                )
-                .order_by(Turn.created_at, Turn.id)
-            )
-        ).all()
+        rows = await _admitted_turns(db, conversation_id, load_ids, snapshots)
         by_id = {row.id: row for row in rows}
         if len(by_id) != len(load_ids):
             return True, fetched
         for row in rows:
             loaded[row.id] = row
-            if snapshots is not None and "snapshot" not in inspect(row).unloaded:
-                snapshots.setdefault(row.id, row.snapshot or {})
             frontier.update(_dependency_ids(row, snapshots))
 
     if admitted_tools:
@@ -510,7 +546,8 @@ async def _dependency_closure(
     conversation_id: str,
     loaded: dict[str, Turn],
     budget: int = DEPENDENCY_CLOSURE_LIMIT,
-    snapshots: Mapping[str, dict] | None = None,
+    snapshots: dict[str, dict] | None = None,
+    resolved: Collection[str] = (),
 ) -> tuple[bool, dict[str, tuple[ToolCall, Turn]]]:
     """Load referenced turns and tool provenance needed to propagate exclusions.
 
@@ -518,8 +555,12 @@ async def _dependency_closure(
     provider tool-result window no longer contains them.  Returns ``True`` when
     the budget cannot cover every reference or provenance cannot be resolved;
     the caller must then fail closed for derived content while exclusions exist.
+
+    ``resolved`` names references the caller already knows are not turns or tools
+    (the instruction id and memory rows it read under the same owner and scope
+    predicate the lookup here uses), so no statement is spent finding them again.
     """
-    attempted = set(loaded)
+    attempted = set(loaded) | set(resolved)
     tools: dict[str, tuple[ToolCall, Turn]] = {}
     frontier: set[str] = set()
     for turn in loaded.values():
@@ -564,7 +605,7 @@ async def _recent_turns(db: AsyncSession, conversation_id: str, *, limit: int) -
                     Turn.created_at,
                 )
             )
-            .where(Turn.conversation_id == conversation_id, Turn.status == "completed")
+            .where(Turn.conversation_id == conversation_id, Turn.status.in_(HISTORY_STATUSES))
             .order_by(Turn.created_at.desc(), Turn.id.desc())
             .limit(limit)
         )
@@ -669,7 +710,7 @@ def _combined_read_statement(owner_id: str, conversation_id: str, *, history_lim
             *_null_columns(_MEMORY_READ_COLUMNS, _MEMORY_LABELS),
             *_null_columns(_TOOL_READ_COLUMNS, _TOOL_LABELS),
         )
-        .where(Turn.conversation_id == conversation_id, Turn.status == "completed")
+        .where(Turn.conversation_id == conversation_id, Turn.status.in_(HISTORY_STATUSES))
         .order_by(Turn.created_at.desc(), Turn.id.desc())
         .limit(history_limit * HISTORY_WINDOW_MULTIPLIER)
     )
@@ -831,9 +872,20 @@ async def read_context_inputs(
         # through older derivations; no traversal happens with no active policy.
         for _, parent in tool_rows:
             by_id.setdefault(parent.id, parent)
-        snapshots = dict((await db.execute(select(Turn.id, Turn.snapshot).where(Turn.id.in_(list(by_id))))).all())
+        snapshots = await _provenance_snapshots(db, list(by_id))
         closure_exceeded, closure_tools = await _dependency_closure(
-            db, owner_id=owner_id, conversation_id=conversation_id, loaded=by_id, snapshots=snapshots
+            db,
+            owner_id=owner_id,
+            conversation_id=conversation_id,
+            loaded=by_id,
+            snapshots=snapshots,
+            # Both default reads are owner- and scope-filtered exactly as the closure's own memory lookup is.
+            # An injected reader makes no such promise, so its ids are looked up as before.
+            resolved=(
+                {"system", *memories.rows, *(candidate.id for candidate in memories.denied)}
+                if memory_reader is None
+                else ()
+            ),
         )
     blocked = set(memories.excluded_ids | memories.blocked_sources)
     # Hiding a memory must also hide the history that restates it, user and assistant turns alike, or the fact
@@ -901,7 +953,7 @@ async def read_context_inputs(
         blocked.update(more)
         blocked_tools.update(more_tools)
     history = tuple(
-        ContextCandidate(id=turn.id, role=turn.role, text=turn.text, origin="history")
+        ContextCandidate(id=turn.id, role=turn.role, text=_history_text(turn), origin="history")
         for turn in window[-history_limit:]
         if turn.id not in blocked
     )
@@ -914,8 +966,9 @@ async def read_context_inputs(
             source=call.name,
             dependencies=tool_dependencies[call.id],
             # Tool calls carry no timestamp of their own; their parent turn places
-            # them chronologically.
+            # them chronologically, and in the history right after that turn.
             created_at=turn.created_at,
+            anchor=turn.id,
         )
         for call, turn in tool_rows
         if call.id not in blocked_tools
@@ -937,6 +990,12 @@ async def read_context_inputs(
     )
 
 
+def _history_text(turn: Turn) -> str:
+    """A turn's text as the model sees it; an interrupted reply is what was spoken before the cut, marked so."""
+    text = turn.text or ""
+    return interrupted_reply(text) if turn.role == "assistant" and turn.status == "interrupted" else text
+
+
 class _OrmMemoryReader:
     async def candidates(self, db: AsyncSession, *, owner_id: str, conversation_id: str) -> MemoryCandidates:
         return await orm_memory_candidates(db, owner_id=owner_id, conversation_id=conversation_id)
@@ -954,11 +1013,13 @@ def location_evidence(entries: Sequence[dict]) -> tuple[LocationEvidence, ...]:
 __all__ = [
     "ContextInputs",
     "DEPENDENCY_CLOSURE_LIMIT",
+    "HISTORY_STATUSES",
     "HISTORY_LIMIT",
     "HISTORY_WINDOW_MULTIPLIER",
     "MEMORY_CANDIDATE_LIMIT",
     "MemoryCandidates",
     "MemoryReader",
+    "PROVENANCE_STATUSES",
     "RETRACTION_PREFIX",
     "TOOL_RESULT_LIMIT",
     "location_evidence",

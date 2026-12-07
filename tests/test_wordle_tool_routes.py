@@ -12,6 +12,7 @@ GUESS = "/internal/agent/tool/wordle-guess"
 STATUS = "/internal/agent/tool/wordle-status"
 CLOSE = "/internal/agent/tool/wordle-close"
 RESET = "/internal/agent/tool/wordle-reset"
+LATEST = "/internal/agent/wordle/latest"
 
 
 def build(tmp_path, *, enabled=True):
@@ -183,3 +184,78 @@ def test_reset_tool_only_requests_confirmation_and_never_resets(tmp_path):
         assert asked["spoken"] == "Reset today's game? Say yes to confirm."
         assert [row["word"] for row in client.get("/v1/wordle/today").json()["game"]["guesses"]] == ["SLATE"]
         assert call(client, headers, RESET, turn, "r1").json() == asked  # ledger replay
+
+
+def test_latest_reads_a_board_guess_without_a_turn_and_keeps_the_answer_until_the_end(tmp_path):
+    file, app = build(tmp_path)
+    with TestClient(app) as client:
+        headers, _ = begin(client, file)
+        assert client.post(LATEST).status_code in {401, 403}
+        client.post("/v1/wordle/guesses", json={"guess": "slate", "request_id": "typed-1"})
+        latest = client.post(LATEST, headers=headers).json()
+        assert latest["word"] == "SLATE" and latest["marks"] == ["gray", "gray", "green", "gray", "green"]
+        assert (latest["status"], latest["guesses"], latest["attempts_remaining"]) == ("in_progress", 1, 5)
+        assert latest["spoken"] == "SLATE: S gray, L gray, A green, T gray, E green. 5 guesses left."
+        assert latest["answer"] is None and "CRANE" not in str(latest)
+        client.post("/v1/wordle/guesses", json={"guess": "crane", "request_id": "typed-2"})
+        won = client.post(LATEST, headers=headers).json()
+        assert (won["status"], won["word"], won["answer"], won["guesses"]) == ("won", "CRANE", "CRANE", 2)
+
+
+def test_a_recorded_tool_guess_carries_its_facts(tmp_path):
+    file, app = build(tmp_path)
+    with TestClient(app) as client:
+        headers, turn = begin(client, file)
+        guess = call(client, headers, GUESS, turn, "g1", word="slate").json()
+        assert (guess["word"], guess["guesses"], guess["attempts_remaining"]) == ("SLATE", 1, 5)
+        assert guess["marks"] == ["gray", "gray", "green", "gray", "green"] and guess["answer"] is None
+        confirm = call(client, headers, GUESS, turn, "g2", word="plant", confirm=True).json()
+        assert "marks" not in confirm and "attempts_remaining" not in confirm
+
+
+def build_rounds(tmp_path):
+    file = tmp_path / "tools.db"
+    settings = Settings(
+        database_url=f"sqlite+aiosqlite:///{file}",
+        agent_service_secret="test-service-secret",
+        context_proposal_secret="proposal-secret",
+        wordle_enabled=True,
+        wordle_random_enabled=True,
+        _env_file=None,
+    )
+    return file, real_create_app(settings, embedding_adapter=FakeEmbedder(), wordle_source=FixtureSource())
+
+
+def _round_answer(file, game_id):
+    import sqlite3
+    from contextlib import closing
+
+    with closing(sqlite3.connect(file)) as db:
+        return db.execute("SELECT answer FROM wordle_games WHERE id = ?", (game_id,)).fetchone()[0]
+
+
+def test_with_rounds_play_tools_follow_the_game_on_screen(tmp_path):
+    file, app = build_rounds(tmp_path)
+    with TestClient(app) as client:
+        headers, turn = begin(client, file)
+        assert (
+            call(client, headers, PLAY, turn, "p0", mode="new")
+            .json()["spoken"]
+            .startswith("Today's Wordle comes first.")
+        )
+        call(client, headers, GUESS, turn, "g0", word="crane")
+        fresh = call(client, headers, PLAY, turn, "p1").json()
+        assert fresh["spoken"] == "Here's a random Wordle. 6 guesses left."
+        assert "this random Wordle round" in fresh["message"]
+        round_id = client.get("/v1/wordle/today").json()["game"]["id"]
+        answer = _round_answer(file, round_id)
+        assert answer not in str(fresh)
+        assert call(client, headers, RESET, turn, "r1").json()["spoken"] == "Start this round over? Say yes to confirm."
+        missed = call(client, headers, GUESS, turn, "g1", word="slate" if answer != "SLATE" else "plant").json()
+        assert missed["game_id"] == round_id and missed["answer"] is None
+        assert call(client, headers, PLAY, turn, "p2").json()["spoken"].startswith("Back to your random Wordle.")
+        assert call(client, headers, LATEST, turn, "l1").json()["game_id"] == round_id
+        won = call(client, headers, GUESS, turn, "g2", word=answer.lower()).json()
+        assert won["status"] == "won" and won["answer"] == answer
+        daily = call(client, headers, PLAY, turn, "p3", mode="daily").json()
+        assert daily["spoken"] == "Today's Wordle is ready. You got it in 1 guesses. Well done."

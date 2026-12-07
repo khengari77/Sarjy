@@ -225,11 +225,11 @@ export function isContextNotFound(error: unknown): boolean {
 }
 
 export function friendlyReceiptError(): string {
-  return 'The context receipt could not be loaded. Retry when the connection is back.';
+  return "Couldn't load what Sarjy saw for this reply. Retry when the connection is back.";
 }
 
 export function friendlyBlocksError(): string {
-  return 'The compiled context could not be read. Your saved facts are still listed.';
+  return "Couldn't load what this chat uses. Your saved facts are still listed.";
 }
 
 export * from './mind';

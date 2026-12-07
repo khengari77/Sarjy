@@ -10,7 +10,7 @@ TIMING = {"x-server-ms": "812", "x-db-ms": "455", "x-db-statements": "9"}
 
 
 def _agent(client):
-    return SarjyAgent(client, {"llm": {"provider": "openai_direct"}, "max_output_tokens": 128}, "Rules")
+    return SarjyAgent(client, {"llm": {"provider": "deepseek_direct"}, "max_output_tokens": 128}, "Rules")
 
 
 def test_turn_start_and_command_record_the_servers_own_timing():
@@ -253,9 +253,3 @@ def test_timeline_stages_are_offsets_from_the_turn_hook_anchor_and_recorded_once
     agent._record_offset("no-anchor", "t_tool_start_ms", 100.5, first_only=True)
 
     assert agent.turn_stages["t"] == {"t_command_begin_ms": 250, "t_command_end_ms": 1000}
-
-
-def test_only_tools_that_return_to_the_model_prepay_a_continuation():
-    from main import MODEL_CONTINUATION_TOOLS
-
-    assert {"get_current_weather", "recall"} == MODEL_CONTINUATION_TOOLS

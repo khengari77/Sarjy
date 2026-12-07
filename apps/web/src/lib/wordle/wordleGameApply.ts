@@ -11,9 +11,17 @@ export function statusLineFor(state: WordleGameState): string {
   return statusText(status, state.guesses.length, state.answer, remainingFor(state));
 }
 
+/** Which game the server says is on screen, and whether it offers random rounds. */
+export function applyGameIdentity(state: WordleGameState, today: WordleToday): void {
+  state.rounds = today.rounds === true;
+  state.gameId = today.game?.id;
+  state.round = today.game?.kind === 'random' ? today.game.id : undefined;
+}
+
 export function applyToday(state: WordleGameState, today: WordleToday): void {
   state.puzzleDate = today.date;
   state.puzzleTimezone = today.timezone;
+  applyGameIdentity(state, today);
   state.answer = today.answer;
   state.guesses = today.game?.guesses ?? [];
   state.attemptsRemaining = today.game?.attemptsRemaining;

@@ -36,6 +36,11 @@ export async function deleteConversation(id: string): Promise<void> {
   }
 }
 
+/** Rename one chat (#42). The server trims the title and answers with the stored chat. */
+export async function renameConversation(id: string, title: string): Promise<Conversation> {
+  return request<Conversation>(`conversations/${encodeURIComponent(id)}/title`, { title }, 'PUT');
+}
+
 export async function fetchConversation(id: string): Promise<{ turns: Turn[]; toolCalls: ToolCall[] }> {
   const [turns, toolCalls] = await Promise.all([
     request<Turn[]>('conversations/' + id + '/turns'),
@@ -69,6 +74,19 @@ export async function startVoiceSession(
 /** Mark the full introduction seen. Idempotent; a failure only means it replays. */
 export async function markIntroComplete(sessionId: string): Promise<void> {
   await request<null>(`voice/sessions/${encodeURIComponent(sessionId)}/intro-complete`, {}, undefined, {
+    emptyBody: null,
+  });
+}
+
+/** Adaptive greeting: one call's browser start timings, for tuning (the API logs them; nothing is stored). */
+export interface StartTimingReport {
+  timings: Record<string, number>;
+  greeting_kind: 'full' | 'short' | 'none';
+  source: 'history' | 'probe' | 'fixed';
+}
+
+export async function sendStartTiming(sessionId: string, report: StartTimingReport): Promise<void> {
+  await request<null>(`voice/sessions/${encodeURIComponent(sessionId)}/start-timing`, report, undefined, {
     emptyBody: null,
   });
 }

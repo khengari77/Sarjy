@@ -2,11 +2,12 @@
   import { onDestroy } from 'svelte';
   import type { CommandSession } from '../commands/commandSession.svelte';
   import { createChangeToastTiming } from './changeToastTiming';
+  import CloseButton from '../ui/CloseButton.svelte';
   import { wordsFor } from './words';
 
-  let { session, arabic }: { session: CommandSession; arabic: boolean } = $props();
+  let { session }: { session: CommandSession } = $props();
 
-  const words = $derived(wordsFor(arabic));
+  const words = $derived(wordsFor());
   const timing = createChangeToastTiming({
     isUndoing: () => session.changeUndoing,
     hasError: () => session.changeError.length > 0,
@@ -36,11 +37,9 @@
   <p class="sr-only change-live" role="status" aria-live="polite">
     {session.change?.label ?? session.changeStatus}
   </p>
-  <!-- Mounted outside AppShell's `.shell`, so the layer carries the UI
-       direction itself instead of inheriting the document's LTR. Requires
-       AppShell to be mounted with its controls snippet: the band is measured
-       from that dock. -->
-  <div class="change-toast-layer" dir={arabic ? 'rtl' : 'ltr'}>
+  <!-- Mounted outside AppShell's `.shell`. Requires AppShell to be mounted
+       with its controls snippet: the band is measured from that dock. -->
+  <div class="change-toast-layer">
     {#if session.change}
       <div class="change-toast" role="status" aria-live="polite">
         <span class="change-label">{session.change.label}</span>
@@ -54,9 +53,7 @@
             {words.undo}
           </button>
         {/if}
-        <button type="button" class="change-dismiss" aria-label={words.dismiss} onclick={() => session.dismissChange()}>
-          ×
-        </button>
+        <CloseButton class="change-dismiss" label={words.dismiss} onclick={() => session.dismissChange()} />
         {#if session.changeError}
           <p class="change-error" role="alert">{session.changeError}</p>
         {/if}
@@ -108,10 +105,10 @@
     max-height: 100%;
     padding: 10px 12px 10px 16px;
     border: 1px solid var(--border-subtle);
-    border-radius: 12px;
+    border-radius: var(--radius-control);
     background: var(--surface-elevated);
     color: var(--text-primary);
-    box-shadow: 0 10px 30px rgb(0 0 0 / 0.28);
+    box-shadow: var(--shadow-md);
     overflow-y: auto;
     pointer-events: auto;
     animation: change-in 160ms ease-out;
@@ -119,7 +116,7 @@
 
   .change-status {
     padding: 8px 14px;
-    font-size: 13px;
+    font-size: var(--text-sm);
     color: var(--text-muted);
     pointer-events: none;
   }
@@ -134,14 +131,14 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: 14px;
+    font-size: var(--text-md);
   }
 
   .change-toast button {
     flex: 0 0 auto;
     font: inherit;
     border: 0;
-    border-radius: 8px;
+    border-radius: var(--radius-sm);
     cursor: pointer;
     color: var(--text-primary);
     background: transparent;
@@ -162,28 +159,8 @@
     background: var(--surface-hover);
   }
 
-  .change-dismiss {
-    width: 26px;
-    height: 26px;
-    font-size: 18px;
-    line-height: 1;
-    color: var(--text-muted);
-  }
-
-  /* Touch pointers get the same 44px target as Undo. */
-  @media (pointer: coarse) {
-    .change-dismiss {
-      width: 44px;
-      height: 44px;
-    }
-  }
-
-  .change-dismiss:hover {
-    background: var(--surface-hover);
-  }
-
   .change-toast button:disabled {
-    opacity: 0.55;
+    opacity: var(--disabled-opacity);
     cursor: not-allowed;
   }
 
@@ -191,7 +168,7 @@
     flex-basis: 100%;
     margin: 2px 0 0;
     color: var(--status-error-text);
-    font-size: 12px;
+    font-size: var(--text-xs);
   }
 
   @keyframes change-in {

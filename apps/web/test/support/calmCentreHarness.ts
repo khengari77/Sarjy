@@ -147,8 +147,13 @@ export async function expectCalmCentre(page: Page, live: boolean) {
   const composer = await boxOf(page.locator('.composer'));
   const controls = await boxOf(page.locator('.controls'));
 
+  // The phone chat screen (≤655px with messages) docks a compact orb under the message list: its status line sits
+  // close under it, and the list takes the caption's place above the orb.
+  const messages = page.getByTestId('stage-messages');
+  const chatScreen = await messages.isVisible();
+
   // The orb and its one quiet status line keep a real gap.
-  expect(verticalGap(orb, status), 'orb to status line').toBeGreaterThanOrEqual(24);
+  expect(verticalGap(orb, status), 'orb to status line').toBeGreaterThanOrEqual(chatScreen ? 8 : 24);
 
   const named: Array<[string, Box]> = [
     ['orb', orb],
@@ -157,7 +162,11 @@ export async function expectCalmCentre(page: Page, live: boolean) {
     ['controls', controls],
   ];
 
-  if (live) {
+  if (chatScreen) {
+    const list = await boxOf(messages);
+    expect(list.y + list.height, 'message list above the orb').toBeLessThanOrEqual(orb.y);
+    named.push(['messages', list]);
+  } else if (live) {
     const caption = await boxOf(page.locator('.caption-bubble'));
     expect(verticalGap(status, caption), 'status line to caption').toBeGreaterThanOrEqual(24);
     expect(caption.y, 'caption above the composer').toBeLessThanOrEqual(composer.y);

@@ -65,7 +65,7 @@ if [ "${1:-}" = "run" ]; then
   [ "${1:-}" = "--locked" ] && shift
   case "${1:-}" in
     ruff) exit "${FAKE_RUFF_STATUS:-0}" ;;
-    mypy) exit "${FAKE_MYPY_STATUS:-0}" ;;
+    ty) exit "${FAKE_TY_STATUS:-0}" ;;
     pytest)
       printf 'GIT_DIR=%s\\n' "${GIT_DIR-<unset>}" >>"$log"
       printf 'PYTEST_ADDOPTS=%s\\n' "${PYTEST_ADDOPTS-<unset>}" >>"$log"
@@ -410,7 +410,7 @@ def test_installer_preserves_existing_hooks(tmp_path):
     )
 
 
-def test_mypy_warning_with_zero_status_is_rejected(tmp_path):
+def test_type_checker_warning_with_zero_status_is_rejected(tmp_path):
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
     binary = tmp_path / "bin"
     binary.mkdir()

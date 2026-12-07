@@ -12,6 +12,7 @@ vi.mock('../chat/session', () => mocks);
 
 import { createCommandSession, memoryRevisionKey } from './commandSession.svelte';
 import type { CommandResult } from './commandStore';
+import type { CatalogState } from '../voice/catalog';
 
 const snapshot = (memory_mode: 'off' | 'ask' | 'auto', revision: number) => ({
   speaking_speed: 1,
@@ -115,6 +116,38 @@ describe('memory mode control', () => {
     expect(session.state.settings.memory_mode).toBe('auto');
     expect(session.state.last).toMatchObject({ kind: 'failed', action: 'SetMemoryMode' });
     expect(session.memorySaving).toBe(false);
+  });
+});
+
+describe('voice change by command', () => {
+  it('points the remembered greeting at the new voice (owner, 3 Dec)', () => {
+    const stored = new Map<string, string>([
+      ['sarjy-last-intro', JSON.stringify({ asset: 'voice-a/short.mp3', kind: 'short', text: 'Hi again.' })],
+    ]);
+    vi.stubGlobal('window', {
+      localStorage: {
+        getItem: (key: string) => stored.get(key) ?? null,
+        setItem: (key: string, value: string) => stored.set(key, value),
+      },
+    });
+    const catalog = { voiceId: 'voice-a', savedVoiceId: 'voice-a', revision: 0 } as unknown as CatalogState;
+    const session = createCommandSession(catalog);
+
+    session.apply({
+      request_id: 'cmd-1',
+      kind: 'executed',
+      action: 'SelectApprovedVoice',
+      settings: { ...snapshot('auto', 1), approved_voice_id: 'voice-b' },
+      navigation: null,
+      theme: null,
+      changed: true,
+      spoken: 'Voice set to B.',
+      detail: null,
+    });
+
+    expect(catalog.savedVoiceId).toBe('voice-b');
+    expect(JSON.parse(stored.get('sarjy-last-intro') ?? '{}').asset).toBe('voice-b/short.mp3');
+    vi.unstubAllGlobals();
   });
 });
 

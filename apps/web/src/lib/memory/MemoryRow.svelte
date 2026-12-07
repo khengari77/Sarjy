@@ -34,19 +34,15 @@
     <div class="memory-row-text">
       <p class="memory-content">{row.item.content}</p>
       <ScopeBadge scope={row.item.scope} />
-      {#if !hidden}
-        <p class="memory-summary">{row.labels.summary}</p>
-        <ul class="memory-chips" aria-label="States for this fact">
-          <li class="chip chip-stored">Stored</li>
-          {#if row.labels.retrieved}<li class="chip chip-retrieved">Matched search</li>{/if}
-          {#if row.labels.candidate}<li class="chip chip-included">Candidate</li>{/if}
-          {#if row.labels.excluded}<li class="chip chip-excluded">Excluded</li>{/if}
-        </ul>
+      {#if hidden}
+        <p class="memory-summary">Hidden. Sarjy doesn't use it anywhere until you restore it.</p>
       {:else}
-        <p class="memory-summary">Sarjy does not use this memory anywhere while it is hidden.</p>
-        <ul class="memory-chips" aria-label="States for this fact">
-          <li class="chip chip-hidden">Hidden</li>
-        </ul>
+        <p class="memory-summary">{row.labels.summary}</p>
+        {#if row.labels.retrieved}
+          <ul class="memory-chips" aria-label="States for this fact">
+            <li class="chip chip-retrieved">Matched search</li>
+          </ul>
+        {/if}
       {/if}
     </div>
     {#if actionable}
@@ -64,10 +60,12 @@
   {#if error}
     <p class="memory-row-error" role="status" data-testid="memory-row-error">{error}</p>
   {/if}
-  <p class="memory-provenance">
-    {formatTimestamp(row.item.updated_at)} · revision {row.item.version}
-    · {statusLabel(row.item.status)}
-  </p>
-  <p class="memory-provenance">{provenance(row.item)}</p>
-  <p class="memory-provenance memory-id" aria-label="Record id"><code>{shortId(row.item.id)}</code></p>
+  <p class="memory-provenance">Saved {formatTimestamp(row.item.updated_at)}</p>
+  <!-- Version, source and record id are for the curious: folded behind each row's Details. -->
+  <details class="memory-details">
+    <summary>Details</summary>
+    <p class="memory-provenance memory-revision">Version {row.item.version} · {statusLabel(row.item.status)}</p>
+    <p class="memory-provenance memory-source">{provenance(row.item)}</p>
+    <p class="memory-provenance memory-id">Record id <code>{shortId(row.item.id)}</code></p>
+  </details>
 </li>

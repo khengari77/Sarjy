@@ -28,7 +28,11 @@ test('lists every non-deleted memory, hidden ones marked, each with named icon b
   await expect(paris).toHaveAttribute('data-hidden', 'true');
   await expect(paris).toContainText('Hidden');
   await expect(panel).not.toContainText('Exclude…');
-  // The list never filters hidden rows out of view and never asks for deleted ones.
+  // Hidden facts sit in their own folded group below the active list.
+  await expect(paris).toBeHidden();
+  await panel.getByTestId('memory-hidden-group').locator(':scope > summary').click();
+  await expect(paris).toBeVisible();
+  // The list never drops hidden rows and never asks for deleted ones.
   expect(calls.memories.every((url) => !new URL(url).searchParams.has('status'))).toBe(true);
 
   const tea = row(panel, 'Prefers tea over coffee');
@@ -45,13 +49,12 @@ test('lists every non-deleted memory, hidden ones marked, each with named icon b
   await expect(paris.getByRole('button', { name: 'Delete memory' })).toBeEnabled();
 });
 
-test('hide toggles the row in place without a prompt and restore flips it back', async ({ page }) => {
+test('hide moves the row into the open Hidden group without a prompt, and restore brings it back', async ({ page }) => {
   const calls = await mockApi(page);
   const panel = await open(page);
   const tea = row(panel, 'Prefers tea over coffee');
-  const positionBefore = await panel
-    .locator('li.memory-row')
-    .evaluateAll((rows) => rows.map((r) => r.getAttribute('data-memory-id')));
+  const hiddenGroup = panel.getByTestId('memory-hidden-group');
+  await expect(hiddenGroup).not.toHaveAttribute('open', '');
 
   await tea.getByRole('button', { name: 'Hide memory' }).click();
   await expect(page.getByRole('dialog', { name: 'Delete this memory?' })).toHaveCount(0);
@@ -62,14 +65,15 @@ test('hide toggles the row in place without a prompt and restore flips it back',
   await expect(restore).toHaveAttribute('title', 'Restore memory');
   await expect(tea.getByRole('button', { name: 'Hide memory' })).toHaveCount(0);
   expect(calls.visibility).toEqual([{ id: 'mem-tea', method: 'POST', action: 'hide' }]);
-  // The row did not move.
-  expect(
-    await panel.locator('li.memory-row').evaluateAll((rows) => rows.map((r) => r.getAttribute('data-memory-id'))),
-  ).toEqual(positionBefore);
+  // The row moved into the Hidden group, which opened so its Restore button is in view and keeps focus.
+  await expect(hiddenGroup).toHaveAttribute('open', '');
+  await expect(hiddenGroup.locator('li.memory-row', { hasText: 'Prefers tea over coffee' })).toBeVisible();
+  await expect(restore).toBeFocused();
 
   await restore.click();
   await expect(tea).toHaveAttribute('data-hidden', 'false');
-  await expect(tea.getByRole('button', { name: 'Hide memory' })).toBeVisible();
+  await expect(hiddenGroup.locator('li.memory-row', { hasText: 'Prefers tea over coffee' })).toHaveCount(0);
+  await expect(tea.getByRole('button', { name: 'Hide memory' })).toBeFocused();
   expect(calls.visibility.at(-1)).toEqual({ id: 'mem-tea', method: 'POST', action: 'unhide' });
 });
 
@@ -112,7 +116,7 @@ test('at overlay width the delete dialog keeps focus and swallows Escape and Tab
   await page.goto('/');
   await waitForShell(page);
   const panel = await openMemoryPopup(page);
-  const popup = page.getByRole('dialog', { name: 'Memory', exact: true });
+  const popup = page.getByRole('dialog', { name: 'What Sarjy remembers', exact: true });
 
   const hold = calls.holdVisibility();
   const riyadh = row(panel, 'Lives in Riyadh');
@@ -181,7 +185,8 @@ test('buttons disable while in flight and a double-click sends one request', asy
   await hide.dblclick();
   await expect(hide).toBeDisabled();
   await expect(tea.getByRole('button', { name: 'Delete memory' })).toBeDisabled();
-  expect(calls.visibility).toHaveLength(1);
+  // The buttons disable on click, before the held request reaches the route handler.
+  await expect.poll(() => calls.visibility.length).toBe(1);
   hold.release();
   await expect(tea).toHaveAttribute('data-hidden', 'true');
   expect(calls.visibility).toHaveLength(1);
@@ -194,15 +199,19 @@ test('a memory hidden or restored by voice updates on the next open without a re
   const panel = await open(page);
   await expect(row(panel, 'Prefers tea over coffee')).toHaveAttribute('data-hidden', 'false');
 
-  const popup = page.getByRole('dialog', { name: 'Memory', exact: true });
+  const popup = page.getByRole('dialog', { name: 'What Sarjy remembers', exact: true });
   await popup.getByRole('button', { name: 'Close memory' }).click();
   await expect(popup).toHaveCount(0);
   calls.setFacts(FACTS.map((fact) => (fact.id === 'mem-tea' ? { ...fact, status: 'hidden' } : fact)));
   const reopened = await openMemoryPopup(page);
   await expect(row(reopened, 'Prefers tea over coffee')).toHaveAttribute('data-hidden', 'true');
+  await reopened.getByTestId('memory-hidden-group').locator(':scope > summary').click();
   await expect(row(reopened, 'Prefers tea over coffee').getByRole('button', { name: 'Restore memory' })).toBeVisible();
 
-  await page.getByRole('dialog', { name: 'Memory', exact: true }).getByRole('button', { name: 'Close memory' }).click();
+  await page
+    .getByRole('dialog', { name: 'What Sarjy remembers', exact: true })
+    .getByRole('button', { name: 'Close memory' })
+    .click();
   calls.setFacts(FACTS);
   const again = await openMemoryPopup(page);
   await expect(row(again, 'Prefers tea over coffee')).toHaveAttribute('data-hidden', 'false');

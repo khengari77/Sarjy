@@ -20,11 +20,13 @@ from app.domain.contracts import (
     SetCaptionsVisible,
     SetMemoryMode,
     SetSpeakingSpeed,
+    SetTone,
     ShowConversationHistory,
     ShowHelp,
     UserSettings,
     apply_settings_action,
 )
+from app.domain.emotion_wheel import TONES
 from app.infrastructure.database import (
     ContextOperation,
     Conversation,
@@ -45,6 +47,7 @@ SETTING_ACTIONS = (
     SetCaptionsVisible,
     SetMemoryMode,
     SetSpeakingSpeed,
+    SetTone,
 )
 CONVERSATION_SETTING_ACTIONS = (AdjustSpeakingSpeed, SetCaptionsVisible, SetSpeakingSpeed)
 PREPARATION_LEASE_SECONDS = LEASE_SECONDS
@@ -68,6 +71,7 @@ def settings_value(row):
         approved_voice_id=row.approved_voice_id,
         response_preference=row.response_preference,
         memory_mode=row.memory_mode,
+        tone=row.tone if row.tone in TONES else None,
         revision=row.revision,
     )
 
@@ -366,12 +370,14 @@ async def dispatch_setting(db, *, owner_id, request_id, expected_revision, actio
     # session the caller may still be using for reads.
     bind = db.bind
     factory = async_sessionmaker(bind.engine if isinstance(bind, AsyncConnection) else bind, expire_on_commit=False)
-    # Replay must not depend on the voice provider: a committed receipt is
-    # authoritative even while the catalogue is down, so check it before validating.
-    replayed = await _setting_receipt(factory, owner_id, key, fingerprint)
-    if replayed is not None:
-        return replayed
     if isinstance(action, SelectApprovedVoice) and action.voice_id is not None:
+        # Replay must not depend on the voice provider: a committed receipt is
+        # authoritative even while the catalogue is down, so check it before validating.
+        # Every other action replays inside the write transaction below, which reads the
+        # same receipt: no separate session and round trip for it (#264).
+        replayed = await _setting_receipt(factory, owner_id, key, fingerprint)
+        if replayed is not None:
+            return replayed
         if approved_voice_ids is not None and action.voice_id not in approved_voice_ids:
             raise VoiceCatalogError("VOICE_NOT_APPROVED", 422)
         await catalog.require(action.voice_id)
@@ -528,7 +534,7 @@ async def _apply_setting(db, owner_id, expected_revision, action):
         if row is None:
             row = UserSetting(owner_id=owner_id)
             db.add(row)
-        for field in ("speaking_speed", "captions_visible", "approved_voice_id", "memory_mode", "revision"):
+        for field in ("speaking_speed", "captions_visible", "approved_voice_id", "memory_mode", "tone", "revision"):
             setattr(row, field, getattr(after, field))
         row.response_preference = after.response_preference.value
         row.updated_at = now()

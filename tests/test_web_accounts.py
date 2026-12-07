@@ -2,6 +2,8 @@
 
 import os
 import re
+import shutil
+import socket
 import sqlite3
 import subprocess
 import threading
@@ -16,13 +18,25 @@ import uvicorn
 from app.config import Settings
 from app.main import create_app
 from app.services.account_auth import CredentialsRejected
-from test_web_access import _free_port, _require_build
 
 SECRET = "account-e2e-web-secret"
 PASSWORD = "correct horse battery"
 OAUTH_CODE = "o" * 36
 SUPABASE = "https://project.supabase.test"
 HTML = {"accept": "text/html"}
+
+
+def _require_build() -> None:
+    if not shutil.which("node") or not Path("apps/web/build/index.js").exists():
+        if os.environ.get("CI"):
+            pytest.fail("CI must build the frontend before this test")
+        pytest.skip("Build the frontend first to run the production boundary test")
+
+
+def _free_port() -> int:
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
 
 
 class FakeCredentials:
@@ -155,7 +169,7 @@ def site(tmp_path_factory):
 
 def test_a_stranger_is_sent_to_sign_in_and_reaches_no_data(site):
     browser = Browser(site)
-    page = browser.send("GET", "/?panel=memory&token=secret")
+    page = browser.send("GET", "/?panel=memory")
     assert (page.status_code, page.headers["location"]) == (303, "/sign-in?next=%2F%3Fpanel%3Dmemory")
     assert browser.send("GET", "/").headers["location"] == "/sign-in"
     assert browser.send("GET", "/", headers={"accept": "*/*"}).status_code == 401
@@ -261,7 +275,8 @@ def test_an_api_outage_keeps_the_cookie_and_never_opens_the_app(tmp_path):
         {"ACCOUNT_ACCESS_ENABLED": ""},
         {"DEVELOPMENT_PROTECTED": "false"},
         {"WEB_SERVICE_SECRET": ""},
-        {"REVIEWER_ACCESS_ENABLED": "true"},
+        # A protected deployment without accounts has no door at all, so it must not boot.
+        {"ACCOUNT_ACCESS_ENABLED": "false"},
         {"ADDRESS_HEADER": ""},
         {"OAUTH_PROVIDERS": "google,twiter"},
     ],
@@ -378,3 +393,40 @@ def test_a_protocol_relative_next_starts_over_at_the_root_after_success(site):
     jar = "; ".join(f"{name}={value}" for name, value in cookies.items())
     arrived = browser.send("GET", f"/auth/callback?code={OAUTH_CODE}", headers=HTML | {"cookie": jar})
     assert (arrived.status_code, arrived.headers["location"]) == (303, "/")
+
+
+def test_worker_calls_reach_the_local_api_and_none_works_without_the_worker_secret(site):
+    """/internal/* is forwarded to the API in the same container (it replaces the separate API app, 2 Dec)."""
+    from app.main import create_app as make
+
+    paths = sorted(
+        {
+            (route.path, method)
+            for route in make(Settings(database_url="sqlite+aiosqlite://", _env_file=None)).routes
+            if getattr(route, "path", "").startswith("/internal/")
+            for method in getattr(route, "methods", ())
+        }
+    )
+    assert len(paths) > 10
+    traced: list[str] = []
+    for path, method in paths:
+        response = httpx.request(method, site.origin + path, json={}, timeout=10)
+        # The API answered (a JSON error from FastAPI, not the web's sign-in page) and refused.
+        assert response.status_code in {401, 403, 422}, (path, response.status_code, response.text[:200])
+        assert response.headers["content-type"].startswith("application/json"), path
+
+    # One connection survives a pause between turns (Node's default would close it after 5 s).
+    with httpx.Client(timeout=10, limits=httpx.Limits(keepalive_expiry=50)) as worker:  # as the worker
+        worker.post(site.origin + "/internal/agent/warm")
+        time.sleep(10)  # past Node's 5 s default and its close grace
+        traced.clear()
+        again = worker.post(
+            site.origin + "/internal/agent/warm", extensions={"trace": lambda name, info: traced.append(name)}
+        )
+    assert again.status_code == 401 and not any(name.startswith("connection.connect_tcp") for name in traced)
+
+    warmed = httpx.post(site.origin + "/internal/agent/warm", timeout=10)
+    assert warmed.status_code == 401 and warmed.json()["detail"]["code"] == "WORKER_AUTH_REQUIRED"
+    # Anything else is still the web app's gate, never the API.
+    other = httpx.get(site.origin + "/internalx", timeout=10)
+    assert other.status_code == 401 and "WORKER_AUTH_REQUIRED" not in other.text

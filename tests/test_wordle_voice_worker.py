@@ -8,8 +8,9 @@ from types import SimpleNamespace
 import httpx
 from livekit import rtc
 from livekit.agents import llm
-from main import RevealState, SarjyAgent, apply_control, perform_say, resolve_say_request
-from wordle_commands import command_kind, is_wordle_command
+from main import SarjyAgent, WordleClientState, apply_control, perform_say, resolve_say_request
+from wordle_commands import command_kind, is_close_request, is_wordle_command
+from wordle_tools import extract_guess
 
 FIXTURES_PATH = Path(__file__).resolve().parents[1] / "packages/contracts/wordle_command_fixtures.json"
 HUMAN = SimpleNamespace(kind=rtc.ParticipantKind.PARTICIPANT_KIND_STANDARD)
@@ -25,8 +26,18 @@ def test_worker_classifier_matches_the_shared_fixture_corpus():
         active = case.get("active", False)
         assert is_wordle_command(case["text"], wordle_active=active) is case["worker"], case["text"]
         if "workerPending" in case:
-            pending = is_wordle_command(case["text"], reveal_pending=True, wordle_active=active)
+            pending = is_wordle_command(case["text"], answer_pending=True, wordle_active=active)
             assert pending is case["workerPending"], case["text"]
+
+
+def test_exactly_one_side_acts_on_each_shared_fixture():
+    """The client's quit is also the worker's close; a guess the client leaves alone is the worker's to record."""
+    for case in fixtures():
+        if case["client"] == "quit":
+            assert is_close_request(case["text"]), case["text"]
+        if "workerGuess" in case:
+            assert case["client"] is None and case["worker"] is False, case["text"]
+            assert extract_guess(case["text"]) == case["workerGuess"], case["text"]
 
 
 def test_worker_classifier_returns_the_client_command_kind():
@@ -38,8 +49,8 @@ def test_worker_classifier_returns_the_client_command_kind():
     assert command_kind("play wordle") == "play"
     assert command_kind("what is the weather") is None
     assert command_kind("yes") is None
-    assert command_kind("yes", reveal_pending=True) == "confirm"
-    assert command_kind("no", reveal_pending=True) == "cancel"
+    assert command_kind("yes", answer_pending=True) == "confirm"
+    assert command_kind("no", answer_pending=True) == "cancel"
 
 
 class StrictSession:
@@ -91,7 +102,7 @@ def test_say_rpc_reports_a_session_that_is_not_ready():
 
 
 def test_wordle_active_flag_is_human_only_and_gates_guess_intents():
-    state = RevealState()
+    state = WordleClientState()
     packet = lambda participant, value: SimpleNamespace(  # noqa: E731
         topic="sarjy.control",
         participant=participant,
@@ -106,53 +117,64 @@ def test_wordle_active_flag_is_human_only_and_gates_guess_intents():
     assert state.active is False
 
 
+def test_wordle_finished_flag_is_human_only_and_ends_with_the_popup():
+    state = WordleClientState()
+
+    def control(participant, kind, value):
+        data = json.dumps({"type": kind, "value": value}).encode()
+        apply_control(SimpleNamespace(topic="sarjy.control", participant=participant, data=data), state)
+
+    control(HUMAN, "wordle.active", True)
+    control(AGENT, "wordle.finished", True)
+    assert state.finished is False
+    control(HUMAN, "wordle.finished", True)
+    assert state.finished is True
+    control(HUMAN, "wordle.active", False)
+    assert state.finished is False  # a closed popup is not a finished game on screen
+    control(HUMAN, "wordle.active", True)
+    control(HUMAN, "wordle.finished", False)
+    assert state.finished is False
+
+
 def test_ordinary_speech_is_not_suppressed_when_no_game_is_open():
     for text in ("Make your voice a lady", "Make the voice a woman", "Spell my name", "Guess I'll have tea"):
         assert is_wordle_command(text) is False, text
 
 
-def test_control_messages_only_flip_the_human_reveal_flag(monkeypatch):
+def test_control_messages_only_flip_the_human_pending_flag(monkeypatch):
     # These cases check the flag itself; the grace window after a clear has its own test.
     monkeypatch.setattr("main.PENDING_GRACE_SECONDS", 0.0)
-    reveal = RevealState()
-    packet = SimpleNamespace(
-        topic="sarjy.control",
-        participant=HUMAN,
-        data=json.dumps({"type": "wordle.reveal_pending", "value": True}).encode(),
-    )
-    apply_control(packet, reveal)
-    assert reveal.pending is True
-    apply_control(SimpleNamespace(topic="sarjy.control", participant=HUMAN, data=b"{}"), reveal)
-    assert reveal.pending is True  # unknown payloads are ignored
+    state = WordleClientState()
+
+    def packet(participant, value, topic="sarjy.control"):
+        return SimpleNamespace(
+            topic=topic, participant=participant, data=json.dumps({"type": "wordle.pending", "value": value}).encode()
+        )
+
+    apply_control(packet(HUMAN, "reset"), state)
+    assert state.pending is True
+    apply_control(SimpleNamespace(topic="sarjy.control", participant=HUMAN, data=b"{}"), state)
+    assert state.pending is True  # unknown payloads are ignored
+    apply_control(packet(AGENT, None), state)
+    assert state.pending is True  # agents cannot clear the user's flag
+    apply_control(packet(HUMAN, None, topic="other"), state)
+    assert state.pending is True
+    # The retired boolean message from clients before 15 Nov is ignored.
     apply_control(
         SimpleNamespace(
-            topic="sarjy.control",
-            participant=AGENT,
-            data=json.dumps({"type": "wordle.reveal_pending", "value": False}).encode(),
+            topic="sarjy.control", participant=HUMAN, data=b'{"type":"wordle.reveal_pending","value":false}'
         ),
-        reveal,
+        state,
     )
-    assert reveal.pending is True  # agents cannot clear the user's flag
-    apply_control(
-        SimpleNamespace(topic="other", participant=HUMAN, data=b'{"type":"wordle.reveal_pending","value":false}'),
-        reveal,
-    )
-    assert reveal.pending is True
-    apply_control(
-        SimpleNamespace(
-            topic="sarjy.control",
-            participant=HUMAN,
-            data=json.dumps({"type": "wordle.reveal_pending", "value": False}).encode(),
-        ),
-        reveal,
-    )
-    assert reveal.pending is False
+    assert state.pending is True
+    apply_control(packet(HUMAN, None), state)
+    assert state.pending is False
 
 
 def agent_for(backend, is_command=None):
     return SarjyAgent(
         backend,
-        {"llm": {"provider": "openai_direct"}, "max_output_tokens": 128},
+        {"llm": {"provider": "deepseek_direct"}, "max_output_tokens": 128},
         instructions="Authoritative instructions.",
         is_command=is_command,
     )
@@ -176,7 +198,7 @@ def test_recognized_command_never_reaches_conversational_generation(monkeypatch)
             await agent.on_user_turn_completed(None, command)
             assert posted == []
             assert agent.suppressed == {"m1"}
-            monkeypatch.setattr(agent, "_stream_with_fallback", fail_stream)
+            monkeypatch.setattr(agent, "_stream_reply", fail_stream)
             chunks = [chunk async for chunk in agent.llm_node(llm.ChatContext(items=[command]), [], None)]
             assert chunks == []
             assert agent.suppressed == set()
@@ -208,7 +230,7 @@ def test_voice_request_is_not_suppressed_when_no_game_is_open():
     asyncio.run(run())
 
 
-def test_reveal_confirmation_is_suppressed_only_while_pending(monkeypatch):
+def test_a_yes_or_no_is_suppressed_only_while_pending(monkeypatch):
     posted: list[str] = []
 
     def backend(request):
@@ -222,8 +244,8 @@ def test_reveal_confirmation_is_suppressed_only_while_pending(monkeypatch):
     async def run():
         async with httpx.AsyncClient(base_url="http://test", transport=httpx.MockTransport(backend)) as client:
             state = {"pending": False}
-            agent = agent_for(client, is_command=lambda text: is_wordle_command(text, reveal_pending=state["pending"]))
-            monkeypatch.setattr(agent, "_stream_with_fallback", fail_stream)
+            agent = agent_for(client, is_command=lambda text: is_wordle_command(text, answer_pending=state["pending"]))
+            monkeypatch.setattr(agent, "_stream_reply", fail_stream)
 
             yes = llm.ChatMessage(id="y1", role="user", content=["yes"])
             await agent.on_user_turn_completed(None, yes)
@@ -254,9 +276,9 @@ def test_reset_phrases_are_suppressed_without_a_model_call_and_confirmation_foll
             state = {"pending": False}
             agent = agent_for(
                 client,
-                is_command=lambda text: is_wordle_command(text, reveal_pending=state["pending"], wordle_active=True),
+                is_command=lambda text: is_wordle_command(text, answer_pending=state["pending"], wordle_active=True),
             )
-            monkeypatch.setattr(agent, "_stream_with_fallback", fail_stream)
+            monkeypatch.setattr(agent, "_stream_reply", fail_stream)
             for index, text in enumerate(("reset the game", "Restart Wordle", "start over", "start the game over")):
                 await agent.on_user_turn_completed(None, llm.ChatMessage(id=f"r{index}", role="user", content=[text]))
                 assert agent.suppressed == {f"r{index}"}
@@ -273,10 +295,10 @@ def test_reset_phrases_are_suppressed_without_a_model_call_and_confirmation_foll
     asyncio.run(run())
 
 
-def test_pending_action_control_accepts_reveal_and_reset_from_humans_only(monkeypatch):
+def test_pending_action_control_accepts_reset_and_guess_from_humans_only(monkeypatch):
     # These cases check the flag itself; the grace window after a clear has its own test.
     monkeypatch.setattr("main.PENDING_GRACE_SECONDS", 0.0)
-    state = RevealState()
+    state = WordleClientState()
 
     def packet(participant, value):
         data = json.dumps({"type": "wordle.pending", "value": value}).encode()
@@ -288,8 +310,11 @@ def test_pending_action_control_accepts_reveal_and_reset_from_humans_only(monkey
     assert state.pending is True
     apply_control(packet(HUMAN, None), state)
     assert state.pending is False
+    apply_control(packet(HUMAN, "reset"), state)
+    # Giving up is answered with a hint now, so "reveal" is no longer a yes/no the client waits on.
     apply_control(packet(HUMAN, "reveal"), state)
-    assert state.pending is True
+    assert state.pending is False
+    apply_control(packet(HUMAN, "reset"), state)
     apply_control(packet(HUMAN, "delete_everything"), state)
     assert state.pending is False
 
@@ -297,14 +322,14 @@ def test_pending_action_control_accepts_reveal_and_reset_from_humans_only(monkey
 def test_a_pending_guess_hands_yes_and_no_to_the_client(monkeypatch):
     # These cases check the flag itself; the grace window after a clear has its own test.
     monkeypatch.setattr("main.PENDING_GRACE_SECONDS", 0.0)
-    state = RevealState()
+    state = WordleClientState()
     state.active = True
     pending = lambda value: SimpleNamespace(  # noqa: E731
         topic="sarjy.control", participant=HUMAN, data=json.dumps({"type": "wordle.pending", "value": value}).encode()
     )
     apply_control(pending("guess"), state)
     assert state.pending is True
-    assert is_wordle_command("yes", reveal_pending=state.pending, wordle_active=True)
+    assert is_wordle_command("yes", answer_pending=state.pending, wordle_active=True)
     apply_control(pending(None), state)
     assert state.pending is False
 
@@ -312,7 +337,7 @@ def test_a_pending_guess_hands_yes_and_no_to_the_client(monkeypatch):
 def test_yes_stays_with_the_client_briefly_after_it_clears_the_pending_flag(monkeypatch):
     clock = {"now": 100.0}
     monkeypatch.setattr("main.time.monotonic", lambda: clock["now"])
-    state = RevealState()
+    state = WordleClientState()
     state.active = True
     pending = lambda value: SimpleNamespace(  # noqa: E731
         topic="sarjy.control", participant=HUMAN, data=json.dumps({"type": "wordle.pending", "value": value}).encode()
@@ -322,7 +347,7 @@ def test_yes_stays_with_the_client_briefly_after_it_clears_the_pending_flag(monk
     apply_control(pending(None), state)
     clock["now"] += 1.0
     assert state.pending is True
-    assert is_wordle_command("yes", reveal_pending=state.pending, wordle_active=True)
+    assert is_wordle_command("yes", answer_pending=state.pending, wordle_active=True)
     clock["now"] += 1.0
     assert state.pending is False
 
@@ -330,7 +355,7 @@ def test_yes_stays_with_the_client_briefly_after_it_clears_the_pending_flag(monk
 def test_closing_the_popup_ends_the_yes_no_grace_at_once(monkeypatch):
     clock = {"now": 100.0}
     monkeypatch.setattr("main.time.monotonic", lambda: clock["now"])
-    state = RevealState()
+    state = WordleClientState()
     state.active = True
     control = lambda kind, value: SimpleNamespace(  # noqa: E731
         topic="sarjy.control", participant=HUMAN, data=json.dumps({"type": kind, "value": value}).encode()
@@ -340,11 +365,11 @@ def test_closing_the_popup_ends_the_yes_no_grace_at_once(monkeypatch):
     apply_control(control("wordle.active", False), state)
     # A "yes" right after closing Wordle is conversation again (e.g. answering a memory question).
     assert state.pending is False
-    assert not is_wordle_command("yes", reveal_pending=state.pending, wordle_active=state.active)
+    assert not is_wordle_command("yes", answer_pending=state.pending, wordle_active=state.active)
 
 
 def test_a_stale_guess_flag_after_closing_never_claims_a_yes():
-    state = RevealState()
+    state = WordleClientState()
     state.active = True
     control = lambda kind, value: SimpleNamespace(  # noqa: E731
         topic="sarjy.control", participant=HUMAN, data=json.dumps({"type": kind, "value": value}).encode()
@@ -354,18 +379,18 @@ def test_a_stale_guess_flag_after_closing_never_claims_a_yes():
     apply_control(control("wordle.active", False), state)
     apply_control(control("wordle.pending", "guess"), state)
     assert state.pending is False
-    assert not is_wordle_command("yes", reveal_pending=state.pending, wordle_active=state.active)
+    assert not is_wordle_command("yes", answer_pending=state.pending, wordle_active=state.active)
     # Reopening the popup does not revive the stale guess flag.
     apply_control(control("wordle.active", True), state)
     assert state.pending is False
     apply_control(control("wordle.active", False), state)
-    # A reveal asked with the popup closed is still the client's to answer.
-    apply_control(control("wordle.pending", "reveal"), state)
+    # A reset asked with the popup closed is still the client's to answer.
+    apply_control(control("wordle.pending", "reset"), state)
     assert state.pending is True
 
 
 def test_call_commands_reach_the_command_endpoint_while_wordle_is_open():
-    state = RevealState()
+    state = WordleClientState()
     apply_control(
         SimpleNamespace(
             topic="sarjy.control",

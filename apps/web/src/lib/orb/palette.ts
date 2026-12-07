@@ -148,26 +148,19 @@ export const ORB_STATE_COLORS: Record<ThemeName, OrbStateColors> = {
   light: {
     memory: '#ffd37e',
     confirmation: '#ffd37e',
-    error: '#c94767',
-    muted: '#4d678a',
-    disconnected: '#4d678a',
+    error: '#c43d5f',
+    muted: '#575c66',
+    disconnected: '#575c66',
   },
   dark: {
     memory: '#ffd37e',
     confirmation: '#ffd37e',
-    error: '#ff7d9d',
-    muted: '#a6b6dc',
-    disconnected: '#a6b6dc',
+    error: '#ff7a93',
+    muted: '#aeb3bc',
+    disconnected: '#aeb3bc',
   },
 };
 
 export function orbStateColors(theme: ThemeName): OrbStateColors {
   return ORB_STATE_COLORS[theme];
 }
-
-/** Page background per theme (`--bg-app`), for contrast/fallback decisions. */
-export const THEME_BACKGROUND: Record<ThemeName, string> = {
-  // Deliberately deeper than the kit's #eaf6ff: the orb washed out against it.
-  light: '#dceaf7',
-  dark: '#080f29',
-};

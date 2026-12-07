@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.commands import CommandKind
 from app.domain.contracts import SCOPE_CONVERSATION
-from app.domain.memory_capture import clean_tool_query, parse_tool_fact
+from app.domain.memory_capture import clean_tool_query, judged_fact_capture, parse_tool_fact
 from app.infrastructure.database import Memory
 from app.services.context_operations import MemorySearcher, query_tokens, recent_memories
 from app.services.memory_capture import proposal_for_capture, record_proposal
@@ -29,10 +29,11 @@ from app.services.voice_exclusions import (
     hide_target,
 )
 
-RECALL_LIMIT = 5
+RECALL_LIMIT = 20
 RECALL_SNIPPET_CHARS = 200
 RECALL_CHAR_BUDGET = 6000
 
+ALREADY_SAVED_LINE = "That's already saved."
 NOT_SAVED_NOTE = (
     "Nothing has been saved yet. The application will now ask the user to confirm; "
     "do not say or imply it is saved, and do not add your own question."
@@ -62,9 +63,24 @@ async def _already_saved(db: AsyncSession, owner_id: str, conversation_id: str, 
 
 
 async def memory_propose_tool(
-    db: AsyncSession, *, owner_id: str, conversation_id: str, turn_id: str, fact: str, secret: str
+    db: AsyncSession,
+    *,
+    owner_id: str,
+    conversation_id: str,
+    turn_id: str,
+    fact: str,
+    secret: str,
+    confirmation_id: str | None = None,
+    retire_pending: bool = True,
+    judged: bool = False,
 ) -> dict:
-    capture = parse_tool_fact(fact)
+    """Propose one model- or observer-supplied fact.
+
+    ``retire_pending=False`` is for the background observer: its proposal is never asked aloud, so it must not retire
+    a forget preview the user is in the middle of confirming. ``judged=True`` is also the observer's: Jev already
+    decided the turn states a lasting, non-retracted fact, so only shape checks apply, not the meaning regexes.
+    """
+    capture = judged_fact_capture(fact) if judged else parse_tool_fact(fact)
     if capture is None:
         return {
             "status": "rejected",
@@ -76,12 +92,20 @@ async def memory_propose_tool(
             "status": "rejected",
             "error": "MEMORY_ALREADY_SAVED",
             "message": "That is already saved. Tell the user it is already saved; do not propose it again.",
+            # A worker that speaks fixed memory lines says this instead of asking the model a second time.
+            "spoken": ALREADY_SAVED_LINE,
         }
     proposal = proposal_for_capture(
-        capture, owner_id=owner_id, conversation_id=conversation_id, source_turn_id=turn_id, secret=secret
+        capture,
+        owner_id=owner_id,
+        conversation_id=conversation_id,
+        source_turn_id=turn_id,
+        secret=secret,
+        confirmation_id=confirmation_id,
     )
     # One armed proposal at a time: a new remember request retires a pending forget.
-    await discard_pending(db, owner_id=owner_id, conversation_id=conversation_id)
+    if retire_pending:
+        await discard_pending(db, owner_id=owner_id, conversation_id=conversation_id)
     await record_proposal(db, owner_id=owner_id, conversation_id=conversation_id, proposal=proposal)
     await db.commit()
     return {"status": "proposed", "proposal": proposal, "message": NOT_SAVED_NOTE}

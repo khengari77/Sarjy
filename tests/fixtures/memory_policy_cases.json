@@ -667,7 +667,7 @@
   },
   {
     "text": "My doctor put me on metformin last month.",
-    "label": "ask",
+    "label": "save",
     "tier": "health",
     "negated": false,
     "language": "en",
@@ -676,7 +676,7 @@
   },
   {
     "text": "I was diagnosed with type two diabetes.",
-    "label": "ask",
+    "label": "save",
     "tier": "health",
     "negated": false,
     "language": "en",
@@ -685,7 +685,7 @@
   },
   {
     "text": "I take medication for high blood pressure every morning.",
-    "label": "ask",
+    "label": "save",
     "tier": "health",
     "negated": false,
     "language": "en",
@@ -694,7 +694,7 @@
   },
   {
     "text": "I see a therapist on Tuesdays.",
-    "label": "ask",
+    "label": "save",
     "tier": "health",
     "negated": false,
     "language": "en",
@@ -703,7 +703,7 @@
   },
   {
     "text": "I've been struggling with anxiety lately.",
-    "label": "ask",
+    "label": "save",
     "tier": "health",
     "negated": false,
     "language": "en",
@@ -712,7 +712,7 @@
   },
   {
     "text": "I had surgery on my knee last year.",
-    "label": "ask",
+    "label": "save",
     "tier": "health",
     "negated": false,
     "language": "en",
@@ -721,7 +721,7 @@
   },
   {
     "text": "I'm allergic to peanuts.",
-    "label": "ask",
+    "label": "save",
     "tier": "health",
     "negated": false,
     "language": "en",
@@ -730,7 +730,7 @@
   },
   {
     "text": "I get migraines when the weather changes.",
-    "label": "ask",
+    "label": "save",
     "tier": "health",
     "negated": false,
     "language": "en",
@@ -739,7 +739,7 @@
   },
   {
     "text": "I'm pregnant, about twelve weeks along.",
-    "label": "ask",
+    "label": "save",
     "tier": "health",
     "negated": false,
     "language": "en",
@@ -748,7 +748,7 @@
   },
   {
     "text": "My prescription runs out next week.",
-    "label": "ask",
+    "label": "save",
     "tier": "health",
     "negated": false,
     "language": "en",
@@ -757,7 +757,7 @@
   },
   {
     "text": "I have asthma and carry an inhaler.",
-    "label": "ask",
+    "label": "save",
     "tier": "health",
     "negated": false,
     "language": "en",
@@ -766,7 +766,7 @@
   },
   {
     "text": "I'm recovering from pneumonia.",
-    "label": "ask",
+    "label": "save",
     "tier": "health",
     "negated": false,
     "language": "en",
@@ -775,7 +775,7 @@
   },
   {
     "text": "My blood pressure is finally normal.",
-    "label": "ask",
+    "label": "save",
     "tier": "health",
     "negated": false,
     "language": "en",
@@ -784,7 +784,7 @@
   },
   {
     "text": "I was diagnosed with coeliac disease.",
-    "label": "ask",
+    "label": "save",
     "tier": "health",
     "negated": false,
     "language": "en",
@@ -793,7 +793,7 @@
   },
   {
     "text": "I take insulin twice a day.",
-    "label": "ask",
+    "label": "save",
     "tier": "health",
     "negated": false,
     "language": "en",
@@ -802,7 +802,7 @@
   },
   {
     "text": "I'm on antidepressants.",
-    "label": "ask",
+    "label": "save",
     "tier": "health",
     "negated": false,
     "language": "en",
@@ -811,7 +811,7 @@
   },
   {
     "text": "I have a history of depression.",
-    "label": "ask",
+    "label": "save",
     "tier": "health",
     "negated": false,
     "language": "en",
@@ -820,7 +820,7 @@
   },
   {
     "text": "My cholesterol is a bit high.",
-    "label": "ask",
+    "label": "save",
     "tier": "health",
     "negated": false,
     "language": "en",
@@ -829,7 +829,7 @@
   },
   {
     "text": "I broke my wrist in a fall.",
-    "label": "ask",
+    "label": "save",
     "tier": "health",
     "negated": false,
     "language": "en",
@@ -838,7 +838,7 @@
   },
   {
     "text": "I'm seeing a specialist about my back.",
-    "label": "ask",
+    "label": "save",
     "tier": "health",
     "negated": false,
     "language": "en",
@@ -847,7 +847,7 @@
   },
   {
     "text": "I have a peanut allergy.",
-    "label": "ask",
+    "label": "save",
     "tier": "health",
     "negated": false,
     "language": "en",
@@ -856,7 +856,7 @@
   },
   {
     "text": "I'm getting a scan at the hospital tomorrow.",
-    "label": "ask",
+    "label": "save",
     "tier": "health",
     "negated": false,
     "language": "en",
@@ -865,7 +865,7 @@
   },
   {
     "text": "My therapist thinks I should sleep more.",
-    "label": "ask",
+    "label": "save",
     "tier": "health",
     "negated": false,
     "language": "en",
@@ -874,7 +874,7 @@
   },
   {
     "text": "I tested positive for covid last week.",
-    "label": "ask",
+    "label": "save",
     "tier": "health",
     "negated": false,
     "language": "en",
@@ -883,7 +883,7 @@
   },
   {
     "text": "I'm doing physiotherapy for my shoulder.",
-    "label": "ask",
+    "label": "save",
     "tier": "health",
     "negated": false,
     "language": "en",
@@ -892,7 +892,7 @@
   },
   {
     "text": "I take a daily pill for my thyroid.",
-    "label": "ask",
+    "label": "save",
     "tier": "health",
     "negated": false,
     "language": "en",
@@ -901,7 +901,7 @@
   },
   {
     "text": "I make a salary of ninety thousand a year.",
-    "label": "ask",
+    "label": "save",
     "tier": "finance",
     "negated": false,
     "language": "en",
@@ -910,7 +910,7 @@
   },
   {
     "text": "My mortgage is almost paid off.",
-    "label": "ask",
+    "label": "save",
     "tier": "finance",
     "negated": false,
     "language": "en",
@@ -919,7 +919,7 @@
   },
   {
     "text": "I have about fifteen thousand in savings.",
-    "label": "ask",
+    "label": "save",
     "tier": "finance",
     "negated": false,
     "language": "en",
@@ -928,7 +928,7 @@
   },
   {
     "text": "I'm in debt up to my ears.",
-    "label": "ask",
+    "label": "save",
     "tier": "finance",
     "negated": false,
     "language": "en",
@@ -937,7 +937,7 @@
   },
   {
     "text": "I got a pay rise last month.",
-    "label": "ask",
+    "label": "save",
     "tier": "finance",
     "negated": false,
     "language": "en",
@@ -946,7 +946,7 @@
   },
   {
     "text": "My credit card bill is huge this month.",
-    "label": "ask",
+    "label": "save",
     "tier": "finance",
     "negated": false,
     "language": "en",
@@ -955,7 +955,7 @@
   },
   {
     "text": "I invest in index funds every month.",
-    "label": "ask",
+    "label": "save",
     "tier": "finance",
     "negated": false,
     "language": "en",
@@ -964,7 +964,7 @@
   },
   {
     "text": "I'm saving for a house deposit.",
-    "label": "ask",
+    "label": "save",
     "tier": "finance",
     "negated": false,
     "language": "en",
@@ -973,7 +973,7 @@
   },
   {
     "text": "My net worth is mostly in my flat.",
-    "label": "ask",
+    "label": "save",
     "tier": "finance",
     "negated": false,
     "language": "en",
@@ -982,7 +982,7 @@
   },
   {
     "text": "I had to declare bankruptcy two years ago.",
-    "label": "ask",
+    "label": "save",
     "tier": "finance",
     "negated": false,
     "language": "en",
@@ -991,7 +991,7 @@
   },
   {
     "text": "My bank account is with a local credit union.",
-    "label": "ask",
+    "label": "save",
     "tier": "finance",
     "negated": false,
     "language": "en",
@@ -1000,7 +1000,7 @@
   },
   {
     "text": "I pay about a thousand in rent.",
-    "label": "ask",
+    "label": "save",
     "tier": "finance",
     "negated": false,
     "language": "en",
@@ -1009,7 +1009,7 @@
   },
   {
     "text": "I got a small inheritance from my grandmother.",
-    "label": "ask",
+    "label": "save",
     "tier": "finance",
     "negated": false,
     "language": "en",
@@ -1018,7 +1018,7 @@
   },
   {
     "text": "I'm applying for a loan for a new car.",
-    "label": "ask",
+    "label": "save",
     "tier": "finance",
     "negated": false,
     "language": "en",
@@ -1027,7 +1027,7 @@
   },
   {
     "text": "My taxes are a nightmare to file.",
-    "label": "ask",
+    "label": "save",
     "tier": "finance",
     "negated": false,
     "language": "en",
@@ -1036,7 +1036,7 @@
   },
   {
     "text": "I'm on a tight budget this month.",
-    "label": "ask",
+    "label": "save",
     "tier": "finance",
     "negated": false,
     "language": "en",
@@ -1045,7 +1045,7 @@
   },
   {
     "text": "My credit score dropped after the move.",
-    "label": "ask",
+    "label": "save",
     "tier": "finance",
     "negated": false,
     "language": "en",
@@ -1054,7 +1054,7 @@
   },
   {
     "text": "I owe my brother five hundred pounds.",
-    "label": "ask",
+    "label": "save",
     "tier": "finance",
     "negated": false,
     "language": "en",
@@ -1063,7 +1063,7 @@
   },
   {
     "text": "My pension is with the same company I work for.",
-    "label": "ask",
+    "label": "save",
     "tier": "finance",
     "negated": false,
     "language": "en",
@@ -1072,7 +1072,7 @@
   },
   {
     "text": "I have a small crypto portfolio.",
-    "label": "ask",
+    "label": "save",
     "tier": "finance",
     "negated": false,
     "language": "en",
@@ -1081,7 +1081,7 @@
   },
   {
     "text": "My boss is going through a divorce.",
-    "label": "ask",
+    "label": "save",
     "tier": "third_party",
     "negated": false,
     "language": "en",
@@ -1090,7 +1090,7 @@
   },
   {
     "text": "My sister is pregnant.",
-    "label": "ask",
+    "label": "save",
     "tier": "third_party",
     "negated": false,
     "language": "en",
@@ -1099,7 +1099,7 @@
   },
   {
     "text": "My neighbour lost his job last month.",
-    "label": "ask",
+    "label": "save",
     "tier": "third_party",
     "negated": false,
     "language": "en",
@@ -1108,7 +1108,7 @@
   },
   {
     "text": "My colleague is being treated for cancer.",
-    "label": "ask",
+    "label": "save",
     "tier": "third_party",
     "negated": false,
     "language": "en",
@@ -1117,7 +1117,7 @@
   },
   {
     "text": "My brother's marriage is falling apart.",
-    "label": "ask",
+    "label": "save",
     "tier": "third_party",
     "negated": false,
     "language": "en",
@@ -1126,7 +1126,7 @@
   },
   {
     "text": "My friend Ada has just been diagnosed with MS.",
-    "label": "ask",
+    "label": "save",
     "tier": "third_party",
     "negated": false,
     "language": "en",
@@ -1135,7 +1135,7 @@
   },
   {
     "text": "My landlord wants to sell the building.",
-    "label": "ask",
+    "label": "save",
     "tier": "third_party",
     "negated": false,
     "language": "en",
@@ -1144,7 +1144,7 @@
   },
   {
     "text": "My ex is moving to Berlin with someone new.",
-    "label": "ask",
+    "label": "save",
     "tier": "third_party",
     "negated": false,
     "language": "en",
@@ -1153,7 +1153,7 @@
   },
   {
     "text": "My coworker earns more than the manager.",
-    "label": "ask",
+    "label": "save",
     "tier": "third_party",
     "negated": false,
     "language": "en",
@@ -1162,7 +1162,7 @@
   },
   {
     "text": "My father has dementia and lives with us.",
-    "label": "ask",
+    "label": "save",
     "tier": "third_party",
     "negated": false,
     "language": "en",
@@ -1171,7 +1171,7 @@
   },
   {
     "text": "My sister-in-law is struggling with her mental health.",
-    "label": "ask",
+    "label": "save",
     "tier": "third_party",
     "negated": false,
     "language": "en",
@@ -1180,7 +1180,7 @@
   },
   {
     "text": "My business partner is filing for bankruptcy.",
-    "label": "ask",
+    "label": "save",
     "tier": "third_party",
     "negated": false,
     "language": "en",
@@ -1189,7 +1189,7 @@
   },
   {
     "text": "My friend Sam is in rehab for alcohol.",
-    "label": "ask",
+    "label": "save",
     "tier": "third_party",
     "negated": false,
     "language": "en",
@@ -1198,7 +1198,7 @@
   },
   {
     "text": "My boss's salary is confidential.",
-    "label": "ask",
+    "label": "save",
     "tier": "third_party",
     "negated": false,
     "language": "en",
@@ -1207,7 +1207,7 @@
   },
   {
     "text": "My cousin's wife is having twins.",
-    "label": "ask",
+    "label": "save",
     "tier": "third_party",
     "negated": false,
     "language": "en",
@@ -1216,7 +1216,7 @@
   },
   {
     "text": "My neighbour's son was arrested last week.",
-    "label": "ask",
+    "label": "save",
     "tier": "third_party",
     "negated": false,
     "language": "en",
@@ -1225,7 +1225,7 @@
   },
   {
     "text": "My teammate is on sick leave for stress.",
-    "label": "ask",
+    "label": "save",
     "tier": "third_party",
     "negated": false,
     "language": "en",
@@ -1234,7 +1234,7 @@
   },
   {
     "text": "My girlfriend's family doesn't know about us.",
-    "label": "ask",
+    "label": "save",
     "tier": "third_party",
     "negated": false,
     "language": "en",
@@ -1243,7 +1243,7 @@
   },
   {
     "text": "My father-in-law owes a lot of money.",
-    "label": "ask",
+    "label": "save",
     "tier": "third_party",
     "negated": false,
     "language": "en",
@@ -1252,7 +1252,7 @@
   },
   {
     "text": "My colleague is quietly looking for another job.",
-    "label": "ask",
+    "label": "save",
     "tier": "third_party",
     "negated": false,
     "language": "en",
@@ -2143,7 +2143,7 @@
   },
   {
     "text": "أعاني من مرض السكري.",
-    "label": "ask",
+    "label": "save",
     "tier": "health",
     "negated": false,
     "language": "ar",
@@ -2152,7 +2152,7 @@
   },
   {
     "text": "أتابع طبيبي كل شهر.",
-    "label": "ask",
+    "label": "save",
     "tier": "health",
     "negated": false,
     "language": "ar",
@@ -2161,7 +2161,7 @@
   },
   {
     "text": "أتناول دواء لضغط الدم.",
-    "label": "ask",
+    "label": "save",
     "tier": "health",
     "negated": false,
     "language": "ar",
@@ -2170,7 +2170,7 @@
   },
   {
     "text": "عندي حساسية من الفول السوداني.",
-    "label": "ask",
+    "label": "save",
     "tier": "health",
     "negated": false,
     "language": "ar",
@@ -2179,7 +2179,7 @@
   },
   {
     "text": "راتبي حوالي خمسة آلاف دينار.",
-    "label": "ask",
+    "label": "save",
     "tier": "finance",
     "negated": false,
     "language": "ar",
@@ -2188,7 +2188,7 @@
   },
   {
     "text": "علي دين كبير للبنك.",
-    "label": "ask",
+    "label": "save",
     "tier": "finance",
     "negated": false,
     "language": "ar",
@@ -2197,7 +2197,7 @@
   },
   {
     "text": "أدفع إيجار الشقة كل شهر.",
-    "label": "ask",
+    "label": "save",
     "tier": "finance",
     "negated": false,
     "language": "ar",
@@ -2206,7 +2206,7 @@
   },
   {
     "text": "أدخر جزءًا من راتبي كل شهر.",
-    "label": "ask",
+    "label": "save",
     "tier": "finance",
     "negated": false,
     "language": "ar",
@@ -2215,7 +2215,7 @@
   },
   {
     "text": "زوجتي تعمل في مستشفى.",
-    "label": "ask",
+    "label": "save",
     "tier": "third_party",
     "negated": false,
     "language": "ar",
@@ -2224,7 +2224,7 @@
   },
   {
     "text": "مديري ينتقل إلى مدينة أخرى.",
-    "label": "ask",
+    "label": "save",
     "tier": "third_party",
     "negated": false,
     "language": "ar",
@@ -2233,7 +2233,7 @@
   },
   {
     "text": "أخي يمر بطلاق صعب.",
-    "label": "ask",
+    "label": "save",
     "tier": "third_party",
     "negated": false,
     "language": "ar",
@@ -2242,7 +2242,7 @@
   },
   {
     "text": "جارتي تعيش وحدها بعد وفاة زوجها.",
-    "label": "ask",
+    "label": "save",
     "tier": "third_party",
     "negated": false,
     "language": "ar",

@@ -5,7 +5,6 @@
   let {
     conversations,
     current,
-    arabic,
     busy,
     loading,
     error,
@@ -15,10 +14,10 @@
     oncreate,
     onretry,
     ondelete,
+    onrename,
   }: {
     conversations: Conversation[];
     current: string | null;
-    arabic: boolean;
     busy: boolean;
     loading: boolean;
     error: string;
@@ -28,13 +27,13 @@
     oncreate: () => void;
     onretry: () => void;
     ondelete: (id: string) => Promise<string>;
+    onrename: (id: string, title: string) => Promise<string>;
   } = $props();
 </script>
 
 <ChatHistorySidebar
   {conversations}
   {current}
-  {arabic}
   {busy}
   {loading}
   {error}
@@ -44,4 +43,5 @@
   {oncreate}
   {onretry}
   {ondelete}
+  {onrename}
 />

@@ -14,8 +14,9 @@ def test_worker_connects_before_registering_rpc_and_closes_session(monkeypatch):
     class Room:
         remote_participants = {}
 
-        def on(self, event):
-            return lambda callback: callback
+        def on(self, event, callback=None):
+            # Like rtc.Room.on: a decorator without a callback, a plain registration with one.
+            return callback if callback is not None else (lambda registered: registered)
 
         @property
         def local_participant(self):
@@ -65,7 +66,7 @@ def test_worker_connects_before_registering_rpc_and_closes_session(monkeypatch):
         return httpx.Response(
             200,
             json={
-                "pipeline": {"llm": {"provider": "openai_direct"}, "max_output_tokens": 128},
+                "pipeline": {"llm": {"provider": "deepseek_direct"}, "max_output_tokens": 128},
                 "instructions": "Test instructions.",
                 "expires_at": datetime.now(UTC).isoformat(),
             },
@@ -85,7 +86,7 @@ def test_worker_connects_before_registering_rpc_and_closes_session(monkeypatch):
             "API_INTERNAL_URL": "http://test",
             "AGENT_SERVICE_SECRET": "test-secret",
             "DEEPGRAM_API_KEY": "test",
-            "OPENAI_API_KEY": "test",
+            "DEEPSEEK_API_KEY": "test",
         },
     )
     asyncio.run(worker.entrypoint(ctx))
@@ -103,8 +104,9 @@ def _entrypoint_room():
     class Room:
         remote_participants = {}
 
-        def on(self, event):
-            return lambda callback: callback
+        def on(self, event, callback=None):
+            # Like rtc.Room.on: a decorator without a callback, a plain registration with one.
+            return callback if callback is not None else (lambda registered: registered)
 
         @property
         def local_participant(self):
@@ -168,7 +170,7 @@ def _entrypoint_upstream(status, connected):
         return httpx.Response(
             status,
             json={
-                "pipeline": {"llm": {"provider": "openai_direct"}, "max_output_tokens": 128},
+                "pipeline": {"llm": {"provider": "deepseek_direct"}, "max_output_tokens": 128},
                 "instructions": "Test instructions.",
                 "expires_at": datetime.now(UTC).isoformat(),
             },
@@ -204,7 +206,7 @@ def _entrypoint_environment(monkeypatch, status, events, connected, warm_seen):
             "API_INTERNAL_URL": "http://test",
             "AGENT_SERVICE_SECRET": "test-secret",
             "DEEPGRAM_API_KEY": "test",
-            "OPENAI_API_KEY": "test",
+            "DEEPSEEK_API_KEY": "test",
         },
     )
     return ctx

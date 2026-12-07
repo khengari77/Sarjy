@@ -14,30 +14,29 @@
 [data-theme='dark'] {
   color-scheme: dark;
 
-  --bg-app: #080f29;
-  --bg-sidebar: #101b3b;
-  --surface-elevated: #19284b;
-  --surface-raised: #1b2853;
-  --surface-hover: #203463;
-  --text-primary: #f3f6ff;
-  --text-muted: #a6b6dc;
-  /* Kit value #2e406b is only 1.66:1 on the sidebar. Lightened to reach 3:1
-     for functional boundaries against every shell surface, including
-     --surface-elevated and --surface-hover. */
-  --border-subtle: #75819d;
-  --accent: #6f5cf2;
-  /* White clears 4.5:1 on the darkened accent fill. */
-  --on-accent: #ffffff;
-  /* Darker fill for hover/active states; white also clears 4.5:1 here. */
-  --accent-hover: #5f4ce0;
+  --bg-app: #0e0f12;
+  --bg-sidebar: #14161a;
+  --surface-elevated: #1c1f24;
+  --surface-raised: #21242a;
+  --surface-hover: #282c33;
+  --text-primary: #f2f3f5;
+  --text-muted: #aeb3bc;
+  /* Graphite (owner's choice, 6 Dec): neutral surfaces, the orb is the only colour.
+     Borders clear 3:1 on every shell surface; text clears 4.5:1. */
+  --border-subtle: #737a86;
+  --accent: #e9ebef;
+  /* The accent is near-white in dark, so text on it is near-black. */
+  --on-accent: #111318;
+  /* Hover/active fill; --on-accent still clears 4.5:1. */
+  --accent-hover: #d4d7dd;
   /* Accent used as foreground text, not as a fill. */
-  --accent-text: #a596ff;
-  --focus-ring: #a8b3ff;
+  --accent-text: #e9ebef;
+  --focus-ring: #c9cdd5;
 
-  --status-success: #57dfb8;
-  --status-error: #ff7d9d;
-  --status-success-text: #57dfb8;
-  --status-error-text: #ffb3bb;
+  --status-success: #4fd1a5;
+  --status-error: #ff7a93;
+  --status-success-text: #5fdcb0;
+  --status-error-text: #ffa8b8;
 
   /* Wordle tiles keep explicit pairs independent of the semantic orb colours.
      Dark fills reproduce origin/main's expressions against dark --bg-app
@@ -47,9 +46,9 @@
        color-mix(in srgb, var(--orb-memory) 55%, var(--bg-app))
          with --orb-memory #e9b454 -> #846a41 */
   --wordle-correct-bg: #307771;
-  --wordle-correct-text: #f3f6ff;
+  --wordle-correct-text: #f2f3f5;
   --wordle-present-bg: #846a41;
-  --wordle-present-text: #f3f6ff;
+  --wordle-present-text: #f2f3f5;
 
   --orb-idle: #4cc9b6;
   --orb-listening: #4da8ff;
@@ -73,6 +72,9 @@
   /* Kit amber: memory/confirmation accents in both themes. */
   --orb-amber: #ffd37e;
 
+  /* The main stage's soft top glow (was a hard-coded blue in shell.css). */
+  --stage-glow: radial-gradient(120% 80% at 50% 0%, #1a1d22 0%, var(--bg-app) 60%);
+
   --radius-control: 12px;
   --radius-panel: 18px;
   --radius-composer: 28px;
@@ -92,9 +94,34 @@
   --header-height: 68px;
   --orb-desktop: 290px;
   --orb-mobile: 220px;
-  --font-size-caption: 12px;
-  --font-size-body: 14px;
-  --font-size-heading: 25px;
+  /* The phone chat screen (≤655px with messages): a docked orb, larger during a call. */
+  --orb-compact: 72px;
+  --orb-call: 140px;
+  /* Type scale: use these, not literal sizes. */
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-md: 15px;
+  --text-lg: 17px;
+  --text-xl: 20px;
+  --text-2xl: 24px;
+  --text-hero: 28px;
+  --font-size-caption: var(--text-xs);
+  --font-size-body: var(--text-md);
+  --font-size-heading: var(--text-2xl);
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --line-tight: 1.25;
+  --line-body: 1.5;
+
+  /* Elevation: one recipe per level. */
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.18);
+  --shadow-md: 0 6px 18px rgb(0 0 0 / 0.22);
+  --shadow-lg: 0 18px 48px rgb(0 0 0 / 0.32);
+  /* Behind dialogs and sheets. */
+  --scrim: rgb(0 0 0 / 0.5);
+  --disabled-opacity: 0.45;
+  --radius-sm: 8px;
 
   --font-ui:
     Inter, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', 'Noto Sans Arabic',
@@ -107,41 +134,35 @@
 [data-theme='light'] {
   color-scheme: light;
 
-  /* Deeper than the kit's #eaf6ff: the cloud was washing out against a very
-     bright sky. Still a sky tint, but it separates the orb's edges. */
-  --bg-app: #dceaf7;
-  --bg-sidebar: #eaf4fd;
+  /* Graphite light: near-white neutrals; the orb is the only colour. */
+  --bg-app: #f5f5f6;
+  --bg-sidebar: #eeeef0;
   --surface-elevated: #ffffff;
   --surface-raised: #ffffff;
-  --surface-hover: #deedfb;
-  --text-primary: #122d52;
+  --surface-hover: #e9e9ec;
+  --text-primary: #16181d;
   /* Nudged from #526d91 so muted text also clears 4.5:1 on --surface-hover. */
-  --text-muted: #4d678a;
-  /* Kit value #c9def2 is only 1.31:1 on the sidebar. Darkened to reach 3:1
-     for functional boundaries against every shell surface, including
-     --surface-elevated and --surface-hover. */
-  --border-subtle: #72879e;
-  --accent: #1a5fc8;
+  --text-muted: #575c66;
+  --border-subtle: #7d828c;
+  --accent: #1d2027;
   /* White clears 4.5:1 on the accent fill. */
   --on-accent: #ffffff;
   /* Darker fill for hover/active states; white also clears 4.5:1 here. */
-  --accent-hover: #154fa6;
+  --accent-hover: #33373f;
   /* Accent used as foreground text; the fill value itself clears AA on light surfaces. */
-  --accent-text: #1a5fc8;
-  --focus-ring: #185ac4;
+  --accent-text: #1d2027;
+  --focus-ring: #1d2027;
 
-  /* Kit value #15ab7b is only 2.68:1 on --bg-app; this keeps the hue and
-     clears 3:1 for status glyphs. */
-  --status-success: #13976d;
-  --status-error: #c94767;
-  --status-success-text: #0c7653;
-  --status-error-text: #b0365a;
+  --status-success: #14916a;
+  --status-error: #c43d5f;
+  --status-success-text: #0b7553;
+  --status-error-text: #b0334f;
 
   /* Wordle tiles keep explicit pairs independent of the semantic orb colours. */
   --wordle-correct-bg: #0c7653;
   --wordle-correct-text: #ffffff;
   --wordle-present-bg: #e9b454;
-  --wordle-present-text: #122d52;
+  --wordle-present-text: #16181d;
 
   /* Light counterparts for the phase colours. The dark block's bright values
      leak into light otherwise and fall below 4.5:1 as text on light surfaces. */
@@ -163,6 +184,12 @@
   --orb-palette-5: #b5a0ff;
   --orb-palette-6: #d6f6ff;
   --orb-amber: #ffd37e;
+
+  --stage-glow: radial-gradient(120% 80% at 50% 0%, #ffffff 0%, var(--bg-app) 60%);
+  --shadow-sm: 0 1px 2px rgb(16 18 24 / 0.08);
+  --shadow-md: 0 6px 18px rgb(16 18 24 / 0.1);
+  --shadow-lg: 0 18px 48px rgb(16 18 24 / 0.16);
+  --scrim: rgb(16 18 24 / 0.36);
 }
 
 /* System preference applies only until the resolver stamps data-theme. */
@@ -170,27 +197,27 @@
   :root:not([data-theme]) {
     color-scheme: light;
 
-    --bg-app: #eaf6ff;
-    --bg-sidebar: #f3faff;
+    --bg-app: #f5f5f6;
+    --bg-sidebar: #eeeef0;
     --surface-elevated: #ffffff;
     --surface-raised: #ffffff;
-    --surface-hover: #deedfb;
-    --text-primary: #122d52;
-    --text-muted: #4d678a;
-    --border-subtle: #72879e;
-    --accent: #1a5fc8;
+    --surface-hover: #e9e9ec;
+    --text-primary: #16181d;
+    --text-muted: #575c66;
+    --border-subtle: #7d828c;
+    --accent: #1d2027;
     --on-accent: #ffffff;
-    --accent-hover: #154fa6;
-    --accent-text: #1a5fc8;
-    --focus-ring: #185ac4;
-    --status-success: #13976d;
-    --status-error: #c94767;
-    --status-success-text: #0c7653;
-    --status-error-text: #b0365a;
+    --accent-hover: #33373f;
+    --accent-text: #1d2027;
+    --focus-ring: #1d2027;
+    --status-success: #14916a;
+    --status-error: #c43d5f;
+    --status-success-text: #0b7553;
+    --status-error-text: #b0334f;
     --wordle-correct-bg: #0c7653;
     --wordle-correct-text: #ffffff;
     --wordle-present-bg: #e9b454;
-    --wordle-present-text: #122d52;
+    --wordle-present-text: #16181d;
     --orb-idle: #0e7169;
     --orb-listening: #1f5fbf;
     --orb-thinking: #6b4bb5;
@@ -219,6 +246,8 @@
 html,
 body {
   margin: 0;
+  font-size: var(--text-md);
+  line-height: var(--line-body);
   min-height: 100%;
   background: var(--bg-app);
   color: var(--text-primary);
@@ -227,6 +256,16 @@ body {
   transition:
     background-color var(--transition-state),
     color var(--transition-state);
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  font-weight: var(--weight-semibold);
+  line-height: var(--line-tight);
 }
 
 *,

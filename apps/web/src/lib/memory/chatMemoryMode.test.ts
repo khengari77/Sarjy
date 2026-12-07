@@ -30,7 +30,9 @@ it('reports a per-chat override and its effective mode', () => {
   expect(choiceFor(state)).toBe('off');
   expect(effectiveModeText(state)).toBe('Off — this chat only');
   expect(modeLabel(state.effective_memory_mode)).toBe('Off');
-  expect(modeDescription('off')).toBe('Nothing new is saved from this chat.');
+  expect(modeDescription('off')).toBe(
+    'Nothing new is saved to your memory. Sarjy still keeps facts from this chat until you delete it.',
+  );
 });
 
 it('falls back to the override when the effective mode is missing and fails closed on unknown modes', () => {
@@ -40,16 +42,6 @@ it('falls back to the override when the effective mode is missing and fails clos
     effective_memory_mode: 'auto',
   });
   expect(normalizeChatMemory(undefined).effective_memory_mode).toBe('auto');
-});
-
-it('keeps Arabic copy for the effective mode and the two scopes', () => {
-  expect(effectiveModeText({ memory_mode: 'ask', effective_memory_mode: 'ask' }, true)).toBe(
-    'اسأل أولًا — هذه المحادثة فقط',
-  );
-  expect(effectiveModeText({ memory_mode: null, effective_memory_mode: 'auto' }, true)).toBe(
-    'تلقائي — افتراضي الحساب (كل المحادثات)',
-  );
-  expect(modeLabel('off', true)).toBe('إيقاف');
 });
 
 it('clears the override with a null mode and sets a per-chat mode with PUT', async () => {

@@ -7,8 +7,9 @@ from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from action_harness import exclude
 from app.config import Settings
-from app.domain.context import untrusted_data_prefix
+from app.domain.context import DEFAULT_MAX_CHARS, untrusted_data_prefix
 from app.main import create_app as real_create_app
 from fastapi.testclient import TestClient
 from hypothesis import given
@@ -111,7 +112,7 @@ def test_receipt_shape_truncation_and_prompt_hash(tmp_path):
         assert len(body["prompt_sha256"]) == 12
         assert body["history_count"] == 0
         assert body["previous_turn_id"] is None
-        assert body["budget"]["limit_chars"] == 16000
+        assert body["budget"]["limit_chars"] == DEFAULT_MAX_CHARS
         assert body["budget"]["used_chars"] == sum(len(entry["text"]) for entry in body["included"])
         assert body["diff"] == {"added": sorted(context["included_record_ids"]), "removed": []}
         assert all(entry["id"] != "system" for entry in body["included"])
@@ -168,19 +169,9 @@ def test_included_excluded_split_never_leaks_excluded_text(tmp_path):
         add_memory(file, chat, "hidden", "hidden-secret-123", status="hidden")
         add_memory(file, chat, "deleted", "deleted-secret-456", status="deleted")
         add_memory(file, chat, "excluded", "excluded-secret-789", status="hidden")
-        # Make the excluded record active again, then exclude it through the real route.
+        # Make the excluded record active again, then leave a stored conversation exclusion for it.
         sql(file, "UPDATE memories SET status='active' WHERE id='excluded'")
-        proposal = client.post(f"/v1/conversations/{chat}/context/exclusions", json={"memory_ids": ["excluded"]})
-        assert proposal.status_code == 200, proposal.text
-        applied = client.post(
-            f"/v1/conversations/{chat}/context/confirm",
-            json={
-                "proposal": proposal.json()["proposal"],
-                "expected_revision": proposal.json()["revision"],
-                "idempotency_key": "exclude-1",
-            },
-        )
-        assert applied.status_code == 200, applied.text
+        exclude(client, chat, ["excluded"])
 
         headers = add_session(file, chat)
         turn_id, _ = start_turn(client, headers, "r1")
@@ -305,7 +296,9 @@ def test_assistant_turn_falls_back_to_the_preceding_user_snapshot(tmp_path):
         assert body["turn_id"] == assistant_turn
         assert body["prompt_sha256"] != context["canonical_prompt_sha256"][:12] and len(body["prompt_sha256"]) == 12
         included_ids = {entry["id"] for entry in body["included"]}
-        assert included_ids == {value for value in context["included_record_ids"] if value not in ("system", user_turn)}
+        assert included_ids == {
+            value for value in context["included_record_ids"] if value not in ("system", "app_state", user_turn)
+        }
         assert body["previous_turn_id"] is None
 
 

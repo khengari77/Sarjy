@@ -72,6 +72,41 @@ class DeepgramSpeedController:
         return speed
 
 
+class DeepgramVoiceController:
+    """Switch the live Aura-2 voice to the saved one at the next reply (#112, owner 3 Dec).
+
+    The voice comes from the server-compiled turn settings, never from a client or the model, and only a voice in
+    the Deepgram catalogue is applied. ``update_options(model=...)`` changes the model for the next synthesis; audio
+    already being spoken finishes in the old voice. It is called only when the voice changes, since it refreshes the
+    connection pool. Returns the voice now speaking, or ``None`` when the request was not a known voice.
+    """
+
+    def __init__(self, voice_id: str) -> None:
+        self.voice_id = voice_id
+
+    def apply(self, tts: Any, voice_id: object) -> str | None:
+        voice = deepgram_voice(voice_id) if isinstance(voice_id, str) and voice_id else None
+        if voice is None:
+            return None
+        if voice.id != self.voice_id:
+            tts.update_options(model=voice.id)
+            self.voice_id = voice.id
+        return voice.id
+
+
+def built_voice_id(pipeline: dict) -> str:
+    """The voice ``build_tts`` actually speaks with: the configured one, or the default when it is unknown."""
+    choice = pipeline.get("tts") or {}
+    voice_id = choice.get("voice_id")
+    if choice.get("provider") != "deepgram_direct" or deepgram_voice(voice_id) is None:
+        return DEFAULT_DEEPGRAM_VOICE_ID
+    return voice_id
+
+
+def voice_controller_for(pipeline: dict) -> DeepgramVoiceController:
+    return DeepgramVoiceController(built_voice_id(pipeline))
+
+
 def speed_controller_for(pipeline: dict) -> DeepgramSpeedController:
     return DeepgramSpeedController((pipeline.get("tts") or {}).get("voice_id") or "")
 
@@ -79,6 +114,13 @@ def speed_controller_for(pipeline: dict) -> DeepgramSpeedController:
 def tts_budget_provider(pipeline: dict) -> str:
     """Shared-ledger key for TTS; Deepgram Aura-2 is the only provider."""
     return "deepgram_tts"
+
+
+def deepgram_endpoint(credentials: dict[str, str], path: str) -> dict[str, str]:
+    """``base_url`` for a configured Deepgram host (``listen`` or ``speak``); nothing when unset, so the plugin's
+    default host is used exactly as before."""
+    host = credentials.get("DEEPGRAM_API_HOST")
+    return {"base_url": f"https://{host}/v1/{path}"} if host else {}
 
 
 def build_tts(config: dict, credentials: dict[str, str]):
@@ -95,6 +137,7 @@ def build_tts(config: dict, credentials: dict[str, str]):
         encoding="linear16",
         sample_rate=24000,
         api_key=credentials["DEEPGRAM_API_KEY"],
+        **deepgram_endpoint(credentials, "speak"),
     )
 
 
@@ -102,24 +145,9 @@ class OwnedDeepSeekLLM(OwnedClientMixin, openai.LLM):
     pass
 
 
-class OwnedOpenAIResponsesLLM(OwnedClientMixin, openai.responses.LLM):
-    pass
-
-
 def build_llm(config: dict, credentials: dict[str, str], *, client=None):
     choice = config["llm"]
-    if choice["provider"] == "openai_direct" and choice["model"] == "gpt-6-luna":
-        llm = OwnedOpenAIResponsesLLM(
-            owns_client=client is None,
-            model="gpt-6-luna",
-            client=client or openai_sdk.AsyncOpenAI(api_key=credentials["OPENAI_API_KEY"], max_retries=0),
-            use_websocket=False,
-            reasoning={"effort": "none"},
-            service_tier="default",
-            store=False,
-            prompt_cache_breakpoints=False,
-        )
-    elif choice["provider"] == "deepseek_direct" and choice["model"] == "deepseek-flash":
+    if choice["provider"] == "deepseek_direct" and choice["model"] == "deepseek-flash":
         http_client = None
         if client is None:
             http_client = httpx.AsyncClient(
@@ -152,24 +180,14 @@ def build_llm(config: dict, credentials: dict[str, str], *, client=None):
     return llm
 
 
-def build_fallback_llm(credentials: dict[str, str], *, client=None):
-    """Optional OpenAI fallback; absent without an approved OpenAI key."""
-    if not credentials.get("OPENAI_API_KEY"):
-        return None
-    return build_llm(
-        {"llm": {"provider": "openai_direct", "model": "gpt-6-luna"}},
-        credentials,
-        client=client,
-    )
-
-
 def build_providers(config: dict, credentials: dict[str, str]):
-    primary = config["llm"]["provider"]
     return {
         "stt": deepgram.STT(
-            model=config["stt"]["model"], language=config["stt"]["language"], api_key=credentials["DEEPGRAM_API_KEY"]
+            model=config["stt"]["model"],
+            language=config["stt"]["language"],
+            api_key=credentials["DEEPGRAM_API_KEY"],
+            **deepgram_endpoint(credentials, "listen"),
         ),
         "llm": build_llm(config, credentials),
         "tts": build_tts(config, credentials),
-        "fallback_llm": build_fallback_llm(credentials) if primary == "deepseek_direct" else None,
     }

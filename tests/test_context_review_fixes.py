@@ -12,10 +12,10 @@ from test_context_assembly import configured, seed_memories
 
 
 def test_compilation_detaches_nested_configuration_and_validates_actual_messages():
-    original = {"llm": {"provider": "openai_direct", "model": "gpt-6-luna"}, "extra": [{"x": 1}]}
+    original = {"llm": {"provider": "deepseek_direct", "model": "deepseek-flash"}, "extra": [{"x": 1}]}
     context = compile_turn_context(revision=0, instructions="Rules", pipeline=original)
     original["llm"]["model"] = "different"
-    assert context.pipeline_config["llm"]["model"] == "gpt-6-luna"
+    assert context.pipeline_config["llm"]["model"] == "deepseek-flash"
     with pytest.raises(TypeError):
         context.pipeline_config["extra"][0]["x"] = 2
     snapshot = context.to_snapshot()
@@ -25,7 +25,7 @@ def test_compilation_detaches_nested_configuration_and_validates_actual_messages
         validate_assembly(0, context.manifest, snapshot)
     exported = context.to_snapshot()
     exported["pipeline_config"]["llm"]["model"] = "changed"
-    assert context.pipeline_config["llm"]["model"] == "gpt-6-luna"
+    assert context.pipeline_config["llm"]["model"] == "deepseek-flash"
     with pytest.raises(ValueError, match="CONFIG_MISMATCH"):
         validate_assembly(0, context.manifest, exported)
 
@@ -35,7 +35,13 @@ def test_qualified_city_and_unknown_legacy_evidence_fail_closed():
     for city in ["Tripoli", "Tripoli, Libya"]:
         decision = decide_weather_request(city=city, country="LY", user_text="What is the weather?", excluded=blocked)
         assert not decision.allowed and decision.reason == "LOCATION_EXCLUDED"
-    assert not decide_weather_request(city="Tripoli", country="LY", user_text="What is the weather?").allowed
+    # A model-chosen city with no exclusion is allowed; only unknown (legacy) evidence still fails closed.
+    chosen = decide_weather_request(city="Tripoli", country="LY", user_text="What is the weather?")
+    assert chosen.allowed and chosen.source == "model"
+    legacy = decide_weather_request(
+        city="Tripoli", country="LY", user_text="What is the weather?", evidence_known=False
+    )
+    assert not legacy.allowed and legacy.reason == "LOCATION_CONTEXT_REQUIRED"
     assert decide_weather_request(city="Tripoli, Libya", country="LY", user_text="Weather in Tripoli?").allowed
 
 

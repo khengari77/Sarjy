@@ -15,6 +15,7 @@ from main import SarjyAgent
 from turn_metrics import assistant_metrics, build_payload, metric_ms
 
 METRICS_PATH = "/internal/agent/turn/metrics"
+OBSERVE_PATH = "/internal/agent/memory/observe"
 
 
 @pytest.fixture
@@ -179,7 +180,7 @@ def _assistant_message(metrics):
 
 
 def _agent(client):
-    return SarjyAgent(client, {"llm": {"provider": "openai_direct"}, "max_output_tokens": 128}, "Rules")
+    return SarjyAgent(client, {"llm": {"provider": "deepseek_direct"}, "max_output_tokens": 128}, "Rules")
 
 
 def test_payload_uses_stub_sdk_metrics_and_stages():
@@ -237,9 +238,10 @@ def test_worker_sends_once_after_finalize_and_cleans_turn_state():
             assert agent.pending == set()
 
     asyncio.run(run())
-    assert paths[-2:] == ["/internal/agent/turn/finalize", METRICS_PATH]
+    assert paths[-3:] == ["/internal/agent/turn/finalize", METRICS_PATH, OBSERVE_PATH]
     assert paths.count(METRICS_PATH) == 1
-    assert bodies[-1] == {
+    assert bodies[-1] == {"turn_id": "turn-1"}  # the memory observer, after the metrics
+    assert bodies[-2] == {
         "turn_id": "turn-1",
         "stt_ms": 250,
         "eot_ms": 100,
@@ -271,7 +273,8 @@ def test_missing_metrics_are_null_and_a_metrics_failure_does_not_affect_finalize
             assert agent.turn_stages == {}
 
     asyncio.run(run())
-    assert paths == ["/internal/agent/turn/finalize", METRICS_PATH]
+    # A metrics failure affects neither finalize nor the memory observer that follows it.
+    assert paths == ["/internal/agent/turn/finalize", METRICS_PATH, OBSERVE_PATH]
 
 
 def test_second_turn_never_inherits_first_turn_metrics():
@@ -361,18 +364,3 @@ def test_rejected_metrics_are_logged_without_text_and_late_timings_do_not_reopen
         asyncio.run(run())
     assert [r.getMessage() for r in caplog.records if r.name == "root"] == ["Turn metrics submission failed"]
     assert "private words" not in caplog.text
-
-
-def test_model_reservation_is_timed_for_its_own_turn_only():
-    async def run():
-        transport = httpx.MockTransport(lambda request: httpx.Response(200, json={}))
-        async with httpx.AsyncClient(base_url="http://test", transport=transport) as client:
-            agent = _agent(client)
-            agent.current_turn = "turn-1"
-            agent.turn_stages["turn-1"] = {}
-            await agent.reserve("deepgram_tts", 5)
-            assert agent.turn_stages["turn-1"] == {}
-            await agent.reserve("deepseek")
-            assert set(agent.turn_stages["turn-1"]) == {"llm_reserve_ms"}
-
-    asyncio.run(run())

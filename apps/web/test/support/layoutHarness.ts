@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page } from '@playwright/test';
+import { openStoredChat } from './openStoredChat';
 
 export const CHAT = { id: 'c1', title: 'Riyadh weather', revision: 0 };
 
@@ -17,7 +18,12 @@ export const CHANGE_COMMAND = {
 
 export async function mockApi(page: Page, turns: Record<string, unknown>[] = []) {
   await page.route('**/api/v1/demo-session', (route) => route.fulfill({ json: { id: 'owner' } }));
-  await page.route('**/api/v1/conversations', (route) => route.fulfill({ json: [CHAT] }));
+  // GET lists the stored chat; POST is the new conversation Sarjy opens on every load (owner, 2 Dec).
+  await page.route('**/api/v1/conversations', (route) =>
+    route.fulfill({
+      json: route.request().method() === 'GET' ? [CHAT] : { id: 'c-new', title: 'New conversation', revision: 0 },
+    }),
+  );
   await page.route('**/api/v1/conversations/*/turns', (route) => route.fulfill({ json: turns }));
   await page.route('**/api/v1/conversations/*/tool-calls', (route) => route.fulfill({ json: [] }));
   await page.route('**/api/v1/settings', (route) =>
@@ -111,6 +117,8 @@ export async function boot(page: Page, turns: Record<string, unknown>[] = []) {
   // The first test can race a cold Vite compile; hydration needs longer than
   // the 15s default expectation.
   await expect(page.locator('.orb-button')).not.toHaveAttribute('data-renderer', 'static', { timeout: 30_000 });
+  // Turns belong to the stored chat; Sarjy opens on a new conversation, so open it to show them.
+  if (turns.length) await openStoredChat(page, CHAT.title);
 }
 
 export async function startLive(page: Page) {

@@ -4,12 +4,11 @@
   interface Props {
     /** The memory list item's `scope` ('conversation' or 'global'). */
     scope: string;
-    arabic?: boolean;
   }
 
-  let { scope, arabic = false }: Props = $props();
+  let { scope }: Props = $props();
 
-  const badge = $derived(scopeBadge(scope, arabic));
+  const badge = $derived(scopeBadge(scope));
 </script>
 
 <span
@@ -29,7 +28,7 @@
     padding: 2px 8px;
     border-radius: var(--radius-pill);
     border: 1px solid var(--border-subtle);
-    font-size: 11px;
+    font-size: var(--text-xs);
     line-height: 1.6;
     color: var(--text-muted);
     white-space: nowrap;
@@ -40,6 +39,6 @@
   }
 
   .scope-badge[data-scope='global'] {
-    background: color-mix(in srgb, var(--orb-memory) 10%, transparent);
+    background: color-mix(in srgb, var(--text-muted) 10%, transparent);
   }
 </style>

@@ -106,9 +106,10 @@ def test_the_joined_read_does_not_load_the_whole_turn_snapshot(tmp_path):
     ).lower()
     assert "json_extract(turns.snapshot" in joined
     assert "turns.text" in joined
-    # A whole-entity select would also fetch these unused columns and the snapshot blob itself.
+    # A whole-entity select would also fetch these unused columns and the snapshot blob itself. The ask turn's time
+    # is read on purpose, as one labelled column (a call question counts its next turn from it).
     assert "turns.status" not in joined
-    assert "turns.created_at" not in joined
+    assert "turns.created_at as turn_created_at" in joined
 
 
 def test_command_with_a_pending_proposal_supersedes_it(tmp_path):
@@ -153,3 +154,26 @@ def test_the_joined_read_keeps_every_rejection_of_the_guard(tmp_path):
             with closing(sqlite3.connect(file)) as db, db:
                 db.execute("UPDATE voice_sessions SET status='active' WHERE id='session'")
             assert command(turn=assistant[0]).status_code == 404
+
+
+class _SilentJev:
+    """A configured Jev that hears nothing: the reads must not depend on whether Jev is configured."""
+
+    async def classify(self, *, request_id, instruction):
+        return None
+
+
+def test_with_jev_configured_an_ordinary_turn_reads_one_more_row_at_most(tmp_path):
+    # Review of #437: with Jev configured, every turn read the call and memory question rows (3 reads) even with no
+    # question open. One gate read now decides whether any question is in play.
+    file, settings = configured(tmp_path)
+    with TestClient(create_app(settings)) as client:
+        client.app.state.ui_classifier = _SilentJev()
+        client.post("/v1/demo-session")
+        chat = client.post("/v1/conversations").json()["id"]
+        headers = seed(file, chat)
+        turn_id = start_turn(client, headers)
+        with capture_statements() as statements:
+            response = client.post(COMMAND, headers=headers, json={"turn_id": turn_id})
+        assert response.status_code == 200, response.text
+        assert len(statements) <= STATEMENTS_AFTER + 1, statements

@@ -2,13 +2,14 @@
 
 import math
 from collections.abc import Iterable, Mapping
-from typing import TypedDict
+from typing import NotRequired, TypedDict
 
 MAX_METRIC_MS = 120_000
 
 STAGE_FIELDS = (
     "turn_start_ms",
     "command_ms",
+    # Kept in step with the API schema; no longer recorded, since the model is not reserved per call.
     "llm_reserve_ms",
     "tts_reserve_ms",
     "turn_start_server_ms",
@@ -41,6 +42,9 @@ STAGE_FIELDS = (
     "provider_headers_ms",
     "loop_lag_ms",
     "predicted_prefix_hit_pct",
+    "speculation_exact",
+    "speculation_prefix_pct",
+    "speculation_used",
 )
 
 
@@ -79,6 +83,9 @@ class TurnStages(TypedDict, total=False):
     provider_headers_ms: int | None
     loop_lag_ms: int | None
     predicted_prefix_hit_pct: int | None
+    speculation_exact: int | None
+    speculation_prefix_pct: int | None
+    speculation_used: int | None
 
 
 class TurnMetricsPayload(TypedDict):
@@ -89,6 +96,7 @@ class TurnMetricsPayload(TypedDict):
     tts_ttfb_ms: int | None
     ttfa_ms: int | None
     stages: dict[str, int]
+    usage_calls: NotRequired[list[dict[str, int]]]
 
 
 def _seconds_to_ms(value: object) -> int | None:
@@ -128,10 +136,11 @@ def build_payload(
     user_metrics: Mapping[str, object] | None,
     assistant_metrics: Mapping[str, object] | None,
     stages: Mapping[str, int | None],
+    usage_calls: Iterable[Mapping[str, int]] = (),
 ) -> TurnMetricsPayload:
     user = user_metrics or {}
     assistant = assistant_metrics or {}
-    return {
+    payload: TurnMetricsPayload = {
         "turn_id": turn_id,
         "stt_ms": metric_ms(user, "transcription_delay"),
         "eot_ms": metric_ms(user, "end_of_turn_delay"),
@@ -140,3 +149,11 @@ def build_payload(
         "ttfa_ms": metric_ms(assistant, "e2e_latency"),
         "stages": {field: value for field in STAGE_FIELDS if (value := stages.get(field)) is not None},
     }
+    calls = [
+        {"prompt": call["prompt"], "completion": call["completion"], "cached": call.get("cached", 0)}
+        for call in usage_calls
+    ][:16]
+    if calls:
+        # Every model call of the turn (tool follow-ups included); the API charges them to the usage window.
+        payload["usage_calls"] = calls
+    return payload

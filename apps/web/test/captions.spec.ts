@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { openStoredChat } from './support/openStoredChat';
 
 const CHAT = { id: 'c1', title: 'Riyadh weather', revision: 0 };
 const TURNS = [
@@ -12,7 +13,11 @@ async function mockData(
   tools = [{ id: 'tc1', name: 'get_weather', result: { city: 'Riyadh' } }],
 ) {
   await page.route('**/api/v1/demo-session', (route) => route.fulfill({ json: { id: 'owner' } }));
-  await page.route('**/api/v1/conversations', (route) => route.fulfill({ json: [CHAT] }));
+  await page.route('**/api/v1/conversations', (route) =>
+    route.fulfill({
+      json: route.request().method() === 'GET' ? [CHAT] : { id: 'c-new', title: 'New conversation', revision: 0 },
+    }),
+  );
   await page.route('**/api/v1/conversations/*/turns', (route) => route.fulfill({ json: turns }));
   await page.route('**/api/v1/conversations/*/tool-calls', (route) => route.fulfill({ json: tools }));
   await page.route('**/api/v1/settings', (route) =>
@@ -121,6 +126,7 @@ test('the caption shows one quoted assistant line and opens the transcript tab',
   // Below the dock breakpoint the drawer is an overlay, so Escape owns closing.
   await page.setViewportSize({ width: 900, height: 720 });
   await page.goto('/');
+  await openStoredChat(page, 'Riyadh weather');
 
   await expect(page.locator('.orb-button')).toBeVisible();
   const bubble = page.locator('.caption-bubble');
@@ -153,6 +159,7 @@ test('closing the transcript after its opener unmounts focuses a live control', 
   await mockData(page);
   await page.setViewportSize({ width: 900, height: 720 });
   await page.goto('/');
+  await openStoredChat(page, 'Riyadh weather');
 
   const bubble = page.locator('.caption-bubble');
   await expect(bubble).toHaveCount(1);
@@ -175,9 +182,12 @@ test('closing the transcript after its opener unmounts focuses a live control', 
 test('tool results render only in the transcript tab, never on the stage or as raw payloads', async ({ page }) => {
   await mockData(page);
   await page.goto('/');
+  await openStoredChat(page, 'Riyadh weather');
 
-  // Audit detail belongs in the full transcript, not under the live answer.
-  await expect(page.getByText('Checked weather · Riyadh')).toHaveCount(0);
+  // Audit detail belongs in the full transcript, not under the live answer. The closed drawer keeps the transcript tab
+  // mounted (hidden), so the line may exist there, but never visibly and never on the stage.
+  await expect(page.locator('main').getByText('Checked weather · Riyadh')).toHaveCount(0);
+  await expect(page.getByText('Checked weather · Riyadh').filter({ visible: true })).toHaveCount(0);
   await expect(page.locator('pre')).toHaveCount(0);
 
   await page.locator('.caption-bubble').click();
@@ -267,7 +277,7 @@ test('a voice-catalog failure stays in the settings panel and leaves the orb liv
   await startCall(page);
 
   await page.getByRole('button', { name: 'Show settings and transcript', exact: true }).click();
-  await page.getByRole('button', { name: 'Load voices / Search', exact: true }).click();
+  await page.getByRole('button', { name: 'Find voices', exact: true }).click();
   await expect(page.locator('.voice-error')).toBeVisible();
   await expect(page.locator('.status-line')).toHaveAttribute('data-phase', 'listening');
   await expect(page.locator('[data-code="API_UNAVAILABLE"]')).toHaveCount(0);

@@ -69,6 +69,10 @@ def test_committed_workflow_preserves_service_and_required_gates():
         "regression environment check must run before the migration step it gates"
     )
 
-    commands = [step.get("run", "") for step in workflow["jobs"]["checks"]["steps"]]
-    assert "pnpm --dir apps/web test:deadline" in commands
-    assert "pnpm --dir apps/web test:smoke-setup" in commands
+    web = [step.get("run", "") for step in workflow["jobs"]["web"]["steps"]]
+    assert "pnpm --dir apps/web test:deadline" in web
+    assert "pnpm --dir apps/web test:smoke-setup" in web
+    python = [step.get("run", "") for step in workflow["jobs"]["python"]["steps"]]
+    assert "bash scripts/check_types.sh" in python
+    # tests/test_web_accounts.py needs the build, so it must come before the suite.
+    assert python.index("pnpm --dir apps/web build") < python.index("uv run pytest -q -n auto")

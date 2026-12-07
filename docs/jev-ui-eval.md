@@ -44,3 +44,16 @@ It is not fixed here, on purpose:
 
 Next step if this matters: grow the figurative set past a few hundred cases before moving any threshold, and report the
 false-trigger and missed-command rates together.
+
+## Lesson stop question (`--lessons`, 2026-12-04)
+
+`--lessons` runs `tests/fixtures/jev_lesson_live_cases.json` instead, with the lesson question asked as it is during
+a lesson (`build_ui_request(..., lesson_active=True)`). `outcome` gives `lesson:stop` when Jev is confident about a
+stop, and the ordinary label otherwise.
+
+The first run (21 cases, with `--tones`) scored 20 of 21:
+- All 10 ways of stopping ("let's leave it there for today", "I've had enough for one day") were heard, at a median
+  of 320 ms.
+- None of the 9 lesson answers, topic questions, "stop, that's wrong" or "stop talking" was taken as a stop.
+- The only miss was "Wait, slow down". Jev answered `none` to the lesson question but took it as "speak slower"
+  (`speed:-`), the existing behaviour, and the fixture now expects that.

@@ -44,8 +44,8 @@ class GenerationCancelled(asyncio.CancelledError):
         self.event = event
 
 
-class ProviderAdapter:
-    cap_field = "max_output_tokens"
+class DeepSeekAdapter:
+    """Streams one attempt from the DeepSeek chat model, the only generation provider."""
 
     def __init__(self, provider: Any) -> None:
         self.provider = provider
@@ -65,14 +65,14 @@ class ProviderAdapter:
         received = False
         kwargs = {} if tool_choice is None else {"tool_choice": tool_choice}
         state = CompletionState()
-        token = completion_state.set(state) if self.cap_field == "max_tokens" else None
+        token = completion_state.set(state)
         buffered_tools: list[GenerationEvent] = []
         try:
             async with self.provider.chat(
                 chat_ctx=context,
                 tools=list(tools),
                 conn_options=APIConnectOptions(max_retry=0),
-                extra_kwargs={self.cap_field: request.response_policy.max_output_tokens},
+                extra_kwargs={"max_tokens": request.response_policy.max_output_tokens},
                 **kwargs,
             ) as stream:
                 async for chunk in stream:
@@ -194,19 +194,3 @@ def livekit_chunk(event: GenerationEvent) -> llm.ChatChunk | None:
     if event.kind == "usage":
         return llm.ChatChunk(id=event.attempt_id, usage=llm.CompletionUsage(**cast(dict[str, Any], dict(event.usage))))
     return None
-
-
-class OpenAIResponsesAdapter(ProviderAdapter):
-    cap_field = "max_output_tokens"
-
-
-class DeepSeekAdapter(ProviderAdapter):
-    cap_field = "max_tokens"
-
-
-def adapter_for(provider: Any, kind: str) -> ProviderAdapter:
-    if kind == "openai_direct":
-        return OpenAIResponsesAdapter(provider)
-    if kind == "deepseek_direct":
-        return DeepSeekAdapter(provider)
-    raise ValueError("UNSUPPORTED_GENERATION_PROVIDER")

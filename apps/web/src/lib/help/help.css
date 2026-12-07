@@ -1,0 +1,33 @@
+.help-body {
+  display: grid;
+  gap: 1rem;
+  align-content: start;
+}
+
+.help-note {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-md);
+}
+
+/* A calm list: a small section label, then the phrases as plain lines (no boxes). */
+.help-section h3 {
+  margin: 0 0 0.35rem;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.help-section ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 0.15rem;
+}
+
+.help-section li {
+  overflow-wrap: anywhere;
+  padding-block: 0.2rem;
+  color: var(--text-primary);
+}

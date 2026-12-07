@@ -1,0 +1,74 @@
+[
+ {
+  "text": "give me another word",
+  "expected": "another"
+ },
+ {
+  "text": "another one please",
+  "expected": "another"
+ },
+ {
+  "text": "can I have a different word",
+  "expected": "another"
+ },
+ {
+  "text": "let's do another round",
+  "expected": "another"
+ },
+ {
+  "text": "next puzzle",
+  "expected": "another"
+ },
+ {
+  "text": "new word please",
+  "expected": "another"
+ },
+ {
+  "text": "I want a fresh word",
+  "expected": "another"
+ },
+ {
+  "text": "let's start again",
+  "expected": "reset"
+ },
+ {
+  "text": "can we start over",
+  "expected": "reset"
+ },
+ {
+  "text": "restart this one",
+  "expected": "reset"
+ },
+ {
+  "text": "wipe the board and let me try this word again",
+  "expected": "reset"
+ },
+ {
+  "text": "how many guesses do I have left",
+  "expected": "status"
+ },
+ {
+  "text": "close Wordle",
+  "expected": "quit"
+ },
+ {
+  "text": "I give up",
+  "expected": "reveal"
+ },
+ {
+  "text": "crane",
+  "expected": "guess"
+ },
+ {
+  "text": "that was fun",
+  "expected": "other"
+ },
+ {
+  "text": "I want another coffee",
+  "expected": "other"
+ },
+ {
+  "text": "tell me another joke",
+  "expected": "other"
+ }
+]

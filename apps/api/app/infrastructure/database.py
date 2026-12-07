@@ -1,7 +1,19 @@
 from datetime import UTC, datetime
 
 from pgvector.sqlalchemy import Vector
-from sqlalchemy import JSON, Boolean, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import (
+    JSON,
+    BigInteger,
+    Boolean,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    text,
+)
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from app.domain.contracts import SCOPE_GLOBAL
@@ -24,7 +36,8 @@ class MemoryCaptureDecision(Base):
     """Durable consent and clarification state for one proposal revision."""
 
     __tablename__ = "memory_capture_decisions"
-    confirmation_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    # Room for the prefixed keys ("memobs:<turn uuid>" is 43 characters), the same width as request_key.
+    confirmation_id: Mapped[str] = mapped_column(String(100), primary_key=True)
     revision: Mapped[int] = mapped_column(Integer, primary_key=True)
     owner_id: Mapped[str] = mapped_column(ForeignKey("identities.id"), index=True)
     conversation_id: Mapped[str] = mapped_column(ForeignKey("conversations.id"), index=True)
@@ -40,53 +53,11 @@ class MemoryCaptureDecision(Base):
     expires_at: Mapped[str] = mapped_column(String(40))
 
 
-class ReviewerInvitation(Base):
-    __tablename__ = "reviewer_invitations"
-    id: Mapped[str] = mapped_column(String(36), primary_key=True)
-    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
-    created_at: Mapped[str] = mapped_column(String(40))
-    # A reviewer credential is always bounded: the service rejects a missing or
-    # past expiry, and the column is NOT NULL as a second line of defence.
-    expires_at: Mapped[str] = mapped_column(String(40))
-    revoked_at: Mapped[str | None] = mapped_column(String(40), nullable=True)
-    max_identities: Mapped[int] = mapped_column(Integer, default=8)
-    identities_created: Mapped[int] = mapped_column(Integer, default=0)
-    # Default retained only to satisfy the NOT NULL column; admission no longer enforces a call cap (#208).
-    max_calls: Mapped[int] = mapped_column(Integer, default=24)
-
-
-class ReviewerAttemptWindow(Base):
-    """Global admission-attempt backstop for one UTC fixed minute."""
-
-    __tablename__ = "reviewer_attempt_windows"
-    minute: Mapped[str] = mapped_column(String(40), primary_key=True)
-    attempts: Mapped[int] = mapped_column(Integer, default=0)
-
-
-class ReviewerSourceAttemptWindow(Base):
-    """Per-source admission-attempt counter for one UTC fixed minute."""
-
-    __tablename__ = "reviewer_source_attempt_windows"
-    source: Mapped[str] = mapped_column(String(64), primary_key=True)
-    minute: Mapped[str] = mapped_column(String(40), primary_key=True)
-    attempts: Mapped[int] = mapped_column(Integer, default=0)
-
-
-class ReviewerCreationWindow(Base):
-    """Per-invitation identity-creation counter for one UTC fixed hour."""
-
-    __tablename__ = "reviewer_creation_windows"
-    invitation_id: Mapped[str] = mapped_column(ForeignKey("reviewer_invitations.id"), primary_key=True)
-    hour: Mapped[str] = mapped_column(String(40), primary_key=True)
-    created: Mapped[int] = mapped_column(Integer, default=0)
-
-
 class Identity(Base):
     __tablename__ = "identities"
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     token_hash: Mapped[str] = mapped_column(String(64), unique=True)
     expires_at: Mapped[str] = mapped_column(String(40))
-    invitation_id: Mapped[str | None] = mapped_column(ForeignKey("reviewer_invitations.id"), nullable=True, index=True)
 
 
 class Account(Base):
@@ -182,6 +153,15 @@ class DevelopmentBudget(Base):
     day: Mapped[str] = mapped_column(String(10), primary_key=True)
     provider: Mapped[str] = mapped_column(String(20), primary_key=True)
     reserved_units: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class UsageWindow(Base):
+    """One rolling usage window per owner; times are epoch seconds so the rollover compares numbers on any database."""
+
+    __tablename__ = "usage_windows"
+    owner_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    window_started_at: Mapped[int] = mapped_column(BigInteger)
+    tokens_used: Mapped[int] = mapped_column(BigInteger, default=0)
 
 
 class Memory(Base):
@@ -306,11 +286,17 @@ class UserSetting(Base):
     approved_voice_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
     response_preference: Mapped[str] = mapped_column(String(20), default="automatic")
     memory_mode: Mapped[str] = mapped_column(String(10), default="auto", server_default="auto")
+    # A wheel-of-emotions speaking tone (app.domain.emotion_wheel.Tone); null is Sarjy's own character.
+    tone: Mapped[str | None] = mapped_column(String(20), nullable=True)
     revision: Mapped[int] = mapped_column(Integer, default=0)
     updated_at: Mapped[str] = mapped_column(String(40), default=now)
     # Set once the full spoken introduction finished playing uninterrupted. Not a user
     # setting: it never bumps ``revision`` and is not part of UserSettings.
     intro_seen_at: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    # First-run "Get started" checklist (not user settings either: they never bump ``revision``).
+    onboarding_steps: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    onboarding_done_at: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    onboarding_skipped_at: Mapped[str | None] = mapped_column(String(40), nullable=True)
 
 
 class WordlePuzzle(Base):
@@ -334,17 +320,40 @@ class WordlePuzzle(Base):
     last_attempt_at: Mapped[str | None] = mapped_column(String(40), nullable=True)
 
 
+# One daily game per owner and puzzle date, and at most one random round in progress per owner (0029).
+WORDLE_DAILY_WHERE = text("kind = 'daily'")
+WORDLE_OPEN_ROUND_WHERE = text("kind = 'random' AND status = 'in_progress'")
+
+
 class WordleGame(Base):
     __tablename__ = "wordle_games"
     __table_args__ = (
-        UniqueConstraint("owner_id", "puzzle_date", name="uq_wordle_games_owner_date"),
+        Index(
+            "uq_wordle_games_owner_daily",
+            "owner_id",
+            "puzzle_date",
+            unique=True,
+            sqlite_where=WORDLE_DAILY_WHERE,
+            postgresql_where=WORDLE_DAILY_WHERE,
+        ),
+        Index(
+            "uq_wordle_games_owner_open_round",
+            "owner_id",
+            unique=True,
+            sqlite_where=WORDLE_OPEN_ROUND_WHERE,
+            postgresql_where=WORDLE_OPEN_ROUND_WHERE,
+        ),
         Index("ix_wordle_games_owner_status", "owner_id", "status"),
         Index("ix_wordle_games_puzzle_date", "puzzle_date"),
     )
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
     owner_id: Mapped[str] = mapped_column(ForeignKey("identities.id"))
+    # The daily puzzle's date; a random round keeps the date of the daily it was started beside.
     puzzle_date: Mapped[str] = mapped_column(String(10))
     status: Mapped[str] = mapped_column(String(20), default="in_progress")
+    kind: Mapped[str] = mapped_column(String(10), default="daily", server_default="daily")
+    # A random round's own answer (never sent while the round is in progress); NULL for a daily game.
+    answer: Mapped[str | None] = mapped_column(String(5), nullable=True)
     created_at: Mapped[str] = mapped_column(String(40), default=now)
     updated_at: Mapped[str] = mapped_column(String(40), default=now)
 
@@ -364,6 +373,47 @@ class WordleGuess(Base):
     marks: Mapped[list] = mapped_column(JSON)
     request_id: Mapped[str] = mapped_column(String(100))
     created_at: Mapped[str] = mapped_column(String(40), default=now)
+
+
+class Lesson(Base):
+    """One teach-me lesson in a conversation (``LESSONS_ENABLED``); at most one is active per conversation."""
+
+    __tablename__ = "lessons"
+    __table_args__ = (Index("ix_lessons_conversation_status", "conversation_id", "status"),)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    owner_id: Mapped[str] = mapped_column(ForeignKey("identities.id"), index=True)
+    conversation_id: Mapped[str] = mapped_column(ForeignKey("conversations.id"))
+    topic: Mapped[str] = mapped_column(String(120))
+    goal: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    # app.domain.lessons.LessonPlan.as_json(); NULL until the map writer has written it.
+    plan: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    steps_done: Mapped[int] = mapped_column(Integer, default=0)
+    status: Mapped[str] = mapped_column(String(20), default="active")
+    created_at: Mapped[str] = mapped_column(String(40), default=now)
+    updated_at: Mapped[str] = mapped_column(String(40), default=now)
+    ended_at: Mapped[str | None] = mapped_column(String(40), nullable=True)
+
+
+class LessonPoint(Base):
+    """One lesson step the learner passed, scheduled for recall in a later call (``LESSONS_ENABLED``)."""
+
+    __tablename__ = "lesson_points"
+    __table_args__ = (
+        UniqueConstraint("lesson_id", "step_index", name="uq_lesson_points_lesson_step"),
+        Index("ix_lesson_points_owner_due", "owner_id", "due_at"),
+    )
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    owner_id: Mapped[str] = mapped_column(ForeignKey("identities.id"))
+    lesson_id: Mapped[str] = mapped_column(ForeignKey("lessons.id"))
+    step_index: Mapped[int] = mapped_column(Integer)
+    topic: Mapped[str] = mapped_column(String(120))
+    point: Mapped[str] = mapped_column(String(400))
+    question: Mapped[str] = mapped_column(String(400))
+    # Leitner box 1 to 4 (app.domain.lesson_reviews.REVIEW_DAYS); due_at is an ISO UTC instant.
+    box: Mapped[int] = mapped_column(Integer, default=1)
+    due_at: Mapped[str] = mapped_column(String(40))
+    created_at: Mapped[str] = mapped_column(String(40), default=now)
+    updated_at: Mapped[str] = mapped_column(String(40), default=now)
 
 
 class SettingRevision(Base):

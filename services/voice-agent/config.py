@@ -10,7 +10,6 @@ WORKER_KEYS = (
     "API_INTERNAL_URL",
     "AGENT_SERVICE_SECRET",
     "DEEPGRAM_API_KEY",
-    "OPENAI_API_KEY",
     "DEEPSEEK_API_KEY",
     "ENDPOINTING_MIN_DELAY_SECONDS",
     "ENDPOINTING_MAX_DELAY_SECONDS",
@@ -18,7 +17,16 @@ WORKER_KEYS = (
     "PREEMPTIVE_GENERATION",
     "VAD_MIN_SILENCE_SECONDS",
     "REASSURANCE_AFTER_SECONDS",
+    "GLOBAL_LIMITS_ENABLED",
+    "MEMORY_BACKGROUND_SAVE",
+    "DEEPGRAM_API_HOST",
+    "EARLY_MEMORY_TOOL",
+    "SPECULATIVE_START",
 )
+
+# Deepgram's global host and its EU host (AWS Frankfurt, same key, same API). Nothing else is accepted: a typo must
+# never send audio to an unknown host.
+DEEPGRAM_HOSTS = frozenset({"api.deepgram.com", "api.eu.deepgram.com"})
 
 FIRST_EVENT_SECONDS_DEFAULT = 2.5
 FIRST_EVENT_SECONDS_MIN = 0.5
@@ -53,6 +61,26 @@ def vad_load_options(values: Mapping[str, str]) -> dict[str, float]:
     if not VAD_MIN_SILENCE_MIN <= seconds <= VAD_MIN_SILENCE_MAX:
         return {}
     return {"min_silence_duration": seconds}
+
+
+def background_memory_save(values: Mapping[str, str]) -> bool:
+    """``MEMORY_BACKGROUND_SAVE`` (default off): finish automatic memory saves after the reply; 1/true turns it on."""
+    return values.get("MEMORY_BACKGROUND_SAVE", "").strip().casefold() in {"1", "true"}
+
+
+def early_memory_tool(values: Mapping[str, str]) -> bool:
+    """``EARLY_MEMORY_TOOL`` (default off): start a forced memory call while the end of turn is still being decided."""
+    return values.get("EARLY_MEMORY_TOOL", "").strip().casefold() in {"1", "true"}
+
+
+def speculative_start(values: Mapping[str, str]) -> bool:
+    """``SPECULATIVE_START`` (default off): start the model from the predicted context while turn/start runs."""
+    return values.get("SPECULATIVE_START", "").strip().casefold() in {"1", "true"}
+
+
+def global_limits_enabled(values: Mapping[str, str]) -> bool:
+    """``GLOBAL_LIMITS_ENABLED`` (default on); "false", "0", "no" or "off" skip every global reservation request."""
+    return values.get("GLOBAL_LIMITS_ENABLED", "").strip().lower() not in {"false", "0", "no", "off"}
 
 
 def reassurance_seconds(values: Mapping[str, str]) -> float:
@@ -97,15 +125,23 @@ def require_values(values: Mapping[str, str], *names: str) -> dict[str, str]:
     return {name: values[name] for name in names}
 
 
-def provider_credentials(values: Mapping[str, str], primary_provider: str) -> dict[str, str]:
-    """Return required primary credentials plus an optional OpenAI fallback key.
+def deepgram_host(values: Mapping[str, str]) -> str | None:
+    """``DEEPGRAM_API_HOST``: unset keeps the plugin's default host; any value outside ``DEEPGRAM_HOSTS`` fails the job."""
+    raw = values.get("DEEPGRAM_API_HOST", "").strip().lower()
+    if not raw:
+        return None
+    if raw not in DEEPGRAM_HOSTS:
+        raise ValueError("DEEPGRAM_API_HOST must be one of: " + ", ".join(sorted(DEEPGRAM_HOSTS)))
+    return raw
 
-    The fallback key is optional: a missing OpenAI key must not block a
-    DeepSeek-primary session, but when it is configured it must reach the
-    provider factory so the fallback can be constructed.
+
+def provider_credentials(values: Mapping[str, str]) -> dict[str, str]:
+    """Return the credentials the primary model and speech need; there is no second generation provider.
+
+    A configured Deepgram host travels with them as ``DEEPGRAM_API_HOST``, so the provider factory sees one mapping.
     """
-    provider_key = "OPENAI_API_KEY" if primary_provider == "openai_direct" else "DEEPSEEK_API_KEY"
-    credentials = require_values(values, "DEEPGRAM_API_KEY", provider_key)
-    if primary_provider == "deepseek_direct" and values.get("OPENAI_API_KEY"):
-        credentials["OPENAI_API_KEY"] = values["OPENAI_API_KEY"]
+    credentials = require_values(values, "DEEPGRAM_API_KEY", "DEEPSEEK_API_KEY")
+    host = deepgram_host(values)
+    if host is not None:
+        credentials["DEEPGRAM_API_HOST"] = host
     return credentials

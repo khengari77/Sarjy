@@ -61,3 +61,5 @@ class EarlyTurn:
         self.retired = False
         self.decided = asyncio.get_running_loop().create_future()  # True once adopted, False once retired
         self.saved: dict = {}  # memory state before the early compile, restored if it is retired
+        self.opening: asyncio.Future | None = None  # the early compile (its turn/start) while it is in flight
+        self.closing: asyncio.Task | None = None  # closes the turn once a retired opening lands; it alone finalizes

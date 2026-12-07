@@ -88,10 +88,21 @@ def test_the_keyword_net_can_only_raise_sensitivity(model_label, net_label):
         ("ورمز التحقق 4567", Sensitivity.CREDENTIAL),
         ("رقم الهوية 1234", Sensitivity.CREDENTIAL),
         ("رقم البطاقة 4567", Sensitivity.CREDENTIAL),
-        ("I make a salary of ninety thousand", Sensitivity.FINANCE),
-        ("أريد بطاقة ائتمان جديدة", Sensitivity.FINANCE),
-        ("my doctor put me on metformin", Sensitivity.HEALTH),
-        ("my boss is called Sam", Sensitivity.THIRD_PARTY),
+        ("my wifi password is fluffy123", Sensitivity.CREDENTIAL),
+        ("my door code is 4412", Sensitivity.CREDENTIAL),
+        ("the gate code: 1990", Sensitivity.CREDENTIAL),
+        ("The password for my email is Sunshine123.", Sensitivity.CREDENTIAL),
+        ("The code to my safe is 1234.", Sensitivity.CREDENTIAL),
+        ("My password manager is great", Sensitivity.NORMAL),
+        # Health, money and other people are Jev's tier question; the floor only blocks secrets.
+        ("I make a salary of ninety thousand", Sensitivity.NORMAL),
+        ("my doctor put me on metformin", Sensitivity.NORMAL),
+        ("my boss is called Sam", Sensitivity.NORMAL),
+        # A bare mention carries no secret; Jev's tier question judges it.
+        ("I forgot my Netflix password", Sensitivity.NORMAL),
+        ("I use a password manager", Sensitivity.NORMAL),
+        ("My code is ready to ship", Sensitivity.NORMAL),
+        ("I collect pin badges", Sensitivity.NORMAL),
         ("my favorite color is blue", Sensitivity.NORMAL),
         ("the token budget is low", Sensitivity.NORMAL),
         ("I live in Benghazi", Sensitivity.NORMAL),
@@ -100,15 +111,35 @@ def test_the_keyword_net_can_only_raise_sensitivity(model_label, net_label):
     ],
 )
 def test_classifier_examples(text, expected):
-    assert classify_sensitivity(text) is expected
+    # The observer's floor: Jev's tier question is also asked there.
+    assert classify_sensitivity(text, jev_checked=True) is expected
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "I use hunter2 as my gmail password",
+        "My gmail password hunter2",
+        "The password I use everywhere is hunter2",
+        "my wifi password's tiger99",
+        "wifi password fluffy123",
+        "I forgot my Netflix password",
+    ],
+)
+def test_without_jev_any_credential_word_blocks(text):
+    # The memory tool, the synchronous auto save, ask-mode confirmation and temporary facts never ask Jev's tier
+    # question, and a value can follow in any word order.
+    assert classify_sensitivity(text) is Sensitivity.CREDENTIAL
 
 
 def test_decisions_for_the_demo_script():
     assert decide("auto", classify_sensitivity("my favorite color is blue"), explicit=True) is Decision.SAVE
-    assert decide("auto", classify_sensitivity("my doctor put me on metformin"), explicit=False) is Decision.ASK
+    # Automatic mode never asks (owner, 2 Dec): a health fact is saved and the app shows Undo.
+    assert decide("auto", classify_sensitivity("my doctor put me on metformin"), explicit=False) is Decision.SAVE
     assert decide("auto", classify_sensitivity("my password is hunter2"), explicit=True) is Decision.SKIP
     assert decide("auto", classify_sensitivity("my openai token is sk-proj-abcd1234"), explicit=True) is Decision.SKIP
-    assert decide("auto", classify_sensitivity("أريد بطاقة ائتمان جديدة"), explicit=True) is Decision.ASK
+    # The policy saves it; the auto-save gate's ``latin_only`` keeps a non-Latin fact from being saved silently.
+    assert decide("auto", classify_sensitivity("أريد بطاقة ائتمان جديدة"), explicit=True) is Decision.SAVE
     assert decide("ask", classify_sensitivity("my favorite color is blue"), explicit=True) is Decision.ASK
     assert decide("off", classify_sensitivity("my favorite color is blue"), explicit=True) is Decision.SKIP
 
@@ -164,12 +195,12 @@ def test_auto_mode_matches_its_documented_table():
     table = {
         (Sensitivity.NORMAL, False): Decision.SAVE,
         (Sensitivity.NORMAL, True): Decision.SAVE,
-        (Sensitivity.THIRD_PARTY, False): Decision.ASK,
+        (Sensitivity.THIRD_PARTY, False): Decision.SAVE,
         (Sensitivity.THIRD_PARTY, True): Decision.SAVE,
-        (Sensitivity.HEALTH, False): Decision.ASK,
-        (Sensitivity.HEALTH, True): Decision.ASK,
-        (Sensitivity.FINANCE, False): Decision.ASK,
-        (Sensitivity.FINANCE, True): Decision.ASK,
+        (Sensitivity.HEALTH, False): Decision.SAVE,
+        (Sensitivity.HEALTH, True): Decision.SAVE,
+        (Sensitivity.FINANCE, False): Decision.SAVE,
+        (Sensitivity.FINANCE, True): Decision.SAVE,
         (Sensitivity.CREDENTIAL, False): Decision.SKIP,
         (Sensitivity.CREDENTIAL, True): Decision.SKIP,
     }
@@ -218,5 +249,6 @@ def test_the_arabic_assignment_marker_must_be_a_whole_word():
     assert classify_sensitivity("كلمة المرور سهو") is Sensitivity.NORMAL
 
 
-def test_the_english_password_net_deliberately_refuses_a_password_manager():
-    assert classify_sensitivity("I use a password manager") is Sensitivity.CREDENTIAL
+def test_the_floor_never_returns_anything_but_normal_or_credential():
+    for text in ("my sister has asthma", "my mortgage is with HSBC", "I take insulin", "my boss is called Sam"):
+        assert classify_sensitivity(text) is Sensitivity.NORMAL

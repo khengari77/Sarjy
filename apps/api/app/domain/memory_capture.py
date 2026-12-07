@@ -103,6 +103,14 @@ _NON_REMEMBERABLE = re.compile(
     r"^\s*(?:don't|do not|never)\s+remember\b|\bnever\s+mind\b|\bforget\s+(?:it|that|this)\b",
     re.IGNORECASE,
 )
+# A trailing save/remember instruction is not part of the fact. Leading
+# "remember that ..." is handled by _EXPLICIT; this covers the ordinary form
+# "My name is X. Save this fact." which would otherwise store the imperative in
+# the subject value. Only after punctuation or "please": "I like to keep it" is a fact, not an instruction.
+_TRAILING_IMPERATIVE = re.compile(
+    r"(?:\s*[,;.!?-]\s*(?:please\s+)?|\s+please\s+)(?:save|remember|store|keep|note)\s+(?:this|that|it)(?:\s+fact)?\s*[.!?]*$",
+    re.IGNORECASE,
+)
 _QUOTED = re.compile(r'^\s*["“\'].*["”\']\s*$', re.DOTALL)
 _ORDINARY = (
     (re.compile(r"^i\s+(?:really\s+)?(?:prefer|like|love|enjoy)\s+(?P<value>.+)$", re.IGNORECASE), "preference"),
@@ -274,6 +282,9 @@ def parse_capture(text: str) -> MemoryCapture | None:
     candidate = _normalize(text)
     if not candidate or len(candidate) > MAX_CAPTURE_CHARS:
         return None
+    candidate = _TRAILING_IMPERATIVE.sub("", candidate).strip()
+    if not candidate:
+        return None
     if _NON_REMEMBERABLE.search(candidate) or _HYPOTHETICAL.search(candidate):
         return None
 
@@ -357,6 +368,21 @@ def parse_tool_fact(fact: str) -> MemoryCapture | None:
     if _ordinary_matches_pronoun(candidate):
         return None
     return _capture_for(candidate, explicit=True)
+
+
+def judged_fact_capture(fact: str) -> MemoryCapture | None:
+    """A fact Jev already judged to be a lasting, non-retracted fact, as worded by DeepSeek: shape checks only.
+
+    The background observer must not second-guess Jev with the meaning regexes (hypotheticals, negation,
+    replacement words; owner, 2 Dec), so only questions, empty, over-long and back-reference-only text are refused.
+    The subject is the machine slot new rows carry for indexing; it no longer decides a contradiction on this path.
+    """
+    if fact.strip().endswith("?"):
+        return None
+    candidate = _plain_text(fact)
+    if not candidate or len(candidate) > MAX_TOOL_FACT_CHARS or candidate.endswith("?") or is_referential(candidate):
+        return None
+    return MemoryCapture(text=candidate, subject=resolve_subject(candidate), value=candidate.casefold(), explicit=True)
 
 
 def _ordinary_matches_pronoun(content: str) -> bool:
