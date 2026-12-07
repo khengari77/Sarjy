@@ -21,7 +21,7 @@ from PIL import Image, ImageDraw, ImageFont
 PAGE_W = 1920
 NOTE_FONT = Path.home() / ".local/share/fonts/Inter-Regular.ttf"
 HEAD_FONT = Path.home() / ".local/share/fonts/Inter-SemiBold.ttf"
-BG, TEXT, MUTED = (11, 16, 38), (230, 232, 240), (150, 156, 180)
+BG, TEXT, MUTED = (14, 15, 18), (242, 243, 245), (174, 179, 188)
 
 
 def font(path: Path, size: int):

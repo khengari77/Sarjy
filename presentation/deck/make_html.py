@@ -75,7 +75,7 @@ PAGE = """<!DOCTYPE html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sarjy: where the pause goes</title>
 <style>
-  :root { --bg:#080f29; --panel:#101b3b; --text:#f3f6ff; --muted:#a6b6dc; --accent:#6f5cf2; --accent-t:#a596ff; }
+  :root { --bg:#0e0f12; --panel:#1c1f24; --text:#f2f3f5; --muted:#aeb3bc; --accent:#9a74f7; --accent-t:#baa7ff; }
   html, body { margin:0; height:100%; overflow:hidden; background:var(--bg); color:var(--text);
     font:14px/1.4 Inter, system-ui, sans-serif; }
   #frame { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%);
@@ -84,23 +84,23 @@ PAGE = """<!DOCTYPE html>
   video.on { display:block; }
   #site { position:absolute; display:none; border-radius:12px; outline-offset:3px; cursor:pointer; z-index:5; }
   #site.on { display:block; }
-  #site:hover, #site:focus-visible { outline:3px solid var(--accent-t); background:rgba(165,150,255,.08); }
+  #site:hover, #site:focus-visible { outline:3px solid var(--accent-t); background:rgba(186,167,255,.08); }
   #bar { position:fixed; left:0; right:0; bottom:0; height:4px; background:rgba(255,255,255,.08); z-index:20; }
   #bar i { display:block; height:100%; width:0; background:var(--accent-t); transition:width .25s; }
   #hud { position:fixed; right:12px; bottom:10px; z-index:20; color:var(--muted); font-size:12px; opacity:.75; text-align:right; pointer-events:none; }
   #notes { position:fixed; left:0; right:0; bottom:4px; max-height:30vh; overflow:auto; z-index:19; display:none;
-    background:rgba(8,15,41,.94); border-top:1px solid #3a4a78; padding:12px 24px; font-size:18px; line-height:1.5; }
+    background:rgba(14,15,18,.94); border-top:1px solid #3d424b; padding:12px 24px; font-size:18px; line-height:1.5; }
   #notes.on { display:block; }
-  #grid { position:fixed; inset:0; z-index:30; display:none; background:rgba(8,15,41,.97); padding:4vh 6vw; overflow:auto; }
+  #grid { position:fixed; inset:0; z-index:30; display:none; background:rgba(14,15,18,.97); padding:4vh 6vw; overflow:auto; }
   #grid.on { display:block; }
   #grid h2 { margin:0 0 16px; font-size:20px; color:var(--accent-t); }
   #grid .cells { display:grid; grid-template-columns:repeat(auto-fill, minmax(260px,1fr)); gap:12px; }
-  #grid button { text-align:left; background:var(--panel); color:var(--text); border:1px solid #3a4a78; border-radius:12px;
+  #grid button { text-align:left; background:var(--panel); color:var(--text); border:1px solid #3d424b; border-radius:12px;
     padding:12px 14px; font:inherit; cursor:pointer; }
   #grid button:hover, #grid button:focus-visible { border-color:var(--accent-t); outline:none; }
   #grid small { display:block; color:var(--muted); margin-bottom:4px; }
   #toast { position:fixed; left:50%; top:16px; transform:translateX(-50%); z-index:40; background:var(--panel);
-    border:1px solid #3a4a78; border-radius:999px; padding:6px 16px; display:none; }
+    border:1px solid #3d424b; border-radius:999px; padding:6px 16px; display:none; }
   #toast.on { display:block; }
 </style>
 </head>

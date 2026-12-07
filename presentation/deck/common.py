@@ -30,14 +30,15 @@ else:
 W, H = config.frame_width, config.frame_height
 
 # --- tokens ---------------------------------------------------------------
-BG, PANEL, ELEV, RAISED = "#080f29", "#101b3b", "#19284b", "#203463"
-TEXT, MUTED, LINE = "#f3f6ff", "#a6b6dc", "#3a4a78"
-ACCENT, ACCENT_T = "#6f5cf2", "#a596ff"
+# Graphite base from the app (apps/web/src/lib/ui/tokens.css, 7 Dec); accents from the orb palette.
+BG, PANEL, ELEV, RAISED = "#0e0f12", "#16181c", "#1c1f24", "#262a31"
+TEXT, MUTED, LINE = "#f2f3f5", "#aeb3bc", "#3d424b"
+ACCENT, ACCENT_T = "#9a74f7", "#baa7ff"
 GOOD, BAD = "#57dfb8", "#ff7d9d"
 # Phase colours double as the five hop colours of scene 3 and never change meaning.
 HEAR, REMEMBER, THINK, SPEAK, LEARN = "#4da8ff", "#e9b454", "#b09af9", "#4add91", "#4cc9b6"
 ERROR = "#ff7d8b"
-EVIDENCE = {"A": "#57dfb8", "B": "#e9b454", "C": "#a6b6dc"}  # measured / baseline+expected / counted
+EVIDENCE = {"A": "#57dfb8", "B": "#e9b454", "C": "#aeb3bc"}  # measured / baseline+expected / counted
 
 FONT = "Inter"
 TEXT_SCALE, SUPER, MIN_SIZE = 0.8, 4, 14

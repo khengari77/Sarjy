@@ -17,7 +17,7 @@ STAGES = json.loads((Path(__file__).parent / "data" / "stages_v3.json").read_tex
 X0, X1 = -5.4, 4.9
 Y0, Y1 = -1.6, 2.05
 YMAX = 5.5  # seconds at the top of the plot
-TYPICAL, TAIL = ACCENT_T, "#7f93c9"
+TYPICAL, TAIL = ACCENT_T, "#8a909b"
 
 
 def secs(ms):
