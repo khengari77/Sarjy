@@ -46,6 +46,15 @@ describe('deriveStage', () => {
     expect(stage.presentation.statusLabel.en).toBe('Offline');
   });
 
+  it('reads as connecting from the press, before the transport reports anything', () => {
+    for (const transportStatus of ['idle', 'disconnected'] as const) {
+      const stage = deriveStage({ ...initialVoiceState(), connecting: true, transportStatus }, 'none', 'dark');
+      expect(stage.presentation.effectivePhase).toBe('connecting');
+      expect(stage.presentation.statusLabel.en).not.toBe('Ready');
+    }
+    expect(deriveStage(initialVoiceState(), 'none', 'dark').presentation.statusLabel.en).toBe('Ready');
+  });
+
   it('announces "Reconnecting…" while the live transport reconnects', () => {
     const live = {
       id: 'sess-1',
