@@ -38,7 +38,7 @@ def px(t):
 
 
 class S10Turns118(Deck):
-    NUM = 13
+    NUM = None  # retired in the v3 flow (see SCENE_PLAN.md)
     ACT = "III · 23 Nov to today"
     TITLE = "How much faster it is now"
     LIT = ("Worker", "API")

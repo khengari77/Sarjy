@@ -20,8 +20,8 @@ def _secs(ms):
 
 
 class S15Close(Deck):
-    NUM = 15
-    ACT = "III · 23 Nov to today"
+    NUM = 13
+    ACT = "Close"
     TITLE = "Results, limits, and how to try it"
     LIT = ()
 

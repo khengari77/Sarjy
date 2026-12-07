@@ -33,7 +33,7 @@ def _rule_card(i, name, line, colour):
 
 
 class S05FourLaws(Deck):
-    NUM = 5
+    NUM = None  # retired in the v3 flow (see SCENE_PLAN.md)
     ACT = "I · The app"
     TITLE = "Four rules behind every decision"
     LIT = ()

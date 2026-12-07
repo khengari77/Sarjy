@@ -1,0 +1,236 @@
+{
+ "clock": "server (turn_metrics.ttfa_ms)",
+ "aims": {
+  "p50": 1500,
+  "p95": 2500,
+  "src": "owner, 29 Nov (docs/latency-progress.md)"
+ },
+ "points": [
+  {
+   "label": "24 Nov",
+   "kind": "real",
+   "note": "first record, before latency work",
+   "p50": 3164,
+   "p95": 5247,
+   "n": null,
+   "src": "latency-history.json worker_runs 11-24 06:00"
+  },
+  {
+   "label": "24 Nov late",
+   "kind": "real",
+   "note": "after the 24 Nov fixes",
+   "p50": 2058,
+   "p95": 2808,
+   "n": null,
+   "src": "latency-history.json worker_runs 11-24 23:00"
+  },
+  {
+   "label": "25 Nov",
+   "kind": "real",
+   "note": "next morning",
+   "p50": 1986,
+   "p95": 2935,
+   "n": null,
+   "src": "latency-history.json worker_runs 11-25 08:00"
+  },
+  {
+   "label": "29 Nov",
+   "kind": "bench",
+   "note": "first scripted run",
+   "p50": 1769,
+   "p95": 3376,
+   "n": 118,
+   "src": "docs/latency-progress.md (#363)"
+  },
+  {
+   "label": "30 Nov",
+   "kind": "bench",
+   "note": "regression: usage check on every turn",
+   "p50": 2171,
+   "p95": 4819,
+   "n": 114,
+   "src": "docs/latency-progress.md (#382)"
+  },
+  {
+   "label": "1 Dec",
+   "kind": "bench",
+   "note": "regression fixed",
+   "p50": 1738,
+   "p95": 3536,
+   "n": 113,
+   "src": "latency-history.json probe_runs 1201a"
+  },
+  {
+   "label": "1 Dec",
+   "kind": "bench",
+   "note": "memory saves after the reply",
+   "p50": 1737,
+   "p95": 3265,
+   "n": 113,
+   "src": "latency-history.json probe_runs 1201c"
+  },
+  {
+   "label": "1 Dec",
+   "kind": "bench",
+   "note": "Deepgram EU host",
+   "p50": 1638,
+   "p95": 2869,
+   "n": 113,
+   "src": "latency-history.json probe_runs 1201d"
+  },
+  {
+   "label": "1 Dec",
+   "kind": "bench",
+   "note": "speculative start on",
+   "p50": 1346,
+   "p95": 2665,
+   "n": 113,
+   "src": "latency-history.json probe_runs 1201f"
+  },
+  {
+   "label": "2 Dec",
+   "kind": "bench",
+   "note": "database in the Netherlands",
+   "p50": 1319,
+   "p95": 2051,
+   "n": 105,
+   "src": "latency-history.json probe_runs 1202a"
+  },
+  {
+   "label": "2 Dec",
+   "kind": "bench",
+   "note": "exact speculation on every turn",
+   "p50": 1190,
+   "p95": 1817,
+   "n": 115,
+   "src": "latency-history.json probe_runs 1202b"
+  }
+ ],
+ "headline": {
+  "from": {
+   "p50": 3164,
+   "p95": 5247,
+   "label": "24 Nov"
+  },
+  "to": {
+   "p50": 1190,
+   "p95": 1817,
+   "label": "2 Dec",
+   "n": 115
+  },
+  "drop_p50_pct": 62,
+  "drop_p95_pct": 65,
+  "caveat": "first production hour (about 8 turns) vs a scripted run of about 115 turns",
+  "if_asked": {
+   "264_baseline": {
+    "p50": 2220,
+    "p95": 3110,
+    "n": 56,
+    "src": "#264 body"
+   },
+   "first_probe_client_clock": {
+    "p50": 4678,
+    "p95": 6634,
+    "n": 20,
+    "src": "latency-history.json probe_runs after"
+   }
+  }
+ },
+ "top5": [
+  {
+   "rank": 1,
+   "title": "Start the model before the context arrives",
+   "mechanism": "Guess the context, start the model, check the guess",
+   "metric": "typical wait",
+   "extra": "prediction exact on 220 of 220 turns in the shadow run",
+   "evidence": "A",
+   "prs": "#393-#398, #423-#427",
+   "code": "services/voice-agent/speculation.py",
+   "marker": 8,
+   "steps": [
+    {
+     "before": 1638,
+     "after": 1346,
+     "unit": "ms",
+     "src": "latency-history.json probe_runs 1201d -> 1201f (p50)"
+    },
+    {
+     "before": 1319,
+     "after": 1190,
+     "unit": "ms",
+     "src": "latency-history.json probe_runs 1202a -> 1202b (p50)"
+    }
+   ]
+  },
+  {
+   "rank": 2,
+   "title": "Decide sooner that you stopped talking",
+   "mechanism": "Silence before end of turn: 0.55 s to 0.30 s",
+   "metric": "end of turn",
+   "before": 577,
+   "after": 391,
+   "unit": "ms",
+   "src": "#354 body (292 turns) vs #363 (118 turns)",
+   "evidence": "A",
+   "prs": "#354",
+   "code": "services/voice-agent/config.py",
+   "marker": 3
+  },
+  {
+   "rank": 3,
+   "title": "Put every hop in the same region",
+   "mechanism": "Deepgram EU host, then the database moved next to the app",
+   "metric": "slow tail",
+   "evidence": "A",
+   "prs": "#392, #394, database move",
+   "code": "services/voice-agent/config.py",
+   "marker": 7,
+   "steps": [
+    {
+     "before": 3265,
+     "after": 2869,
+     "unit": "ms",
+     "src": "latency-history.json probe_runs 1201c -> 1201d (p95)"
+    },
+    {
+     "before": 2361,
+     "after": 2051,
+     "unit": "ms",
+     "src": "latency-history.json probe_runs 1201h -> 1202a (p95)"
+    }
+   ]
+  },
+  {
+   "rank": 4,
+   "title": "Fewer database trips when a turn starts",
+   "mechanism": "12 statements to 3; no wait for the budget check",
+   "metric": "turn start",
+   "before": 803,
+   "after": 584,
+   "unit": "ms",
+   "src": "#222 (live) vs #363 (118 turns); statement counts in tests",
+   "evidence": "B",
+   "prs": "#233-#261, #357",
+   "code": "apps/api/app/routes/worker.py",
+   "marker": 1
+  },
+  {
+   "rank": 5,
+   "title": "Save memories after the reply",
+   "mechanism": "A save took 3.7-10.5 s inside the turn; now it runs after",
+   "metric": "slow tail",
+   "evidence": "A",
+   "prs": "#387-#390",
+   "code": "apps/api/app/services/memory_save.py",
+   "marker": 6,
+   "steps": [
+    {
+     "before": 3536,
+     "after": 3265,
+     "unit": "ms",
+     "src": "latency-history.json probe_runs 1201a -> 1201c (p95)"
+    }
+   ]
+  }
+ ]
+}

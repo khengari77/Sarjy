@@ -55,7 +55,7 @@ def _pad_label(text, x, y, colour, size=16):
 
 
 class N12FixedWaits(Deck):
-    NUM = 12
+    NUM = None  # retired in the v3 flow (see SCENE_PLAN.md)
     ACT = "III · 23 Nov to today"
     TITLE = "Fixed: the waits"
     LIT = ("Worker", "API", "Providers")

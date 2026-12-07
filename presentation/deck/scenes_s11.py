@@ -49,7 +49,7 @@ def _hatch(width, height, color, spacing=0.15):
 
 
 class S11Field(Deck):
-    NUM = None  # retired in the v2 flow (see SCENE_PLAN.md)
+    NUM = None  # retired in the v3 flow (see SCENE_PLAN.md)
     ACT = "III · What changed since 19 Nov"
     TITLE = "How we compare with voice assistants built the same way"
     LIT = ("Worker", "Providers")

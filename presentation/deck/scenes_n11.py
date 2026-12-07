@@ -25,7 +25,7 @@ def _flow(labels, color, y, x0, gap=0.55, size=16):
 
 
 class N11FixedAsking(Deck):
-    NUM = 11
+    NUM = None  # retired in the v3 flow (see SCENE_PLAN.md)
     ACT = "III · 23 Nov to today"
     TITLE = "Fixed: it asks less, and you can undo"
     LIT = ("API", "Database")

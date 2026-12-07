@@ -100,8 +100,8 @@ def _glossary_column(x_right=6.44):
 
 
 class S03OneMinute(Deck):
-    NUM = 3
-    ACT = "I · The app"
+    NUM = 2
+    ACT = "II · How it works"
     TITLE = "What happens when you talk to Sarjy"
     LIT = ()
 

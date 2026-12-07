@@ -13,7 +13,7 @@ CARDS = (
 
 class N01Meet(Deck):
     NUM = 1
-    ACT = "I · The app"
+    ACT = "I · Sarjy"
     TITLE = "Meet Sarjy"
     LIT = ()
 

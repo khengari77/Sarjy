@@ -78,7 +78,7 @@ def _mark(x, base, color, dashed=False):
 
 
 class S12TailGraveyard(Deck):
-    NUM = None  # retired in the v2 flow (see SCENE_PLAN.md)
+    NUM = None  # retired in the v3 flow (see SCENE_PLAN.md)
     ACT = "III · What changed since 19 Nov"
     TITLE = "The slow turns, and the ideas that did not work"
     LIT = ("Worker", "Providers")

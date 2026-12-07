@@ -51,7 +51,7 @@ def barcode():
 
 
 class S13Mind(Deck):
-    NUM = None  # retired in the v2 flow (see SCENE_PLAN.md)
+    NUM = None  # retired in the v3 flow (see SCENE_PLAN.md)
     ACT = "IV · The design"
     TITLE = "What is in Sarjy's mind, and how it forgets"
     LIT = ("API", "Database")

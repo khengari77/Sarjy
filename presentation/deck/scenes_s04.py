@@ -76,7 +76,7 @@ def _rule(text):
 
 
 class S04SystemMap(Deck):
-    NUM = 4
+    NUM = None  # retired in the v3 flow (see SCENE_PLAN.md)
     ACT = "I · The app"
     TITLE = "Who does what"
     LIT = NODES

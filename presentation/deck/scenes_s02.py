@@ -96,8 +96,8 @@ def _s02_card(number, row):
 
 
 class S02LastTime(Deck):
-    NUM = 8
-    ACT = "II · Last time"
+    NUM = 6
+    ACT = "III · What you asked"
     TITLE = "What came up last time"
     LIT = ()
 

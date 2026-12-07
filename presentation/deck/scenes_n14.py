@@ -69,8 +69,8 @@ def _scale():
 
 
 class N14TriedDropped(Deck):
-    NUM = 14
-    ACT = "III · 23 Nov to today"
+    NUM = 11
+    ACT = "IV · Deep dive: latency"
     TITLE = "Tried, dropped, and traded"
     LIT = ()
 

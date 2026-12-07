@@ -57,8 +57,8 @@ def score_panel(y, rows, w=4.2, h=1.8):
 
 
 class N06JevCommands(Deck):
-    NUM = 6
-    ACT = "I · The app"
+    NUM = 3
+    ACT = "II · How it works"
     TITLE = "Voice commands, scored by a small model"
     LIT = ("Worker", "API", "Providers")
 

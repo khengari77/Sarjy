@@ -33,8 +33,8 @@ def _arrow(a, b):
 
 
 class N07Memory(Deck):
-    NUM = 7
-    ACT = "I · The app"
+    NUM = 4
+    ACT = "II · How it works"
     TITLE = "Memory: automatic, tiered, reversible"
     LIT = ("API", "Database")
 

@@ -29,7 +29,7 @@ def _cap(text, under, w, size=18):
 
 
 class N02Tour(Deck):
-    NUM = 2
+    NUM = None  # retired in the v3 flow (see SCENE_PLAN.md)
     ACT = "I · The app"
     TITLE = "What the app does"
     LIT = ()

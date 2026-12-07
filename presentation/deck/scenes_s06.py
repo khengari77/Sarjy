@@ -136,8 +136,8 @@ def _headline(number, head):
 
 
 class S06Changes(Deck):
-    NUM = 9
-    ACT = "III · 23 Nov to today"
+    NUM = 12
+    ACT = "V · Since 23 Nov"
     TITLE = "What changed since 23 November"
     LIT = ()
 

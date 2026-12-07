@@ -47,8 +47,8 @@ PROBLEMS = [
 
 
 class N10FixedAccess(Deck):
-    NUM = 10
-    ACT = "III · 23 Nov to today"
+    NUM = 7
+    ACT = "III · What you asked"
     TITLE = "Fixed: getting in, and trusting commands"
     LIT = ("Browser", "API")
 

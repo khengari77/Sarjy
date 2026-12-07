@@ -69,8 +69,8 @@ def _string(sign, side, tilt):
 
 
 class S14Ledger(Deck):
-    NUM = None  # retired in the v2 flow (see SCENE_PLAN.md)
-    ACT = "IV · The design"
+    NUM = 5
+    ACT = "II · How it works"
     TITLE = "What we gave up, and what it bought"
     LIT = ()
 
