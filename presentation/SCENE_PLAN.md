@@ -81,18 +81,19 @@ Design cues kept: soft translucent cloud with a circular silhouette and a cloudy
 | 5 | II | S14Ledger (scenes_s14.py) | Five design decisions, and what each one cost | Balance scale: one app, DeepSeek only, English only, speculation not a worker copy, memory after the reply |
 | 6 | III · What you asked | S02LastTime (scenes_s02.py) | After 19 November you asked for three things | The three asks become the agenda; each points to the scene that answers it |
 | 7 | III | N10FixedAccess (scenes_n10.py) | Fixed: the live site stays up, and signing in just works | One app (web + API + worker calls), private API, database next to it, accounts and sign-in providers, session retries |
-| 8 | IV · Deep dive: latency | S09Waterfall (scenes_s09.py) | Where the time goes in one turn | Median stage waterfall, overlaps drawn as overlaps, never summed |
-| 9 | IV | V09Timeline (scenes_v09.py) | Typical wait went from 3.2 s to about 1.2 s | Line chart 24 Nov -> 7 Dec on the server clock, aim lines, the regression shown, numbered fix markers, hero % |
+| 8 | IV · Deep dive: latency | S09Waterfall (scenes_s09.py) | Most of today's wait is the model's first words | Median stages, 29 Nov in series vs 7 Dec with turn/start alongside (speculation); the model's first chunk ringed as the next target |
+| 9 | IV | V09Timeline (scenes_v09.py) | Typical wait went from 3.2 s to 1.5 s | Line chart 24 Nov -> 7 Dec on the server clock, aim lines, both regressions shown (30 Nov; 7 Dec slower than the 2 Dec best of 1.2 s), numbered fix markers, hero % |
 | 10 | IV | V10TopFive (scenes_v10.py) | The five fixes that mattered most | Ranked cards: before -> after on the stage each targets, evidence letter, mechanism, code path |
-| 11 | IV | N14TriedDropped (scenes_n14.py) | Tried, measured, and dropped | Tombstones with the number that killed each idea |
+| 11 | IV | N14TriedDropped (scenes_n14.py) | Five ideas did not make it, and each has a reason | Tombstones with the number that killed each idea |
 | 12 | V · Since 23 Nov | S06Changes (scenes_s06.py) | Everything else that shipped, by theme | Themes sized by share (no PR counts), up to 7 Dec |
 | 13 | Close | S15Close (scenes_s15.py) | Measured results, stated limits, and next week | Latest numbers, honest limits, next experiments, clickable site card (same tab) |
 
 ## 6. Latency data rules (v3)
 
 - **One clock on the chart:** `turn_metrics.ttfa_ms` (server). The 24-25 Nov points are production hourly buckets / summaries of the same metric; from 29 Nov they are the scripted 6 x 20 benchmark. The chart marks where the series switches from real traffic to the scripted benchmark.
-- **Headline:** first production record (24 Nov 06:00, 3.2 s / 5.2 s, about 8 turns, before any latency work) -> latest benchmark. Chip on screen: "first production hour vs a scripted run of about 115 turns". Notes carry the probe-clock 75% figure and the #264 baseline (2.2 s / 3.1 s) for questions.
+- **Headline:** first production record (24 Nov 06:00, 3.2 s / 5.2 s, about 8 turns, before any latency work) -> latest benchmark. Chip on screen: "first production hour vs a scripted run of about 115 turns". With the 7 Dec run: typical -54%, slow tail -60% ("about 50% less waiting"). Notes carry the probe-clock 75% figure and the #264 baseline (2.2 s / 3.1 s) for questions.
 - **The 30 Nov regression stays on the chart** (2.2 s / 4.8 s after #369 added a statement to every turn start), with its fix.
+- **7 Dec is slower than 2 Dec and the deck says so** (1,469 / 2,080 ms vs 1,190 / 1,817 ms). Same stage query on both runs (`data/stages_v3.json`): only the model's first chunk moved (564 -> 887 ms p50). Cause not isolated (longer prompt since web search / tones / lessons, or DeepSeek's hour); no claim either way.
 - **Top five** (ranked by measured effect on the stage each targets; never added together):
   1. Speculative start + exact context (#393-#398, #423-#427): typical 1.64 -> 1.35 s, then 1.32 -> 1.19 s; prediction exact on 220/220 turns (shadow run). A.
   2. Shorter end-of-turn wait (#354, silence 0.55 -> 0.30 s): stage 580 -> 390 ms on every turn. A.

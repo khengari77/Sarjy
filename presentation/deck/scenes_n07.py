@@ -1,174 +1,145 @@
-"""Scene 7, memory: three modes, five tiers, a background check, always reversible. See ../SCENE_PLAN.md."""
+"""Scene 4 (v3): memory works in the background: act, show, undo. See ../SCENE_PLAN.md.
+
+Facts (origin/main, 7 Dec): apps/api/app/services/memory_observer.py, apps/api/app/services/temporary_memory.py,
+apps/api/app/domain/memory_policy.py, services/voice-agent/main.py (_observe_memory), commit fc0d9d80 (R1).
+"""
 
 # ruff: noqa: F403, F405
 
-from common import *
+import numpy as np
+from common import *  # noqa: F403
+from PIL import Image
 
-SAVE, ASK, NEVER = GOOD, REMEMBER, BAD
-
-
-def _cell(text, color, w):
-    c = chip(text, color, size=14, padx=0.18, pady=0.1)
-    if c.width > w:
-        c.scale_to_fit_width(w)
-    return c
+CODE = "apps/api/app/services/memory_observer.py"
+V3 = HERE / "assets" / "app" / "v3"
 
 
-def _titled_card(w, h, title, body, color, size=16):
-    box = card(w, h, r=R_PANEL).set_stroke(color, STROKE_THIN)
-    t = T(title, 22, color, SEMIBOLD)
-    b = fit_text_in(body, w - 0.6, h - 1.0, size=size, color=TEXT, max_lines=4)
-    g = VGroup(t, b).arrange(DOWN, buff=0.22).move_to(box)
+def _crop(name, box, w):
+    """A cropped app screenshot inside a rounded frame; returns (group, frame)."""
+    arr = np.array(Image.open(V3 / f"small_{name}.jpg").convert("RGB").crop(box))
+    img = ImageMobject(arr)
+    img.scale_to_fit_width(w)
+    frame = RoundedRectangle(
+        width=img.width + 0.1,
+        height=img.height + 0.1,
+        corner_radius=R_PANEL,
+        stroke_color=LINE,
+        stroke_width=STROKE_STRONG,
+        fill_opacity=0,
+    ).move_to(img)
+    return Group(img, frame), frame
+
+
+def _box(text, color, w, h, size=16, lines=2):
+    b = card(w, h, fill=PANEL, stroke=color)
+    t = fit_text_in(text, w - 0.35, h - 0.2, size, TEXT, MEDIUM, lines, align=ORIGIN).move_to(b)
+    return VGroup(b, t)
+
+
+def _arrow(a, b, color=MUTED, dashed=False):
+    cls = DashedLine if dashed else Line
+    ln = cls(a, b, stroke_color=color, stroke_width=2.5)
+    ln.add_tip(tip_length=0.16, tip_width=0.16)
+    return ln
+
+
+def _scope(title, body, color, w, h):
+    box = card(w, h, fill=PANEL, stroke=color)
+    t = T(title, 18, color, SEMIBOLD)
+    b = fit_text_in(body, w - 0.45, h - 0.75, 15, TEXT, NORMAL, 4)
+    g = VGroup(t, b).arrange(DOWN, buff=0.16, aligned_edge=LEFT).move_to(box)
+    g.shift(RIGHT * (box.get_left()[0] + 0.25 - g.get_left()[0]))
     return VGroup(box, g)
-
-
-def _flow_box(w, h, text, color, size=16):
-    box = card(w, h, r=R_CONTROL).set_stroke(color, STROKE_THIN)
-    t = fit_text_in(text, w - 0.3, h - 0.2, size=size, color=TEXT, max_lines=2, align=ORIGIN)
-    return VGroup(box, t.move_to(box))
-
-
-def _arrow(a, b):
-    return Arrow(a.get_right(), b.get_left(), buff=0.1, color=MUTED, stroke_width=3, max_tip_length_to_length_ratio=0.3)
 
 
 class N07Memory(Deck):
     NUM = 4
     ACT = "II · How it works"
-    TITLE = "Memory: automatic, tiered, reversible"
-    LIT = ("API", "Database")
-
-    def _swap(self, old, new, sw_text):
-        outs = [FadeOut(m) for m in old if m is not None]
-        if outs:
-            self.play(*outs, run_time=0.4)
-        self.play(FadeIn(new, shift=UP * 0.15), run_time=0.6)
-        self.sowhat(sw_text)
+    TITLE = "Memory works in the background: act, show, undo"
+    LIT = ("Worker", "API", "Database")
 
     def build(self):
         self.begin_beat()
-        self._base_slide_config.notes = "Memory has three modes, and the mode is chosen per chat."
 
-        # --- step 1: three modes -------------------------------------------
-        specs = [
-            ("Automatic", "Saves facts as they come up. The default.", SAVE),
-            ("Ask first", "One question for each fact before it is saved.", ASK),
-            ("Off", "Nothing is saved.", NEVER),
-        ]
-        cards = VGroup(*[_titled_card(3.6, 2.0, *s) for s in specs]).arrange(RIGHT, buff=0.45)
-        cards.move_to([0, 0.55, 0])
-        for i, c in enumerate(cards):
-            c.add(badge(i + 1, specs[i][2]).move_to(c[0].get_corner(UL) + np.array([0.35, -0.35, 0])))
-        scope = T("The mode is set per chat, with a default for your account.", 18, MUTED)
-        scope.next_to(cards, DOWN, buff=0.4)
-        step1 = VGroup(cards, scope)
-        self.solid(cards[0], cards[1], cards[2], scope)
-        self.play(FadeIn(step1, shift=UP * 0.15), run_time=0.7)
-        self.sowhat("You choose how much Sarjy saves, chat by chat.")
-        self.hold(notes="Automatic is the default; Ask first asks once per fact; Off saves nothing.")
-
-        # --- step 2: five tiers --------------------------------------------
-        self.play(FadeOut(step1), FadeOut(self.sw), run_time=0.4)
-        lab_w, col_w, row_h, gap = 3.7, 2.55, 0.58, 0.07
-        cols = ["Automatic", "Ask first", "Off"]
-        rows = [
-            ("Ordinary fact", "I like green tea", [("save, with Undo", SAVE), ("ask", ASK), ("nothing", MUTED)]),
-            (
-                "About someone else",
-                "my sister is Amal",
-                [("ask, or save if told", ASK), ("ask", ASK), ("nothing", MUTED)],
-            ),
-            ("Health", "", [("ask once", ASK), ("ask", ASK), ("nothing", MUTED)]),
-            ("Money", "", [("ask once", ASK), ("ask", ASK), ("nothing", MUTED)]),
-            ("Password", "", [("never saved", NEVER), ("never", NEVER), ("never", NEVER)]),
-        ]
-        x0 = -(lab_w + 3 * col_w + 3 * 0.1) / 2
-        colx = [x0 + lab_w + 0.1 + col_w / 2 + i * (col_w + 0.1) for i in range(3)]
-        top = 2.2
-        mat = VGroup()
-        hdr_y = top - 0.22
-        for x, name in zip(colx, cols, strict=True):
-            mat.add(T(name, 16, TEXT, SEMIBOLD).move_to([x, hdr_y, 0]))
-        y = top - 0.45 - 0.07
-        for n, (name, ex, cells) in enumerate(rows):
-            cy = y - row_h / 2
-            bg = card(lab_w + 3 * col_w + 0.3, row_h, r=R_CONTROL, fill=PANEL).move_to(
-                [x0 + (lab_w + 3 * col_w + 0.3) / 2, cy, 0]
-            )
-            bg.set_stroke(LINE, STROKE_THIN)
-            mat.add(bg)
-            b = badge(n + 1, ACCENT_T).move_to([x0 + 0.3, cy, 0])
-            nm = T(name, 16, TEXT, MEDIUM)
-            label = VGroup(nm, T(f"“{ex}”", 14, MUTED)).arrange(DOWN, buff=0.04, aligned_edge=LEFT) if ex else nm
-            label.move_to([x0 + 0.65, cy, 0], aligned_edge=LEFT)
-            mat.add(b, label)
-            for x, (txt, col) in zip(colx, cells, strict=True):
-                mat.add(_cell(txt, col, col_w - 0.2).move_to([x + 0.0, cy, 0]))
-            y -= row_h + gap
-        cap = T("Keywords can only add caution; nothing lowers it. A password is never saved.", 16, MUTED)
-        fit(cap, w=W - 2.4)
-        cap.move_to([0, y - 0.12 - cap.height / 2, 0])
-        step2 = VGroup(mat, cap)
-        self.solid(mat, cap)
-        self.play(FadeIn(step2, shift=UP * 0.15), run_time=0.8)
-        self.sowhat("Caution only goes up with sensitive facts.")
-        self.hold(notes="Five tiers across three modes: save, ask, or never. A password is never saved.")
-
-        # --- step 3: background check --------------------------------------
-        self.play(FadeOut(step2), FadeOut(self.sw), run_time=0.4)
-        b1 = _flow_box(2.6, 0.9, "You speak", HEAR)
-        b2 = _flow_box(3.0, 0.9, "Sarjy replies, no waiting", SPEAK)
-        b3 = _flow_box(3.2, 0.9, "Small model checks", REMEMBER)
-        row = VGroup(b1, b2, b3).arrange(RIGHT, buff=1.0).move_to([0, 1.35, 0])
-        a1, a2 = _arrow(b1, b2), _arrow(b2, b3)
-        stamp = tag("just switching on", REMEMBER).next_to(b3, UP, buff=0.2)
-        qs = VGroup(
-            *[
-                fit_text_in(q, 3.5, 0.6, size=16, max_lines=2)
-                for q in ["Is there a lasting fact?", "Which tier is it?", "Is it taking something back?"]
-            ]
+        # ---- step 1: two lanes, the reply never waits for the save ------------------
+        YA, YB = 1.75, -0.05
+        la = T("reply path", 14, MUTED, MEDIUM).move_to([-6.45, YA + 0.62, 0], aligned_edge=LEFT)
+        lb = T("after the reply, in the background", 14, MUTED, MEDIUM).move_to(
+            [-4.75, YB + 1.02, 0], aligned_edge=LEFT
         )
-        qcards = VGroup()
-        for q in qs:
-            bx = card(3.7, 0.8, r=R_CONTROL).set_stroke(LINE, STROKE_THIN)
-            qcards.add(VGroup(bx, q.move_to(bx)))
-        qcards.arrange(RIGHT, buff=0.35).move_to([0, -0.35, 0])
-        for i, qc in enumerate(qcards):
-            qc.add(badge(i + 1, REMEMBER).move_to(qc[0].get_corner(UL) + np.array([0.0, 0.0, 0])))
-        note = T("Off the clock: it adds no wait to the first sound.", 18, MUTED)
-        note.move_to([0, -1.5, 0])
-        step3 = VGroup(row, a1, a2, stamp, qcards, note)
-        self.solid(b1, b2, b3, stamp, qcards[0], qcards[1], qcards[2], note)
-        self.layer(a1, a2)
-        self.play(FadeIn(step3, shift=UP * 0.15), run_time=0.8)
-        self.sowhat("The reply never waits for the memory check.")
-        self.hold(notes="The memory check runs after the reply, in the background, so it adds no wait.")
-
-        # --- step 4: always reversible -------------------------------------
-        self.play(FadeOut(step3), FadeOut(self.sw), run_time=0.4)
-        flows = [
-            ("Remember", [("Remember", HEAR), ("Note with Undo", SAVE)]),
-            ("Forget", [("Forget", HEAR), ("3 memories match, confirm?", ASK), ("Hidden, with Undo", SAVE)]),
-            ("Delete", [("Delete", HEAR), ("Only in the memory window", NEVER)]),
-        ]
-        lanes = VGroup()
-        for fi, (_name, items) in enumerate(flows):
-            boxes = VGroup(*[_flow_box(3.1 if len(items) > 2 else 3.6, 0.8, t, c) for t, c in items])
-            boxes.arrange(RIGHT, buff=0.9)
-            b = badge(fi + 1, ACCENT_T)
-            lane = VGroup(b, boxes).arrange(RIGHT, buff=0.35)
-            lane.add(VGroup(*[_arrow(boxes[k], boxes[k + 1]) for k in range(len(boxes) - 1)]))
-            lanes.add(lane)
-        lanes.arrange(DOWN, buff=0.35, aligned_edge=LEFT).move_to([0, 0.55, 0])
-        scopes = VGroup(chip("this chat", MUTED, size=14), chip("every chat", MUTED, size=14)).arrange(RIGHT, buff=0.3)
-        sc_label = T("Each can apply to:", 16, MUTED)
-        scope_row = VGroup(sc_label, scopes).arrange(RIGHT, buff=0.3)
-        scope_row.move_to([0, -1.75, 0])
-        step4 = VGroup(lanes, scope_row)
-        self.solid(*[lane[1] for lane in lanes], lanes[0][0], lanes[1][0], lanes[2][0], scope_row)
-        self.layer(*[lane[2] for lane in lanes])
-        self.play(FadeIn(step4, shift=UP * 0.15), run_time=0.8)
-        self.sowhat("Every memory change can be undone.")
+        speak = _box("You: “I really like green tea”", HEAR, 3.0, 0.8).move_to([-4.95, YA, 0])
+        reply = _box("Sarjy answers", SPEAK, 2.2, 0.8).move_to([-1.2, YA, 0])
+        a1 = _arrow(speak.get_right() + RIGHT * 0.05, reply.get_left() + LEFT * 0.05)
+        jev = _scope(
+            "Jev checks",
+            "A lasting fact? Which kind? Taking something back? Does it replace a fact already saved?",
+            ACCENT_T,
+            3.0,
+            1.75,
+        ).move_to([-4.95, YB, 0])
+        save = _box("Saved for good, across chats", REMEMBER, 2.2, 1.0, size=15).move_to([-1.2, YB, 0])
+        a2 = _arrow(speak.get_bottom() + DOWN * 0.05, jev.get_top() + UP * 0.05, dashed=True)
+        a3 = _arrow(jev.get_right() + RIGHT * 0.05, save.get_left() + LEFT * 0.05)
+        toast, tframe = _crop("04-toast", (590, 650, 925, 725), 4.4)
+        toast.move_to([3.85, YB, 0])
+        a4 = _arrow(save.get_right() + RIGHT * 0.05, tframe.get_left() + LEFT * 0.08)
+        tcap = T("what you see: one tap undoes it", 14, MUTED).next_to(tframe, DOWN, buff=0.18)
+        limit = tag("limit: the save can land a moment after the reply", ERROR).move_to([-3.6, -1.45, 0])
+        path = chip(CODE, ACCENT_T, size=14).move_to([3.85, -1.45, 0])
+        self.solid(la, lb, speak, reply, jev, save, tframe, tcap, limit, path)
+        self.layer(a1, a2, a3, a4)
+        self.play(FadeIn(la), FadeIn(speak), run_time=0.4)
+        self.play(Create(a1), FadeIn(reply), run_time=0.5)
+        self.play(FadeIn(lb), Create(a2), FadeIn(jev), run_time=0.6)
+        self.play(Create(a3), FadeIn(save), run_time=0.5)
+        self.play(Create(a4), FadeIn(toast), FadeIn(tcap), run_time=0.6)
+        self.play(FadeIn(limit), FadeIn(path), run_time=0.4)
+        self.wait(3.0)
         self.hold(
-            notes="Remember, forget and delete are all reversible, except delete, which lives in the memory window."
+            notes="After a finished user turn, the worker calls POST /internal/agent/memory/observe in the background "
+            "(services/voice-agent/main.py, _observe_memory), after the reply. Jev rates three questions (a fact? "
+            "which tier? negated?) and, for each of at most 3 closest saved facts, 'does the new fact replace this "
+            "one?'. A save returns a journalled change; the worker publishes it and the app shows 'Remembered' with "
+            "Undo. Failures are quiet no-ops. The next turn waits for a save in flight up to a cap; a slower save "
+            "still lands, just later."
+        )
+
+        # ---- step 2: two kinds of memory, and what is never kept --------------------
+        self.play(
+            FadeOut(Group(la, lb, speak, reply, jev, save, toast, tcap, a1, a2, a3, a4, limit, path)), run_time=0.4
+        )
+        temp = _scope(
+            "Temporary: this chat",
+            "The chat's key facts, kept without asking in every mode. They end with the chat; a permanent fact wins.",
+            LEARN,
+            5.9,
+            1.45,
+        ).move_to([-3.45, 1.5, 0])
+        perm = _scope(
+            "Permanent: across chats",
+            "From “remember …” or a lasting fact. Automatic (default) saves it, then shows "
+            "“Remembered” with Undo. Ask first asks one yes/no. Off keeps nothing.",
+            REMEMBER,
+            5.9,
+            1.75,
+        ).move_to([-3.45, -0.25, 0])
+        never = chip("never saved: a password, card or ID number with its value", ERROR, size=14)
+        never.move_to([-3.45, -1.6, 0])
+        win, wframe = _crop("05-memory-window", (220, 66, 640, 412), 4.6)
+        win.move_to([3.6, 0.45, 0])
+        wcap = T("the memory window lists every saved fact", 14, MUTED).next_to(wframe, DOWN, buff=0.18)
+        self.solid(temp, perm, never, wframe, wcap)
+        self.play(FadeIn(temp, shift=UP * 0.12), run_time=0.5)
+        self.play(FadeIn(perm, shift=UP * 0.12), run_time=0.5)
+        self.play(FadeIn(win), FadeIn(wcap), run_time=0.6)
+        self.play(FadeIn(never), run_time=0.4)
+        self.solid(self.sowhat("Sarjy acts, shows what it did, and Undo is one tap away."))
+        self.wait(3.5)
+        self.hold(
+            notes="memory_policy.decide: Off skips; a credential is skipped in any mode; Ask first, or a negated fact, "
+            "asks. Automatic saves permanently, health, money and other people included; Undo is the consent step. "
+            "Temporary memory (temporary_memory.py) holds one conversation's key facts, always on, and refuses "
+            "credentials, ID, card and phone numbers and emails. Forget by voice says how many facts match and asks "
+            "first; 'undo' restores. Limit: the user guide still says health facts wait for a card; the code no "
+            "longer does."
         )

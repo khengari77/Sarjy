@@ -4,6 +4,7 @@
 #   lint:    every catalogued scene at -ql with SARJY_LAYOUT_CHECK=1; prints PASS/FAIL per scene.
 set -euo pipefail
 cd "$(dirname "$0")"
+.venv/bin/python check_facts.py || { echo "check_facts failed: fix the numbers first"; exit 1; }
 mode="${1:-preview}"; jobs="${2:-3}"
 if [ "$mode" = preview ]; then export DECK_PREVIEW=1; q=-ql; else q=-qh; fi
 list_scenes() {

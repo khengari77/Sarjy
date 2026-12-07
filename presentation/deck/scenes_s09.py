@@ -99,7 +99,7 @@ class S09Waterfall(Deck):
         self.hold(
             notes=f"29 Nov benchmark, medians on the server clock: end of turn {o_e} ms, then turn/start {o_t} ms "
             f"while the model waited for its context, then the model's first chunk {o_m} ms, then the voice's "
-            f"first byte {o_s} ms. First audio {OLD['ttfa']:,} ms. Code: services/voice-agent/agent.py runs the turn; "
+            f"first byte {o_s} ms. First audio {OLD['ttfa']:,} ms. Code: services/voice-agent/main.py runs the turn; "
             f"apps/api/app/routes/worker.py builds the context."
         )
 

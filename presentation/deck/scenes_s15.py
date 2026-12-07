@@ -1,4 +1,4 @@
-"""Scene 15: next experiments, the honest ledger, and the close (with the clickable site card). See ../SCENE_PLAN.md."""
+"""Scene 13 (v3): where latency stands, the limits, next week, and the clickable site card. See ../SCENE_PLAN.md."""
 
 # ruff: noqa: F403, F405
 
@@ -11,157 +11,116 @@ SITE_SHOWN = "sarjy-web-dev-otbaod.cranl.net"
 # The closing card, in frame units (centre x, centre y, width, height). make_html.py lays a link over it.
 LINK_BOX = (2.2, -1.25, 6.6, 1.0)
 
-SCEN = json.loads((HERE / "data/scenarios.json").read_text())["rows"]  # src: data/scenarios.json (estimates)
-IMPR = json.loads((HERE / "data/improvement.json").read_text())["vs"]["first_record"]
+HEAD = json.loads((HERE / "data/latency_v3.json").read_text())["headline"]
+WIN = json.loads((HERE / "data/stages_v3.json").read_text())["windows"]
+BEST, NOW = WIN["1202b"], WIN["1207"]
 
 
 def _secs(ms):
     return f"{ms / 1000:.1f} s"
 
 
+def _tile(big, small, color, w=3.9, h=1.9):
+    box = card(w, h, fill=PANEL, stroke=color)
+    b = T(big, 34, color, SEMIBOLD)
+    fit(b, w=w - 0.5)
+    s = fit_text_in(small, w - 0.5, 0.6, 16, TEXT, NORMAL, 2)
+    VGroup(b, s).arrange(DOWN, buff=0.18).move_to(box)
+    return VGroup(box, b, s)
+
+
+def _list_card(heading, color, items, w=6.0, h=3.1):
+    box = card(w, h, fill=PANEL, stroke=color)
+    head = T(heading, 20, color, SEMIBOLD)
+    lines = VGroup(*[fit_text_in(t, w - 1.3, 0.7, 16, TEXT, NORMAL, 2) for t in items])
+    lines.arrange(DOWN, aligned_edge=LEFT, buff=0.3)
+    dots = VGroup(*[Dot(radius=0.045, color=color).next_to(ln[0] if len(ln) else ln, LEFT, buff=0.15) for ln in lines])
+    body = VGroup(lines, dots)
+    head.move_to(box.get_top() + DOWN * 0.45).align_to(box, LEFT).shift(RIGHT * 0.4)
+    body.next_to(head, DOWN, buff=0.35, aligned_edge=LEFT).shift(RIGHT * 0.2)
+    return VGroup(box, head, body)
+
+
 class S15Close(Deck):
     NUM = 13
     ACT = "Close"
-    TITLE = "Results, limits, and how to try it"
+    TITLE = "Where it stands, what is still wrong, and next week"
     LIT = ()
 
     def build(self):
         self.begin_beat()
-        self._base_slide_config.notes = (
-            "Five experiments, cheapest first. Every saving is an estimate subtracted from the measured turn; "
-            "only today's number was measured."
-        )
+        f, t = HEAD["from"], HEAD["to"]
 
-        # --- step 1: the next experiments, as estimates --------------------------------
-        plan = [
-            ("Today, measured", SCEN[0], "measured"),
-            ("Shorter end-of-turn silence", SCEN[1], "estimate"),
-            ("Cheaper conversation lock", SCEN[2], "estimate"),
-            ("Both, and start the reply earlier", SCEN[4], "estimate"),
-            ("Edge and database next to the API", SCEN[6], "hypothetical"),
-        ]
-        label_x, bar_x0, per_s = -6.6, -2.85, 2.3
-        ys = [1.7, 1.06, 0.42, -0.22, -0.86]
-
-        warn = chip("estimates: none of this is built yet", REMEMBER, size=14).move_to([4.2, 2.3, 0])
-        aim_x = bar_x0 + 1.5 * per_s
-        aim = VGroup(
-            DashedLine([aim_x, 1.9, 0], [aim_x, -1.15, 0], stroke_color=MUTED, stroke_width=2, dash_length=0.12),
-            T("our aim, 1.5 s", 14, MUTED).move_to([aim_x, 2.3, 0]),
-        )
-        bars = []
-        for (label, row, kind), y in zip(plan, ys, strict=True):
-            width = row["p50"] / 1000 * per_s
-            lab = fit_text_in(label, 3.5, 0.5, size=16, color=TEXT if kind == "measured" else MUTED, weight=MEDIUM)
-            lab.move_to([label_x, y, 0], aligned_edge=LEFT)
-            if kind == "measured":
-                bar = Rectangle(width=width, height=0.4, fill_color=ACCENT_T, fill_opacity=0.95, stroke_width=0)
-            elif kind == "estimate":
-                bar = Rectangle(
-                    width=width,
-                    height=0.4,
-                    fill_color=ACCENT_T,
-                    fill_opacity=0.4,
-                    stroke_color=ACCENT_T,
-                    stroke_width=1.5,
-                )
-            else:
-                bar = DashedVMobject(
-                    Rectangle(width=width, height=0.4, stroke_color=MUTED, stroke_width=2, fill_opacity=0),
-                    num_dashes=60,
-                )
-            bar.move_to([bar_x0 + width / 2, y, 0])
-            val = T(_secs(row["p50"]), 18, TEXT, SEMIBOLD).move_to([1.45, y, 0], aligned_edge=LEFT)
-            bars.append(VGroup(lab, bar, val))
-        legend = VGroup(
-            *[
-                VGroup(
-                    Square(0.15, fill_color=ACCENT_T, fill_opacity=o, stroke_color=ACCENT_T, stroke_width=1),
-                    T(t, 14, MUTED),
-                ).arrange(RIGHT, buff=0.1)
-                for o, t in ((0.95, "measured"), (0.4, "estimate"), (0.0, "hypothetical"))
-            ]
-        ).arrange(RIGHT, buff=0.5)
-        legend.move_to([-0.4, -1.55, 0])
-
-        self.solid(warn, legend, *bars)
-        self.layer(aim)
-        self.play(FadeIn(warn, shift=LEFT * 0.1), run_time=0.4)
-        self.play(FadeIn(aim), FadeIn(legend), run_time=0.5)
-        for b in bars:
-            self.play(FadeIn(b, shift=RIGHT * 0.15), run_time=0.55)
-            self.wait(1.6)
-        self.sowhat("The next experiments are written down, cheapest first. We have not built them yet.")
-        self.solid(self.sw)
-        self.wait(3.0)
-        self.hold(notes="An honest ledger: what worked, what did not, what we do not know yet.")
-
-        # --- step 2: an honest ledger of results ---------------------------------------
-        self.play(FadeOut(Group(*bars, aim, legend, warn, self.sw)), run_time=0.6)
-        cols = [
-            (
-                "What worked",
+        # --- step 1: where latency stands ------------------------------------------------
+        tiles = VGroup(
+            _tile(f"{_secs(f['p50'])} → {_secs(t['p50'])}", f"typical wait, {f['label']} to {t['label']}", ACCENT_T),
+            _tile(f"{_secs(f['p95'])} → {_secs(t['p95'])}", "slow tail, the same two runs", ACCENT_T),
+            _tile(
+                f"{_secs(BEST['ttfa']['p50'])} / {_secs(BEST['ttfa']['p95'])}",
+                "best run, 2 Dec: typical / slow tail",
                 GOOD,
-                ["Typical wait down 44%", "End-of-turn wait down 32%", "Call start about half as long"],
             ),
-            (
-                "What did not, or cost us",
-                BAD,
-                [
-                    "Slow tail is still 3.4 s",
-                    "Preemptive generation split turns in two: off",
-                    "A quarter second per call, cause unproven",
-                ],
-            ),
-            (
-                "What we do not know yet",
-                REMEMBER,
-                [
-                    "Real users: the run is scripted, one account",
-                    "Whether the estimates hold once built",
-                    "First bucket was about 8 turns",
-                ],
-            ),
-        ]
-        cards = VGroup()
-        for i, (heading, color, items) in enumerate(cols):
-            x = -4.6 + i * 4.6
-            box = card(4.0, 4.4, fill=PANEL, stroke=color).move_to([x, -0.1, 0])
-            head = T(heading, 20, color, SEMIBOLD)
-            fit(head, w=2.75)
-            head = VGroup(badge(i + 1, color), head).arrange(RIGHT, buff=0.18)
-            head.move_to([x - 2.0 + 0.3 + head.width / 2, 2.1 - 0.35, 0])
-            lines = VGroup(*[fit_text_in(t, 3.2, 1.2, size=20, max_lines=3) for t in items])
-            lines.arrange(DOWN, aligned_edge=LEFT, buff=0.55)
-            lines.next_to(head, DOWN, buff=0.3, aligned_edge=LEFT)
-            cards.add(VGroup(box, head, lines))
-        self.solid(*cards)
-        for c in cards:
-            self.play(FadeIn(c, shift=UP * 0.15), run_time=0.55)
-            self.wait(2.2)
-        self.sowhat("Results with their limits stated.")
-        self.solid(self.sw)
+        ).arrange(RIGHT, buff=0.35)
+        tiles.move_to([0, 0.55, 0])
+        cav = T(HEAD["caveat"], 14, MUTED).next_to(tiles, DOWN, buff=0.3)
+        self.solid(*tiles, cav)
+        for tl in tiles:
+            self.play(FadeIn(tl, shift=UP * 0.12), run_time=0.5)
+            self.wait(1.2)
+        self.play(FadeIn(cav), run_time=0.4)
+        self.solid(self.sowhat("About half the wait is gone; today is slower than the best day."))
         self.wait(3.0)
-        self.hold(notes="Measured results, stated limits. The link opens the product.")
-        self.play(FadeOut(Group(cards, self.sw)), run_time=0.6)
+        self.hold(
+            notes=f"Typical {f['p50']:,} to {t['p50']:,} ms (−{HEAD['drop_p50_pct']}%), slow tail {f['p95']:,} to "
+            f"{t['p95']:,} ms (−{HEAD['drop_p95_pct']}%), server clock. The best run was 2 Dec: "
+            f"{BEST['ttfa']['p50']:,} / {BEST['ttfa']['p95']:,} ms on {BEST['n']} turns. Today's run had "
+            f"{NOW['n']} turns. Against the owner's aims (1.5 s typical, 2.5 s slow tail) today is just inside both."
+        )
 
-        # --- step 3: recap and the link ------------------------------------------------
-        orb = self.make_orb(3.0).move_to([-4.4, 0.6, 0])
-        pct = T(f"−{IMPR['p50_faster_pct']:.0f}%", 110, ACCENT_T, SEMIBOLD).move_to([2.4, 1.65, 0])
-        cap = T(f"typical wait, {_secs(IMPR['baseline_p50'])} to {_secs(1769)}", 22, TEXT, MEDIUM).move_to(
-            [2.4, 0.9, 0]
-        )
-        caveat = chip("first bucket: about 8 turns · now: about 120 scripted turns", MUTED, size=14).move_to(
-            [2.4, 0.35, 0]
-        )
-        self.solid(pct, cap, caveat)
-        self.play(FadeIn(orb, scale=0.9), run_time=0.6)
-        orb.to("idle")
-        self.play(FadeIn(pct, shift=UP * 0.2), run_time=0.7)
-        self.play(FadeIn(cap), FadeIn(caveat), run_time=0.5)
+        # --- step 2: limits and next week -------------------------------------------------
+        self.play(FadeOut(Group(tiles, cav, self.sw)), run_time=0.5)
+        mfc_b, mfc_n = BEST["model_first_chunk"]["p50"], NOW["model_first_chunk"]["p50"]
+        limits = _list_card(
+            "Still wrong, or not known",
+            ERROR,
+            [
+                f"Since 2 Dec the model's first words take about {round((mfc_n - mfc_b) / 10) * 10} ms longer; "
+                "cause not isolated",
+                "One app and one database: each is a single point of failure",
+                "The benchmark is one scripted account, not real users",
+            ],
+        ).move_to([-3.25, 0.3, 0])
+        nxt = _list_card(
+            "Next week",
+            ACCENT_T,
+            [
+                "Find the first-words slowdown: longer prompt, or time of day",
+                "Trial Flux turn detection to end turns sooner",
+                f"Start early on more turns: today {NOW['spec_used']} of {NOW['n']}",
+                "A worker region next to the users",
+            ],
+        ).move_to([3.25, 0.3, 0])
+        self.solid(limits, nxt)
+        self.play(FadeIn(limits, shift=UP * 0.12), run_time=0.6)
         self.wait(3.0)
+        self.play(FadeIn(nxt, shift=UP * 0.12), run_time=0.6)
+        self.solid(self.sowhat("First find today's slowdown, then cut further."))
+        self.wait(3.0)
+        self.hold(
+            notes=f"Limits: model first chunk p50 {mfc_b} ms on 2 Dec, {mfc_n} ms today; end of turn, turn start, "
+            "command and TTS first byte did not move. On 4 Dec the database disk filled and the site was down about "
+            "50 minutes; restored from the 03:00 backup, no data lost. Next week, cheapest first: compare the same "
+            "prompt at different hours, and today's prompt against the 2 Dec prompt; Deepgram Flux trial; "
+            f"speculation was used on {NOW['spec_used']} of {NOW['n']} turns, all exact; a worker region nearer users."
+        )
 
+        # --- step 3: the close and the link -----------------------------------------------
+        self.play(FadeOut(Group(limits, nxt, self.sw)), run_time=0.5)
+        orb = self.make_orb(3.0).move_to([-4.4, 0.4, 0])
         cx, cy, w, h = LINK_BOX
+        line = T("Measured results, stated limits. Try it yourself.", 30, TEXT, SEMIBOLD)
+        fit(line, w=8.2)
+        line.move_to([cx, 0.6, 0])
         link = card(w, h, fill=PANEL, stroke=ACCENT).move_to([cx, cy, 0])
         link.set_stroke(width=2.5)
         try_it = T("Try it", 20, ACCENT_T, SEMIBOLD)
@@ -170,10 +129,10 @@ class S15Close(Deck):
         label.move_to([cx - w / 2 + 0.45 + label.width / 2, cy, 0])
         click = chip("click", ACCENT_T, size=14, padx=0.22, pady=0.08).move_to([cx + w / 2 - 0.85, cy, 0])
         link_group = VGroup(link, label, click)
-        line = T("Measured results, stated limits. Try it yourself.", 30, TEXT, SEMIBOLD)
-        fit(line, w=8.2)
-        line.move_to([cx, -0.4, 0])
         self.solid(line, link_group)
+        self.play(FadeIn(orb, scale=0.9), run_time=0.6)
+        orb.to("idle")
         self.play(FadeIn(line, shift=UP * 0.15), run_time=0.6)
         self.play(FadeIn(link_group), run_time=0.6)
         self.wait(6.0)
+        # Last step: the player stops here; the link card opens the product in this tab.

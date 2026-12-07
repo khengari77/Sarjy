@@ -155,7 +155,7 @@ def main() -> None:
         "to": {"p50": last["p50"], "p95": last["p95"], "label": last["label"], "n": last["n"]},
         "drop_p50_pct": pct_drop(first["p50"], last["p50"]),
         "drop_p95_pct": pct_drop(first["p95"], last["p95"]),
-        "caveat": "first production hour (about 8 turns) vs a scripted run of about 115 turns",
+        "caveat": "first production hour (about 8 turns) vs a scripted run of about 110 turns",
         "if_asked": {
             "264_baseline": {"p50": 2220, "p95": 3110, "n": 56, "src": "#264 body"},
             "first_probe_client_clock": {

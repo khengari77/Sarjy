@@ -129,7 +129,7 @@
   },
   "drop_p50_pct": 54,
   "drop_p95_pct": 60,
-  "caveat": "first production hour (about 8 turns) vs a scripted run of about 115 turns",
+  "caveat": "first production hour (about 8 turns) vs a scripted run of about 110 turns",
   "if_asked": {
    "264_baseline": {
     "p50": 2220,

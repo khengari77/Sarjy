@@ -19,6 +19,7 @@ from __future__ import annotations
 import base64
 import json
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -104,7 +105,7 @@ PAGE = """<!DOCTYPE html>
 </style>
 </head>
 <body>
-<div id="frame"><a id="site" target="_blank" rel="noopener" aria-label="Open the Sarjy site in a new tab"></a></div>
+<div id="frame"><a id="site" aria-label="Open the Sarjy site"></a></div>
 <div id="bar"><i></i></div>
 <div id="hud"></div>
 <div id="notes"></div>
@@ -186,7 +187,7 @@ addEventListener("keydown", (e) => {
   else if (k === "a" || k === "A") { autoMode = !autoMode; say(autoMode ? "Auto-timed mode on" : "Auto-timed mode off"); paint();
     if (autoMode && vids[cur].ended) next(); }
   else if (k === "f" || k === "F") document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
-  else if ((k === "l" || k === "L") && LINK && site.classList.contains("on")) window.open(LINK.url, "_blank", "noopener");
+  else if ((k === "l" || k === "L") && LINK && site.classList.contains("on")) window.location.href = LINK.url;
 });
 addEventListener("click", (e) => { if (e.target === site || grid.contains(e.target) || notes.contains(e.target)) return; next(); });
 setInterval(() => { if (showClock && cur >= 0) paint(); }, 1000);
@@ -195,6 +196,28 @@ show(0);
 </body>
 </html>
 """
+
+
+WPM = 140  # calm presenting pace
+
+
+def duration(path: Path) -> float:
+    out = subprocess.run(
+        ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return float(out.stdout.strip() or 0)
+
+
+def step_seconds(video: Path, note: str) -> float:
+    """A step lasts as long as its video or as long as reading its note aloud, whichever is longer."""
+    return max(duration(video), len(note.split()) * 60 / WPM)
+
+
+def clock(sec: float) -> str:
+    return f"{int(sec // 60)}:{int(sec % 60):02d}"
 
 
 def main() -> None:
@@ -208,7 +231,11 @@ def main() -> None:
 
     steps: list[dict] = []
     scenes: list[dict] = []
-    script: list[str] = ["# Sarjy: presenter script (generated from the step notes)\n"]
+    script: list[str] = [
+        f"# Sarjy: presenter script (generated from the step notes)\n\nTiming: each step lasts its video or its note "
+        f"read at {WPM} words a minute, whichever is longer. Clock = time at the start of the scene.\n"
+    ]
+    elapsed = 0.0
     for sc in catalog:
         meta = HERE / "slides" / f"{sc['cls']}.json"
         if not meta.exists():
@@ -216,7 +243,11 @@ def main() -> None:
             continue
         data = json.loads(meta.read_text())
         scenes.append({"num": sc["num"], "title": sc["title"], "act": sc["act"], "first": len(steps)})
-        script.append(f"\n## Scene {sc['num']}: {sc['title']}\n")
+        secs = [
+            step_seconds(HERE / (st.get("src") or st["file"]), (st.get("notes") or "").strip()) for st in data["slides"]
+        ]
+        script.append(f"\n## Scene {sc['num']}: {sc['title']}  ({clock(elapsed)}, about {round(sum(secs))} s)\n")
+        elapsed += sum(secs)
         for i, st in enumerate(data["slides"]):
             note = (st.get("notes") or "").strip()
             if note:
@@ -240,8 +271,11 @@ def main() -> None:
         .replace("__LINK__", json.dumps(link_info()))
     )
     out.write_text(page)
+    script.append(f"\nTotal: about {clock(elapsed)}.")
     out.with_name("Sarjy_Presenter_Script.md").write_text("\n".join(script) + "\n")
-    print(f"{out.name}: {len(scenes)} scenes, {len(steps)} steps, {out.stat().st_size / 1e6:.1f} MB")
+    print(
+        f"{out.name}: {len(scenes)} scenes, {len(steps)} steps, {out.stat().st_size / 1e6:.1f} MB, about {clock(elapsed)}"
+    )
 
 
 if __name__ == "__main__":
