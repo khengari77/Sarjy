@@ -163,6 +163,7 @@ Arabic titles therefore match without diacritics or hamza variants.
 | --- | --- |
 | `normalizeChatQuery` | NFKD, removes Arabic diacritics and Quranic marks, folds common letter variants, collapses whitespace and lowercases. |
 | `filterConversations(conversations, query)` | Returns the input for an empty normalised query, otherwise filters by normalised title substring. |
+| `headerTitle(conversations, current)` | The open chat's trimmed title for the desktop header; "New chat" when there is none or it is the server's "New conversation" placeholder. |
 
 ### [`apps/web/src/lib/history/deleteFlow.ts`](../../../../apps/web/src/lib/history/deleteFlow.ts)
 
