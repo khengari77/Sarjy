@@ -59,8 +59,7 @@ def _row(fix, y):
     ev = evidence_mark(fix["evidence"]).move_to([X_EV, y, 0])
     code = T(fix["code"], 14, ACCENT_T)
     fit(code, w=RIGHT_W)
-    prs = T(fix["prs"], 14, MUTED)
-    right = VGroup(code, prs).arrange(DOWN, buff=0.08, aligned_edge=LEFT)
+    right = VGroup(code)
     right.move_to([X_RIGHT + right.width / 2, y, 0])
     rule = Line(
         [X_BADGE - 0.25, y - ROW_H / 2, 0],
@@ -73,7 +72,7 @@ def _row(fix, y):
 
 
 class V10TopFive(Deck):
-    NUM = 10
+    NUM = 11
     ACT = "IV · Deep dive: latency"
     TITLE = "The five fixes that mattered most"
     LIT = ("Worker", "API", "Database", "Providers")

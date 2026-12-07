@@ -86,7 +86,7 @@ class N06JevCommands(Deck):
 
         # ---- step 2: three decisions moved to Jev since 2 Dec ---------------------
         self.play(FadeOut(VGroup(c1, c2, c3, a1, a2, path)), run_time=0.4)
-        kick = T("Since 2 December, Jev also decides:", 16, MUTED, MEDIUM).move_to([-6.4, 2.2, 0], aligned_edge=LEFT)
+        kick = T("Jev also decides:", 16, MUTED, MEDIUM).move_to([-6.4, 2.2, 0], aligned_edge=LEFT)
         Y2 = 0.6
         r1 = _col(
             -4.4,

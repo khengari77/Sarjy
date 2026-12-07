@@ -77,16 +77,17 @@ Design cues kept: soft translucent cloud with a circular silhouette and a cloudy
 | 1 | I · Sarjy | N01Meet (scenes_n01.py) | Sarjy is a voice assistant that remembers, and you stay in control | Three promises, then the current app in screenshots |
 | 2 | II · How it works | S03OneMinute (scenes_s03.py) | One spoken turn crosses five services in about a second | Five hops + system map, each hop with the code path that owns it |
 | 3 | II | N06JevCommands (scenes_n06.py) | A small model decides what you meant; code guards the limits | Jev decides commands, memory facts, Wordle moves and tone; exact phrases first; 0.85 floor |
-| 4 | II | N07Memory (scenes_n07.py) | Memory works in the background: act, show, undo | Off / ask / automatic, permanent vs temporary, the observer after the reply, Remembered toast with Undo |
-| 5 | II | S14Ledger (scenes_s14.py) | Five design decisions, and what each one cost | Balance scale: one app, DeepSeek only, English only, speculation not a worker copy, memory after the reply |
-| 6 | III · What you asked | S02LastTime (scenes_s02.py) | After 19 November you asked for three things | The three asks become the agenda; each points to the scene that answers it |
-| 7 | III | N10FixedAccess (scenes_n10.py) | Fixed: the live site stays up, and signing in just works | One app (web + API + worker calls), private API, database next to it, accounts and sign-in providers, session retries |
-| 8 | IV · Deep dive: latency | S09Waterfall (scenes_s09.py) | Most of today's wait is the model's first words | Median stages, 29 Nov in series vs 7 Dec with turn/start alongside (speculation); the model's first chunk ringed as the next target |
-| 9 | IV | V09Timeline (scenes_v09.py) | Typical wait went from 3.2 s to 1.5 s | Line chart 24 Nov -> 7 Dec on the server clock, aim lines, both regressions shown (30 Nov; 7 Dec slower than the 2 Dec best of 1.2 s), numbered fix markers, hero % |
-| 10 | IV | V10TopFive (scenes_v10.py) | The five fixes that mattered most | Ranked cards: before -> after on the stage each targets, evidence letter, mechanism, code path |
-| 11 | IV | N14TriedDropped (scenes_n14.py) | Five ideas did not make it, and each has a reason | Tombstones with the number that killed each idea |
-| 12 | V · Since 23 Nov | S06Changes (scenes_s06.py) | Everything else that shipped, by theme | Themes sized by share (no PR counts), up to 7 Dec |
-| 13 | Close | S15Close (scenes_s15.py) | Measured results, stated limits, and next week | Latest numbers, honest limits, next experiments, clickable site card (same tab) |
+| 4 | II | N05VoiceControls (scenes_n05.py) | The app's controls can also be run by voice | Command families with example phrases; confirmation graded by the cost of a mistake; phrase table/Jev -> typed Action -> API commits -> sarjy.command -> commandStore |
+| 5 | II | N07Memory (scenes_n07.py) | Memory works in the background: act, show, undo | Off / ask / automatic, permanent vs temporary, the observer after the reply, Remembered toast with Undo |
+| 6 | II | S14Ledger (scenes_s14.py) | Five design decisions, and what each one cost | Balance scale: one app, DeepSeek only, English only, speculation not a worker copy, memory after the reply |
+| 7 | III · What you asked | S02LastTime (scenes_s02.py) | After 19 November you asked for three things | The three asks become the agenda; each points to the scene that answers it |
+| 8 | III | N10FixedAccess (scenes_n10.py) | Each live-site failure had a root cause, and each fix removes it | Root cause -> fix -> code path: accounts and session retry, API on loopback in one container, database in region with fewer statements |
+| 9 | IV · Deep dive: latency | S09Waterfall (scenes_s09.py) | Most of today's wait is the model's first words | Median stages, 29 Nov in series vs 7 Dec with turn/start alongside (speculation); the model's first chunk ringed as the next target |
+| 10 | IV | V09Timeline (scenes_v09.py) | Typical wait went from 3.2 s to 1.5 s | Line chart 24 Nov -> 7 Dec on the server clock, aim lines, numbered fix markers, hero % |
+| 11 | IV | V10TopFive (scenes_v10.py) | The five fixes that mattered most | Ranked cards: before -> after on the stage each targets, evidence letter, mechanism, code path |
+| 12 | IV | N14TriedDropped (scenes_n14.py) | Five ideas did not make it, and each has a reason | Tombstones with the number that killed each idea |
+| 13 | V · Since 23 Nov | S06Changes (scenes_s06.py) | Everything else that shipped, by theme | Themes sized by share (no PR counts), up to 7 Dec |
+| 14 | Close | S15Close (scenes_s15.py) | Measured results, stated limits, and next week | Latest numbers, honest limits, next experiments, clickable site card (same tab) |
 
 ## 6. Latency data rules (v3)
 
@@ -105,3 +106,7 @@ Design cues kept: soft translucent cloud with a circular silhouette and a cloudy
 ## 7. Outputs
 
 - `out/Sarjy_Presenting.html` (player; the site link opens in the same tab), `out/Sarjy_Presenter_Script.md` (notes + per-scene timing), `out/Sarjy_Handout.pdf` (one page per step), `out/Sarjy_Presentation.mp4` (silent). Copies in `~/Documents`.
+
+
+## Audience rule (owner, 7 Dec)
+Reviewers care about engineering, design, architecture and reasoning. No PR or commit numbers, deploy history, outages or run-to-run noise on screen or in notes; limits are stated as design trade-offs and next steps.

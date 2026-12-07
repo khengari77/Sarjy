@@ -258,7 +258,7 @@ class Deck(Slide):
     """One scene = one idea. Set the class attributes; implement `build()`."""
 
     NUM = 0
-    TOTAL = 13
+    TOTAL = 14
     ACT = ""
     TITLE = ""  # plain-language "what you are looking at"
     LIT = ()  # minimap parts under discussion; empty = no minimap

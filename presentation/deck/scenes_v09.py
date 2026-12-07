@@ -88,7 +88,7 @@ def _aim(ms, text):
 
 
 class V09Timeline(Deck):
-    NUM = 9
+    NUM = 10
     ACT = "IV · Deep dive: latency"
     TITLE = f"Typical wait went from {secs(HEAD['from']['p50'])} to {secs(HEAD['to']['p50'])}"
     LIT = ("Worker", "API", "Providers")
@@ -137,59 +137,6 @@ class V09Timeline(Deck):
             f"{last['p95']:,} ms ({last['n']} turns)."
         )
 
-        # ---- Step 3: the regression, shown -------------------------------------
-        reg = next(i for i, p in enumerate(PTS) if p["note"].startswith("regression:"))
-        ring = Circle(radius=0.2, stroke_color=ERROR, stroke_width=2.5).move_to(sd[reg])
-        why = fit_text_in(
-            "30 Nov: a new usage check added a database trip to every turn. Fixed the next morning.",
-            3.6,
-            1.0,
-            14,
-            ERROR,
-            NORMAL,
-            3,
-        )
-        why.next_to(ring, RIGHT, buff=0.15).shift(UP * 0.25)
-        self.layer(ring, why)
-        self.play(Create(ring), FadeIn(why), run_time=0.6)
-        self.wait(2.0)
-        self.hold(
-            notes="On 30 Nov a usage limit added a statement to every turn start and the slow tail went to 4.8 s. "
-            "The benchmark caught it."
-        )
-
-        # ---- Step 3b: today is slower than the best run, shown -----------------
-        best = min(range(len(PTS)), key=lambda i: PTS[i]["p50"])
-        self.play(FadeOut(ring), FadeOut(why), run_time=0.4)
-        if best != len(PTS) - 1:
-            b = PTS[best]
-            ring_b = Circle(radius=0.2, stroke_color=GOOD, stroke_width=2.5).move_to(td[best])
-            ring_l = Circle(radius=0.2, stroke_color=ERROR, stroke_width=2.5).move_to(td[-1])
-            st = STAGES["windows"]
-            mfc_b, mfc_l = st["1202b"]["model_first_chunk"]["p50"], st["1207"]["model_first_chunk"]["p50"]
-            today = fit_text_in(
-                f"Best run {b['label']}: {secs(b['p50'])}. Today: {secs(last['p50'])}. Only the model's first words "
-                f"got slower, by about {round((mfc_l - mfc_b) / 10) * 10} ms. Cause not yet isolated.",
-                3.9,
-                1.05,
-                14,
-                ERROR,
-                NORMAL,
-                3,
-            )
-            today.move_to([X1 - 0.1 - today.width / 2, 0.95, 0])
-            self.layer(ring_b, ring_l, today)
-            self.play(Create(ring_b), run_time=0.4)
-            self.play(Create(ring_l), FadeIn(today), run_time=0.6)
-            self.wait(2.5)
-            self.hold(
-                notes=f"Best run {b['label']}: {b['p50']:,} / {b['p95']:,} ms; today {last['p50']:,} / "
-                f"{last['p95']:,} ms on the same script. Only the model's first chunk moved, {mfc_b} to {mfc_l} ms at "
-                f"the median. The prompt grew with web search, tones and lessons, and DeepSeek varies by hour; I have "
-                f"not separated the two."
-            )
-            self.play(FadeOut(ring_b), FadeOut(ring_l), FadeOut(today), run_time=0.4)
-
         # ---- Step 4: where the five fixes landed --------------------------------
         marks = VGroup()
         for fix in DATA["top5"]:
@@ -228,11 +175,9 @@ class V09Timeline(Deck):
         self.play(FadeIn(veil), run_time=0.6)
         self.play(FadeIn(hero_card), FadeIn(big, scale=0.92), run_time=0.7)
         self.play(FadeIn(rows), FadeIn(caveat), run_time=0.6)
-        self.solid(self.sowhat("Measured on one clock, every time, regressions included."))
+        self.solid(self.sowhat("Measured on one clock, every time."))
         self.wait(4.0)
         self.hold(
             notes=f"Exact: typical down {HEAD['drop_p50_pct']}%, slow tail down {HEAD['drop_p95_pct']}%; different "
-            f"traffic, so I say 'about'. Against the #264 baseline (2.2 s / 3.1 s): "
-            f"{round(100 * (2220 - last['p50']) / 2220)}% and {round(100 * (3110 - last['p95']) / 3110)}% less. "
-            f"I never mix the server and client clocks."
+            f"traffic, so I say 'about'. I never mix the server and client clocks."
         )

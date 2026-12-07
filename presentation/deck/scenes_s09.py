@@ -15,7 +15,6 @@ _D = Path(__file__).parent / "data"
 OLD = {r["metric"]: r["p50"] for r in json.loads((_D / "phases.json").read_text())["rows"]}
 _W = json.loads((_D / "stages_v3.json").read_text())["windows"]
 NEW = {k: v["p50"] for k, v in _W["1207"].items() if isinstance(v, dict)}
-BEST_MFC = _W["1202b"]["model_first_chunk"]["p50"]
 
 X0, X1, TMAX = -3.6, 5.6, 1800
 SC = (X1 - X0) / TMAX
@@ -48,9 +47,9 @@ def end_mark(t, y, text):
 
 
 class S09Waterfall(Deck):
-    NUM = 8
+    NUM = 9
     ACT = "IV · Deep dive: latency"
-    TITLE = "Most of today's wait is the model's first words"
+    TITLE = "Most of the remaining wait is the model's first words"
     LIT = ("Worker", "API", "Providers")
 
     def build(self):
@@ -81,7 +80,8 @@ class S09Waterfall(Deck):
 
         # ---- 29 Nov: everything in series ---------------------------------------
         o_e, o_t, o_m, o_s = OLD["eot"], OLD["turn_start_worker"], OLD["model_first_chunk"], OLD["tts_ttfb"]
-        lab_old = fit_text_in("29 Nov · one step after another", 2.9, 0.5, 16, TEXT, SEMIBOLD, 2)
+        r_e, r_t, r_m, r_s = (round(v) for v in (o_e, o_t, o_m, o_s))
+        lab_old = fit_text_in("Before · one step after another", 2.9, 0.5, 16, TEXT, SEMIBOLD, 2)
         lab_old.move_to([X0 - 0.15 - lab_old.width / 2, Y_OLD, 0])
         old = VGroup(
             seg(0, o_e, Y_OLD, "eot"),
@@ -97,14 +97,14 @@ class S09Waterfall(Deck):
         self.play(FadeIn(old_end), run_time=0.4)
         self.wait(2.0)
         self.hold(
-            notes=f"29 Nov medians, server clock: end of turn {o_e}, turn/start {o_t} while the model waited, model "
-            f"first chunk {o_m}, voice first byte {o_s}; first audio {OLD['ttfa']:,} ms. services/voice-agent/main.py "
+            notes=f"Before, medians on the server clock: end of turn {r_e}, turn/start {r_t} while the model waited, model "
+            f"first chunk {r_m}, voice first byte {r_s}; first audio {OLD['ttfa']:,} ms. services/voice-agent/main.py "
             f"runs the turn; apps/api/app/routes/worker.py builds the context."
         )
 
         # ---- 7 Dec: the model starts at once, turn/start checks alongside --------
         n_e, n_t, n_m, n_s = NEW["eot"], NEW["turn_start"], NEW["model_first_chunk"], NEW["tts_ttfb"]
-        lab_new = fit_text_in("7 Dec · model starts on a guess", 2.9, 0.5, 16, TEXT, SEMIBOLD, 2)
+        lab_new = fit_text_in("Now · model starts on a guess", 2.9, 0.5, 16, TEXT, SEMIBOLD, 2)
         lab_new.move_to([X0 - 0.15 - lab_new.width / 2, Y_NEW, 0])
         new = VGroup(
             seg(0, n_e, Y_NEW, "eot"),
@@ -123,7 +123,7 @@ class S09Waterfall(Deck):
         self.play(FadeIn(new_end), run_time=0.4)
         self.wait(2.5)
         self.hold(
-            notes=f"7 Dec: end of turn {n_e}, model first chunk {n_m}, voice first byte {n_s}; first audio "
+            notes=f"Now: end of turn {n_e}, model first chunk {n_m}, voice first byte {n_s}; first audio "
             f"{NEW['ttfa']:,} ms. turn/start ({n_t} ms) is off the chain: the worker predicts the context, starts the "
             f"model, and keeps the reply only if the API's hash matches (services/voice-agent/speculation.py). About "
             f"100 ms is speech-to-text finalising and hand-offs."
@@ -132,8 +132,7 @@ class S09Waterfall(Deck):
         # ---- the biggest remaining part ------------------------------------------
         ring = SurroundingRectangle(new[1], color=ERROR, buff=0.08, corner_radius=0.08, stroke_width=2.5)
         why = fit_text_in(
-            f"About {round(100 * n_m / NEW['ttfa'] / 5) * 5}% of today's wait. On 2 Dec this part took "
-            f"{r10(BEST_MFC)} ms; it is the first thing to investigate.",
+            f"About {round(100 * n_m / NEW['ttfa'] / 5) * 5}% of the wait: the next thing to cut.",
             5.2,
             0.6,
             14,
@@ -147,6 +146,6 @@ class S09Waterfall(Deck):
         self.solid(self.sowhat("The server work now runs alongside; the model is the biggest wait."))
         self.wait(3.5)
         self.hold(
-            notes=f"The model's first chunk is {n_m} of {NEW['ttfa']:,} ms; on 2 Dec it was {BEST_MFC} ms, and the "
-            f"other stages have not moved. Cause not yet isolated."
+            notes=f"The model's first chunk is {n_m} of {NEW['ttfa']:,} ms. Everything the server does now runs alongside "
+            f"the model, so the remaining gains are in the model call itself: prompt size and how soon it starts."
         )

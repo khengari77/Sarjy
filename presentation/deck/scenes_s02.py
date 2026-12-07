@@ -16,27 +16,27 @@ ASKS = (
     (
         "Fix the live deployment",
         "On 19 Nov sign-in failed during the demo, and fixing it took about ten minutes.",
-        "answered in scene 7",
+        "answered in scene 8",
         ACCENT_T,
     ),
     (
         "Cut voice latency: pick the biggest wins",
         f"First audio took {FIRST['p50'] / 1000:.1f} s typically and {FIRST['p95'] / 1000:.1f} s "
         "on slow turns (first production record, 24 Nov).",
-        "answered in scenes 8 to 10",
+        "answered in scenes 9 to 11",
         HEAR,
     ),
     (
         "Go deeper, and know the code",
         "Show where the time goes, what was tried, and which code does it.",
-        "code paths in scenes 2 to 4 and 10",
+        "code paths in scenes 2 to 5 and 11",
         LEARN,
     ),
 )
 
 ALSO = (
-    "Also raised on 19 Nov, and fixed: invitation links that expired (#205) · a question before every fact (#277) · "
-    "whether a casual sentence could trigger a command (#274) · a forgotten fact still showing in its chat (#194)"
+    "Also raised on 19 Nov, and fixed: invitation links that expired · a question before every fact · "
+    "whether a casual sentence could trigger a command · a forgotten fact still showing in its chat"
 )
 
 
@@ -55,7 +55,7 @@ def _ask(n, title, body, where, colour):
 
 
 class S02LastTime(Deck):
-    NUM = 6
+    NUM = 7
     ACT = "III · What you asked"
     TITLE = "After 19 November you asked for three things"
     LIT = ()

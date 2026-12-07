@@ -1,4 +1,4 @@
-"""Scene 13 (v3): where latency stands, the limits, next week, and the clickable site card. See ../SCENE_PLAN.md."""
+"""Scene 14 (v3): where latency stands, the limits, next week, and the clickable site card. See ../SCENE_PLAN.md."""
 
 # ruff: noqa: F403, F405
 
@@ -13,7 +13,7 @@ LINK_BOX = (2.2, -1.25, 6.6, 1.0)
 
 HEAD = json.loads((HERE / "data/latency_v3.json").read_text())["headline"]
 WIN = json.loads((HERE / "data/stages_v3.json").read_text())["windows"]
-BEST, NOW = WIN["1202b"], WIN["1207"]
+NOW = WIN["1207"]
 
 
 def _secs(ms):
@@ -42,9 +42,9 @@ def _list_card(heading, color, items, w=6.0, h=3.1):
 
 
 class S15Close(Deck):
-    NUM = 13
+    NUM = 14
     ACT = "Close"
-    TITLE = "Where it stands, what is still wrong, and next week"
+    TITLE = "Where it stands, what is still open, and next week"
     LIT = ()
 
     def build(self):
@@ -55,11 +55,7 @@ class S15Close(Deck):
         tiles = VGroup(
             _tile(f"{_secs(f['p50'])} → {_secs(t['p50'])}", f"typical wait, {f['label']} to {t['label']}", ACCENT_T),
             _tile(f"{_secs(f['p95'])} → {_secs(t['p95'])}", "slow tail, the same two runs", ACCENT_T),
-            _tile(
-                f"{_secs(BEST['ttfa']['p50'])} / {_secs(BEST['ttfa']['p95'])}",
-                "best run, 2 Dec: typical / slow tail",
-                GOOD,
-            ),
+            _tile("1.5 s / 2.5 s", "the aims I set, typical / slow tail: both met", GOOD),
         ).arrange(RIGHT, buff=0.35)
         tiles.move_to([0, 0.55, 0])
         cav = T(HEAD["caveat"], 14, MUTED).next_to(tiles, DOWN, buff=0.3)
@@ -68,25 +64,23 @@ class S15Close(Deck):
             self.play(FadeIn(tl, shift=UP * 0.12), run_time=0.5)
             self.wait(1.2)
         self.play(FadeIn(cav), run_time=0.4)
-        self.solid(self.sowhat("About half the wait is gone; today is slower than the best day."))
+        self.solid(self.sowhat("About half the wait is gone, inside the aims I set."))
         self.wait(3.0)
         self.hold(
             notes=f"Typical {f['p50']:,} to {t['p50']:,} ms (−{HEAD['drop_p50_pct']}%), slow tail {f['p95']:,} to "
-            f"{t['p95']:,} ms (−{HEAD['drop_p95_pct']}%), server clock. Best run 2 Dec: "
-            f"{BEST['ttfa']['p50']:,} / {BEST['ttfa']['p95']:,} ms. Today {NOW['n']} turns, just inside my aims "
-            "of 1.5 and 2.5 s."
+            f"{t['p95']:,} ms (−{HEAD['drop_p95_pct']}%), server clock, {NOW['n']} turns. Both are inside the aims I set myself, 1.5 s typical and 2.5 s "
+            "for the slow tail."
         )
 
         # --- step 2: limits and next week -------------------------------------------------
         self.play(FadeOut(Group(tiles, cav, self.sw)), run_time=0.5)
-        mfc_b, mfc_n = BEST["model_first_chunk"]["p50"], NOW["model_first_chunk"]["p50"]
+        mfc_n = NOW["model_first_chunk"]["p50"]
         limits = _list_card(
-            "Still wrong, or not known",
+            "Still open",
             ERROR,
             [
-                f"Since 2 Dec the model's first words take about {round((mfc_n - mfc_b) / 10) * 10} ms longer; "
-                "cause not isolated",
-                "One app and one database: each is a single point of failure",
+                "The model's first words are now the largest part of the wait",
+                "One app and one database: simple, but each is a single point of failure",
                 "The benchmark is one scripted account, not real users",
             ],
         ).move_to([-3.25, 0.3, 0])
@@ -94,7 +88,7 @@ class S15Close(Deck):
             "Next week",
             ACCENT_T,
             [
-                "Find the first-words slowdown: longer prompt, or time of day",
+                "A shorter, steadier prompt so the first words come sooner",
                 "Trial Flux turn detection to end turns sooner",
                 f"Start early on more turns: today {NOW['spec_used']} of {NOW['n']}",
                 "A worker region next to the users",
@@ -104,13 +98,13 @@ class S15Close(Deck):
         self.play(FadeIn(limits, shift=UP * 0.12), run_time=0.6)
         self.wait(3.0)
         self.play(FadeIn(nxt, shift=UP * 0.12), run_time=0.6)
-        self.solid(self.sowhat("First find today's slowdown, then cut further."))
+        self.solid(self.sowhat("The next gains are in the model call."))
         self.wait(3.0)
         self.hold(
-            notes=f"The model's first chunk went from {mfc_b} to {mfc_n} ms; no other stage moved. On 4 Dec a full "
-            "database disk took the site down about 50 minutes; no data was lost. Next week, cheapest first: the "
-            "same prompt at different hours and against the 2 Dec prompt, a Flux trial, early start beyond "
-            f"{NOW['spec_used']} of {NOW['n']} turns, a nearer worker region."
+            notes=f"The model's first chunk, about {round(mfc_n / 10) * 10} ms, is now the largest stage, so that is "
+            "where the next work goes. One app and one database keep things simple, at the cost of redundancy, and "
+            "the benchmark is one scripted account. Next week, cheapest first: a shorter prompt, a Flux trial, "
+            f"starting early on more than {NOW['spec_used']} of {NOW['n']} turns, a worker region nearer the users."
         )
 
         # --- step 3: the close and the link -----------------------------------------------

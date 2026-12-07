@@ -36,7 +36,7 @@ def share(t):
 
 
 class S06Changes(Deck):
-    NUM = 12
+    NUM = 13
     ACT = "V · Since 23 Nov"
     TITLE = "After latency, memory took the largest share of the work"
     LIT = ()
@@ -45,7 +45,7 @@ class S06Changes(Deck):
         self.begin_beat()
         head = VGroup(
             T("theme", 14, MUTED).move_to([X_NAME, Y_TOP + 0.45, 0], aligned_edge=LEFT),
-            T("share of merged changes, 23 Nov to 7 Dec", 14, MUTED).move_to(
+            T("share of the work, 23 Nov to 7 Dec (approx.)", 14, MUTED).move_to(
                 [X_BAR, Y_TOP + 0.45, 0], aligned_edge=LEFT
             ),
             T("what it gave the user", 14, MUTED).move_to([X_WHAT, Y_TOP + 0.45, 0], aligned_edge=LEFT),
@@ -77,12 +77,10 @@ class S06Changes(Deck):
             self.play(*[FadeIn(r, shift=RIGHT * 0.1) for r in grp], run_time=0.6)
             self.wait(2.5)
         self.hold(
-            notes="Shares of the "
-            + str(TOTAL)
-            + " pull requests merged from 23 Nov to 7 Dec, grouped by branch name, so the split is approximate: "
-            + "; ".join(f"{t['name']} {t['n']}" for t in THEMES)
-            + ". Latency was a third and has its own scenes. Memory was next: background saves, permanent or "
-            "this-chat facts, and the memory popup."
+            notes="Roughly how the two weeks split by theme; the shares are approximate. Latency was a third and has "
+            "its own scenes. Memory was next: saving in the background, permanent versus this-chat facts, and a "
+            "popup that shows and undoes every change. Cleanup removed code paths that no longer had a caller, so "
+            "each feature has one route through the code."
         )
 
         fun = [r for r, t in zip(rows, THEMES, strict=True) if t["key"] in ("fun", "commands")]

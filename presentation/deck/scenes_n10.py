@@ -1,44 +1,44 @@
-"""Scene 7 (v3): what changed on the live deployment since 19 Nov. See ../SCENE_PLAN.md."""
+"""Scene 8 (v3): the live-site failures since 19 Nov, by root cause. See ../SCENE_PLAN.md."""
 
 # ruff: noqa: F403, F405
 
 from common import *  # noqa: F403
 
 ROW_H, Y_TOP = 1.05, 1.75
-X_BADGE, X_BEFORE, X_AFTER, X_SRC = -6.25, -5.85, -0.9, 4.75
-BEFORE_W, AFTER_W = 4.0, 5.35
+X_BADGE, X_BEFORE, X_AFTER, X_SRC = -6.25, -5.85, -0.9, 3.95
+BEFORE_W, AFTER_W = 4.0, 4.6
 
 ROWS = (
     {
         "title": "Getting in",
-        "before": "One shared invitation link. On 19 Nov sign-in failed during the demo.",
-        "after": "Real accounts with email or Google sign-in; the session check retries once on a stale connection.",
-        "src": "#211, #220, #332",
-        "notes": "On 19 Nov the shared demo link failed in front of you. Now there are real accounts, email or "
-        "Google, and the browser retries the session check once instead of showing 'not available'.",
+        "before": "One shared invitation link; a stale connection showed 'not available'. It failed in the demo.",
+        "after": "Real accounts, email or Google. A stale session check is retried once before any error is shown.",
+        "src": "services/account_auth.py",
+        "notes": "Root cause on 19 Nov: everyone shared one invitation link, and a stale connection made the session "
+        "check fail outright. Now each person has an account, email or Google, and the browser retries the "
+        "session check once before it shows an error.",
     },
     {
         "title": "502 errors",
-        "before": "The web server called the API through the public front door. That hop failed on 28 Nov and 2 Dec.",
-        "after": "One app: web server and a private API in the same container. No public hop between them.",
-        "src": "#338, #421, #432",
-        "notes": "The 502s came from the web server reaching the API through the host's public front door. Since "
-        "2 Dec it is one app, with the API on 127.0.0.1 in the same container (infra/web-api-entrypoint.sh).",
+        "before": "The web server called the API across the public network: one more hop that could fail alone.",
+        "after": "Web server and API in one container; the API listens only on 127.0.0.1. One exits, both restart.",
+        "src": "infra/web-api-entrypoint.sh",
+        "notes": "The 502s were the web server reaching the API through the host's public proxy. Rather than retry "
+        "around it, I removed the hop: the API runs beside the web server and listens only on 127.0.0.1, and if "
+        "either process exits both restart, so they are never half up.",
     },
     {
         "title": "A far database",
-        "before": "App in the Netherlands, database in London: 30 to 100 ms for every statement.",
-        "after": "Database in the same region as the app; web API calls fell from about 840 to 240 ms on average.",
-        "src": "database move, 2 Dec",
-        "notes": "On 2 Dec the database moved to the app's region; a script first compared all 27 tables row by "
-        "row. Mean web API time went from 841 to 244 ms.",
+        "before": "Database in another country: 30 to 100 ms for every statement, many per request.",
+        "after": "Same region as the app, and fewer statements per turn; web API calls about 840 → 240 ms on average.",
+        "src": "routes/worker.py",
+        "notes": "Every statement paid a cross-border round trip, so the fix was two-sided: move the database next to "
+        "the app, and make fewer trips; a turn start went from 12 statements to 3. Mean web API time went from "
+        "841 to 244 ms.",
     },
 )
 
-LIMIT = (
-    "Not solved: one app and one database server are single points of failure. On 4 Dec the database disk filled; "
-    "it was restored from the 03:00 backup in about 50 minutes, with no data lost."
-)
+LIMIT = "Trade-off kept on purpose: one app and one database server are single points of failure."
 
 
 def _row(i, r, y):
@@ -69,9 +69,9 @@ def _row(i, r, y):
 
 
 class N10FixedAccess(Deck):
-    NUM = 7
+    NUM = 8
     ACT = "III · What you asked"
-    TITLE = "The live site now has one app, real accounts and a nearby database"
+    TITLE = "Each live-site failure had a root cause, and each fix removes it"
     LIT = ("Browser", "API", "Database")
 
     def build(self):
@@ -79,7 +79,7 @@ class N10FixedAccess(Deck):
         heads = VGroup(
             T("before", 14, ERROR).move_to([X_BEFORE, Y_TOP + 0.65, 0], aligned_edge=LEFT),
             T("now", 14, GOOD).move_to([X_AFTER, Y_TOP + 0.65, 0], aligned_edge=LEFT),
-            T("source", 14, MUTED).move_to([X_SRC, Y_TOP + 0.65, 0], aligned_edge=LEFT),
+            T("code", 14, MUTED).move_to([X_SRC, Y_TOP + 0.65, 0], aligned_edge=LEFT),
         )
         self.solid(heads)
         self.play(FadeIn(heads), run_time=0.4)
@@ -96,9 +96,9 @@ class N10FixedAccess(Deck):
         limit.move_to([0, Y_TOP - 3 * ROW_H - 0.05, 0])
         self.solid(limit)
         self.play(FadeIn(limit), run_time=0.5)
-        self.solid(self.sowhat("Sign in and try it today: it no longer depends on one link."))
+        self.solid(self.sowhat("Remove the cause, not the symptom: no retries around a hop that need not exist."))
         self.wait(3.0)
         self.hold(
-            notes="It can still fail: one app and one database server. On 4 Dec the disk filled; the restore took "
-            "about 50 minutes and lost nothing."
+            notes="It can still fail: one app and one database server. For a one-person demo I chose fewer moving "
+            "parts over redundancy; a standby database would be the next step if it grew."
         )

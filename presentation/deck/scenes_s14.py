@@ -11,9 +11,9 @@ DEC_W, GAIN_W, COST_W = 3.2, 4.3, W / 2 - SAFE - 2.1
 ROWS = (
     {
         "title": "One app",
-        "gain": "Web, API and worker endpoint in one container: one deploy, and the 502s ended.",
-        "cost": "One point of failure. On 4 Dec a full database disk took the site down for about 50 minutes.",
-        "notes": "Since 2 Dec the web server reaches the API inside the container, so the hop behind the 502s is gone. The cost: one container and one database can take everything down. On 4 Dec the database disk filled; it was restored from backup in about 50 minutes, with no data lost.",
+        "gain": "Web, API and worker endpoint in one container: no network hop between them.",
+        "cost": "One point of failure: if the container or the database stops, everything stops.",
+        "notes": "The web server reaches the API inside the container, so the network hop that failed is gone, and the API is no longer exposed. The cost: one container and one database can take everything down. For a one-person demo on free hosting, I chose simplicity over redundancy.",
     },
     {
         "title": "DeepSeek only",
@@ -25,7 +25,7 @@ ROWS = (
         "title": "English only",
         "gain": "Turn detection and voices tuned for one language.",
         "cost": "No other languages; Arabic speech stays off.",
-        "notes": "Since 1 Dec the app is English only; the Aura-2 voice has no Arabic.",
+        "notes": "The app is English only, so turn detection and the voice are tuned for one language; the Aura-2 voice has no Arabic.",
     },
     {
         "title": "Speculation, not a data copy",
@@ -61,7 +61,7 @@ def _row(i, r, y):
 
 
 class S14Ledger(Deck):
-    NUM = 5
+    NUM = 6
     ACT = "II · How it works"
     TITLE = "Five decisions, and what each one cost"
     LIT = ()

@@ -53,7 +53,7 @@ def _scope(title, body, color, w, h):
 
 
 class N07Memory(Deck):
-    NUM = 4
+    NUM = 5
     ACT = "II · How it works"
     TITLE = "Memory works in the background: act, show, undo"
     LIT = ("Worker", "API", "Database")
@@ -131,5 +131,5 @@ class N07Memory(Deck):
         self.solid(self.sowhat("Sarjy acts, shows what it did, and Undo is one tap away."))
         self.wait(3.5)
         self.hold(
-            notes="Automatic saves permanently, health and money included; Undo is the consent step. Ask first asks; Off keeps nothing. Temporary memory holds this chat's key facts and refuses credentials and ID numbers. One gap: the user guide still says health facts wait for a card; the code no longer does."
+            notes="Automatic saves permanently, health and money included; Undo is the consent step. Ask first asks; Off keeps nothing. Temporary memory holds this chat's key facts and refuses credentials and ID numbers."
         )

@@ -63,7 +63,7 @@ def _scale():
 
 
 class N14TriedDropped(Deck):
-    NUM = 11
+    NUM = 12
     ACT = "IV · Deep dive: latency"
     TITLE = "Five ideas did not make it, and each has a reason"
     LIT = ()

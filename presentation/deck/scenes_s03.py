@@ -98,7 +98,7 @@ class S03OneMinute(Deck):
         box = card(12.6, 0.95, fill=PANEL, stroke=ACCENT_T).move_to([0, -1.8, 0])
         box.set_stroke(ACCENT_T, 1.4, opacity=0.7)
         left = box.get_left()[0] + 0.3
-        head = T("Hosting since 2 Dec", 16, ACCENT_T, SEMIBOLD)
+        head = T("Hosting", 16, ACCENT_T, SEMIBOLD)
         l1 = T(
             "One app: the web server and a private copy of the API share one container (infra/web-api-entrypoint.sh).",
             14,
@@ -114,7 +114,7 @@ class S03OneMinute(Deck):
         self.play(FadeIn(box), FadeIn(head), FadeIn(body), run_time=0.6)
         self.wait(3.0)
         self.hold(
-            notes="Before 2 Dec the web server reached the API through the public front door, and that hop caused the 502s on 28 Nov and 2 Dec. Now it calls a private API inside the same container; if either process exits, both restart."
+            notes="The web server used to call the API across the public network, an extra hop that could fail on its own. Now the API runs in the same container and listens only on 127.0.0.1; if either process exits, both restart, so they never disagree about being up."
         )
         self.solid(self.sowhat("Each part has one job and one place in the code to read."))
         self.wait(3.0)
