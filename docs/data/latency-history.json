@@ -136,6 +136,14 @@
       "p95": 1817,
       "n": 115,
       "note": "batch 2 at a4f08b54 (W4/W6/W7, #424, #426): speculation 65/65, 0 timeouts, inside the 1.5/2.5 s goal; server TTFA from turn_metrics, probe account only, 6-round standard probe (#264)"
+    },
+    {
+      "label": "1207",
+      "date": "12-07 08:19",
+      "p50": 1469,
+      "p95": 2080,
+      "n": 112,
+      "note": "standard 6-round probe on the hosted app, deploy/app 5ff71ee7 (main through #469: web search, tones, teach-me live): server TTFA from turn_metrics, probe account only (#264). Slower than 1202b: model first chunk p50 564 -> 887 ms; end of turn, turn/start, command and TTS first byte unchanged. Speculation 55/55 exact."
     }
   ],
   "worker_stages_ms": {

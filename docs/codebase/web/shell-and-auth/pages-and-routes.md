@@ -113,8 +113,9 @@ container), not a viewport media query.
 - **On a stage ≤ `GET_STARTED_IN_FLOW_MAX_PX`** it sits in the stage's flow under the orb
   (`order: 1`, like the lesson strip). The orb shrinks to make room instead of
   being covered, and the card starts folded to its "Get started · n/4" chip.
-- **Opened there,** "Show me what to say" takes the full row as the main action,
-  and Later and Skip become plain text below it.
+- **In both placements,** "Show me what to say" takes the full row as the main action,
+  and Later and Skip are plain text below it, so the narrow floating card never squeezes
+  three outlined buttons into tall boxes.
 
 Tick hooks:
 

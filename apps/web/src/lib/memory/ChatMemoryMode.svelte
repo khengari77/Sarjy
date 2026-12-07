@@ -39,7 +39,7 @@
   const options = $derived(
     CHOICES.map((choice) =>
       choice === 'default'
-        ? { value: choice, label: words.follow, title: words.followHint }
+        ? { value: choice, label: words.follow, ariaLabel: words.followName, title: words.followHint }
         : { value: choice, label: modeLabel(choice) },
     ),
   );

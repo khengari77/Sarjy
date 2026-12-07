@@ -101,3 +101,23 @@ test('at 1280px with both drawers docked Get started never covers the orb', asyn
     expect(box!.height, name).toBeLessThanOrEqual(60);
   }
 });
+
+test('at 1280px with only the left rail docked the floating Get started card keeps one full-width action', async ({
+  page,
+}) => {
+  await boot(page, 1280, 800, true);
+  await expect(page.locator('#shell-left')).toBeVisible();
+
+  const card = page.getByRole('region', { name: 'Get started' });
+  await expect(card).toBeVisible();
+  // The stage is wider than 897px here, so the card floats in the corner.
+  expect(await card.evaluate((el) => getComputedStyle(el).position)).not.toBe('static');
+  const showMe = await card.getByRole('button', { name: 'Show me what to say' }).boundingBox();
+  const inner = await card.locator('.actions').boundingBox();
+  expect(showMe!.height).toBeLessThanOrEqual(48);
+  expect(showMe!.width).toBeGreaterThan(inner!.width - 2);
+  for (const name of ['Later', 'Skip']) {
+    const box = await card.getByRole('button', { name }).boundingBox();
+    expect(box!.height, name).toBeLessThanOrEqual(48);
+  }
+});

@@ -21,3 +21,9 @@ export function filterConversations(conversations: Conversation[], query: string
   if (!needle) return conversations;
   return conversations.filter((chat) => normalizeChatQuery(chat.title).includes(needle));
 }
+
+/** The desktop header's name for the open chat; the server's "New conversation" placeholder reads "New chat". */
+export function headerTitle(conversations: Conversation[], current: string | null): string {
+  const title = conversations.find((chat) => chat.id === current)?.title?.trim();
+  return title && title !== 'New conversation' ? title : 'New chat';
+}
