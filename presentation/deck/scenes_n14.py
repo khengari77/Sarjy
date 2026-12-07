@@ -16,7 +16,7 @@ IDEAS = [
     ("End-of-turn wait 1.0 s", "reverted", "cut off a hesitant speaker 3 times"),
     ("Prompt-cache work", "skipped", "no link to first-chunk time"),
     ("First clause to speech early", "dropped", "measured, no gain"),
-    ("Data copy in the worker", "replaced", "speculation, one authority"),
+    ("Data copy in the worker", "replaced", "speculation did it; the API stays the source"),
 ]
 
 
