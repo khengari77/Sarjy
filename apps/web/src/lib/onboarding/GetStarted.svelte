@@ -137,19 +137,33 @@
     display: block;
     color: var(--text-muted);
   }
+  /* Both placements: the main action takes the full width and Later and Skip are plain text under it, so the narrow
+     floating card never squeezes three outlined buttons into tall boxes. */
   .actions {
     display: flex;
-    justify-content: flex-end;
+    flex-wrap: wrap;
+    justify-content: space-between;
     gap: 0.5rem;
     margin-block-start: 0.75rem;
+  }
+  .actions .show-me {
+    order: -1;
+    flex: 1 1 100%;
+    border-color: var(--accent);
+    color: var(--accent-text);
+    font-weight: 600;
+  }
+  .actions .later,
+  .actions .skip {
+    border-color: transparent;
+    color: var(--text-muted);
   }
   .set {
     margin: 0;
     font-weight: 600;
   }
   /* A stage ≤897px wide (GET_STARTED_IN_FLOW_MAX_PX; the shell's `stage` container, so docked drawers count): in the
-     stage's flow under the orb, like the lesson strip, so the orb shrinks to make room instead of being covered. Open,
-     the main action takes the full width and Later and Skip become plain text. */
+     stage's flow under the orb, like the lesson strip, so the orb shrinks to make room instead of being covered. */
   @container stage (max-width: 897px) {
     .get-started,
     .get-started-chip {
@@ -169,22 +183,6 @@
     }
     ul {
       gap: 0.35rem;
-    }
-    .actions {
-      flex-wrap: wrap;
-      justify-content: space-between;
-    }
-    .actions .show-me {
-      order: -1;
-      flex: 1 1 100%;
-      border-color: var(--accent);
-      color: var(--accent-text);
-      font-weight: 600;
-    }
-    .actions .later,
-    .actions .skip {
-      border-color: transparent;
-      color: var(--text-muted);
     }
   }
   @keyframes fade-in {

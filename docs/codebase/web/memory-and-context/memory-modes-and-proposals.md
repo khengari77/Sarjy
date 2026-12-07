@@ -53,7 +53,8 @@ an in-flight read cannot overwrite the choice, clears `loading`, sets `saving`
 and clears the error. `saveChatMemory` sends `{mode: null}` for `default` and the
 concrete mode otherwise. On success the returned payload replaces the state; on
 failure `chatMemoryFailureText` supplies the line. The segmented control shows
-Follow my default, Off, Ask first and Automatic, and disables every button while
+Default, Off, Ask first and Automatic (the first is short so the four fit one row on a
+phone; its accessible name stays "Follow my default"), and disables every button while
 saving.
 
 `chatMemoryFailureText` returns the session-expired line for
