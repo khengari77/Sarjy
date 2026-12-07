@@ -102,3 +102,13 @@ body {
 .panel-error p {
   margin: 0;
 }
+
+/* iOS Safari zooms into any focused field whose text is under 16px and stays zoomed. On touch screens every text
+   field is at least 16px; !important because the fields set `font: inherit` or a size in their own class rules. */
+@media (pointer: coarse) {
+  input:not([type='checkbox'], [type='radio'], [type='range'], [type='button'], [type='submit']),
+  textarea,
+  select {
+    font-size: max(16px, 1em) !important;
+  }
+}

@@ -120,7 +120,9 @@ It imports Tailwind (`@import 'tailwindcss'`) and the token sheet
 (`@import './lib/ui/tokens.css'`). It makes `html` and `body` fill the viewport
 (`height: 100%`, `overflow: hidden`) and hides scrollbars globally while
 keeping scroll containers functional (`scrollbar-width: none`,
-`-ms-overflow-style: none`, a zero-size WebKit scrollbar). It defines
+`-ms-overflow-style: none`, a zero-size WebKit scrollbar). On touch screens
+(`pointer: coarse`) it keeps every text field at 16px or more, so iOS Safari
+does not zoom in when a field gets focus (body text is 15px). It defines
 `.skip-link`, fixed above the page and translated off-screen until
 `:focus-visible`, and `.sr-only`, the visually-hidden utility used by the live
 region.
