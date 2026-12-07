@@ -92,4 +92,24 @@ describe('guardDoublePress', () => {
     surface.cancel();
     expect(calls).toEqual(['cancel', 'start', 'cancel']);
   });
+
+  it('guards the second click after a retry or a reconnect too', () => {
+    let clock = 0;
+    const raw = surface();
+    const guarded = guardDoublePress(raw, () => clock);
+    guarded.retry();
+    clock = 200;
+    guarded.cancel();
+    expect(raw.cancel).not.toHaveBeenCalled();
+    clock = 1000;
+    guarded.reconnect();
+    clock = 1300;
+    guarded.cancel();
+    expect(raw.cancel).not.toHaveBeenCalled();
+    clock = 1000 + DOUBLE_PRESS_MS + 1;
+    guarded.cancel();
+    expect(raw.retry).toHaveBeenCalledOnce();
+    expect(raw.reconnect).toHaveBeenCalledOnce();
+    expect(raw.cancel).toHaveBeenCalledOnce();
+  });
 });
