@@ -1,4 +1,4 @@
-"""Scene 14 (v3): where latency stands, the limits, next week, and the clickable site card. See ../SCENE_PLAN.md."""
+"""Scene 14 (v3): where latency stands, the limits, where I would go next, and the clickable site card. See ../SCENE_PLAN.md."""
 
 # ruff: noqa: F403, F405
 
@@ -44,7 +44,7 @@ def _list_card(heading, color, items, w=6.0, h=3.1):
 class S15Close(Deck):
     NUM = 14
     ACT = "Close"
-    TITLE = "Where it stands, what is still open, and next week"
+    TITLE = "Where it stands, what is open, and where I would go next"
     LIT = ()
 
     def build(self):
@@ -72,7 +72,7 @@ class S15Close(Deck):
             "for the slow tail."
         )
 
-        # --- step 2: limits and next week -------------------------------------------------
+        # --- step 2: limits and what comes next----------------------------------------------
         self.play(FadeOut(Group(tiles, cav, self.sw)), run_time=0.5)
         mfc_n = NOW["model_first_chunk"]["p50"]
         limits = _list_card(
@@ -84,7 +84,7 @@ class S15Close(Deck):
             ],
         ).move_to([-3.25, 0.3, 0])
         nxt = _list_card(
-            "Next week",
+            "If I continued",
             ACCENT_T,
             [
                 "A shorter, steadier prompt so the first words come sooner",
@@ -101,7 +101,7 @@ class S15Close(Deck):
         self.wait(3.0)
         self.hold(
             notes=f"The model's first chunk, about {round(mfc_n / 10) * 10} ms, is now the largest stage, so that is "
-            "where the next work goes. The benchmark is one scripted account. Next week, cheapest first: a shorter prompt, a Flux trial, "
+            "where the next work goes. The benchmark is one scripted account. If I were to continue, I would go cheapest first: a shorter prompt, a Flux trial, "
             f"starting early on more than {NOW['spec_used']} of {NOW['n']} turns, a worker region nearer the users."
         )
 

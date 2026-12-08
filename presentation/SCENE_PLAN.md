@@ -87,7 +87,7 @@ Design cues kept: soft translucent cloud with a circular silhouette and a cloudy
 | 11 | IV | V10TopFive (scenes_v10.py) | The five fixes that mattered most | Ranked cards: before -> after on the stage each targets, evidence letter, mechanism, code path |
 | 12 | IV | N14TriedDropped (scenes_n14.py) | Five ideas did not make it, and each has a reason | Tombstones with the number that killed each idea |
 | 13 | V · Since 23 Nov | S06Changes (scenes_s06.py) | Everything else that shipped, by theme | Themes sized by share (no PR counts), up to 7 Dec |
-| 14 | Close | S15Close (scenes_s15.py) | Measured results, stated limits, and next week | Latest numbers, honest limits, next experiments, clickable site card (same tab) |
+| 14 | Close | S15Close (scenes_s15.py) | Measured results, stated limits, and where I would go next | Latest numbers, honest limits, next experiments, clickable site card (same tab) |
 
 ## 6. Latency data rules (v3)
 

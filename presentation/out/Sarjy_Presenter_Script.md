@@ -82,10 +82,10 @@ Timing: each step lasts its video or its note read at 140 words a minute, whiche
 - Step 1: Roughly how the two weeks split by theme; the shares are approximate. Latency was a third and has its own scenes. Memory was next: saving in the background, permanent versus this-chat facts, and a popup that shows and undoes every change. Cleanup removed code paths that no longer had a caller, so each feature has one route through the code.
 - Step 2: These boxed themes are under a fifth of the work, but they are what you will try first.
 
-## Scene 14: Where it stands, what is still open, and next week  (11:13, about 47 s)
+## Scene 14: Where it stands, what is open, and where I would go next  (11:13, about 50 s)
 
 - Step 1: Typical 3,164 to 1,469 ms (−54%), slow tail 5,247 to 2,080 ms (−60%), server clock, 112 turns. Both are inside the aims I set myself, 1.5 s typical and 2.5 s for the slow tail.
-- Step 2: The model's first chunk, about 890 ms, is now the largest stage, so that is where the next work goes. The benchmark is one scripted account. Next week, cheapest first: a shorter prompt, a Flux trial, starting early on more than 55 of 112 turns, a worker region nearer the users.
+- Step 2: The model's first chunk, about 890 ms, is now the largest stage, so that is where the next work goes. The benchmark is one scripted account. If I were to continue, I would go cheapest first: a shorter prompt, a Flux trial, starting early on more than 55 of 112 turns, a worker region nearer the users.
 - Step 3: That is where it stands. The link opens the live site in this tab; questions welcome, and I can open any file I mentioned.
 
-Total: about 12:00.
+Total: about 12:02.
