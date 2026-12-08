@@ -97,9 +97,11 @@ Startup, in order:
    "local bootstrap only; production uses Alembic before application startup".
 3. Anything else: `await _warm_pool(engine)`, start
    `_pool_keepalive_task(config, engine)` and `diagnostic_task(engine)`.
-4. `yield` to serve requests.
+4. Either database: `latency_watch = _latency_watch_task(config, sessions)`.
+5. `yield` to serve requests.
 
-Shutdown (`finally`): `_stop_refresh_task(diagnostic)` and then
+Shutdown (`finally`): `_stop_refresh_task(diagnostic)`,
+`_stop_refresh_task(latency_watch)` and then
 `_shutdown(refresh_task, engine, classifier, keepalive_task, livekit_clients)`,
 which stops both tasks and closes the classifier, the LiveKit clients, the
 weather client and finally the engine.
@@ -109,6 +111,7 @@ weather client and finally the engine.
 | Symbol | Behaviour | Inputs -> outputs | Invariants / errors / side effects |
 |---|---|---|---|
 | `_wordle_refresh_task` | Starts the optional daily Wordle pre-warm task. | `Settings`, session factory, source -> `asyncio.Task` or `None` | Returns `None` unless `wordle_enabled` and `wordle_refresh_hour is not None`. |
+| `_latency_watch_task` | Starts the daily latency drift check ([latency-watch.md](latency-watch.md)). | `Settings`, session factory -> `asyncio.Task` or `None` | Returns `None` unless `latency_watch_enabled`. |
 | `_stop_refresh_task` | Cancels and awaits one background task under a 5 s bound. | task or `None` -> `None` | No-op for `None`. Swallows `CancelledError` and `TimeoutError`; logs and swallows any other exception ("a failed refresh task must not block shutdown"). |
 | `_shutdown` | Stops both background tasks and closes every long-lived resource in nested `finally` blocks. | refresh task, engine, classifier, keep-alive task, LiveKit clients -> `None` | Order: refresh, keep-alive, classifier `aclose`, LiveKit `aclose`, `close_weather_client`, `engine.dispose`. The engine is always disposed. |
 | `_route_path` | Returns the router-relative path by stripping an ASGI `root_path`. | scope -> `str` | Middleware sees `root_path + path` while routing matches the relative path; without this a `--root-path` deployment would skip both gates. Returns `"/"` when stripping leaves nothing. |
@@ -194,6 +197,7 @@ database and performs no network I/O.
 | `deepgram_daily_characters` | `int`, `50_000`, `ge=1` | Shared daily Aura-2 character reservation (an application guard, not a provider quota). |
 | `jev_api_key`, `jev_commands_enabled`, `jev_daily_requests` | `str ""`, `bool True`, `int 2000` (`ge=1`) | Jev UI-command classifier; blank key or false flag disables it. |
 | `temporary_memory_producer_enabled`, `memory_observer_enabled`, `memory_producer_daily_units` | `bool False`, `bool False`, `int` (`ge=1`) | Automatic conversation-scoped facts after a reply and the background Jev observer for Automatic mode. |
+| `latency_watch_enabled` | `bool`, `False` | Daily latency drift check at 04:00 UTC ([latency-watch.md](latency-watch.md)); off starts no task and reads nothing. |
 | `approved_voice_ids` | `str`, `""` | Comma-separated allow-list; empty approves the whole static Aura-2 catalogue. |
 | `default_voice_id` | `str`, `""`, pattern `^$\|^[A-Za-z0-9_-]{1,100}$` | Fallback voice for call admission. |
 | `livekit_url`, `livekit_api_key`, `livekit_api_secret` | `str`, `""` | LiveKit control-plane credentials for dispatch and room cleanup. |

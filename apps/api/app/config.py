@@ -62,6 +62,9 @@ class Settings(BaseSettings):
     # (from its own connect history and a probe of the LiveKit edge), instead of at a fixed 1.5 s. Off keeps the
     # fixed rule, and the connect hint names no URL, so the browser runs no probe.
     adaptive_greeting_enabled: bool = False
+    # Daily latency drift check (app.services.latency_watch): at 04:00 UTC, yesterday's per-stage medians against the
+    # week before, one ERROR line per stage that became slower. Off starts no task and reads nothing.
+    latency_watch_enabled: bool = False
     # Per-user usage window (Sarjy tokens = completion tokens + prompt tokens / divisor). Off by default.
     usage_limit_enabled: bool = False
     usage_tokens_per_window: int = Field(default=40_000, ge=1)

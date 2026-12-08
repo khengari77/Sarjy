@@ -37,6 +37,7 @@ or on every request.
 | [`services/session_cleanup.py`](../../../../apps/api/app/services/session_cleanup.py) | No | End-call, failed dispatch and the reconcile script. |
 | [`services/intro.py`](../../../../apps/api/app/services/intro.py) | No | One conditional write when the introduction completes. |
 | [`db_diagnostic.py`](../../../../apps/api/app/db_diagnostic.py) | No | One-off startup probe, only when `DIAG_DIRECT_DATABASE_URL` is set. |
+| [`services/latency_watch.py`](../../../../apps/api/app/services/latency_watch.py), [`domain/latency_watch.py`](../../../../apps/api/app/domain/latency_watch.py) | No | One read a day at 04:00 UTC, only when `LATENCY_WATCH_ENABLED` is on. |
 
 ## Files in this area
 
@@ -60,6 +61,7 @@ or on every request.
 | [`apps/api/app/services/titles.py`](../../../../apps/api/app/services/titles.py) | [`voices-titles-and-weather.md`](voices-titles-and-weather.md) | Best-effort conversation titles behind a sentinel title. |
 | [`apps/api/app/services/weather.py`](../../../../apps/api/app/services/weather.py) | [`voices-titles-and-weather.md`](voices-titles-and-weather.md) | Geocode cache plus validated Open-Meteo current weather. |
 | [`apps/api/app/services/web_search.py`](../../../../apps/api/app/services/web_search.py), [`apps/api/app/domain/web_search.py`](../../../../apps/api/app/domain/web_search.py), [`apps/api/app/routes/web_search_tool.py`](../../../../apps/api/app/routes/web_search_tool.py) | [`web-search.md`](web-search.md) | DeepSeek web search tool (`WEB_SEARCH_ENABLED`): rule, query, result shape, route. |
+| [`apps/api/app/services/latency_watch.py`](../../../../apps/api/app/services/latency_watch.py), [`apps/api/app/domain/latency_watch.py`](../../../../apps/api/app/domain/latency_watch.py) | [`latency-watch.md`](latency-watch.md) | Daily per-stage drift check (`LATENCY_WATCH_ENABLED`): samples, rule, windows, log lines. |
 | [`apps/api/app/services/wordle.py`](../../../../apps/api/app/services/wordle.py) | [`wordle.md`](wordle.md) | Fetch-once puzzle storage, game services, stats and refresh loop. |
 | [`apps/api/app/services/lessons.py`](../../../../apps/api/app/services/lessons.py), [`apps/api/app/domain/lessons.py`](../../../../apps/api/app/domain/lessons.py), [`apps/api/app/routes/lessons.py`](../../../../apps/api/app/routes/lessons.py) | [`lessons.md`](lessons.md) | Teach-me lessons (`LESSONS_ENABLED`): rule, map writer, tracker, stop command, tool route. |
 | [`apps/api/app/services/wordle_tools.py`](../../../../apps/api/app/services/wordle_tools.py) | [`wordle-tools.md`](wordle-tools.md) | Model-facing Wordle tools and their spoken lines. |
