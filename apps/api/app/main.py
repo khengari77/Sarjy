@@ -29,6 +29,7 @@ from app.services.command_classification import ClassificationStore
 from app.services.context_actions import build_context_action_handlers
 from app.services.context_notice import NoticeTasks, changes_context, live_rooms, send_notices
 from app.services.jev_ui import JevUiClient
+from app.services.latency_watch import latency_watch_loop
 from app.services.memory import MemoryService, OpenAIEmbedder
 from app.services.voices import DeepgramVoices, VoiceProvider, approved_voice_ids
 from app.services.weather import close_weather_client
@@ -51,6 +52,12 @@ def _wordle_refresh_task(config: Settings, sessions, source):
             hour=config.wordle_refresh_hour,
         )
     )
+
+
+def _latency_watch_task(config: Settings, sessions):
+    if not config.latency_watch_enabled:
+        return None
+    return asyncio.create_task(latency_watch_loop(sessions))
 
 
 async def _stop_refresh_task(task) -> None:
@@ -317,6 +324,7 @@ def create_app(
         refresh_task = _wordle_refresh_task(config, sessions, source)
         keepalive_task = None
         diagnostic = None
+        latency_watch = None
         try:
             # Local bootstrap only. Production uses Alembic before application startup.
             if config.database_url.startswith("sqlite"):
@@ -330,10 +338,12 @@ def create_app(
                 await _warm_pool(engine)
                 keepalive_task = _pool_keepalive_task(config, engine)
                 diagnostic = diagnostic_task(engine)
+            latency_watch = _latency_watch_task(config, sessions)
             yield
         finally:
             try:
                 await _stop_refresh_task(diagnostic)
+                await _stop_refresh_task(latency_watch)
                 await notice_tasks.drain()
             finally:
                 await _shutdown(refresh_task, engine, classifier, keepalive_task, livekit_clients)

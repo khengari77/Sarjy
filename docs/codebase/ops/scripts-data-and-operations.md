@@ -112,13 +112,18 @@ and three latency-reporting tools. Only `reconcile_voice_sessions.py` calls a ho
   `turns`, windowed by time or by the latest N turns.
 - **Usage**:
   - `DATABASE_URL=postgresql+asyncpg://... uv run python scripts/turn_latency_report.py
-    [--since ISO] [--until ISO] [--last N] [--json]`;
+    [--since ISO] [--until ISO] [--last N] [--against-since ISO] [--against-until ISO] [--json]`;
+  - `--against-since`/`--against-until` read a second window and print both side by side with the p50 change
+    against it (JSON: the second window under `against`); they cannot be combined with `--last`;
   - `--last` cannot be combined with `--since`/`--until` (`parser.error`);
   - `--since`/`--until` are inclusive, ISO-8601 (a value without an offset is read as
     UTC), compared with `turns.created_at`; exit 2 when `DATABASE_URL` is unset or the
     query fails.
 - **What it does**: `COLUMN_METRICS` are `ttfa_ms`, `eot_ms`, `stt_ms`, `tts_ttfb_ms`;
-  numeric keys under the metric row's `usage.stages` object are reported as extra metrics.
+  numeric keys under the metric row's `usage.stages` object are reported as extra metrics,
+  plus the derived `prompt_tokens` (cache hit + miss). `COLUMN_METRICS`, `metric_values` and
+  `percentile` come from `app.domain.latency_watch`, shared with the daily drift check
+  ([latency-watch.md](../api/platform/latency-watch.md)).
   Each metric skips nulls, so every row has its own `n`. Percentiles use linear
   interpolation between ranks (the same definition as `scripts/voice_latency_stats.py`).
   Output is a table (`window: ...`) or, with `--json`, `{since, until, last, metrics:
@@ -134,14 +139,14 @@ and three latency-reporting tools. Only `reconcile_voice_sessions.py` calls a ho
 |---|---|
 | `MetricStats` | Frozen row: metric name, `n`, p50, p95, p99. |
 | `MetricStats.as_dict` | JSON form of one row. |
-| `percentile` | Linear interpolation between ranks; rejects an empty sequence or `q` outside 0-100. |
-| `metric_values` | Collects finite non-null values per column and per `usage.stages` key. |
+| `percentile`, `metric_values` | Imported from `app.domain.latency_watch` and re-exported (see [latency-watch.md](../api/platform/latency-watch.md)). |
 | `summarize` | One `MetricStats` per metric, the four columns first. |
 | `collect` | The read-only SELECT with the chosen window and ordering. |
 | `render_text` | Fixed-width table. |
 | `render_json` | Window fields plus metric rows, indent 2, sorted keys. |
-| `_as_number` | Finite float or `None` (booleans rejected). |
-| `_stages` | Parses `usage` (JSON text or mapping) and returns its `stages` mapping, else `{}`. |
+| `render_comparison_text` | Both windows side by side, one line per metric either has, with the p50 change against the second window. |
+| `_n`, `_p50`, `_p95` | A row's `n`, p50 or p95, `0`/`None` when the window lacks the metric. |
+| `_change` | p50 change as a signed percentage, `-` when either p50 is missing or the second is 0. |
 | `_format` | One decimal place, `-` for `None`. |
 | `_instant` | argparse type: ISO-8601 -> UTC ISO string, naive treated as UTC. |
 | `_positive_int` | argparse type: integer >= 1. |

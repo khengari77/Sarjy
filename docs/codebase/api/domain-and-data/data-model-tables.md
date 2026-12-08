@@ -166,8 +166,8 @@ Constraints/indexes: `U(request_id)`; `Ix(turn_id, state)` named
 ### `turn_metrics` (`TurnMetric`)
 
 Writer: `routes/worker.py` (`_record_turn_metrics`, insert-ignore on `turn_id`).
-Readers: `scripts/turn_latency_report.py`, `scripts/latency_charts.py` and their
-tests.
+Readers: `services/latency_watch.py` (the daily drift check), `scripts/turn_latency_report.py`,
+`scripts/latency_charts.py` and their tests.
 
 | Column | Type | Null | Default | Key / notes |
 |---|---|---|---|---|

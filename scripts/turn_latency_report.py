@@ -8,9 +8,15 @@ its own ``n``.
 
 Percentiles use linear interpolation between ranks (the same definition as
 ``scripts/voice_latency_stats.py``): with two values p50 falls halfway between
-them rather than on the lower rank.
+them rather than on the lower rank. Samples and percentiles come from
+``app.domain.latency_watch``, which the daily drift check uses too.
+
+``--against-since``/``--against-until`` read a second window and print both side
+by side, with the change of each p50 against the second window.
 
     DATABASE_URL=postgresql+asyncpg://... uv run python scripts/turn_latency_report.py --last 500
+    DATABASE_URL=... uv run python scripts/turn_latency_report.py --since 2026-12-07T08:19 --until 2026-12-07T08:44 \
+        --against-since 2026-12-02T13:58 --against-until 2026-12-02T14:19
 """
 
 from __future__ import annotations
@@ -18,7 +24,6 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
-import math
 import os
 import sys
 from collections.abc import Iterable, Mapping, Sequence
@@ -31,9 +36,10 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import create_async_engine
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "apps/api"))
+from app.domain.latency_watch import COLUMN_METRICS, metric_values, percentile  # noqa: E402
 from app.infrastructure.database import Turn, TurnMetric  # noqa: E402
 
-COLUMN_METRICS = ("ttfa_ms", "eot_ms", "stt_ms", "tts_ttfb_ms")
+__all__ = ["COLUMN_METRICS", "MetricStats", "collect", "main", "metric_values", "percentile", "summarize"]
 
 
 @dataclass(frozen=True)
@@ -52,38 +58,6 @@ class MetricStats:
             "p95": self.p95,
             "p99": self.p99,
         }
-
-
-def percentile(values: Sequence[float], q: float) -> float:
-    """Return the ``q`` percentile using linear interpolation between ranks."""
-    if len(values) == 0:
-        raise ValueError("percentile of an empty sequence")
-    if not 0.0 <= q <= 100.0:
-        raise ValueError(f"percentile must be between 0 and 100, got {q}")
-    ordered = sorted(float(value) for value in values)
-    position = (len(ordered) - 1) * q / 100.0
-    lower = math.floor(position)
-    upper = math.ceil(position)
-    if lower == upper:
-        return ordered[lower]
-    fraction = position - lower
-    return ordered[lower] + (ordered[upper] - ordered[lower]) * fraction
-
-
-def metric_values(rows: Iterable[Mapping[str, object]]) -> dict[str, list[float]]:
-    """Collect non-null values per column and per numeric ``usage.stages`` key."""
-    values: dict[str, list[float]] = {name: [] for name in COLUMN_METRICS}
-    for row in rows:
-        for name in COLUMN_METRICS:
-            number = _as_number(row.get(name))
-            if number is not None:
-                values[name].append(number)
-        stages = _stages(row.get("usage"))
-        for key, raw in stages.items():
-            number = _as_number(raw)
-            if number is not None:
-                values.setdefault(str(key), []).append(number)
-    return values
 
 
 def summarize(rows: Iterable[Mapping[str, object]]) -> list[MetricStats]:
@@ -156,24 +130,43 @@ def render_json(stats: Sequence[MetricStats], window: dict[str, object]) -> str:
     return json.dumps(payload, indent=2, sort_keys=True)
 
 
-def _as_number(value: object) -> float | None:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    number = float(value)
-    return number if math.isfinite(number) else None
+def render_comparison_text(
+    stats: Sequence[MetricStats], against: Sequence[MetricStats], window: str, against_window: str
+) -> str:
+    """Both windows side by side, one line per metric either has; the change is p50 against the second window."""
+    first = {item.metric: item for item in stats}
+    second = {item.metric: item for item in against}
+    names = [item.metric for item in stats] + [item.metric for item in against if item.metric not in first]
+    lines = [
+        f"window:  {window}",
+        f"against: {against_window}",
+        f"{'metric':<28} {'n':>6} {'p50':>10} {'p95':>10} {'n':>6} {'p50':>10} {'p95':>10} {'p50 change':>11}",
+    ]
+    for name in names:
+        now, then = first.get(name), second.get(name)
+        lines.append(
+            f"{name:<28} {_n(now):>6} {_format(_p50(now)):>10} {_format(_p95(now)):>10}"
+            f" {_n(then):>6} {_format(_p50(then)):>10} {_format(_p95(then)):>10} {_change(now, then):>11}"
+        )
+    return "\n".join(lines)
 
 
-def _stages(usage: object) -> Mapping[str, object]:
-    if isinstance(usage, str):
-        try:
-            usage = json.loads(usage)
-        except json.JSONDecodeError:
-            return {}
-    if isinstance(usage, Mapping):
-        stages = usage.get("stages")
-        if isinstance(stages, Mapping):
-            return stages
-    return {}
+def _n(item: MetricStats | None) -> int:
+    return 0 if item is None else item.n
+
+
+def _p50(item: MetricStats | None) -> float | None:
+    return None if item is None else item.p50
+
+
+def _p95(item: MetricStats | None) -> float | None:
+    return None if item is None else item.p95
+
+
+def _change(now: MetricStats | None, then: MetricStats | None) -> str:
+    if now is None or then is None or now.p50 is None or then.p50 is None or then.p50 == 0:
+        return "-"
+    return f"{now.p50 / then.p50 - 1:+.0%}"
 
 
 def _format(value: float | None) -> str:
@@ -216,10 +209,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--since", type=_instant, help="include turns created at or after this ISO-8601 instant")
     parser.add_argument("--until", type=_instant, help="include turns created at or before this ISO-8601 instant")
     parser.add_argument("--last", type=_positive_int, help="use only the latest N turns that have metrics")
+    parser.add_argument("--against-since", type=_instant, help="compare with turns created at or after this instant")
+    parser.add_argument("--against-until", type=_instant, help="compare with turns created at or before this instant")
     parser.add_argument("--json", action="store_true", help="print JSON instead of a table")
     args = parser.parse_args(argv)
     if args.last is not None and (args.since is not None or args.until is not None):
         parser.error("--last cannot be combined with --since or --until")
+    comparing = args.against_since is not None or args.against_until is not None
+    if comparing and args.last is not None:
+        parser.error("--against-since/--against-until compare two time windows and cannot be combined with --last")
 
     url = os.environ.get("DATABASE_URL")
     if not url:
@@ -228,6 +226,9 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     try:
         rows = asyncio.run(collect(url, since=args.since, until=args.until, last=args.last))
+        against_rows = (
+            asyncio.run(collect(url, since=args.against_since, until=args.against_until)) if comparing else []
+        )
     except (SQLAlchemyError, OSError, ValueError) as error:
         print(f"turn_latency_report: {error}", file=sys.stderr)
         return 2
@@ -235,6 +236,20 @@ def main(argv: Sequence[str] | None = None) -> int:
     window = {"since": args.since, "until": args.until, "last": args.last}
     label = _window_label(args.since, args.until, args.last)
     stats = summarize(rows)
+    if comparing:
+        against_window = {"since": args.against_since, "until": args.against_until}
+        against_label = _window_label(args.against_since, args.against_until, None)
+        against = summarize(against_rows)
+        if args.json:
+            payload = {
+                **window,
+                "metrics": [item.as_dict() for item in stats],
+                "against": {**against_window, "metrics": [item.as_dict() for item in against]},
+            }
+            print(json.dumps(payload, indent=2, sort_keys=True))
+        else:
+            print(render_comparison_text(stats, against, label, against_label))
+        return 0
     if args.json:
         print(render_json(stats, window))
     elif not rows:
