@@ -147,3 +147,33 @@ def test_main_without_database_url_returns_2(monkeypatch, capsys) -> None:
 
     assert report.main([]) == 2
     assert "DATABASE_URL is not set" in capsys.readouterr().err
+
+
+def test_main_compares_two_windows_side_by_side(tmp_path, monkeypatch, capsys) -> None:
+    url = _create_database(tmp_path / "metrics.db", ROWS)
+    monkeypatch.setenv("DATABASE_URL", url)
+    window = ["--since", "2026-11-03T00:00:00", "--until", "2026-11-03T23:59:59"]
+    against = ["--against-since", "2026-11-01T00:00:00", "--against-until", "2026-11-02T23:59:59"]
+
+    assert report.main([*window, *against]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    ttfa = next(line for line in lines if line.startswith("ttfa_ms")).split()
+    assert lines[1].startswith("against: since 2026-11-01T00:00:00+00:00")
+    # This window: one turn at 300. The second window: 100 and 200, p50 150. 300 is +100% against 150.
+    assert ttfa == ["ttfa_ms", "1", "300.0", "300.0", "2", "150.0", "195.0", "+100%"]
+
+    assert report.main(["--json", *window, *against]) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert {item["metric"]: item["p50"] for item in payload["metrics"]}["ttfa_ms"] == 300
+    assert {item["metric"]: item["p50"] for item in payload["against"]["metrics"]}["ttfa_ms"] == 150
+
+
+def test_main_refuses_a_comparison_with_last(monkeypatch) -> None:
+    monkeypatch.setenv("DATABASE_URL", "sqlite+aiosqlite://")
+
+    try:
+        report.main(["--last", "5", "--against-since", "2026-11-01T00:00:00"])
+    except SystemExit as exit_:
+        assert exit_.code == 2
+    else:
+        raise AssertionError("--last with --against-since should be refused")

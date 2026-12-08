@@ -1,8 +1,8 @@
-# Voice latency progress, 19 November to 3 December 2026
+# Voice latency progress, 19 November to 7 December 2026
 
 How Sarjy's time to first audio (TTFA) came down, what moved it, and what did not work. Tracks #264. It replaces the December plan draft (#382), whose fixes have since shipped.
 
-**Where it ended:** the 2 December benchmark measured **p50 1,190 ms and p95 1,817 ms**. The first probe, on 24 November, measured p50 4,678 ms and p95 6,634 ms.
+**Best run:** the 2 December benchmark measured **p50 1,190 ms and p95 1,817 ms**. **Latest:** 7 December measured p50 1,469 ms and p95 2,080 ms (see the timeline). The first probe, on 24 November, measured p50 4,678 ms and p95 6,634 ms.
 
 **The aims** were the owner's own, not requirements. Issue #264 set p50 ≤ 1.5 s and p95 ≤ 2.0 s. On 29 November the owner said p50 1.5 s with p95 under 2.5 s "would be fabulous", and the December benchmarks (#363 onwards) measured against that.
 - The first run inside p50 1.5 s / p95 2.5 s was 1 December 16:49 (1,346 / 2,272 ms), but with a 1.0 s end-of-turn wait that was reverted the same day. The first at the kept 1.2 s setting was 1 December 18:27 (1,331 / 2,361 ms).
@@ -35,6 +35,7 @@ How Sarjy's time to first audio (TTFA) came down, what moved it, and what did no
 | 1 Dec 18:27 | benchmark | 1,331 | 2,361 | 109 | livekit-agents 1.8.13, so the hosted turn detector also sees the agent's last message (#401) |
 | 2 Dec 08:57 | benchmark | 1,319 | 2,051 | 105 | App database moved to CranL Netherlands, next to the API; speculation used on 50 of 65 eligible turns |
 | 2 Dec 13:58 | benchmark | **1,190** | **1,817** | 115 | Batch 2 (#423–#427): speculation kept exact when UI state is in the prompt, so it was used on 65 of 65 eligible turns with 0 timeouts |
+| 7 Dec 08:19 | benchmark | 1,469 | 2,080 | 112 | Slower than 2 Dec. Since then web search (#452), tones (#416, #453), teach-me lessons and Wordle rounds shipped. The model's first chunk went from 564 to 887 ms at p50; end of turn, `turn/start`, the command check and TTS first byte did not move. The extra time was on DeepSeek's side, not the longer prompt: see [The 7 December slowdown](#the-7-december-slowdown). |
 
 Every TTFA figure is in milliseconds.
 
@@ -61,8 +62,42 @@ Ranked by measured effect on the stage each change targeted:
 
 Median stage costs on 29 November (#363), before speculative start: end of turn 391 ms, model first chunk 481 ms, TTS first byte 212 ms, and our own `turn/start` (server-compiled context) 584 ms. Speculative start now overlaps most of `turn/start` with the model call, so end of turn and the model's first chunk are what remain on the critical path.
 
+## The 7 December slowdown
+
+Every turn stores its stage timings in `turn_metrics`, so the slowdown could be explained from data already on hand. The figures below are medians (linear interpolation).
+
+| Stage (ms unless noted) | 2 Dec 13:58–14:19 | 7 Dec 08:19–08:44 |
+|---|---|---|
+| Model first chunk | 568 | 890 |
+| DeepSeek response headers | 287 | 307 |
+| First chunk after the headers | 270 | 579 |
+| DeepSeek connect | 7 | 14 |
+| `turn/start` | 239 | 229 |
+| Prompt tokens (cache hit + miss) | 2,349 | 2,931 |
+| Cache-miss tokens | 204 | 237 |
+
+The same medians by day:
+
+| Day (UTC) | Turns with a first chunk | Model first chunk | After the headers | Prompt tokens |
+|---|---|---|---|---|
+| 30 Nov | 112 | 633 | 360 | 1,593 |
+| 1 Dec | 711 | 632 | 352 | 1,787 |
+| 2 Dec | 243 | 563 | 261 | 2,303 |
+| 3 Dec | 29 | 561 | 282 | 2,336 |
+| 4 Dec | 73 | 562 | 243 | 2,798 |
+| 6 Dec | 32 | 570 | 243 | 3,031 |
+| 7 Dec | 92 | 915 | 591 | 2,965 |
+
+- **Not the prompt.** The prompt grew by about 580 tokens (web search, tones, teach-me). But within each window, first-chunk time shows no relation to prompt size: the correlation is 0.02 and 0.01, which works out to about 0.01–0.02 ms per token, so roughly 10 ms for the whole growth. On 6 Dec the prompt was already about 3,000 tokens and the first chunk still took 570 ms.
+- **Not the hour.** On 2 Dec at 08–09 UTC, the same hour as the 7 Dec run, the first chunk took 558–561 ms. On 7 Dec, both 08 and 10 UTC were slow (890 and 926 ms).
+- **Not the network or our code.** Connect and response-header times barely moved (+7 and +20 ms). The voice worker code did not change after 4 Dec. The only API change between the last fast hour (6 Dec, 12 UTC, 539 ms) and 7 Dec was greeting timing, which does not touch the model request.
+- **Where the time went.** The whole increase falls between DeepSeek's response headers and its first token, which went from 270 to 579 ms. That wait is DeepSeek's own queueing and prefill, so on 7 December the slowdown was on the provider's side.
+
+A shorter prompt would not have helped: at about 0.02 ms per token, cutting 1,000 tokens saves about 20 ms. Whether the slowdown lasts is still open (#471). The daily latency watch (`LATENCY_WATCH_ENABLED`) now catches this kind of change the next morning. On 8 Dec it would have logged `model_first_chunk_ms` at 915 ms, against a 7-day baseline of at most 633 ms (no day in that window had a higher median), so at least 44% slower.
+
 ## Still open
 
+- **Is DeepSeek still slow?** The 7 December first-chunk slowdown was on the provider's side. The next probe (#471) shows whether it lasts.
 - **One window only.** The 2 December result comes from one network window. A repeat in a few windows would show whether it holds.
 - **Tool turns are the tail.** Weather and recall turns need a second model call after the tool result, and the filler covers only part of that wait.
 - **CranL free hosting** has no cold-start prevention, so the first call after an idle period is slower than these numbers.
