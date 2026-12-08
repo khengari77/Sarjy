@@ -1,0 +1,8 @@
+{
+ "src": "turn_metrics joined to turns on the hosted app, real traffic, hour 2026-11-24T06 UTC (60 turns), nearest-rank medians; ttfa from docs/data/latency-history.json worker_runs 11-24 06:00 (same hour, interpolated)",
+ "note": "model = llm_ttft_ms (LiveKit llm_node ttft): model_first_chunk_ms was not recorded yet. The model ran after turn/start, with the command check alongside it.",
+ "n": 60,
+ "ttfa": {"p50": 3164, "p95": 5247},
+ "eot": {"p50": 577}, "stt": {"p50": 287}, "turn_start": {"p50": 803}, "command": {"p50": 691},
+ "model": {"p50": 941}, "tts_ttfb": {"p50": 225}
+}

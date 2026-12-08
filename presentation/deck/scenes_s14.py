@@ -10,10 +10,10 @@ DEC_W, GAIN_W, COST_W = 3.2, 4.3, W / 2 - SAFE - 2.1
 
 ROWS = (
     {
-        "title": "One app",
-        "gain": "Web, API and worker endpoint in one container: no network hop between them.",
-        "cost": "One point of failure: if the container or the database stops, everything stops.",
-        "notes": "The web server reaches the API inside the container, so the network hop that failed is gone, and the API is no longer exposed. The cost: one container and one database can take everything down. For a one-person demo on free hosting, I chose simplicity over redundancy.",
+        "title": "Phrase table first",
+        "gain": "Known commands act at once, with no model call.",
+        "cost": "Only exact wording matches; anything else waits for Jev.",
+        "notes": "Short exact phrases such as 'dark mode' are looked up in a table and act at once (apps/api/app/domain/ui_routing.py). Any other wording goes to Jev, which costs a model call but understands how people actually talk.",
     },
     {
         "title": "DeepSeek only",

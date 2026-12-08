@@ -20,12 +20,11 @@ ROWS = (
     },
     {
         "title": "502 errors",
-        "before": "The web server called the API across the public network: one more hop that could fail alone.",
-        "after": "Web server and API in one container; the API listens only on 127.0.0.1. One exits, both restart.",
+        "before": "The web server reached the API through a public proxy: an extra hop that could fail on its own.",
+        "after": "The web server now reaches the API on a private address, so that hop is gone.",
         "src": "infra/web-api-entrypoint.sh",
-        "notes": "The 502s were the web server reaching the API through the host's public proxy. Rather than retry "
-        "around it, I removed the hop: the API runs beside the web server and listens only on 127.0.0.1, and if "
-        "either process exits both restart, so they are never half up.",
+        "notes": "The 502s came from the web server reaching the API through a public proxy. Rather than add "
+        "retries around it, I removed the hop: the web server now reaches the API on a private address.",
     },
     {
         "title": "A far database",
@@ -37,8 +36,6 @@ ROWS = (
         "841 to 244 ms.",
     },
 )
-
-LIMIT = "Trade-off kept on purpose: one app and one database server are single points of failure."
 
 
 def _row(i, r, y):
@@ -92,13 +89,6 @@ class N10FixedAccess(Deck):
             self.wait(1.8)
             self.hold(notes=r["notes"])
 
-        limit = fit_text_in(LIMIT, W - 2.2, 0.6, 14, MUTED, NORMAL, 2, ORIGIN)
-        limit.move_to([0, Y_TOP - 3 * ROW_H - 0.05, 0])
-        self.solid(limit)
-        self.play(FadeIn(limit), run_time=0.5)
         self.solid(self.sowhat("Remove the cause, not the symptom: no retries around a hop that need not exist."))
         self.wait(3.0)
-        self.hold(
-            notes="It can still fail: one app and one database server. For a one-person demo I chose fewer moving "
-            "parts over redundancy; a standby database would be the next step if it grew."
-        )
+        self.hold(notes="The same rule in all three: find the cause and remove it, rather than retry around it.")

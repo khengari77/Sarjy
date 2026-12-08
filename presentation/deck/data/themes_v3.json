@@ -6,7 +6,7 @@
   {"name": "Memory", "n": 45, "what": "saved in the background; permanent or this chat only; a popup to see, hide and undo", "key": "memory"},
   {"name": "Screens and phone", "n": 23, "what": "calm call screen, phone layout, plain-language polish", "key": "screens"},
   {"name": "Cleanup and tests", "n": 24, "what": "dead code removed, contract checks between services, more tests", "key": "cleanup"},
-  {"name": "Live site and accounts", "n": 17, "what": "one app, real accounts and Google sign-in, usage limits (scene 8)", "key": "site"},
+  {"name": "Live site and accounts", "n": 17, "what": "real accounts and Google sign-in, usage limits (scene 8)", "key": "site"},
   {"name": "Voice commands", "n": 12, "what": "the whole app by voice; Jev decides, code guards limits (scenes 3, 4)", "key": "commands"},
   {"name": "Wordle", "n": 8, "what": "random rounds; giving up gets a hint, never the answer", "key": "fun"},
   {"name": "Lessons and web search", "n": 7, "what": "teach-me lessons with a Learned list; live web lookups", "key": "fun"},

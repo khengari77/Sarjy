@@ -80,7 +80,6 @@ class S15Close(Deck):
             ERROR,
             [
                 "The model's first words are now the largest part of the wait",
-                "One app and one database: simple, but each is a single point of failure",
                 "The benchmark is one scripted account, not real users",
             ],
         ).move_to([-3.25, 0.3, 0])
@@ -102,8 +101,7 @@ class S15Close(Deck):
         self.wait(3.0)
         self.hold(
             notes=f"The model's first chunk, about {round(mfc_n / 10) * 10} ms, is now the largest stage, so that is "
-            "where the next work goes. One app and one database keep things simple, at the cost of redundancy, and "
-            "the benchmark is one scripted account. Next week, cheapest first: a shorter prompt, a Flux trial, "
+            "where the next work goes. The benchmark is one scripted account. Next week, cheapest first: a shorter prompt, a Flux trial, "
             f"starting early on more than {NOW['spec_used']} of {NOW['n']} turns, a worker region nearer the users."
         )
 

@@ -94,28 +94,6 @@ class S03OneMinute(Deck):
             notes="One turn: your voice goes through LiveKit to the worker. The worker decides you have finished, predicts the context and starts DeepSeek at once. Meanwhile the API builds the real context and returns its hash; the reply plays only if the hashes match. Memory is saved after the reply."
         )
 
-        # ---- how it is hosted since 2 Dec -----------------------------------------
-        box = card(12.6, 0.95, fill=PANEL, stroke=ACCENT_T).move_to([0, -1.8, 0])
-        box.set_stroke(ACCENT_T, 1.4, opacity=0.7)
-        left = box.get_left()[0] + 0.3
-        head = T("Hosting", 16, ACCENT_T, SEMIBOLD)
-        l1 = T(
-            "One app: the web server and a private copy of the API share one container (infra/web-api-entrypoint.sh).",
-            14,
-            TEXT,
-        )
-        l2 = T("The voice worker runs on LiveKit Cloud and calls the API's /internal routes.", 14, TEXT)
-        body = VGroup(l1, l2).arrange(DOWN, buff=0.06, aligned_edge=LEFT)
-        fit(body, w=12.0)
-        VGroup(head, body).arrange(DOWN, buff=0.08, aligned_edge=LEFT).move_to(box)
-        VGroup(head, body).shift(RIGHT * (left - head.get_left()[0]))
-        self.layer(box)
-        self.solid(head, body)
-        self.play(FadeIn(box), FadeIn(head), FadeIn(body), run_time=0.6)
-        self.wait(3.0)
-        self.hold(
-            notes="The web server used to call the API across the public network, an extra hop that could fail on its own. Now the API runs in the same container and listens only on 127.0.0.1; if either process exits, both restart, so they never disagree about being up."
-        )
         self.solid(self.sowhat("Each part has one job and one place in the code to read."))
         self.wait(3.0)
         self.hold(notes="If you want to explore the code with me, these six paths are the entry points.")
