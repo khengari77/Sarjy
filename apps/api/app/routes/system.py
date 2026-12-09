@@ -22,8 +22,11 @@ from app.services.accounts import AccountSessionRequired, authorize_account
 from app.services.authorization import owned_conversation
 from app.services.conversation_delete import delete_conversation
 from app.services.memory_mode import effective_memory_mode
+from app.services.readiness import ReadinessProbe
 from app.services.titles import rename_conversation
 from app.services.voices import VoiceCatalog, VoiceCatalogError, VoiceProvider
+
+NO_STORE = {"Cache-Control": "no-store"}
 
 
 def register_system_routes(
@@ -46,6 +49,14 @@ def _register_identity_routes(app, *, config: Settings, database, clock):
     @app.get("/healthz")
     def health():
         return {"status": "ok"}
+
+    readiness = ReadinessProbe(clock)
+
+    @app.get("/readyz")
+    async def ready(db: AsyncSession = Depends(database)):
+        """200 only when the database commits a write; 503 names a full disk apart from any other failure."""
+        status = await readiness.check(db)
+        return JSONResponse({"status": status}, status_code=200 if status == "ok" else 503, headers=NO_STORE)
 
     @app.post("/v1/demo-session")
     async def demo(request: Request, response: Response, db: AsyncSession = Depends(database)):
