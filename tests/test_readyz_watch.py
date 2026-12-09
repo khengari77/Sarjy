@@ -108,6 +108,12 @@ def test_other_failures_are_named(tmp_path, reply, detail):
     assert texts == [f"Sarjy is DOWN: {detail}. {URL}"]
 
 
+def test_no_answer_on_the_last_attempt_is_not_blamed_on_an_earlier_reply(tmp_path):
+    _, state, texts, _ = run_watch(tmp_path, [DISK_FULL, DISK_FULL, ("000", "")], previous="up")
+    assert state == "down"
+    assert texts == [f"Sarjy is DOWN: the site did not answer. {URL}"]
+
+
 def test_still_down_sends_nothing_more(tmp_path):
     result, state, texts, _ = run_watch(tmp_path, [DISK_FULL], previous="down")
     assert result.returncode == 0

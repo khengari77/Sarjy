@@ -22,12 +22,14 @@ trap 'rm -f "$body"' EXIT
 probe() {
   local code status
   for ((attempt = 1; attempt <= ATTEMPTS; attempt++)); do
+    : >"$body" # curl leaves the file alone when it cannot connect; never read an earlier attempt's reply
     code=$(curl -sS -o "$body" --max-time 15 -w '%{http_code}' "$WATCH_URL" 2>/dev/null) || code=000
     if [ "$code" = 200 ]; then
       current=up
       return
     fi
-    status=$(jq -r '.status // empty' "$body" 2>/dev/null) || status=
+    # The body is {"status": "..."}; plain grep, so the script needs nothing beyond bash, curl and coreutils.
+    status=$(grep -o '"status" *: *"[a-z_]*"' "$body" | head -n 1 | sed 's/.*"\([a-z_]*\)"$/\1/')
     case "$status" in
       database_disk_full) detail="the database disk is full" ;;
       database_unavailable) detail="the database is down or not answering" ;;

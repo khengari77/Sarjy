@@ -84,7 +84,8 @@ it calls `scripts/readyz_watch.sh` on the URL in the repository variable
 - **When the site counts as down:** 3 attempts, 20 s apart, must all fail.
 - **Messages:** a Telegram message goes out (secrets `TELEGRAM_BOT_TOKEN`,
   `TELEGRAM_CHAT_ID`) only when the state changes: once when the site goes down, naming
-  a full database disk, an unavailable database, an unresponsive API or the HTTP code,
+  a full database disk, an unavailable database, an unresponsive API, no answer at all or
+  the HTTP code,
   and once when it comes back.
 - **Carried state:** the last state passes between runs in the Actions cache.
 - **Failed send:** the run fails and the state stays unchanged, so the next run tries
