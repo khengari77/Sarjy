@@ -300,7 +300,7 @@ export interface paths {
         };
         /**
          * Ready
-         * @description 200 only when the database answers; an uptime monitor emails the owner on 503.
+         * @description 200 only when the database commits a write; 503 names a full disk apart from any other failure.
          */
         get: operations["ready_readyz_get"];
         put?: never;

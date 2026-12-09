@@ -35,6 +35,26 @@ describe('readyz route', () => {
     await expect(response.json()).resolves.toEqual({ status: 'database_unavailable' });
   });
 
+  it('passes a full disk through by name', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.resolve(Response.json({ status: 'database_disk_full' }, { status: 503 }))),
+    );
+    const response = await GET(event);
+    expect(response.status).toBe(503);
+    await expect(response.json()).resolves.toEqual({ status: 'database_disk_full' });
+  });
+
+  it('calls a 503 without a readable body database_unavailable', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.resolve(new Response('Bad Gateway', { status: 502 }))),
+    );
+    const response = await GET(event);
+    expect(response.status).toBe(503);
+    await expect(response.json()).resolves.toEqual({ status: 'database_unavailable' });
+  });
+
   it('answers 503 when the API does not answer', async () => {
     vi.stubGlobal(
       'fetch',
