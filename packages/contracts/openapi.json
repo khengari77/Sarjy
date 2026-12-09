@@ -592,6 +592,23 @@
         }
       }
     },
+    "/readyz": {
+      "get": {
+        "summary": "Ready",
+        "description": "200 only when the database commits a write; 503 names a full disk apart from any other failure.",
+        "operationId": "ready_readyz_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/demo-session": {
       "post": {
         "summary": "Demo",

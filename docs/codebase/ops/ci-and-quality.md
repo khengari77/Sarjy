@@ -1,6 +1,7 @@
 # CI and quality gates
 
-One GitHub Actions workflow (`.github/workflows/checks.yml`) plus two local Git hooks
+One GitHub Actions check workflow (`.github/workflows/checks.yml`), one scheduled watch
+(`.github/workflows/readyz-watch.yml`, see below), two local Git hooks
 (`.githooks/pre-commit`, `.githooks/pre-push`) and four shell wrappers under `scripts/`
 (`check_quality.sh`, `check_types.sh`, `install_hooks.sh`, `run_push_tests.sh`).
 This page states what each gate runs, what it protects, and what deliberately does not
@@ -10,7 +11,7 @@ exist in the repository.
 
 ## The workflow
 
-`.github/workflows/checks.yml` is the only file under `.github/workflows/`. Its name is
+`.github/workflows/checks.yml` is the only workflow that gates code. Its name is
 `checks`. It runs on `pull_request` and on `push` to `main` only, so a PR commit is checked
 once, not twice. A `concurrency` group per PR (or ref) cancels a branch's older run when a
 newer commit arrives; runs on `main` are never cancelled. Three independent jobs run in
@@ -73,6 +74,25 @@ The six steps that run a `*_postgres.py` module set `REQUIRE_DAY2_INTEGRATION=1`
 "Migration preservation" step and the Alembic "Prepare service databases" step do not set
 it. `tests/test_backfill_memory_terms_postgres.py` has no step here and runs only when a
 developer supplies the URL locally.
+
+## Scheduled watch: `readyz-watch`
+
+`.github/workflows/readyz-watch.yml` gates nothing. Every 5 minutes, and on a manual run,
+it calls `scripts/readyz_watch.sh` on the URL in the repository variable
+`SARJY_WATCH_URL`, normally the live site's `/readyz`.
+
+- **When the site counts as down:** 3 attempts, 20 s apart, must all fail.
+- **Messages:** a Telegram message goes out (secrets `TELEGRAM_BOT_TOKEN`,
+  `TELEGRAM_CHAT_ID`) only when the state changes: once when the site goes down, naming
+  a full database disk, an unavailable database, an unresponsive API, no answer at all or
+  the HTTP code,
+  and once when it comes back.
+- **Carried state:** the last state passes between runs in the Actions cache.
+- **Failed send:** the run fails and the state stays unchanged, so the next run tries
+  again.
+- **Test message:** a manual run with `test_alert` also sends one.
+
+CranL's own uptime monitors did not run, so this is the database alert.
 
 ## What gates what, in one table
 
@@ -140,8 +160,8 @@ lists what the hooks never run: `*_postgres.py`, `tests/test_web_accounts.py`, t
 - **No deployment automation.** Nothing in the repository promotes `main` to `deploy/api`
   or `deploy/web`, builds either image, or deploys the worker. The release branches, images
   and generated worker context are described in [infra-and-deploy.md](infra-and-deploy.md).
-- **No scheduled or release workflow.** There is exactly one workflow file and it triggers
-  only on `push` and `pull_request`.
+- **No release workflow.** The only scheduled workflow is `readyz-watch`, which alerts and
+  gates nothing.
 - **No coverage upload, benchmark job, mutation job or doc-coverage job.**
   `scripts/docs_coverage.py` is run by people, not CI.
 - **No property/mutation tooling beyond Hypothesis.** `docs/ci-behavioral-regressions.md`
