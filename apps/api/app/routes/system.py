@@ -1,6 +1,8 @@
 """Health, identity, conversation and provider-catalog endpoints."""
 
+import asyncio
 import hashlib
+import logging
 import secrets
 from datetime import UTC, datetime, timedelta
 from typing import Literal
@@ -9,7 +11,7 @@ from uuid import uuid4
 from fastapi import Depends, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings
@@ -24,6 +26,9 @@ from app.services.conversation_delete import delete_conversation
 from app.services.memory_mode import effective_memory_mode
 from app.services.titles import rename_conversation
 from app.services.voices import VoiceCatalog, VoiceCatalogError, VoiceProvider
+
+READY_TIMEOUT_SECONDS = 3
+NO_STORE = {"Cache-Control": "no-store"}
 
 
 def register_system_routes(
@@ -46,6 +51,17 @@ def _register_identity_routes(app, *, config: Settings, database, clock):
     @app.get("/healthz")
     def health():
         return {"status": "ok"}
+
+    @app.get("/readyz")
+    async def ready(db: AsyncSession = Depends(database)):
+        """200 only when the database answers; an uptime monitor emails the owner on 503."""
+        try:
+            async with asyncio.timeout(READY_TIMEOUT_SECONDS):
+                await db.execute(text("SELECT 1"))
+        except Exception as failure:
+            logging.getLogger("sarjy.readyz").warning("database not ready: %s", type(failure).__name__)
+            return JSONResponse({"status": "database_unavailable"}, status_code=503, headers=NO_STORE)
+        return JSONResponse({"status": "ok"}, headers=NO_STORE)
 
     @app.post("/v1/demo-session")
     async def demo(request: Request, response: Response, db: AsyncSession = Depends(database)):

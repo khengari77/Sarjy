@@ -7,7 +7,15 @@ import { assertAccessConfigured, protectedMode } from './lib/auth/guard.server';
 // A protected deployment must be in account mode; anything else refuses to boot.
 assertAccessConfigured();
 
-const PUBLIC_PATHS = new Set(['/healthz', '/logout', '/favicon.ico', '/favicon.svg', '/favicon.png', '/robots.txt']);
+const PUBLIC_PATHS = new Set([
+  '/healthz',
+  '/readyz',
+  '/logout',
+  '/favicon.ico',
+  '/favicon.svg',
+  '/favicon.png',
+  '/robots.txt',
+]);
 const PUBLIC_PREFIXES = ['/_app/', '/@vite/', '/@fs/', '/@id/', '/node_modules/', '/src/', '/.svelte-kit/'];
 
 function isPublic(pathname: string): boolean {

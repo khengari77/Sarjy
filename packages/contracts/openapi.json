@@ -592,6 +592,23 @@
         }
       }
     },
+    "/readyz": {
+      "get": {
+        "summary": "Ready",
+        "description": "200 only when the database answers; an uptime monitor emails the owner on 503.",
+        "operationId": "ready_readyz_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/demo-session": {
       "post": {
         "summary": "Demo",
