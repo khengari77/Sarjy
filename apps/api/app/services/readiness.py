@@ -1,7 +1,7 @@
 """Readiness: can the database still commit a write?
 
 Both outages so far were a full disk under Postgres ("No space left on device"). A read can still answer then, so the
-check commits a fresh heartbeat row; a full disk fails it with SQLSTATE 53100 (disk_full) or the OS message.
+check commits a write that needs a fresh disk block; a full disk fails it with SQLSTATE 53100 (disk_full) or the OS message.
 Results are reused for a few seconds so a burst of public requests turns into one write.
 """
 
@@ -15,10 +15,8 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import Literal
 
-from sqlalchemy import delete, text
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
-
-from app.infrastructure.database import ReadinessHeartbeat
 
 ReadyStatus = Literal["ok", "database_disk_full", "database_unavailable"]
 
@@ -26,7 +24,7 @@ READY_TIMEOUT_SECONDS = 3
 REUSE_SECONDS = 10
 DISK_FULL_SQLSTATE = "53100"
 DISK_FULL_TEXT = "no space left on device"
-HEARTBEAT_ID = 1
+PROBE_TABLE = "readyz_probe"
 
 _log = logging.getLogger("sarjy.readyz")
 
@@ -52,19 +50,22 @@ def is_disk_full(failure: BaseException) -> bool:
 
 
 async def commit_heartbeat(db: AsyncSession, now: datetime) -> ReadyStatus:
-    """Replace the heartbeat row and commit it within the timeout.
+    """Commit one write that needs a fresh disk block, within the timeout.
 
-    On Postgres the table is truncated first: that gives it a new empty file, so the insert has to claim a fresh block
-    on disk. An in-place update reuses free space and still commits on a 100% full disk; truncate-then-insert fails
-    there with disk_full (both checked against Postgres 16 on a filled disk).
+    On Postgres: a temporary table, dropped at commit, with one row in it. Its first row has to extend a new file, so
+    a full disk fails with disk_full, while a plain read or an in-place update still commits there (all checked on a
+    filled Postgres 16 and 17 disk). A temporary table takes no lock that a backup's pg_dump holds, and needs no
+    migration. Other databases (local SQLite) only get a read.
     """
     try:
         async with asyncio.timeout(READY_TIMEOUT_SECONDS):
             if db.get_bind().dialect.name == "postgresql":
-                await db.execute(text("TRUNCATE readiness_heartbeat"))
+                await db.execute(text(f"CREATE TEMP TABLE {PROBE_TABLE} (checked_at text) ON COMMIT DROP"))
+                await db.execute(
+                    text(f"INSERT INTO {PROBE_TABLE} VALUES (:checked_at)"), {"checked_at": now.isoformat()}
+                )
             else:
-                await db.execute(delete(ReadinessHeartbeat))
-            db.add(ReadinessHeartbeat(id=HEARTBEAT_ID, checked_at=now.isoformat()))
+                await db.execute(text("SELECT 1"))
             await db.commit()
     except Exception as failure:
         status: ReadyStatus = "database_disk_full" if is_disk_full(failure) else "database_unavailable"

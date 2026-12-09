@@ -2,7 +2,8 @@ import { API_INTERNAL_URL } from '$app/env/private';
 import type { RequestHandler } from './$types';
 
 const NO_STORE = { 'cache-control': 'no-store' };
-const READY_TIMEOUT_MS = 5_000;
+// Longer than the API's own worst case (3 s check plus about 2 s to drop a hung connection).
+const READY_TIMEOUT_MS = 7_000;
 const DISK_FULL = 'database_disk_full';
 
 /** Public readiness: the private API's database write check, or 503 when the API itself does not answer. */

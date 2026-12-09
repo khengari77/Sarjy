@@ -1,6 +1,7 @@
 """/readyz is the uptime monitor's database check: 200 only when the database commits a write.
 
-Both outages so far were a full disk under Postgres, where reads could still answer; the check names that case.
+Both outages so far were a full disk under Postgres, where reads could still answer; the check names that case. The
+full-disk behaviour itself was checked by hand on Postgres 16 and 17 with a filled disk (see app.services.readiness).
 """
 
 import asyncio
@@ -10,12 +11,12 @@ from datetime import UTC, datetime
 import asyncpg
 import pytest
 from app.config import Settings
-from app.infrastructure.database import Base, ReadinessHeartbeat
+from app.infrastructure.database import Base
 from app.main import create_app
 from app.services import readiness
 from app.services.readiness import ReadinessProbe, commit_heartbeat, is_disk_full
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
@@ -41,20 +42,17 @@ def test_ready_when_the_database_commits_a_write(tmp_path):
     assert response.headers["cache-control"] == "no-store"
 
 
-def test_the_check_writes_and_then_rewrites_the_heartbeat_row(tmp_path):
+def test_the_check_commits_and_can_run_again(tmp_path):
     async def run():
         engine, sessions = await sessions_for(tmp_path)
-        later = datetime(2026, 12, 9, 11, 0, tzinfo=UTC)
-        async with sessions() as db:
-            assert await commit_heartbeat(db, MOMENT) == "ok"
-        async with sessions() as db:
-            assert await commit_heartbeat(db, later) == "ok"
-        async with sessions() as db:
-            rows = (await db.scalars(select(ReadinessHeartbeat))).all()
+        statuses = []
+        for _ in range(2):
+            async with sessions() as db:
+                statuses.append(await commit_heartbeat(db, MOMENT))
         await engine.dispose()
-        return [(row.id, row.checked_at) for row in rows]
+        return statuses
 
-    assert asyncio.run(run()) == [(1, "2026-12-09T11:00:00+00:00")]
+    assert asyncio.run(run()) == ["ok", "ok"]
 
 
 def test_a_full_disk_is_named_apart_from_other_failures(tmp_path, monkeypatch):
@@ -128,28 +126,23 @@ def test_requests_close_together_share_one_write(monkeypatch):
 
 
 @pytest.mark.skipif(not os.environ.get("TEST_POSTGRES_URL"), reason="needs TEST_POSTGRES_URL")
-def test_postgres_truncates_and_inserts_one_row():
+def test_postgres_probe_table_is_gone_after_each_check():
     async def run():
-        engine = create_async_engine(os.environ["TEST_POSTGRES_URL"])
-        table = ReadinessHeartbeat.__table__
-        async with engine.begin() as connection:
-            existed = await connection.run_sync(lambda sync: sync.dialect.has_table(sync, table.name))
-            if not existed:
-                await connection.run_sync(table.create)
+        engine = create_async_engine(os.environ["TEST_POSTGRES_URL"], pool_size=1, max_overflow=0)
+        sessions = async_sessionmaker(engine, expire_on_commit=False)
         try:
-            sessions = async_sessionmaker(engine, expire_on_commit=False)
+            # Same pooled connection twice: the temporary table must not survive the first commit.
+            statuses = []
             for _ in range(2):
                 async with sessions() as db:
-                    assert await commit_heartbeat(db, MOMENT) == "ok"
+                    statuses.append(await commit_heartbeat(db, MOMENT))
             async with sessions() as db:
-                return len((await db.scalars(select(ReadinessHeartbeat))).all())
+                leftover = await db.scalar(text("SELECT to_regclass('pg_temp.readyz_probe')"))
+            return statuses, leftover
         finally:
-            if not existed:
-                async with engine.begin() as connection:
-                    await connection.run_sync(table.drop)
             await engine.dispose()
 
-    assert asyncio.run(run()) == 1
+    assert asyncio.run(run()) == (["ok", "ok"], None)
 
 
 def test_not_ready_when_the_database_is_unreachable():

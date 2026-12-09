@@ -416,14 +416,6 @@ class LessonPoint(Base):
     updated_at: Mapped[str] = mapped_column(String(40), default=now)
 
 
-class ReadinessHeartbeat(Base):
-    """The one row /readyz replaces: a write that needs a new disk block fails on a full disk, a read does not."""
-
-    __tablename__ = "readiness_heartbeat"
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    checked_at: Mapped[str] = mapped_column(String(40))
-
-
 class SettingRevision(Base):
     __tablename__ = "setting_revisions"
     __table_args__ = (UniqueConstraint("owner_id", "revision"),)
